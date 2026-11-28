@@ -1,3 +1,7 @@
+## 2026-11-29 — Social management owner (candidate)
+
+LeagueSocialManagementService owns on-demand friends, requests, groups and blocked catalogs with before/after account and phase checks. Both Efficiency views use indexed observed rows, not arbitrary identity paths; the WebView bridge publishes only presentation fields and resolves revision-bound selections in C#. Typed writer shares the existing matchmaking HTTP pool with expected-session scope. Each explicit mutation rereads the catalogs, uses one request, and confirms the exact target state. Empty group deletion excludes default/system groups and groups with members; note/move writes preserve the other field. No background worker or new Shard.
+
 ## 2026-11-29 — Room selection operations (candidate)
 
 Room choices use the existing revisioned numeric bridge; friend IDs remain decimal strings, while bounded bot values encode snapshot row index, champion, team and difficulty. Only the native owner resolves the selected row to a party or bot identifier. The new typed writer reuses the existing matchmaking HTTP pool and expected client session. Readback confirms exact party, target invitation/member, or generated bot UUID and expected fields (old UUID absent on replacement/removal). Catalogs are on demand; only same-room data is reused for display and every mutation rereads eligibility. No new Shard or poller.

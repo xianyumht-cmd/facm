@@ -21,6 +21,9 @@ namespace FACM.Presentation.Glass
         private CancellationTokenSource _roomCancellation;
         private LeagueLobbyRoomSnapshot _roomSnapshot;
         private int _roomRevision;
+        private LeagueSocialSnapshot _socialSnapshot;
+        private CancellationTokenSource _socialCancellation;
+        private int _socialRevision;
 
         internal UnifiedWorkspaceQuickToolsAdapter(Func<bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner)
@@ -176,6 +179,9 @@ namespace FACM.Presentation.Glass
             _roomSnapshot = null;
             _roomRevision++;
             if (room != null) room.Cancel();
+            var social = _socialCancellation;
+            _socialCancellation = null; _socialSnapshot = null; _socialRevision++;
+            if (social != null) social.Cancel();
             CancelInsightRequest();
             _insightPhase = null;
         }
@@ -256,6 +262,8 @@ namespace FACM.Presentation.Glass
 
         internal async void HandleRoom(string request)
         {
+            if (request != null && request.StartsWith("room:social:", StringComparison.Ordinal))
+            { HandleSocial(request.Substring("room:social:".Length)); return; }
             if (!_insightsOpen || !_canPublish() || _roomCancellation != null) return;
             var module = _owner();
             if (module == null) { PublishRoom(null, "房间状态不可用"); return; }
@@ -299,6 +307,93 @@ namespace FACM.Presentation.Glass
                 if (ReferenceEquals(_roomCancellation, source)) _roomCancellation = null;
                 source.Dispose();
             }
+        }
+
+        private sealed class SocialCommand
+        {
+            public int Revision { get; set; }
+            public string Action { get; set; }
+            public int Index { get; set; }
+            public int Group { get; set; }
+            public string Text { get; set; }
+        }
+
+        private async void HandleSocial(string request)
+        {
+            if (!_insightsOpen || !_canPublish() || _socialCancellation != null) return;
+            var module = _owner();
+            if (module == null) { PublishSocial(null, "社交状态不可用"); return; }
+            var read = request == "read";
+            SocialCommand command = null;
+            LeagueSocialAction action = LeagueSocialAction.Request;
+            if (!read)
+            {
+                if (request.Length > 1024 || !request.StartsWith("apply:", StringComparison.Ordinal)) return;
+                try { command = new JavaScriptSerializer { MaxJsonLength = 1024 }.Deserialize<SocialCommand>(request.Substring(6)); }
+                catch (ArgumentException) { return; }
+                catch (InvalidOperationException) { return; }
+                string method, path, body;
+                if (command == null || command.Revision != _socialRevision || command.Index < 0 ||
+                    !Enum.TryParse(command.Action, false, out action) || action.ToString() != command.Action ||
+                    !Enum.IsDefined(typeof(LeagueSocialAction), action) ||
+                    !LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
+                        command.Text, out method, out path, out body))
+                { PublishSocial(null, "社交状态已变化，请刷新"); return; }
+            }
+            var expected = _socialSnapshot;
+            var source = new CancellationTokenSource(); _socialCancellation = source;
+            _publish("{\"type\":\"social-loading\"}");
+            try
+            {
+                if (read)
+                {
+                    var snapshot = await module.ReadSocialAsync(source.Token);
+                    if (SocialCurrent(module, source)) PublishSocial(snapshot, null);
+                }
+                else
+                {
+                    var result = await module.ApplySocialAsync(expected, action, command.Index, command.Group, command.Text, source.Token);
+                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, LeagueSocialManagementService.Status(result.State));
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { if (SocialCurrent(module, source)) PublishSocial(null, "社交状态不可用"); }
+            finally
+            {
+                if (ReferenceEquals(_socialCancellation, source)) _socialCancellation = null;
+                source.Dispose();
+            }
+        }
+
+        private bool SocialCurrent(LeagueEfficiencyModule module, CancellationTokenSource source)
+        {
+            return _insightsOpen && _canPublish() && ReferenceEquals(module, _owner()) &&
+                ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
+        }
+
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status)
+        {
+            if (!_insightsOpen || !_canPublish()) return;
+            _socialSnapshot = snapshot;
+            _socialRevision++;
+            _publish(new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
+            {
+                type = "social-state", revision = _socialRevision, available = snapshot != null,
+                status = status ?? (snapshot == null ? "社交状态不可用" : ""),
+                canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
+                canCreate = snapshot != null && snapshot.Groups != null,
+                rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
+                    index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
+                    group = x.Group, note = x.Note,
+                    canGroupEdit = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false,
+                    canGroupRemove = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false &&
+                        snapshot.Friends != null && !snapshot.Friends.Any(f => !f.Group.HasValue || f.Group == x.Group),
+                    canBlock = (x.Kind == "friend" || x.Kind == "request") && LeagueSocialManagementService.SafeId(x.Puuid) &&
+                        snapshot.Blocked != null && !snapshot.Blocked.Any(b => b.Id == x.Puuid || b.Puuid == x.Puuid)
+                }).ToArray(),
+                groups = snapshot == null || snapshot.Groups == null ? new object[0] : snapshot.Groups
+                    .Where(x => x.Meta == false && x.Group.HasValue).Select(x => new { id = x.Group, label = x.Name }).ToArray()
+            }));
         }
 
         private bool RoomCurrent(LeagueEfficiencyModule module, CancellationTokenSource source)

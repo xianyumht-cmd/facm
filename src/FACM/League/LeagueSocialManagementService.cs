@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace FACM.League
+{
+    internal enum LeagueSocialAction
+    {
+        Request, Accept, Reject, Cancel, CreateGroup, RenameGroup, RemoveGroup,
+        MoveFriend, SetNote, RemoveFriend, Block, Unblock
+    }
+
+    internal sealed class LeagueSocialRow
+    {
+        internal string Kind, Id, Puuid, Name, Tag, Note, Direction;
+        internal int? Group;
+        internal bool? Meta, Localized, Collapsed;
+        internal int? Priority;
+        internal string Label
+        {
+            get
+            {
+                var name = string.IsNullOrWhiteSpace(Name) ? Id : Name;
+                return (Kind == "request" ? (Direction == "in" ? "收到 · " : "发出 · ") :
+                    Kind == "blocked" ? "屏蔽 · " : Kind == "group" ? "分组 · " : "好友 · ") +
+                    name + (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag) +
+                    (Kind == "friend" && !string.IsNullOrEmpty(Note) ? " · " + Note : "");
+            }
+        }
+    }
+
+    internal sealed class LeagueSocialSnapshot
+    {
+        internal LeagueClientSession Owner;
+        internal string Self, Phase;
+        internal List<LeagueSocialRow> Friends, Requests, Groups, Blocked;
+        internal IEnumerable<LeagueSocialRow> Rows
+        {
+            get
+            {
+                return (Friends ?? new List<LeagueSocialRow>()).Concat(Requests ?? new List<LeagueSocialRow>())
+                    .Concat(Groups ?? new List<LeagueSocialRow>()).Concat(Blocked ?? new List<LeagueSocialRow>());
+            }
+        }
+        internal LeagueSocialRow At(int index) { return index <= 0 ? null : Rows.Skip(index - 1).FirstOrDefault(); }
+        internal string Fingerprint()
+        {
+            return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
+            {
+                Phase, friends = Friends != null, requests = Requests != null, groups = Groups != null, blocked = Blocked != null,
+                rows = Rows.Select(x => new { x.Kind, x.Id, x.Puuid, x.Name, x.Tag, x.Note, x.Direction, x.Group, x.Meta, x.Localized, x.Collapsed, x.Priority })
+            });
+        }
+        internal bool SameOwner(LeagueSocialSnapshot next)
+        {
+            return next != null && Self == next.Self && LeagueEncounterReplayService.SessionMatches(Owner, next.Owner);
+        }
+    }
+
+    internal sealed class LeagueSocialResult
+    {
+        internal string State;
+        internal LeagueSocialSnapshot Snapshot;
+    }
+
+    internal interface ILeagueSocialWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryApplySocialAsync(LeagueSocialSnapshot expected,
+            LeagueSocialAction action, int index, int group, string text, CancellationToken token);
+    }
+
+    internal sealed class LeagueSocialManagementService
+    {
+        internal const string FriendsPath = "/lol-chat/v1/friends";
+        internal const string RequestsPath = "/lol-chat/v2/friend-requests";
+        internal const string GroupsPath = "/lol-chat/v1/friend-groups";
+        internal const string BlockedPath = "/lol-chat/v1/blocked-players";
+        private readonly ILeagueClientApi _read;
+        private readonly ILeagueSocialWriteApi _write;
+        private readonly Func<LeagueClientSession> _session;
+        private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+        private LeagueSocialSnapshot _uncertain;
+        private string _uncertainKey;
+
+        internal LeagueSocialManagementService(ILeagueClientApi read, ILeagueSocialWriteApi write, Func<LeagueClientSession> session)
+        {
+            _read = read; _write = write; _session = session;
+        }
+
+        internal static bool SafeId(string value)
+        {
+            return !string.IsNullOrWhiteSpace(value) && value.Length <= 128 && value != "." && value != ".." &&
+                value.All(x => x >= '0' && x <= '9' || x >= 'a' && x <= 'z' || x >= 'A' && x <= 'Z' ||
+                    x == '-' || x == '_' || x == '@' || x == '.');
+        }
+        private static bool Text(string value, int max, bool empty = false)
+        {
+            return value != null && value.Length <= max && (empty || !string.IsNullOrWhiteSpace(value)) && !value.Any(char.IsControl);
+        }
+        private static bool NameEquals(string x, string y) { return string.Equals(x, y, StringComparison.OrdinalIgnoreCase); }
+        private static object Value(Dictionary<string, object> row, string key)
+        {
+            object value;
+            return row != null && row.TryGetValue(key, out value) ? value : null;
+        }
+        private static int? Int(Dictionary<string, object> row, string key)
+        {
+            var value = Value(row, key);
+            return value is int ? (int?)value : null;
+        }
+        private static bool? Bool(Dictionary<string, object> row, string key)
+        {
+            var value = Value(row, key);
+            return value is bool ? (bool?)value : null;
+        }
+        private static string Str(Dictionary<string, object> row, string key) { return Value(row, key) as string; }
+        private static object Parse(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        internal static List<LeagueSocialRow> ParseRows(byte[] bytes, string kind)
+        {
+            var entries = Parse(bytes) as object[];
+            if (entries == null || entries.Length > 3000) return null;
+            var result = new List<LeagueSocialRow>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in entries)
+            {
+                var row = entry as Dictionary<string, object>;
+                if (row == null) return null;
+                var group = kind == "group" ? Int(row, "id") : Int(row, "groupId");
+                var puuid = Str(row, "puuid");
+                var id = kind == "group" ? (group.HasValue && group >= 0 ? group.Value.ToString(CultureInfo.InvariantCulture) : null) :
+                    kind == "request" ? puuid : Str(row, "id");
+                var name = kind == "group" ? Str(row, "name") : Str(row, "gameName") ?? Str(row, "name");
+                var tag = Str(row, "tagLine") ?? Str(row, "gameTag");
+                var note = Str(row, "note");
+                var direction = Str(row, "direction");
+                if (!SafeId(id) || !ids.Add(id) ||
+                    puuid != null && puuid.Length != 0 && !SafeId(puuid) ||
+                    name != null && !Text(name, 128, true) || tag != null && !Text(tag, 32, true) ||
+                    note != null && !Text(note, 512, true)) return null;
+                if (kind == "request" && direction != "in" && direction != "out") return null;
+                if (kind == "group" && !Text(name, 128)) return null;
+                result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note,
+                    Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
+                    Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority") });
+            }
+            return result.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
+        }
+
+        private static bool MatchesName(LeagueSocialRow row, string name, string tag)
+        {
+            return NameEquals(row.Name, name) && NameEquals(row.Tag, tag);
+        }
+
+        private static bool SamePlayer(LeagueSocialRow row, string puuid)
+        {
+            return !string.IsNullOrEmpty(puuid) && (row.Puuid == puuid || row.Id == puuid);
+        }
+
+        internal static bool TryBuild(LeagueSocialSnapshot snapshot, LeagueSocialAction action, int index, int group,
+            string text, out string method, out string path, out string body)
+        {
+            method = path = body = null;
+            if (snapshot == null || snapshot.Owner == null || !SafeId(snapshot.Self) ||
+                snapshot.Phase != "None" && snapshot.Phase != "Lobby") return false;
+            var row = snapshot.At(index);
+            var json = new JavaScriptSerializer();
+            if (action == LeagueSocialAction.Request)
+            {
+                if (snapshot.Requests == null || snapshot.Friends == null || !Text(text, 65)) return false;
+                var split = text.Trim().Split('#');
+                if (split.Length != 2 || !Text(split[0], 32) || !Text(split[1], 16) ||
+                    split[0] != split[0].Trim() || split[1] != split[1].Trim() ||
+                    snapshot.Friends.Any(x => MatchesName(x, split[0], split[1])) ||
+                    snapshot.Requests.Any(x => MatchesName(x, split[0], split[1]))) return false;
+                method = "POST"; path = RequestsPath; body = json.Serialize(new { gameName = split[0], tagLine = split[1] }); return true;
+            }
+            if (action == LeagueSocialAction.CreateGroup)
+            {
+                if (snapshot.Groups == null || !Text(text, 40) || text != text.Trim() ||
+                    snapshot.Groups.Any(x => NameEquals(x.Name, text))) return false;
+                method = "POST"; path = GroupsPath; body = json.Serialize(new { name = text }); return true;
+            }
+            if (row == null || !SafeId(row.Id) || SamePlayer(row, snapshot.Self)) return false;
+            var segment = Uri.EscapeDataString(row.Id);
+            switch (action)
+            {
+                case LeagueSocialAction.Accept:
+                case LeagueSocialAction.Reject:
+                case LeagueSocialAction.Cancel:
+                    if (row.Kind != "request" || row.Direction != (action == LeagueSocialAction.Cancel ? "out" : "in") ||
+                        action == LeagueSocialAction.Accept && snapshot.Friends == null) return false;
+                    method = action == LeagueSocialAction.Accept ? "PUT" : "DELETE";
+                    path = RequestsPath + "/" + segment; return true;
+                case LeagueSocialAction.RenameGroup:
+                case LeagueSocialAction.RemoveGroup:
+                    if (row.Kind != "group" || !row.Group.HasValue || row.Group <= 0 ||
+                        row.Meta != false || row.Localized != false) return false;
+                    path = GroupsPath + "/" + segment;
+                    if (action == LeagueSocialAction.RemoveGroup)
+                    {
+                        if (snapshot.Friends == null || snapshot.Friends.Any(x => !x.Group.HasValue || x.Group == row.Group)) return false;
+                        method = "DELETE"; return true;
+                    }
+                    if (!Text(text, 40) || text != text.Trim() || !row.Collapsed.HasValue || !row.Priority.HasValue ||
+                        snapshot.Groups.Any(x => NameEquals(x.Name, text))) return false;
+                    method = "PUT"; body = json.Serialize(new { name = text, collapsed = row.Collapsed.Value, priority = row.Priority.Value }); return true;
+                case LeagueSocialAction.MoveFriend:
+                case LeagueSocialAction.SetNote:
+                    if (row.Kind != "friend" || !row.Group.HasValue || row.Note == null || snapshot.Groups == null) return false;
+                    var nextGroup = action == LeagueSocialAction.MoveFriend ? group : row.Group.Value;
+                    var nextNote = action == LeagueSocialAction.SetNote ? text : row.Note;
+                    if (!snapshot.Groups.Any(x => x.Group == nextGroup && x.Meta == false) ||
+                        !Text(nextNote, action == LeagueSocialAction.SetNote ? 128 : 512, true) ||
+                        nextGroup == row.Group && nextNote == row.Note) return false;
+                    method = "PUT"; path = FriendsPath + "/" + segment;
+                    body = json.Serialize(new { groupId = nextGroup, note = nextNote }); return true;
+                case LeagueSocialAction.RemoveFriend:
+                    if (row.Kind != "friend") return false;
+                    method = "DELETE"; path = FriendsPath + "/" + segment; return true;
+                case LeagueSocialAction.Block:
+                    if (row.Kind != "friend" && row.Kind != "request" || !SafeId(row.Puuid) || snapshot.Blocked == null ||
+                        snapshot.Blocked.Any(x => SamePlayer(x, row.Puuid))) return false;
+                    method = "POST"; path = BlockedPath; body = json.Serialize(new { id = row.Puuid }); return true;
+                case LeagueSocialAction.Unblock:
+                    if (row.Kind != "blocked") return false;
+                    method = "DELETE"; path = BlockedPath + "/" + segment; return true;
+                default: return false;
+            }
+        }
+
+        internal static bool Confirms(LeagueSocialSnapshot before, LeagueSocialSnapshot after,
+            LeagueSocialAction action, int index, int group, string text)
+        {
+            if (!before.SameOwner(after)) return false;
+            var row = before.At(index);
+            if (action == LeagueSocialAction.Request)
+            {
+                var split = text.Split('#');
+                return split.Length == 2 && (after.Requests != null && after.Requests.Any(x => x.Direction == "out" && MatchesName(x, split[0], split[1])) ||
+                    after.Friends != null && after.Friends.Any(x => MatchesName(x, split[0], split[1])));
+            }
+            if (action == LeagueSocialAction.CreateGroup)
+                return after.Groups != null && after.Groups.Any(x => x.Name == text && !before.Groups.Any(y => y.Id == x.Id));
+            if (row == null) return false;
+            switch (action)
+            {
+                case LeagueSocialAction.Accept:
+                    return after.Requests != null && after.Requests.All(x => x.Id != row.Id) &&
+                        after.Friends != null && after.Friends.Any(x => SamePlayer(x, row.Puuid));
+                case LeagueSocialAction.Reject:
+                case LeagueSocialAction.Cancel:
+                    return after.Requests != null && after.Requests.All(x => x.Id != row.Id);
+                case LeagueSocialAction.RenameGroup:
+                    return after.Groups != null && after.Groups.Any(x => x.Id == row.Id && x.Name == text);
+                case LeagueSocialAction.RemoveGroup:
+                    return after.Groups != null && after.Groups.All(x => x.Id != row.Id);
+                case LeagueSocialAction.MoveFriend:
+                case LeagueSocialAction.SetNote:
+                    return after.Friends != null && after.Friends.Any(x => x.Id == row.Id && x.Puuid == row.Puuid &&
+                        x.Group == (action == LeagueSocialAction.MoveFriend ? group : row.Group) &&
+                        x.Note == (action == LeagueSocialAction.SetNote ? text : row.Note));
+                case LeagueSocialAction.RemoveFriend:
+                    return after.Friends != null && after.Friends.All(x => x.Id != row.Id && !SamePlayer(x, row.Puuid));
+                case LeagueSocialAction.Block:
+                    return after.Blocked != null && after.Blocked.Any(x => SamePlayer(x, row.Puuid));
+                case LeagueSocialAction.Unblock:
+                    return after.Blocked != null && after.Blocked.All(x => x.Id != row.Id && !SamePlayer(x, row.Puuid));
+                default: return false;
+            }
+        }
+
+        private bool Current(LeagueClientSession owner) { return owner != null && LeagueEncounterReplayService.SessionMatches(owner, _session()); }
+        private async Task<string> AccountAsync(CancellationToken token)
+        {
+            return Str(Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false))
+                as Dictionary<string, object>, "puuid");
+        }
+        private async Task<string> PhaseAsync(CancellationToken token)
+        {
+            return Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
+        }
+        private async Task<List<LeagueSocialRow>> RowsAsync(string path, string kind, CancellationToken token)
+        {
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(2));
+                try { return ParseRows(await _read.TryGetBytesAsync(path, budget.Token).ConfigureAwait(false), kind); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                catch (Exception) when (!token.IsCancellationRequested) { return null; }
+            }
+        }
+        private async Task<LeagueSocialSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token)
+        {
+            if (!Current(owner)) return null;
+            var phase = await PhaseAsync(token).ConfigureAwait(false);
+            if (phase != "None" && phase != "Lobby") return null;
+            var self = await AccountAsync(token).ConfigureAwait(false);
+            if (!SafeId(self) || !Current(owner)) return null;
+            var friends = RowsAsync(FriendsPath, "friend", token);
+            var requests = RowsAsync(RequestsPath, "request", token);
+            var groups = RowsAsync(GroupsPath, "group", token);
+            var blocked = RowsAsync(BlockedPath, "blocked", token);
+            await Task.WhenAll(friends, requests, groups, blocked).ConfigureAwait(false);
+            var after = await AccountAsync(token).ConfigureAwait(false);
+            var finalPhase = await PhaseAsync(token).ConfigureAwait(false);
+            if (after != self || phase != finalPhase || !Current(owner)) return null;
+            return new LeagueSocialSnapshot { Owner = owner, Self = self, Phase = phase, Friends = friends.Result,
+                Requests = requests.Result, Groups = groups.Result, Blocked = blocked.Result };
+        }
+        internal async Task<LeagueSocialSnapshot> ReadAsync(CancellationToken token)
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(6));
+                    try { return await ReadCoreAsync(_session(), budget.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                }
+            }
+            finally { _gate.Release(); }
+        }
+
+        internal async Task<LeagueSocialResult> ApplyAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+            int index, int group, string text, CancellationToken token)
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                string method, path, body;
+                if (!TryBuild(expected, action, index, group, text, out method, out path, out body) || !Current(expected.Owner))
+                    return Result("stale", null);
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(12));
+                    var ct = budget.Token;
+                    try
+                    {
+                        var fresh = await ReadCoreAsync(expected.Owner, ct).ConfigureAwait(false);
+                        if (!expected.SameOwner(fresh) || expected.Fingerprint() != fresh.Fingerprint() ||
+                            !TryBuild(fresh, action, index, group, text, out method, out path, out body))
+                            return Result("stale", fresh);
+                        var key = method + "\n" + path + "\n" + body;
+                        if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint() &&
+                            _uncertainKey == key) return Result("unverified", fresh);
+                        ct.ThrowIfCancellationRequested();
+                        _uncertain = fresh; _uncertainKey = key;
+                        var response = await _write.TryApplySocialAsync(fresh, action, index, group, text, ct).ConfigureAwait(false);
+                        if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                        { _uncertain = null; _uncertainKey = null; return Result("rejected", fresh); }
+                        LeagueSocialSnapshot observed = null;
+                        for (var i = 0; i < 3; i++)
+                        {
+                            if (i > 0) await Task.Delay(350, ct).ConfigureAwait(false);
+                            observed = await ReadCoreAsync(fresh.Owner, ct).ConfigureAwait(false);
+                            if (!fresh.SameOwner(observed)) { observed = null; break; }
+                            if (Confirms(fresh, observed, action, index, group, text))
+                            { _uncertain = null; _uncertainKey = null; return Result("confirmed", observed); }
+                        }
+                        return Result("unverified", observed);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified", null); }
+                }
+            }
+            finally { _gate.Release(); }
+        }
+        private static LeagueSocialResult Result(string state, LeagueSocialSnapshot snapshot)
+        {
+            return new LeagueSocialResult { State = state, Snapshot = snapshot };
+        }
+        internal static string Status(string state)
+        {
+            switch (state)
+            {
+                case "confirmed": return "操作已确认";
+                case "rejected": return "客户端拒绝操作";
+                case "stale": return "社交状态已变化，请刷新";
+                default: return "操作未确认，请查看客户端";
+            }
+        }
+    }
+}

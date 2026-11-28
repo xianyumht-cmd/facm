@@ -67,6 +67,7 @@ namespace FACM.AppHost.Modules
         private LeagueMatchmakingAutomationController _matchmaking;
         private LeagueMatchmakingStopController _matchmakingStop;
         private readonly LeagueLobbyRoomService _lobbyRoom;
+        private readonly LeagueSocialManagementService _social;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
         private LeagueLobbyInvitationController _lobbyInvitations;
@@ -96,6 +97,8 @@ namespace FACM.AppHost.Modules
             _leagueClient = leagueClient ?? throw new ArgumentNullException(nameof(leagueClient));
             _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
             _lobbyRoom = new LeagueLobbyRoomService(_leagueClient, (ILeagueLobbyRoomWriteApi)_leagueClient,
+                () => _leagueClient.CurrentSession);
+            _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
@@ -269,6 +272,19 @@ namespace FACM.AppHost.Modules
                 var state = _dashboard.CurrentGameflowState;
                 return state != null && state.Connected ? state.Phase : null;
             }
+        }
+
+        internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.ReadAsync(token);
+        }
+
+        internal Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+            int index, int group, string text, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.ApplyAsync(expected, action, index, group, text, token);
         }
 
         internal Task<LeagueLobbyRoomSnapshot> ReadLobbyRoomAsync(CancellationToken token)

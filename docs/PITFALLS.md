@@ -1,3 +1,7 @@
+## 2026-11-29 — Social identities and partial catalog failure
+
+Friend id, PUUID and group ID are different identifiers; preserve observed IDs and escape one path segment. Request direction controls accept/reject versus cancel. A missing or malformed collection is not an empty collection; never confirm deletion from unavailable data. HLMD records PUT accept and id block payload; a public historical implementation also uses POST accept and puuid block payload. Do not retry alternative write contracts automatically. Keep group ID and note together when moving or editing a friend. Default and system groups must not be removed; empty-group deletion only.
+
 ## 2026-11-29 — Party joins and bot identity
 
 The join route alone is not evidence of an eligible party: require explicit open friend presence and a fresh matching target, never a free-form party ID or private party join. A bot champion ID is not a bot instance ID. Require observed botId, botUuid, team and a complete roster for mutation/readback; missing fields disable bot management rather than guessing. Do not infer availability from a static difficulty enum when the local catalog can report it. For historical public contracts see https://github.com/hzSouai/ARAM-Navigator/blob/main/src/index.js, https://lcu.kebs.dev/, and https://gist.github.com/MoonSoo9079/a3ed5cd075e7cf5326af15987be2a59f.

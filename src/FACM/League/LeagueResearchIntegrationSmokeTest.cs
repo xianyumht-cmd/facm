@@ -12,6 +12,7 @@ namespace FACM.League
         public static void Validate()
         {
             ValidateLobbyRoom();
+            ValidateSocialManagement();
             var fixture = new FakeClient();
             fixture.Muted.Add(First);
             var service = new LeagueChampSelectMuteService(fixture, fixture);
@@ -139,6 +140,54 @@ namespace FACM.League
             var estimated = LeagueQueueStatusService.ParseSearch(Bytes("{\"isCurrentlyInQueue\":true}"));
             Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown,
                 "Missing queue durations were presented as numeric data.");
+        }
+
+        private static void ValidateSocialManagement()
+        {
+            var owner = new RoomFixture().Owner;
+            var snapshot = new LeagueSocialSnapshot { Owner = owner, Self = "self-puuid", Phase = "None",
+                Friends = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"friend-1@chat\",\"puuid\":\"friend-puuid\",\"gameName\":\"Ally\",\"gameTag\":\"CN1\",\"groupId\":0,\"note\":\"old\"}]"), "friend"),
+                Requests = LeagueSocialManagementService.ParseRows(Bytes("[{\"puuid\":\"request-in\",\"gameName\":\"Incoming\",\"tagLine\":\"CN1\",\"direction\":\"in\"},{\"puuid\":\"request-out\",\"gameName\":\"Outgoing\",\"tagLine\":\"CN1\",\"direction\":\"out\"}]"), "request"),
+                Groups = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":0,\"name\":\"Default\",\"isMetaGroup\":false,\"isLocalized\":true},{\"id\":2,\"name\":\"Team\",\"isMetaGroup\":false,\"isLocalized\":false,\"collapsed\":false,\"priority\":1}]"), "group"),
+                Blocked = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"blocked-1\",\"puuid\":\"blocked-puuid\",\"gameName\":\"Blocked\"}]"), "blocked") };
+            string method, path, body;
+            Require(snapshot.Rows.Count() == 6, "Social roster projection failed.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Request, 0, -1, "New#CN1", out method, out path, out body) &&
+                method == "POST" && path == LeagueSocialManagementService.RequestsPath && body.Contains("\"tagLine\":\"CN1\""),
+                "Friend request must use explicit Riot ID.");
+            Require(!LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Request, 0, -1, "Ally#CN1", out method, out path, out body),
+                "Existing friend must not be requested again.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Accept, 2, -1, "", out method, out path, out body) &&
+                method == "PUT" && path.EndsWith("/request-in") &&
+                !LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Accept, 3, -1, "", out method, out path, out body),
+                "Only incoming requests may be accepted.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Cancel, 3, -1, "", out method, out path, out body) &&
+                method == "DELETE" && path.EndsWith("/request-out"), "Outgoing cancellation contract drifted.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.MoveFriend, 1, 2, "", out method, out path, out body) &&
+                body.Contains("\"groupId\":2") && body.Contains("\"note\":\"old\"") && path.EndsWith("/friend-1%40chat"),
+                "Move must preserve note and escape the observed friend ID.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.SetNote, 1, -1, "new", out method, out path, out body) &&
+                body.Contains("\"groupId\":0") && body.Contains("\"note\":\"new\""), "Note write must preserve group zero.");
+            Require(!LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.RemoveGroup, 4, -1, "", out method, out path, out body) &&
+                LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.RemoveGroup, 5, -1, "", out method, out path, out body),
+                "Only an explicitly editable empty group may be deleted.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Block, 1, -1, "", out method, out path, out body) &&
+                method == "POST" && body.Contains("\"id\":\"friend-puuid\""), "Block must use observed PUUID.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Unblock, 6, -1, "", out method, out path, out body) &&
+                method == "DELETE" && path.EndsWith("/blocked-1") && body == null, "Unblock must carry identity in path.");
+            var observed = new LeagueSocialSnapshot { Owner = owner, Self = snapshot.Self, Phase = "None",
+                Friends = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"friend-1@chat\",\"puuid\":\"friend-puuid\",\"groupId\":2,\"note\":\"old\"}]"), "friend"),
+                Blocked = new List<LeagueSocialRow>() };
+            Require(LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.MoveFriend, 1, 2, "") &&
+                LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Unblock, 6, -1, "") &&
+                !LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Cancel, 3, -1, ""),
+                "Readback must distinguish absent collection from confirmed removal.");
+            observed.Self = "different";
+            Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Unblock, 6, -1, ""),
+                "Changed account must not confirm a mutation.");
+            Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"../bad\"}]"), "friend") == null &&
+                LeagueSocialManagementService.ParseRows(Bytes("[{\"puuid\":\"request-in\",\"direction\":\"unknown\"}]"), "request") == null,
+                "Invalid identities and unknown request directions must not authorize writes.");
         }
 
         private static void ValidateLobbyRoom()
