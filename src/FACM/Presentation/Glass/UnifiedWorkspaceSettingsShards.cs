@@ -79,7 +79,8 @@ namespace FACM.Presentation.Glass
             int revision;
             LeagueLobbyRoomAction action;
             long value;
-            return UnifiedWorkspaceQuickToolsAdapter.TryParseRoomCommand(message, out revision, out action, out value);
+            return UnifiedWorkspaceQuickToolsAdapter.RecognizesSocialCommand(message) ||
+                UnifiedWorkspaceQuickToolsAdapter.TryParseRoomCommand(message, out revision, out action, out value);
         }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
         { workspace.OpenQuickTools(pushHistory); }

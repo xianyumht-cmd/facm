@@ -1,6 +1,6 @@
 ## 2026-11-29 — Social identities and partial catalog failure
 
-Friend id, PUUID and group ID are different identifiers; preserve observed IDs and escape one path segment. Request direction controls accept/reject versus cancel. A missing or malformed collection is not an empty collection; never confirm deletion from unavailable data. HLMD records PUT accept and id block payload; a public historical implementation also uses POST accept and puuid block payload. Do not retry alternative write contracts automatically. Keep group ID and note together when moving or editing a friend. Default and system groups must not be removed; empty-group deletion only.
+Friend id, PUUID and group ID are different identifiers; preserve observed IDs and escape one path segment. Request direction controls accept/reject versus cancel. A missing or malformed collection is not an empty collection; never confirm deletion from unavailable data. HLMD records PUT accept and id block payload; a public historical implementation also uses POST accept and puuid block payload. Do not retry alternative write contracts automatically. Keep group ID and note together when moving or editing a friend. Default and system groups must not be removed; empty-group deletion only. New WebView commands must be recognized at the Shard dispatch boundary as well as the adapter; both use the same bounded social parser.
 
 ## 2026-11-29 — Party joins and bot identity
 

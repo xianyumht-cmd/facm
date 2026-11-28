@@ -311,11 +311,37 @@ namespace FACM.Presentation.Glass
 
         private sealed class SocialCommand
         {
+            public SocialCommand() { }
             public int Revision { get; set; }
             public string Action { get; set; }
             public int Index { get; set; }
             public int Group { get; set; }
             public string Text { get; set; }
+        }
+
+        internal static bool RecognizesSocialCommand(string message)
+        {
+            const string prefix = "room:social:";
+            if (message == null || !message.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var request = message.Substring(prefix.Length);
+            SocialCommand command;
+            LeagueSocialAction action;
+            return request == "read" || TryParseSocialCommand(request, out command, out action);
+        }
+
+        private static bool TryParseSocialCommand(string request, out SocialCommand command, out LeagueSocialAction action)
+        {
+            command = null;
+            action = LeagueSocialAction.Request;
+            if (string.IsNullOrEmpty(request) || request.Length > 1024 ||
+                !request.StartsWith("apply:", StringComparison.Ordinal)) return false;
+            try { command = new JavaScriptSerializer { MaxJsonLength = 1024 }.Deserialize<SocialCommand>(request.Substring(6)); }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            return command != null && command.Revision > 0 && command.Index >= 0 && command.Index <= 12000 &&
+                command.Group >= -1 && command.Text != null && command.Text.Length <= 128 &&
+                Enum.TryParse(command.Action, false, out action) && action.ToString() == command.Action &&
+                Enum.IsDefined(typeof(LeagueSocialAction), action);
         }
 
         private async void HandleSocial(string request)
@@ -328,14 +354,9 @@ namespace FACM.Presentation.Glass
             LeagueSocialAction action = LeagueSocialAction.Request;
             if (!read)
             {
-                if (request.Length > 1024 || !request.StartsWith("apply:", StringComparison.Ordinal)) return;
-                try { command = new JavaScriptSerializer { MaxJsonLength = 1024 }.Deserialize<SocialCommand>(request.Substring(6)); }
-                catch (ArgumentException) { return; }
-                catch (InvalidOperationException) { return; }
+                if (!TryParseSocialCommand(request, out command, out action)) return;
                 string method, path, body;
-                if (command == null || command.Revision != _socialRevision || command.Index < 0 ||
-                    !Enum.TryParse(command.Action, false, out action) || action.ToString() != command.Action ||
-                    !Enum.IsDefined(typeof(LeagueSocialAction), action) ||
+                if (command.Revision != _socialRevision ||
                     !LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
                         command.Text, out method, out path, out body))
                 { PublishSocial(null, "社交状态已变化，请刷新"); return; }
@@ -477,6 +498,13 @@ namespace FACM.Presentation.Glass
                 TryParseRoomCommand("room:apply:3:99:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:0:Leave:0", out revision, out action, out value))
                 throw new InvalidOperationException("Room commands escaped their revision, action or value contract.");
+            const string social = "room:social:apply:{\"Revision\":3,\"Action\":\"SetNote\",\"Index\":1,\"Group\":0,\"Text\":\"note\"}";
+            if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand(social) ||
+                RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||
+                RecognizesSocialCommand(social.Replace("\"Revision\":3", "\"Revision\":0")) ||
+                RecognizesSocialCommand(social.Replace("\"Index\":1", "\"Index\":-1")) ||
+                RecognizesSocialCommand("room:social:apply:{broken"))
+                throw new InvalidOperationException("Social commands escaped their revision or action contract.");
             string key;
             bool enabled;
             foreach (var name in new[] { "autoSearch", "autoAccept", "autoReconnect", "autoHonor", "autoReturn" })
