@@ -1,3 +1,7 @@
+## 2026-11-29 — Partial ChampSelect fallback and cell identity
+
+A nonempty fallback roster is not necessarily complete. Merge only missing already visible ally rows in the same proven draft, not missing values on existing rows, and do not backfill enemy data. Check draft identity before copying compatibility context; zero is a valid local cell and missing must not parse as zero. Picked counts are not identity counts. No inference of hidden names or old draft membership.
+
 ## 2026-11-29 — Repeated global Mayhem page downloads
 
 A per-champion result cache does not prevent downloading identical global ranking pages on champion changes. Share only fixed global URLs with bounded lifetime and size, validate before retention, and isolate cooldown per source. Never interpret cancelled consumers as provider failure; a 503/429 is evidence for temporary cooldown, not permanent unavailability. Preserve existing official-version comparison and independent alternatives.

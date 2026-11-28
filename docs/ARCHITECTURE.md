@@ -1,3 +1,7 @@
+## 2026-11-29 — ChampSelect roster projection (candidate)
+
+LeagueLiveDataService combines missing observed ally rows only within one existing generic/Team Builder read pair with independently matching draft identity and valid local slot; no cross-refresh cache or extra GET. The second read remains authoritative for existing rows and action state. Conflicting explicit draft identity invalidates the fallback; identity-free compatibility responses retain their existing queue/mode fallback but do not merge roster rows. Both assistant views consume this common projection; unknown names remain unknown.
+
 ## 2026-11-29 — Shared global Mayhem ranking reads (candidate)
 
 OpggMayhemService owns exactly three fixed global page slots. A per-slot asynchronous gate prevents overlapping duplicate downloads; only a complete patch-labelled ranking within the body cap is reused for three minutes. A 503/429 opens a two-minute per-slot cooldown; next demand after expiry probes again. Existing public source policy gates network access, and validated fresh cached pages remain usable. Existing champion result cache, source ranking/patch validation, and optional source cancellation remain authoritative. No timer, background worker or new network client.

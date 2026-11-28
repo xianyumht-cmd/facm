@@ -15,6 +15,7 @@ namespace FACM.League
             ValidateChampSelectAndCurrentGameParsing();
             ValidateCurrentMayhemBenchShape();
             ValidateTeamBuilderFallback();
+            ValidatePartialAllyProjection();
             ValidateBenchQuickPick();
             ValidateSubsetCardAndBenchChoice();
             ValidateReroll();
@@ -116,6 +117,42 @@ namespace FACM.League
             Require(state.ChampionIds.SequenceEqual(new[] { 55, 99 }), "Team Builder fallback did not recover bench champions.");
             Require(state.SwapRoute == LeagueBenchSwapRoute.TeamBuilder, "Team Builder fallback lost its write route.");
             Require(api.GenericReads == 1 && api.TeamBuilderReads == 1, "Team Builder fallback must be narrow and bounded to one extra GET.");
+        }
+
+        private static void ValidatePartialAllyProjection()
+        {
+            var generic = "{\"gameId\":100,\"queueId\":3270,\"localPlayerCellId\":0,\"benchEnabled\":true,\"isLegacyChampSelect\":false," +
+                "\"myTeam\":[{\"cellId\":0,\"championId\":34,\"summonerId\":1},{\"cellId\":1,\"championId\":55,\"gameName\":\"Ally\"},{\"cellId\":2,\"championPickIntent\":99}]," +
+                "\"theirTeam\":[{\"cellId\":5,\"championId\":22}]}";
+            var teamBuilder = "{\"gameId\":100,\"localPlayerCellId\":0,\"benchEnabled\":true,\"benchChampions\":[{\"championId\":88}]," +
+                "\"myTeam\":[{\"cellId\":0,\"championId\":58,\"summonerId\":1},{\"cellId\":1,\"championId\":0}]}";
+            var api = new TeamBuilderFallbackApi(generic, teamBuilder);
+            var service = new LeagueLiveDataService(api, new PerformanceBudgetProvider());
+            var state = service.RefreshBenchAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(state.Players.Count == 3 && state.Players.All(x => x.Side == "ally") &&
+                state.LocalChampionId == 58 && state.Players.Single(x => x.CellId == 1).ChampionId == 0 &&
+                string.IsNullOrEmpty(state.Players.Single(x => x.CellId == 1).AccountName) &&
+                state.Players.Single(x => x.CellId == 2).ChampionPickIntent == 99,
+                "Same-draft fallback must preserve newer visible rows, append only missing allies and never restore enemy rows or anonymized names.");
+            Require(api.GenericReads == 1 && api.TeamBuilderReads == 1, "Ally projection must not add requests.");
+            var old = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(generic));
+            var other = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(teamBuilder.Replace("\"gameId\":100", "\"gameId\":101")));
+            LeagueLiveDataService.MergeObservedAllyRows(old, other);
+            Require(other.Players.Count == 2, "Different drafts must not share roster rows.");
+            var noIdentity = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(teamBuilder.Replace("\"gameId\":100,", "")));
+            LeagueLiveDataService.MergeObservedAllyRows(old, noIdentity);
+            Require(noIdentity.Players.Count == 2, "Unproven draft identity must not merge roster rows.");
+            var conflicting = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(teamBuilder.Replace("\"summonerId\":1", "\"summonerId\":2")));
+            LeagueLiveDataService.MergeObservedAllyRows(old, conflicting);
+            Require(conflicting.Players.Count == 2, "Conflicting member identity must not merge roster rows.");
+            var missingCell = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"myTeam\":[{\"championId\":34},{\"cellId\":0,\"championId\":55}]}"));
+            Require(missingCell.LocalChampionId == 0 && missingCell.Players.All(x => !x.IsLocalPlayer),
+                "Absent local cell must not default to slot zero.");
+            var enemyCell = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"localPlayerCellId\":0,\"myTeam\":[{\"cellId\":0,\"championId\":34}],\"theirTeam\":[{\"cellId\":0,\"championId\":55}]}"));
+            Require(enemyCell.Players.Count(x => x.IsLocalPlayer) == 1 && enemyCell.LocalChampionId == 34,
+                "An enemy cell cannot be the local player.");
         }
 
         private static void ValidateBenchQuickPick()

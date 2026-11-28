@@ -377,8 +377,12 @@ namespace FACM.Presentation.Glass
                 initialPick = snapshot.InitialCardSelection,
                 choiceRevision = snapshot.ChoiceRevision,
                 busy = _busy,
-                teams = snapshot.Players == null ? new object[0] : snapshot.Players.Take(12).Select(p => new {
-                    side = p.Side, championId = p.ChampionId, name = p.DisplayName,
+                teams = snapshot.Players == null ? new object[0] : snapshot.Players
+                    .Where(p => p != null && (p.Side == "ally" || p.Side == "enemy" &&
+                        (p.ChampionId > 0 || !string.IsNullOrWhiteSpace(p.AccountName))))
+                    .OrderBy(p => p.Side).ThenBy(p => p.CellId).Take(12).Select(p => new {
+                    side = p.Side, championId = p.ChampionId, name = p.AccountName,
+                    intent = p.Side == "ally" ? p.ChampionPickIntent : 0,
                     position = p.Position, local = p.IsLocalPlayer
                 }).ToArray(),
                 build = build == null ? null : new

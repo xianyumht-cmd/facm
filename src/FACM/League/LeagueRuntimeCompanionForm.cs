@@ -891,7 +891,7 @@ namespace FACM.League
             {
                 if (row == null) continue;
                 parts.Add((row.Side ?? string.Empty) + ":" + row.CellId + ":" + row.ChampionId + ":" + row.ChampionPickIntent + ":" +
-                          (row.Position ?? string.Empty) + ":" + (row.AccountName ?? string.Empty));
+                          (row.Position ?? string.Empty) + ":" + (row.AccountName ?? string.Empty) + ":" + row.IsLocalPlayer);
             }
             parts.Add("ab:" + string.Join(",", snapshot.AllyBans ?? Array.Empty<int>()));
             parts.Add("eb:" + string.Join(",", snapshot.EnemyBans ?? Array.Empty<int>()));

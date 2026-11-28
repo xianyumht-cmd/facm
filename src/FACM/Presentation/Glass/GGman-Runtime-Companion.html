@@ -359,8 +359,10 @@ if(!snapshot.canDraftSwap||swapHost.dataset.choiceRevision!==String(snapshot.cho
 for(const button of swapHost.querySelectorAll('button'))button.disabled=!!snapshot.busy;
 const teams=$('teams');teams.replaceChildren();
 for(const p of snapshot.teams||[]){
-teams.appendChild(elem('div','','['+nice(p.side,'队伍')+'] '+nice(p.name,'英雄')+
- ' · '+nice(p.position,'')+(p.local?' · 自己':'')));
+const side=p.side==='ally'?'己方':'敌方';
+const status=Number(p.championId)>0?'已选':Number(p.intent)>0?'预选':'待选';
+teams.appendChild(elem('div','','['+side+'] '+nice(p.name,status)+
+ (p.position?' · '+nice(p.position,''):'')+(p.local?' · 自己':'')));
 }
 if(!teams.childNodes.length)teams.textContent='等待队伍数据';
 }
