@@ -85,8 +85,11 @@ namespace FACM.League
         internal string SenderLabel(LeagueConversationMessage message)
         {
             if (message.IsSelf(this)) return UiTextRuntime.Text(UiTextKeys.LeagueConversationSelf);
-            var member = Members?.FirstOrDefault(x => message.Sender > 0 && x.Id == message.Sender ||
-                !string.IsNullOrEmpty(message.SenderPuuid) && x.Puuid == message.SenderPuuid);
+            var member = Members?.FirstOrDefault(x =>
+                (message.Sender > 0 && x.Id == message.Sender ||
+                    !string.IsNullOrEmpty(message.SenderPuuid) && x.Puuid == message.SenderPuuid) &&
+                (message.Sender <= 0 || x.Id <= 0 || x.Id == message.Sender) &&
+                (string.IsNullOrEmpty(message.SenderPuuid) || string.IsNullOrEmpty(x.Puuid) || x.Puuid == message.SenderPuuid));
             return member == null || string.IsNullOrWhiteSpace(member.Name)
                 ? UiTextRuntime.Text(UiTextKeys.LeagueConversationUnknownMember) : member.Name;
         }
@@ -95,8 +98,9 @@ namespace FACM.League
             get
             {
                 if (!ActiveKnown) return UiTextRuntime.Text(UiTextKeys.LeagueConversationActiveUnknown);
+                if (ActiveId == "") return UiTextRuntime.Text(UiTextKeys.LeagueConversationInactive);
                 var entry = At(IndexOf(ActiveId));
-                return entry == null ? UiTextRuntime.Text(UiTextKeys.LeagueConversationInactive) :
+                return entry == null ? UiTextRuntime.Text(UiTextKeys.LeagueConversationActiveUnknown) :
                     UiTextRuntime.Text(UiTextKeys.LeagueConversationActive) + " · " + entry.Label;
             }
         }
@@ -127,7 +131,7 @@ namespace FACM.League
         private readonly Dictionary<string, PendingSend> _pending = new Dictionary<string, PendingSend>(StringComparer.Ordinal);
         private sealed class PendingSend
         {
-            internal string Body;
+            internal string Fingerprint;
             internal HashSet<string> PriorIds;
         }
         internal LeagueConversationService(ILeagueClientApi read, ILeagueConversationWriteApi write, Func<LeagueClientSession> session)
@@ -209,6 +213,7 @@ namespace FACM.League
                 var row = item as Dictionary<string, object>;
                 if (row == null) return null;
                 var type = Str(row, "type");
+                if (string.IsNullOrEmpty(type) || type.Length > 64 || type.Any(char.IsControl)) return null;
                 if (type != "chat" && type != "groupchat") continue;
                 var id = Str(row, "id"); var body = Str(row, "body"); var puuid = Str(row, "fromPuuid");
                 if (!LeagueChatEventStream.SafeId(id) || !ids.Add(id) || body == null || body.Length > 4096 ||
@@ -280,14 +285,16 @@ namespace FACM.League
                 catch (Exception) when (!token.IsCancellationRequested) { return null; }
             }
         }
-        private async Task<LeagueConversationSnapshot> ReadCoreAsync(LeagueClientSession owner, string selected, CancellationToken token)
+        private async Task<LeagueConversationSnapshot> ReadCoreAsync(LeagueClientSession owner, string selected, CancellationToken token,
+            LeagueConversationSnapshot expected = null)
         {
             if (!Current(owner)) return null;
             var phase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
             if (!IsAvailablePhase(phase)) return null;
             var self = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false)) as Dictionary<string, object>;
             var puuid = Str(self, "puuid"); var selfId = Long(self, "summonerId");
-            if (!LeagueSocialManagementService.SafeId(puuid) || selfId <= 0 || !Current(owner)) return null;
+            if (!LeagueSocialManagementService.SafeId(puuid) || selfId <= 0 || !Current(owner) ||
+                expected != null && (expected.Self != puuid || expected.SelfId != selfId || expected.Phase != phase)) return null;
             var listTask = OptionalAsync(Path, token); var activeTask = OptionalAsync(ActivePath, token);
             await Task.WhenAll(listTask, activeTask).ConfigureAwait(false);
             var entries = ParseEntries(listTask.Result);
@@ -297,6 +304,8 @@ namespace FACM.League
                 Entries = entries, ActiveKnown = TryParseActive(activeTask.Result, out active), ActiveId = active };
             if (selected != null && state.IndexOf(selected) > 0)
             {
+                if (expected != null && (expected.IndexOf(selected) == 0 ||
+                    expected.At(expected.IndexOf(selected)).Type != state.At(state.IndexOf(selected)).Type)) return null;
                 state.SelectedId = selected;
                 var prefix = Path + "/" + Uri.EscapeDataString(selected);
                 var history = OptionalAsync(prefix + "/messages", token);
@@ -313,16 +322,15 @@ namespace FACM.League
             { _pending.Clear(); _pendingSelf = puuid; _pendingOwner = owner; }
             return state;
         }
+        private static string MessageFingerprint(string message)
+        {
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(message ?? string.Empty)));
+        }
         private static bool Seen(LeagueConversationSnapshot state, PendingSend pending)
         {
             return state != null && state.Messages != null && state.Messages.Any(x => !pending.PriorIds.Contains(x.Id) &&
-                x.Historical == false && x.IsSelf(state) && x.Body == pending.Body);
-        }
-        private void Reconcile(LeagueConversationSnapshot state)
-        {
-            PendingSend pending;
-            if (state != null && state.SelectedId != null && _pending.TryGetValue(state.SelectedId, out pending) && Seen(state, pending))
-                _pending.Remove(state.SelectedId);
+                x.Historical == false && x.IsSelf(state) && MessageFingerprint(x.Body) == pending.Fingerprint);
         }
         internal async Task<LeagueConversationSnapshot> ReadAsync(CancellationToken token)
         {
@@ -352,11 +360,19 @@ namespace FACM.League
                     var ct = budget.Token;
                     try
                     {
-                        var fresh = await ReadCoreAsync(expected.Owner, target.Id, ct).ConfigureAwait(false);
-                        if (!expected.SameOwner(fresh) || fresh.IndexOf(target.Id) == 0 ||
+                        var fresh = await ReadCoreAsync(expected.Owner, target.Id, ct, expected).ConfigureAwait(false);
+                        if (!expected.SameOwner(fresh)) return Result("stale", null);
+                        if (fresh.IndexOf(target.Id) == 0 ||
                             fresh.At(fresh.IndexOf(target.Id)).Type != target.Type || !fresh.Allows(action, target.Id))
                             return Result("stale", fresh);
-                        Reconcile(fresh);
+                        PendingSend previous;
+                        if (_pending.TryGetValue(target.Id, out previous) && Seen(fresh, previous))
+                        {
+                            _pending.Remove(target.Id);
+                            // A delayed observation of the same draft resolves the old send instead of resending it.
+                            if (action == LeagueConversationAction.Send && previous.Fingerprint == MessageFingerprint(message))
+                                return Result("observed", fresh);
+                        }
                         if (action == LeagueConversationAction.View)
                             return Result(fresh.Messages == null ? "unavailable" : "loaded", fresh);
                         if (action == LeagueConversationAction.Activate && fresh.ActiveKnown && fresh.ActiveId == target.Id)
@@ -365,10 +381,12 @@ namespace FACM.League
                         if (!TryBuild(fresh, action, target.Id, message, out method, out path, out body))
                             return Result("unavailable", fresh);
                         PendingSend pending = null;
+                        ct.ThrowIfCancellationRequested();
                         if (action == LeagueConversationAction.Send)
                         {
                             if (_pending.ContainsKey(target.Id) || _pending.Count >= 64) return Result("pending", fresh);
-                            pending = new PendingSend { Body = message, PriorIds = new HashSet<string>(fresh.Messages.Select(x => x.Id), StringComparer.Ordinal) };
+                            pending = new PendingSend { Fingerprint = MessageFingerprint(message),
+                                PriorIds = new HashSet<string>(fresh.Messages.Select(x => x.Id), StringComparer.Ordinal) };
                             _pending.Add(target.Id, pending);
                         }
                         ct.ThrowIfCancellationRequested();
@@ -382,7 +400,7 @@ namespace FACM.League
                         for (var attempt = 0; attempt < 2; attempt++)
                         {
                             if (attempt > 0) await Task.Delay(350, ct).ConfigureAwait(false);
-                            observed = await ReadCoreAsync(fresh.Owner, target.Id, ct).ConfigureAwait(false);
+                            observed = await ReadCoreAsync(fresh.Owner, target.Id, ct, fresh).ConfigureAwait(false);
                             if (!fresh.SameOwner(observed)) { observed = null; break; }
                             if (pending != null && Seen(observed, pending))
                             {

@@ -25,6 +25,7 @@ namespace FACM.League
         private readonly Button _refresh, _view, _activate, _deactivate, _send, _usePreset;
         private LeagueConversationSnapshot _snapshot;
         private CancellationTokenSource _request;
+        private bool _rendering;
 
         internal LeagueConversationPanel(LeagueEfficiencyModule module)
         {
@@ -62,7 +63,13 @@ namespace FACM.League
             _body.Controls.Add(Row(_view, _activate, _deactivate)); _body.Controls.Add(_members);
             _body.Controls.Add(_history); _body.Controls.Add(Row(_presets, _usePreset));
             _body.Controls.Add(_message); _body.Controls.Add(_send); _body.Controls.Add(_status); Controls.Add(_body);
-            _entries.SelectedIndexChanged += delegate { RenderDetail(); UpdateEnabled(); };
+            _entries.SelectedIndexChanged += delegate
+            {
+                if (_rendering) return;
+                _message.Clear();
+                _status.Text = string.Empty;
+                RenderDetail(); UpdateEnabled();
+            };
             _message.TextChanged += delegate { UpdateEnabled(); };
             _presets.SelectedIndexChanged += delegate { UpdateEnabled(); };
             UpdateEnabled();
@@ -108,7 +115,13 @@ namespace FACM.League
         }
         private void Render(LeagueConversationSnapshot snapshot, string status)
         {
+            var previous = _snapshot;
+            var previousId = previous?.At(Selected)?.Id;
+            var preserveDraft = previous != null && previous.SameOwner(snapshot) &&
+                previousId != null && snapshot.SelectedId == previousId;
+            _rendering = true;
             _snapshot = snapshot; _body.Visible = true;
+            if (!preserveDraft) _message.Clear();
             _entries.Items.Clear(); _presets.Items.Clear();
             _active.Text = snapshot == null ? T(UiTextKeys.LeagueSocialUnavailable) : snapshot.ActiveLabel;
             if (snapshot != null)
@@ -121,6 +134,7 @@ namespace FACM.League
                     _presets.Items.Add(text);
                 if (_presets.Items.Count > 0) _presets.SelectedIndex = 0;
             }
+            _rendering = false;
             _status.Text = status ?? string.Empty;
             RenderDetail(); UpdateEnabled();
         }

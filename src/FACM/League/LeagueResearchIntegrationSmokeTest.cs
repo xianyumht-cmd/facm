@@ -13,6 +13,7 @@ namespace FACM.League
         {
             ValidateLobbyRoom();
             ValidateSocialManagement();
+            ValidateSocialTransactions();
             ValidateConversationManagement();
             var fixture = new FakeClient();
             fixture.Muted.Add(First);
@@ -198,6 +199,78 @@ namespace FACM.League
                 "Invalid identities and unknown request directions must not authorize writes.");
         }
 
+        private static void ValidateSocialTransactions()
+        {
+            var api = new SocialFixture();
+            var service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot != null && snapshot.Rows.Count() == 3, "Social transaction initial catalog unavailable.");
+            var result = service.ApplyAsync(snapshot, LeagueSocialAction.ToggleGroup, 3, -1, "", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.At(3).Collapsed == true && api.Writes == 1,
+                "Group expand/collapse must read back the new state.");
+            api.Apply = false;
+            result = service.ApplyAsync(result.Snapshot, LeagueSocialAction.SetNote, 1, -1, "pending", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 2, "HTTP success alone must not confirm a social write.");
+            result = service.ApplyAsync(result.Snapshot, LeagueSocialAction.ToggleGroup, 3, -1, "", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 2,
+                "A different social mutation must not overwrite an unresolved unchanged transaction.");
+            api.Note = "external";
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            api.StatusCode = 403;
+            result = service.ApplyAsync(snapshot, LeagueSocialAction.SetNote, 1, -1, "next", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 3, "Explicit client rejection must remain distinguishable.");
+            api.StatusCode = 204; api.Apply = true;
+            result = service.ApplyAsync(snapshot, LeagueSocialAction.SetNote, 1, -1, "next", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.At(1).Note == "next" && api.Writes == 4,
+                "A new explicit action after rejection must confirm its exact note.");
+            snapshot = result.Snapshot;
+            var reads = api.CatalogReads;
+            api.Self = "other-puuid";
+            result = service.ApplyAsync(snapshot, LeagueSocialAction.SetNote, 1, -1, "wrong account", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Snapshot == null && api.CatalogReads == reads && api.Writes == 4,
+                "Changed account must not receive a stale social catalog read or write.");
+        }
+
+        private sealed class SocialFixture : ILeagueClientApi, ILeagueSocialWriteApi
+        {
+            internal LeagueClientSession Owner = new RoomFixture().Owner;
+            internal string Self = "self-puuid", Note = "old";
+            internal bool Apply = true, Collapsed;
+            internal int Writes, CatalogReads, StatusCode = 204;
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+                if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"None\""));
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath)
+                    return Task.FromResult(Bytes(json.Serialize(new { puuid = Self })));
+                CatalogReads++;
+                if (path == LeagueSocialManagementService.FriendsPath)
+                    return Task.FromResult(Bytes(json.Serialize(new[] { new { id = "friend-1", puuid = "friend-puuid", gameName = "Ally", groupId = 0, note = Note } })));
+                if (path == LeagueSocialManagementService.GroupsPath)
+                    return Task.FromResult(Bytes(json.Serialize(new[] {
+                        new { id = 0, name = "Default", isMetaGroup = false, isLocalized = true, collapsed = false, priority = 0 },
+                        new { id = 2, name = "Team", isMetaGroup = false, isLocalized = false, collapsed = Collapsed, priority = 1 }
+                    })));
+                if (path == LeagueSocialManagementService.RequestsPath || path == LeagueSocialManagementService.BlockedPath)
+                    return Task.FromResult(Bytes("[]"));
+                return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryApplySocialAsync(LeagueSocialSnapshot expected,
+                LeagueSocialAction action, int index, int group, string text, CancellationToken token)
+            {
+                Require(expected.Self == Self && LeagueEncounterReplayService.SessionMatches(expected.Owner, Owner),
+                    "Social writer received a changed owner.");
+                Writes++;
+                if (Apply && StatusCode == 204)
+                {
+                    if (action == LeagueSocialAction.ToggleGroup) Collapsed = !Collapsed;
+                    if (action == LeagueSocialAction.SetNote) Note = text;
+                }
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = StatusCode });
+            }
+        }
+
         private static void ValidateConversationManagement()
         {
             var api = new ConversationFixture();
@@ -223,10 +296,16 @@ namespace FACM.League
             Require(result.State == "unverified" && api.Writes == 4, "HTTP success without a new message must remain unverified.");
             result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Send, 1, "another", CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "pending" && api.Writes == 4, "Unconfirmed message must not be blindly resent.");
+            api.AppendMessage("another", 3000000001L, api.Self);
+            result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Send, 1, "another", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "observed" && api.Writes == 4,
+                "A delayed confirmation of the same message must not send it again.");
             var previous = result.Snapshot;
+            var readsBeforeChange = api.DetailReads;
             api.Self = "other-puuid";
             result = service.ApplyAsync(previous, LeagueConversationAction.Send, 1, "wrong account", CancellationToken.None).GetAwaiter().GetResult();
-            Require(result.State == "stale" && api.Writes == 4, "Changed account must not receive a stale conversation write.");
+            Require(result.State == "stale" && result.Snapshot == null && api.Writes == 4 && api.DetailReads == readsBeforeChange,
+                "Changed account must not receive a stale conversation write or history read.");
             string method, path, body;
             Require(!LeagueConversationService.TryBuild(previous, LeagueConversationAction.Send, "../bad", "hello", out method, out path, out body) &&
                 !LeagueConversationService.TryBuild(previous, LeagueConversationAction.Send, "friend@chat", "\u0001", out method, out path, out body),
@@ -274,6 +353,11 @@ namespace FACM.League
                     return Task.FromResult(Bytes("{\"id\":\"room-chat\",\"type\":\"customGame\"}"));
                 return Task.FromResult<byte[]>(null);
             }
+            internal void AppendMessage(string message, long sender, string puuid)
+            {
+                _messages.Add(new { id = "new-" + _messages.Count, body = message, type = "chat", fromSummonerId = sender,
+                    fromPuuid = puuid, timestamp = "2026-11-29T00:01:00Z", isHistorical = false });
+            }
             public Task<LeagueClientWriteResponse> TryApplyConversationAsync(LeagueConversationSnapshot expected,
                 LeagueConversationAction action, string id, string message, CancellationToken token)
             {
@@ -287,9 +371,7 @@ namespace FACM.League
                 {
                     if (action == LeagueConversationAction.Activate) Active = id;
                     if (action == LeagueConversationAction.Deactivate) Active = "";
-                    if (action == LeagueConversationAction.Send)
-                        _messages.Add(new { id = "new-" + Writes, body = message, type = "chat", fromSummonerId = 3000000001L,
-                            fromPuuid = Self, timestamp = "2026-11-29T00:01:00Z", isHistorical = false });
+                    if (action == LeagueConversationAction.Send) AppendMessage(message, 3000000001L, Self);
                 }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }

@@ -312,13 +312,15 @@ namespace FACM.League
                 catch (Exception) when (!token.IsCancellationRequested) { return null; }
             }
         }
-        private async Task<LeagueSocialSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token)
+        private async Task<LeagueSocialSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token,
+            LeagueSocialSnapshot expected = null)
         {
             if (!Current(owner)) return null;
             var phase = await PhaseAsync(token).ConfigureAwait(false);
             if (phase != "None" && phase != "Lobby") return null;
             var self = await AccountAsync(token).ConfigureAwait(false);
-            if (!SafeId(self) || !Current(owner)) return null;
+            if (!SafeId(self) || !Current(owner) ||
+                expected != null && (expected.Self != self || expected.Phase != phase)) return null;
             var friends = RowsAsync(FriendsPath, "friend", token);
             var requests = RowsAsync(RequestsPath, "request", token);
             var groups = RowsAsync(GroupsPath, "group", token);
@@ -360,8 +362,9 @@ namespace FACM.League
                     var ct = budget.Token;
                     try
                     {
-                        var fresh = await ReadCoreAsync(expected.Owner, ct).ConfigureAwait(false);
-                        if (!expected.SameOwner(fresh) || expected.Fingerprint() != fresh.Fingerprint() ||
+                        var fresh = await ReadCoreAsync(expected.Owner, ct, expected).ConfigureAwait(false);
+                        if (!expected.SameOwner(fresh)) return Result("stale", null);
+                        if (expected.Fingerprint() != fresh.Fingerprint() ||
                             !TryBuild(fresh, action, index, group, text, out method, out path, out body))
                             return Result("stale", fresh);
                         if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint())
@@ -375,7 +378,7 @@ namespace FACM.League
                         for (var i = 0; i < 3; i++)
                         {
                             if (i > 0) await Task.Delay(350, ct).ConfigureAwait(false);
-                            observed = await ReadCoreAsync(fresh.Owner, ct).ConfigureAwait(false);
+                            observed = await ReadCoreAsync(fresh.Owner, ct, fresh).ConfigureAwait(false);
                             if (!fresh.SameOwner(observed)) { observed = null; break; }
                             if (Confirms(fresh, observed, action, index, group, text))
                             { _uncertain = null; return Result("confirmed", observed); }

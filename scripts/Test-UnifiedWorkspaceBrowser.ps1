@@ -294,6 +294,53 @@ var keysPass=hotkey.value==='Ctrl+F7';
 sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
+document.querySelector('[data-action="insight-open"]').click();
+document.querySelector('[data-chat-action="read"]').click();
+var chatPass=window.__sceneCommands.includes('room:chat:read');
+sendFixture({type:'conversation-state',revision:3,available:true,active:'Fixture',selected:1,detailIndex:1,historyKnown:true,historyLimited:false,
+ rows:[{index:1,label:'Friend',canActivate:true,canDeactivate:true,canSend:true},{index:2,label:'Room',canActivate:true,canDeactivate:false,canSend:true}],
+ members:['Friend'],history:[{sender:'Friend',time:'12:00',body:'<img src=x> hello'}],presets:['Preset']});
+var chatTarget=document.querySelector('#conversationTarget'),chatText=document.querySelector('#conversationText'),chatHistory=document.querySelector('#conversationHistory');
+var chatSend=document.querySelector('[data-chat-action="Send"]'),historyNode=chatHistory.firstChild;
+chatPass=chatPass&&!document.querySelector('#conversationPanel').hidden&&chatHistory.textContent.includes('<img src=x>')&&
+ !chatHistory.querySelector('img')&&chatSend.disabled;
+chatText.value='draft';chatText.dispatchEvent(new Event('input'));
+chatPass=chatPass&&!chatSend.disabled&&chatHistory.firstChild===historyNode;
+chatTarget.value='2';chatTarget.dispatchEvent(new Event('change'));
+chatPass=chatPass&&chatText.value===''&&!chatHistory.textContent&&chatSend.disabled;
+var commandCount=window.__sceneCommands.length;
+document.querySelector('[data-chat-action="preset"]').click();
+chatPass=chatPass&&chatText.value==='Preset'&&window.__sceneCommands.length===commandCount&&!chatSend.disabled;
+chatSend.click();
+var chatCommand=window.__sceneCommands[window.__sceneCommands.length-1];
+chatPass=chatPass&&chatCommand.startsWith('room:chat:apply:')&&chatSend.disabled;
+if(chatCommand.startsWith('room:chat:apply:')){
+ var parsedChat=JSON.parse(chatCommand.substring('room:chat:apply:'.length));
+ chatPass=chatPass&&parsedChat.Revision===3&&parsedChat.Index===2&&parsedChat.Action==='Send'&&parsedChat.Message==='Preset';
+}
+sendFixture({type:'conversation-state',revision:4,result:'observed',available:true,selected:2,detailIndex:2,historyKnown:true,rows:[{index:2,label:'Room',canSend:true}],history:[],presets:[]});
+chatPass=chatPass&&chatText.value===''&&chatSend.disabled;
+sendFixture({type:'conversation-reset'});
+chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent;
+document.querySelector('[data-social-action="read"]').click();
+sendFixture({type:'social-state',revision:5,available:true,canRequest:true,canCreate:true,
+ rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true},
+ {index:2,label:'Group',kind:'group',canToggle:true,canGroupEdit:true,canGroupRemove:true}],
+ groups:[{id:0,label:'Default'},{id:2,label:'Group'}]});
+var socialTarget=document.querySelector('#socialTarget'),socialText=document.querySelector('#socialText');
+var socialPass=socialText.value==='old'&&document.querySelector('[data-social-action="SetNote"]').disabled;
+socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
+var toggleGroup=document.querySelector('[data-social-action="ToggleGroup"]');
+socialPass=socialPass&&!toggleGroup.disabled&&socialText.value==='';
+toggleGroup.click();
+var socialCommand=window.__sceneCommands[window.__sceneCommands.length-1];
+socialPass=socialPass&&socialCommand.startsWith('room:social:apply:');
+if(socialCommand.startsWith('room:social:apply:')){
+ var parsedSocial=JSON.parse(socialCommand.substring('room:social:apply:'.length));
+ socialPass=socialPass&&parsedSocial.Revision===5&&parsedSocial.Index===2&&parsedSocial.Action==='ToggleGroup';
+}
+sendFixture({type:'social-reset'});
+socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0;
 sendFixture('detail:player');
 var gameId='9007199254740993';
 sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});
@@ -359,7 +406,7 @@ recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass;
+pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass;
 var marker=document.createElement('span');
 marker.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');

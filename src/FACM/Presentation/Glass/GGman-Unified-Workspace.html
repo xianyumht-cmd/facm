@@ -1450,11 +1450,10 @@ function renderConversation(state){
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
   (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
   if(state.selected>0&&Array.from(target.options).some(function(x){return x.value===String(state.selected);}))target.value=String(state.selected);
-  if(state.result==="observed")input.value="";
-  if(!state.available)input.value="";
+  if(state.result==="observed"||state.result==="stale"||!state.result||!state.available||!state.detailIndex)input.value="";
+  function selectedRow(){return (state.rows||[]).find(function(x){return String(x.index)===target.value;});}
   function update(){
-    var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
-    var detail=Number(target.value)===Number(state.detailIndex)&&!!row;
+    var row=selectedRow();
     target.disabled=!state.available||!target.options.length;
     input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
     get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
@@ -1463,6 +1462,9 @@ function renderConversation(state){
         a==="Deactivate"&&row&&row.canDeactivate||a==="preset"&&!preset.disabled||
         a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value));
     });
+  }
+  function renderDetail(){
+    var row=selectedRow(),detail=Number(target.value)===Number(state.detailIndex)&&!!row;
     var history=get("conversationHistory");history.replaceChildren();
     get("conversationMembers").textContent=detail&&Array.isArray(state.members)?"成员 · "+state.members.join("、"):"";
     if(!detail)return;
@@ -1476,7 +1478,8 @@ function renderConversation(state){
     });
     history.scrollTop=history.scrollHeight;
   }
-  target.onchange=update;input.oninput=update;preset.onchange=update;update();
+  target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
+  input.oninput=update;preset.onchange=update;renderDetail();update();
 }
 function resetQuickInsights(open){
   get("roomPanel").hidden=true;roomRevision=0;
