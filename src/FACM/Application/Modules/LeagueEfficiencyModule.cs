@@ -68,6 +68,7 @@ namespace FACM.AppHost.Modules
         private LeagueMatchmakingStopController _matchmakingStop;
         private readonly LeagueLobbyRoomService _lobbyRoom;
         private readonly LeagueSocialManagementService _social;
+        private readonly LeagueConversationService _conversations;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
         private LeagueLobbyInvitationController _lobbyInvitations;
@@ -99,6 +100,8 @@ namespace FACM.AppHost.Modules
             _lobbyRoom = new LeagueLobbyRoomService(_leagueClient, (ILeagueLobbyRoomWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
             _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
+                () => _leagueClient.CurrentSession);
+            _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
@@ -272,6 +275,19 @@ namespace FACM.AppHost.Modules
                 var state = _dashboard.CurrentGameflowState;
                 return state != null && state.Connected ? state.Phase : null;
             }
+        }
+
+        internal Task<LeagueConversationSnapshot> ReadConversationsAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ReadAsync(token);
+        }
+
+        internal Task<LeagueConversationResult> ApplyConversationAsync(LeagueConversationSnapshot expected, LeagueConversationAction action,
+            int index, string message, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ApplyAsync(expected, action, index, message, token);
         }
 
         internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)

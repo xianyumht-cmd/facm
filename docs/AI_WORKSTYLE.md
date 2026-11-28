@@ -1,3 +1,7 @@
+## 2026-11-29 — Deep execution budget (owner preference)
+
+Aim for approximately 18–20 minutes of substantive per-turn engineering when the task warrants it and the platform allows: evidence review, implementation, integration, independent regression review, tests and commit verification. Do not self-impose token/time savings or stop after the first working operation while related grounded work remains. Do not pad time or claim a guaranteed runtime; platform execution and tool limits still apply. Record blockers and actual tests, not elapsed time or line count as a substitute for quality.
+
 ## 2026-11-29 — Owner-approved business-module batches
 
 Batch related functionality, existing code audit, both presentation surfaces, deterministic tests and canonical documentation before CI. Prefer a complete business stage (typically five to ten related operations when evidence supports them) rather than requiring the owner to trigger a turn for every button. Do not use commit count or lines of code as completion metrics. Report precise remaining evidence gaps, preserve prior verified scope, and keep production authorization separate.

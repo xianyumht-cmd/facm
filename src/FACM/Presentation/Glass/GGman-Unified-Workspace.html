@@ -693,7 +693,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="actions"><button data-route="matchmaking-settings">排队设置</button><button data-route="auto-selection">自动选禁</button><button data-route="postgame-settings">赛后处理</button><button data-route="efficiency-advanced">高级工具</button></div>
     </div>
     <div id="quickInsights" style="display:none">
-      <div class="actions"><button data-action="insight-refresh">刷新</button><button data-room-action="read">房间管理</button><button data-social-action="read">社交管理</button></div>
+      <div class="actions"><button data-action="insight-refresh">刷新</button><button data-room-action="read">房间管理</button><button data-social-action="read">社交管理</button><button data-chat-action="read">会话管理</button></div>
       <div id="roomPanel" hidden>
         <div class="tool-row"><strong id="roomDescription">—</strong><button data-room-action="read">刷新房间</button></div>
         <div class="actions"><select id="roomQueue" aria-label="队列" disabled></select><button data-room-action="Queue" disabled>创建/切换队列</button><button data-room-action="Leave" disabled>退出房间</button></div>
@@ -712,10 +712,21 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <label>目标分组<select id="socialGroup" disabled></select></label>
         <input id="socialText" type="text" maxlength="128" placeholder="Riot ID、备注或分组名称" aria-label="好友名称、备注或分组名称" disabled>
         <div class="actions"><button data-social-action="Request" disabled>添加好友</button><button data-social-action="Accept" disabled>接受请求</button><button data-social-action="Reject" disabled>拒绝请求</button><button data-social-action="Cancel" disabled>取消请求</button></div>
-        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button></div>
+        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
         <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
         <div class="actions"><button data-social-action="Block" disabled>屏蔽玩家</button><button data-social-action="Unblock" disabled>解除屏蔽</button></div>
         <div id="socialStatus" class="muted" role="status" aria-live="polite"></div>
+      </div>
+      <div id="conversationPanel" hidden>
+        <div class="tool-row"><strong id="conversationActive">—</strong><button data-chat-action="read">刷新会话</button></div>
+        <label>会话<select id="conversationTarget" disabled></select></label>
+        <div class="actions"><button data-chat-action="View" disabled>查看记录</button><button data-chat-action="Activate" disabled>切换会话</button><button data-chat-action="Deactivate" disabled>取消当前会话</button></div>
+        <div id="conversationMembers" class="muted"></div>
+        <div id="conversationHistory" role="log" aria-label="聊天记录" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
+        <div class="actions"><select id="conversationPreset" aria-label="快捷消息" disabled></select><button data-chat-action="preset" disabled>填入</button></div>
+        <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
+        <div class="actions"><button data-chat-action="Send" disabled>发送</button></div>
+        <div id="conversationStatus" class="muted" role="status" aria-live="polite"></div>
       </div>
       <div id="quickInsightRows" class="dashboard-cards" role="status" aria-live="polite">
         <div class="dashboard-card"><span class="small">排队限制</span><strong id="insightPenalty">—</strong></div>
@@ -1388,24 +1399,88 @@ function renderSocial(state){
       var action=button.dataset.socialAction;
       var allowed=action==="read"||action==="Request"&&state.canRequest&&/^[^#]{1,32}#[^#]{1,16}$/.test(value)||
         action==="CreateGroup"&&state.canCreate&&value.length>0&&value.length<=40||
-        action==="Accept"&&kind==="request"&&row.direction==="in"||
-        action==="Reject"&&kind==="request"&&row.direction==="in"||
-        action==="Cancel"&&kind==="request"&&row.direction==="out"||
+        action==="Accept"&&kind==="request"&&row.canRequestAction&&row.direction==="in"||
+        action==="Reject"&&kind==="request"&&row.canRequestAction&&row.direction==="in"||
+        action==="Cancel"&&kind==="request"&&row.canRequestAction&&row.direction==="out"||
         action==="RenameGroup"&&row&&row.canGroupEdit&&value.length>0&&value.length<=40||
         action==="RemoveGroup"&&row&&row.canGroupRemove||
-        action==="MoveFriend"&&kind==="friend"&&row.group!=null&&group.value!==""&&Number(group.value)!==Number(row.group)||
-        action==="SetNote"&&kind==="friend"&&row.group!=null&&value!==(row.note||"")||
+        action==="ToggleGroup"&&row&&row.canToggle||
+        action==="MoveFriend"&&kind==="friend"&&row.canMove&&group.value!==""&&Number(group.value)!==Number(row.group)||
+        action==="SetNote"&&kind==="friend"&&row.canMove&&value!==(row.note||"")||
         action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||
         action==="Unblock"&&kind==="blocked";
       button.disabled=!allowed;
     });
   }
-  target.onchange=group.onchange=text.oninput=update;update();
+  function selectSocialRow(){
+    var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
+    text.value=row&&row.kind==="friend"?String(row.note||""):"";
+    if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
+    update();
+  }
+  target.onchange=selectSocialRow;group.onchange=text.oninput=update;selectSocialRow();
+}
+function resetSocialPanel(){
+  get("socialPanel").hidden=true;socialRevision=0;socialState=null;
+  get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialText").value="";
+}
+var conversationRevision=0,conversationState=null;
+function resetConversation(){
+  conversationRevision=0;conversationState=null;get("conversationPanel").hidden=true;
+  get("conversationTarget").replaceChildren();get("conversationPreset").replaceChildren();
+  get("conversationHistory").replaceChildren();get("conversationMembers").textContent="";
+  get("conversationText").value="";get("conversationStatus").textContent="";get("conversationActive").textContent="—";
+}
+function conversationLoading(){
+  get("conversationPanel").hidden=false;get("conversationStatus").textContent="读取中…";
+  get("conversationPanel").querySelectorAll("button,select,textarea").forEach(function(x){x.disabled=true;});
+}
+function normalizedConversationText(text){
+  var lines=String(text||"").replace(/\r\n?/g,"\n").split("\n").map(function(x){return x.trim();}).filter(Boolean);
+  if(!lines.length||lines.length>4||lines.some(function(x){return /[\u0000-\u001f\u007f-\u009f]/.test(x);}))return "";
+  var result=lines.join("\n");return result.length<=300?result:"";
+}
+function renderConversation(state){
+  conversationState=state;conversationRevision=Number(state.revision)||0;
+  get("conversationPanel").hidden=false;
+  get("conversationActive").textContent=String(state.active||"—");
+  get("conversationStatus").textContent=String(state.status||"");
+  var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
+  target.replaceChildren();preset.replaceChildren();
+  (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
+  (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
+  if(state.selected>0&&Array.from(target.options).some(function(x){return x.value===String(state.selected);}))target.value=String(state.selected);
+  if(state.result==="observed")input.value="";
+  if(!state.available)input.value="";
+  function update(){
+    var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
+    var detail=Number(target.value)===Number(state.detailIndex)&&!!row;
+    target.disabled=!state.available||!target.options.length;
+    input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
+    get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
+      var a=b.dataset.chatAction;
+      b.disabled=!(a==="read"||a==="View"&&row||a==="Activate"&&row&&row.canActivate||
+        a==="Deactivate"&&row&&row.canDeactivate||a==="preset"&&!preset.disabled||
+        a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value));
+    });
+    var history=get("conversationHistory");history.replaceChildren();
+    get("conversationMembers").textContent=detail&&Array.isArray(state.members)?"成员 · "+state.members.join("、"):"";
+    if(!detail)return;
+    if(!state.historyKnown){history.textContent="聊天记录不可用";return;}
+    if(!state.history.length){history.textContent="暂无聊天记录";return;}
+    if(state.historyLimited){var note=document.createElement("div");note.className="muted";note.textContent="仅显示最近80条聊天消息";history.appendChild(note);}
+    state.history.forEach(function(x){
+      var row=document.createElement("div");
+      row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+String(x.body||"");
+      history.appendChild(row);
+    });
+    history.scrollTop=history.scrollHeight;
+  }
+  target.onchange=update;input.oninput=update;preset.onchange=update;update();
 }
 function resetQuickInsights(open){
   get("roomPanel").hidden=true;roomRevision=0;
-  get("socialPanel").hidden=true;socialRevision=0;socialState=null;
-  get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialText").value="";
+  resetSocialPanel();resetConversation();
   get("quickToolsActions").style.display=open?"none":"block";
   get("quickInsights").style.display=open?"block":"none";
   document.querySelector("[data-action=insight-open]").setAttribute("aria-pressed",String(open));
@@ -1656,6 +1731,20 @@ document.addEventListener("click",function(event){
     if(target.disabled)return;
     get("toolResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
+  }
+  if(mode==="quicktools"&&target.dataset.chatAction&&get("quickInsights").style.display!=="none"){
+    if(target.disabled)return;
+    var action=target.dataset.chatAction;
+    if(action==="read"){conversationLoading();post("room:chat:read");return;}
+    if(action==="preset"){
+      var preset=conversationState&&conversationState.presets[Number(get("conversationPreset").value)];
+      if(typeof preset==="string"){get("conversationText").value=preset;get("conversationText").oninput();}return;
+    }
+    if(conversationRevision>0&&conversationState){
+      var message=action==="Send"?normalizedConversationText(get("conversationText").value):"";
+      var command={Revision:conversationRevision,Index:Number(get("conversationTarget").value),Action:action,Message:message};
+      if(command.Index>0&&(action!=="Send"||message)){conversationLoading();post("room:chat:apply:"+JSON.stringify(command));}
+    }return;
   }
   if(mode==="quicktools"&&target.dataset.socialAction&&get("quickInsights").style.display!=="none"){
     if(target.disabled)return;
@@ -2040,6 +2129,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="matchmaking-result"){
     document.getElementById("saveMatchmaking").disabled=false;
     document.getElementById("matchmakingResult").textContent=e.data.ok?"设置已保存":String(e.data.message||"设置保存失败");return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="social-reset"){resetSocialPanel();return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-reset"){resetConversation();return;}
+  if(e.data&&typeof e.data==="object"&&(e.data.type==="conversation-state"||e.data.type==="conversation-loading")){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      if(e.data.type==="conversation-loading")conversationLoading();else renderConversation(e.data);
+    }return;
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="social-state"||e.data.type==="social-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){

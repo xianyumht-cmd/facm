@@ -1,0 +1,421 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using FACM.Services;
+
+namespace FACM.League
+{
+    internal enum LeagueConversationAction { View, Activate, Deactivate, Send }
+
+    internal sealed class LeagueConversationEntry
+    {
+        internal string Id, Type, Name;
+        internal long Unread;
+        internal string Label
+        {
+            get
+            {
+                var key = Type == "chat" ? UiTextKeys.LeagueConversationPrivate :
+                    Type == "customGame" ? UiTextKeys.LeagueConversationCustom :
+                    Type == "championSelect" ? UiTextKeys.LeagueConversationDraft :
+                    Type == "postGame" ? UiTextKeys.LeagueConversationPostgame : UiTextKeys.LeagueConversationOther;
+                var label = UiTextRuntime.Text(key);
+                return label + " · " + (string.IsNullOrWhiteSpace(Name) ? UiTextRuntime.Text(UiTextKeys.LeagueConversationUnnamed) : Name) +
+                    (Unread > 0 ? " (" + Unread.ToString(CultureInfo.InvariantCulture) + ")" : "");
+            }
+        }
+    }
+
+    internal sealed class LeagueConversationMessage
+    {
+        internal string Id, Body, SenderPuuid;
+        internal long Sender;
+        internal DateTimeOffset? Time;
+        internal bool? Historical;
+        internal bool IsSelf(LeagueConversationSnapshot state)
+        {
+            return state != null && (Sender > 0 || !string.IsNullOrEmpty(SenderPuuid)) &&
+                (Sender <= 0 || Sender == state.SelfId) &&
+                (string.IsNullOrEmpty(SenderPuuid) || SenderPuuid == state.Self);
+        }
+    }
+
+    internal sealed class LeagueConversationMember
+    {
+        internal long Id;
+        internal string Puuid, Name;
+    }
+
+    internal sealed class LeagueConversationSnapshot
+    {
+        internal LeagueClientSession Owner;
+        internal string Self, Phase, ActiveId, SelectedId;
+        internal long SelfId;
+        internal bool ActiveKnown;
+        internal List<LeagueConversationEntry> Entries;
+        internal List<LeagueConversationMessage> Messages;
+        internal List<LeagueConversationMember> Members;
+        internal LeagueConversationEntry At(int index) { return Entries != null && index > 0 && index <= Entries.Count ? Entries[index - 1] : null; }
+        internal int IndexOf(string id) { return Entries == null || id == null ? 0 : Entries.FindIndex(x => x.Id == id) + 1; }
+        internal bool SameOwner(LeagueConversationSnapshot next)
+        {
+            return next != null && Self == next.Self && SelfId == next.SelfId && Phase == next.Phase &&
+                LeagueEncounterReplayService.SessionMatches(Owner, next.Owner);
+        }
+        internal bool Allows(LeagueConversationAction action, string id)
+        {
+            var entry = Entries?.FirstOrDefault(x => x.Id == id);
+            if (entry == null || !LeagueChatEventStream.SafeId(id)) return false;
+            if (action == LeagueConversationAction.View) return true;
+            if (action == LeagueConversationAction.Deactivate) return ActiveKnown && ActiveId == id;
+            if (entry.Type != "chat" && !(entry.Type == "customGame" && Phase == "Lobby") &&
+                !(entry.Type == "championSelect" && Phase == "ChampSelect") &&
+                !(entry.Type == "postGame" && LeagueConversationService.IsPostgame(Phase))) return false;
+            return action == LeagueConversationAction.Activate || action == LeagueConversationAction.Send;
+        }
+        internal IEnumerable<LeagueConversationMessage> VisibleMessages()
+        {
+            return Messages == null ? Enumerable.Empty<LeagueConversationMessage>() : Messages.Skip(Math.Max(0, Messages.Count - 80));
+        }
+        internal string SenderLabel(LeagueConversationMessage message)
+        {
+            if (message.IsSelf(this)) return UiTextRuntime.Text(UiTextKeys.LeagueConversationSelf);
+            var member = Members?.FirstOrDefault(x => message.Sender > 0 && x.Id == message.Sender ||
+                !string.IsNullOrEmpty(message.SenderPuuid) && x.Puuid == message.SenderPuuid);
+            return member == null || string.IsNullOrWhiteSpace(member.Name)
+                ? UiTextRuntime.Text(UiTextKeys.LeagueConversationUnknownMember) : member.Name;
+        }
+        internal string ActiveLabel
+        {
+            get
+            {
+                if (!ActiveKnown) return UiTextRuntime.Text(UiTextKeys.LeagueConversationActiveUnknown);
+                var entry = At(IndexOf(ActiveId));
+                return entry == null ? UiTextRuntime.Text(UiTextKeys.LeagueConversationInactive) :
+                    UiTextRuntime.Text(UiTextKeys.LeagueConversationActive) + " · " + entry.Label;
+            }
+        }
+    }
+
+    internal sealed class LeagueConversationResult
+    {
+        internal string State;
+        internal LeagueConversationSnapshot Snapshot;
+    }
+
+    internal interface ILeagueConversationWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryApplyConversationAsync(LeagueConversationSnapshot expected,
+            LeagueConversationAction action, string id, string message, CancellationToken token);
+    }
+
+    internal sealed class LeagueConversationService
+    {
+        internal const string Path = "/lol-chat/v1/conversations";
+        internal const string ActivePath = Path + "/active";
+        private readonly ILeagueClientApi _read;
+        private readonly ILeagueConversationWriteApi _write;
+        private readonly Func<LeagueClientSession> _session;
+        private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+        private LeagueClientSession _pendingOwner;
+        private string _pendingSelf;
+        private readonly Dictionary<string, PendingSend> _pending = new Dictionary<string, PendingSend>(StringComparer.Ordinal);
+        private sealed class PendingSend
+        {
+            internal string Body;
+            internal HashSet<string> PriorIds;
+        }
+        internal LeagueConversationService(ILeagueClientApi read, ILeagueConversationWriteApi write, Func<LeagueClientSession> session)
+        {
+            _read = read ?? throw new ArgumentNullException(nameof(read));
+            _write = write ?? throw new ArgumentNullException(nameof(write));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+        }
+        internal static bool IsPostgame(string phase)
+        {
+            return phase == "WaitingForStats" || phase == "PreEndOfGame" || phase == "EndOfGame";
+        }
+        internal static bool IsAvailablePhase(string phase)
+        {
+            return phase == "None" || phase == "Lobby" || phase == "Matchmaking" || phase == "ReadyCheck" ||
+                phase == "ChampSelect" || IsPostgame(phase);
+        }
+        private static object Parse(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024, RecursionLimit = 30 }
+                .DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+        private static object Value(Dictionary<string, object> row, string key)
+        {
+            object value;
+            return row != null && row.TryGetValue(key, out value) ? value : null;
+        }
+        private static string Str(Dictionary<string, object> row, string key) { return Value(row, key) as string; }
+        private static long Long(Dictionary<string, object> row, string key)
+        {
+            var value = Value(row, key);
+            return value is int ? (int)value : value is long ? (long)value : 0;
+        }
+        private static string Clean(string value, int max)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            return new string(value.Where(x => !char.IsControl(x)).Take(max).ToArray());
+        }
+        private static string Name(Dictionary<string, object> row)
+        {
+            var name = Clean(Str(row, "gameName"), 100);
+            if (name.Length == 0) name = Clean(Str(row, "name"), 100);
+            var tag = Clean(Str(row, "gameTag"), 24);
+            return name.Length == 0 || tag.Length == 0 ? name : name + "#" + tag;
+        }
+        internal static List<LeagueConversationEntry> ParseEntries(byte[] bytes)
+        {
+            var rows = Parse(bytes) as object[];
+            if (rows == null || rows.Length > 1000) return null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<LeagueConversationEntry>();
+            foreach (var item in rows)
+            {
+                var row = item as Dictionary<string, object>;
+                var id = Str(row, "id"); var type = Str(row, "type");
+                if (!LeagueChatEventStream.SafeId(id) || !seen.Add(id) || string.IsNullOrEmpty(type) ||
+                    type.Length > 64 || type.Any(char.IsControl)) return null;
+                result.Add(new LeagueConversationEntry { Id = id, Type = type, Name = Name(row),
+                    Unread = Math.Max(0, Long(row, "unreadMessageCount")) });
+            }
+            return result;
+        }
+        internal static bool TryParseActive(byte[] bytes, out string id)
+        {
+            id = Str(Parse(bytes) as Dictionary<string, object>, "id");
+            return id != null && (id.Length == 0 || LeagueChatEventStream.SafeId(id));
+        }
+        internal static List<LeagueConversationMessage> ParseMessages(byte[] bytes)
+        {
+            var rows = Parse(bytes) as object[];
+            if (rows == null || rows.Length > 3000) return null;
+            var result = new List<LeagueConversationMessage>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in rows)
+            {
+                var row = item as Dictionary<string, object>;
+                if (row == null) return null;
+                var type = Str(row, "type");
+                if (type != "chat" && type != "groupchat") continue;
+                var id = Str(row, "id"); var body = Str(row, "body"); var puuid = Str(row, "fromPuuid");
+                if (!LeagueChatEventStream.SafeId(id) || !ids.Add(id) || body == null || body.Length > 4096 ||
+                    !string.IsNullOrEmpty(puuid) && !LeagueSocialManagementService.SafeId(puuid)) return null;
+                DateTimeOffset time;
+                var timestamp = Str(row, "timestamp");
+                var historical = Value(row, "isHistorical");
+                result.Add(new LeagueConversationMessage { Id = id, Body = body, Sender = Long(row, "fromSummonerId"),
+                    SenderPuuid = puuid, Historical = historical is bool ? (bool?)historical : null,
+                    Time = DateTimeOffset.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time)
+                        ? (DateTimeOffset?)time : null });
+            }
+            return result.OrderBy(x => x.Time ?? DateTimeOffset.MinValue).ToList();
+        }
+        internal static List<LeagueConversationMember> ParseMembers(byte[] bytes)
+        {
+            var rows = Parse(bytes) as object[];
+            if (rows == null || rows.Length > 100) return null;
+            var result = new List<LeagueConversationMember>();
+            foreach (var item in rows)
+            {
+                var row = item as Dictionary<string, object>;
+                if (row == null) return null;
+                var puuid = Str(row, "puuid");
+                if (!string.IsNullOrEmpty(puuid) && !LeagueSocialManagementService.SafeId(puuid)) return null;
+                result.Add(new LeagueConversationMember { Id = Long(row, "summonerId"), Puuid = puuid, Name = Name(row) });
+            }
+            return result;
+        }
+        internal static string DisplayBody(string body)
+        {
+            if (body == null) return string.Empty;
+            var cleaned = new string(body.Where(x => !char.IsControl(x) || x == '\n' || x == '\t').ToArray());
+            return cleaned.Length <= 1000 ? cleaned : cleaned.Substring(0, 1000) + "…";
+        }
+        internal static bool TryBuild(LeagueConversationSnapshot snapshot, LeagueConversationAction action,
+            string id, string message, out string method, out string path, out string body)
+        {
+            method = path = body = null;
+            if (snapshot == null || snapshot.Owner == null || !IsAvailablePhase(snapshot.Phase) ||
+                !LeagueSocialManagementService.SafeId(snapshot.Self) || snapshot.SelfId <= 0 ||
+                !snapshot.Allows(action, id)) return false;
+            if (action == LeagueConversationAction.Activate)
+            {
+                method = "PUT"; path = ActivePath; body = new JavaScriptSerializer().Serialize(new { id }); return true;
+            }
+            if (action == LeagueConversationAction.Deactivate)
+            {
+                method = "DELETE"; path = ActivePath; return true;
+            }
+            if (action != LeagueConversationAction.Send || snapshot.SelectedId != id || snapshot.Messages == null ||
+                string.IsNullOrEmpty(message) || LeagueQuickMessagePresets.NormalizeMessage(message) != message) return false;
+            method = "POST"; path = Path + "/" + Uri.EscapeDataString(id) + "/messages";
+            body = new JavaScriptSerializer().Serialize(new { body = message, fromPid = "", fromSummonerId = 0,
+                id, isHistorical = false, timestamp = "", type = "chat" });
+            return true;
+        }
+        private bool Current(LeagueClientSession owner)
+        {
+            return owner != null && LeagueEncounterReplayService.SessionMatches(owner, _session());
+        }
+        private async Task<byte[]> OptionalAsync(string path, CancellationToken token)
+        {
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(2));
+                try { return await _read.TryGetBytesAsync(path, budget.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                catch (Exception) when (!token.IsCancellationRequested) { return null; }
+            }
+        }
+        private async Task<LeagueConversationSnapshot> ReadCoreAsync(LeagueClientSession owner, string selected, CancellationToken token)
+        {
+            if (!Current(owner)) return null;
+            var phase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
+            if (!IsAvailablePhase(phase)) return null;
+            var self = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false)) as Dictionary<string, object>;
+            var puuid = Str(self, "puuid"); var selfId = Long(self, "summonerId");
+            if (!LeagueSocialManagementService.SafeId(puuid) || selfId <= 0 || !Current(owner)) return null;
+            var listTask = OptionalAsync(Path, token); var activeTask = OptionalAsync(ActivePath, token);
+            await Task.WhenAll(listTask, activeTask).ConfigureAwait(false);
+            var entries = ParseEntries(listTask.Result);
+            if (entries == null || !Current(owner)) return null;
+            string active;
+            var state = new LeagueConversationSnapshot { Owner = owner, Phase = phase, Self = puuid, SelfId = selfId,
+                Entries = entries, ActiveKnown = TryParseActive(activeTask.Result, out active), ActiveId = active };
+            if (selected != null && state.IndexOf(selected) > 0)
+            {
+                state.SelectedId = selected;
+                var prefix = Path + "/" + Uri.EscapeDataString(selected);
+                var history = OptionalAsync(prefix + "/messages", token);
+                var participants = OptionalAsync(prefix + "/participants", token);
+                await Task.WhenAll(history, participants).ConfigureAwait(false);
+                state.Messages = ParseMessages(history.Result); state.Members = ParseMembers(participants.Result);
+                var detail = Parse(await OptionalAsync(prefix, token).ConfigureAwait(false)) as Dictionary<string, object>;
+                if (Str(detail, "id") != selected || Str(detail, "type") != state.At(state.IndexOf(selected)).Type) return null;
+            }
+            var after = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false)) as Dictionary<string, object>;
+            var lastPhase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
+            if (Str(after, "puuid") != puuid || Long(after, "summonerId") != selfId || lastPhase != phase || !Current(owner)) return null;
+            if (_pendingSelf != puuid || !LeagueEncounterReplayService.SessionMatches(_pendingOwner, owner))
+            { _pending.Clear(); _pendingSelf = puuid; _pendingOwner = owner; }
+            return state;
+        }
+        private static bool Seen(LeagueConversationSnapshot state, PendingSend pending)
+        {
+            return state != null && state.Messages != null && state.Messages.Any(x => !pending.PriorIds.Contains(x.Id) &&
+                x.Historical == false && x.IsSelf(state) && x.Body == pending.Body);
+        }
+        private void Reconcile(LeagueConversationSnapshot state)
+        {
+            PendingSend pending;
+            if (state != null && state.SelectedId != null && _pending.TryGetValue(state.SelectedId, out pending) && Seen(state, pending))
+                _pending.Remove(state.SelectedId);
+        }
+        internal async Task<LeagueConversationSnapshot> ReadAsync(CancellationToken token)
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(6));
+                    try { return await ReadCoreAsync(_session(), null, budget.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                }
+            }
+            finally { _gate.Release(); }
+        }
+        internal async Task<LeagueConversationResult> ApplyAsync(LeagueConversationSnapshot expected, LeagueConversationAction action,
+            int index, string message, CancellationToken token)
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var target = expected?.At(index);
+                if (target == null || !expected.Allows(action, target.Id) || !Current(expected.Owner)) return Result("stale", null);
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(12));
+                    var ct = budget.Token;
+                    try
+                    {
+                        var fresh = await ReadCoreAsync(expected.Owner, target.Id, ct).ConfigureAwait(false);
+                        if (!expected.SameOwner(fresh) || fresh.IndexOf(target.Id) == 0 ||
+                            fresh.At(fresh.IndexOf(target.Id)).Type != target.Type || !fresh.Allows(action, target.Id))
+                            return Result("stale", fresh);
+                        Reconcile(fresh);
+                        if (action == LeagueConversationAction.View)
+                            return Result(fresh.Messages == null ? "unavailable" : "loaded", fresh);
+                        if (action == LeagueConversationAction.Activate && fresh.ActiveKnown && fresh.ActiveId == target.Id)
+                            return Result("already", fresh);
+                        string method, path, body;
+                        if (!TryBuild(fresh, action, target.Id, message, out method, out path, out body))
+                            return Result("unavailable", fresh);
+                        PendingSend pending = null;
+                        if (action == LeagueConversationAction.Send)
+                        {
+                            if (_pending.ContainsKey(target.Id) || _pending.Count >= 64) return Result("pending", fresh);
+                            pending = new PendingSend { Body = message, PriorIds = new HashSet<string>(fresh.Messages.Select(x => x.Id), StringComparer.Ordinal) };
+                            _pending.Add(target.Id, pending);
+                        }
+                        ct.ThrowIfCancellationRequested();
+                        var response = await _write.TryApplyConversationAsync(fresh, action, target.Id, message, ct).ConfigureAwait(false);
+                        if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                        {
+                            if (pending != null) _pending.Remove(target.Id);
+                            return Result("rejected", fresh);
+                        }
+                        LeagueConversationSnapshot observed = null;
+                        for (var attempt = 0; attempt < 2; attempt++)
+                        {
+                            if (attempt > 0) await Task.Delay(350, ct).ConfigureAwait(false);
+                            observed = await ReadCoreAsync(fresh.Owner, target.Id, ct).ConfigureAwait(false);
+                            if (!fresh.SameOwner(observed)) { observed = null; break; }
+                            if (pending != null && Seen(observed, pending))
+                            {
+                                _pending.Remove(target.Id);
+                                return Result("observed", observed);
+                            }
+                            if (pending == null && observed.ActiveKnown &&
+                                (action == LeagueConversationAction.Activate ? observed.ActiveId == target.Id : observed.ActiveId == ""))
+                                return Result("confirmed", observed);
+                        }
+                        return Result("unverified", observed);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified", null); }
+                }
+            }
+            finally { _gate.Release(); }
+        }
+        private static LeagueConversationResult Result(string state, LeagueConversationSnapshot snapshot)
+        { return new LeagueConversationResult { State = state, Snapshot = snapshot }; }
+        internal static string Status(string state)
+        {
+            switch (state)
+            {
+                case "loaded": return UiTextRuntime.Text(UiTextKeys.LeagueConversationLoaded);
+                case "confirmed": return UiTextRuntime.Text(UiTextKeys.LeagueConversationConfirmed);
+                case "already": return UiTextRuntime.Text(UiTextKeys.LeagueConversationAlready);
+                case "observed": return UiTextRuntime.Text(UiTextKeys.LeagueConversationObserved);
+                case "rejected": return UiTextRuntime.Text(UiTextKeys.LeagueConversationRejected);
+                case "stale": return UiTextRuntime.Text(UiTextKeys.LeagueConversationStale);
+                case "pending": return UiTextRuntime.Text(UiTextKeys.LeagueConversationPending);
+                case "unavailable": return UiTextRuntime.Text(UiTextKeys.LeagueConversationHistoryUnknown);
+                default: return UiTextRuntime.Text(UiTextKeys.LeagueConversationUnverified);
+            }
+        }
+    }
+}

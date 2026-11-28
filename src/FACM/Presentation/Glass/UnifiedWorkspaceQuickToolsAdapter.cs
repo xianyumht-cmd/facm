@@ -24,6 +24,7 @@ namespace FACM.Presentation.Glass
         private LeagueSocialSnapshot _socialSnapshot;
         private CancellationTokenSource _socialCancellation;
         private int _socialRevision;
+        private readonly UnifiedWorkspaceConversationAdapter _conversation;
 
         internal UnifiedWorkspaceQuickToolsAdapter(Func<bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner)
@@ -31,6 +32,7 @@ namespace FACM.Presentation.Glass
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+            _conversation = new UnifiedWorkspaceConversationAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
         }
 
         internal void Apply(string request)
@@ -168,7 +170,15 @@ namespace FACM.Presentation.Glass
             var phase = state != null && state.Connected ? state.Phase : null;
             if (_roomCancellation == null && _roomSnapshot != null && _roomSnapshot.Phase != phase)
                 PublishRoom(null, "房间状态已变化，请刷新");
-            if (!string.Equals(_insightPhase, phase, StringComparison.Ordinal)) RefreshInsights();
+            if (!string.Equals(_insightPhase, phase, StringComparison.Ordinal))
+            {
+                var social = _socialCancellation;
+                _socialCancellation = null; _socialSnapshot = null; _socialRevision++;
+                if (social != null) social.Cancel();
+                _publish("{\"type\":\"social-reset\"}");
+                _conversation.Cancel(true);
+                RefreshInsights();
+            }
         }
 
         internal void CancelInsights()
@@ -182,6 +192,7 @@ namespace FACM.Presentation.Glass
             var social = _socialCancellation;
             _socialCancellation = null; _socialSnapshot = null; _socialRevision++;
             if (social != null) social.Cancel();
+            _conversation.Cancel(false);
             CancelInsightRequest();
             _insightPhase = null;
         }
@@ -262,6 +273,8 @@ namespace FACM.Presentation.Glass
 
         internal async void HandleRoom(string request)
         {
+            if (UnifiedWorkspaceConversationAdapter.Recognizes(request))
+            { _conversation.Handle(request); return; }
             if (request != null && request.StartsWith("room:social:", StringComparison.Ordinal))
             { HandleSocial(request.Substring("room:social:".Length)); return; }
             if (!_insightsOpen || !_canPublish() || _roomCancellation != null) return;
@@ -406,7 +419,12 @@ namespace FACM.Presentation.Glass
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note,
-                    canGroupEdit = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false,
+                    canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
+                    canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
+                        !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),
+                    canGroupEdit = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false &&
+                        x.Collapsed.HasValue && x.Priority.HasValue,
+                    canMove = x.Kind == "friend" && x.Group.HasValue && x.Note != null && snapshot.Groups != null,
                     canGroupRemove = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false &&
                         snapshot.Friends != null && !snapshot.Friends.Any(f => !f.Group.HasValue || f.Group == x.Group),
                     canBlock = (x.Kind == "friend" || x.Kind == "request") && LeagueSocialManagementService.SafeId(x.Puuid) &&
@@ -489,6 +507,7 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
+            UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
             int revision;
             LeagueLobbyRoomAction action;
             long value;

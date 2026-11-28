@@ -1,3 +1,7 @@
+## 2026-11-29 — Conversation management (candidate)
+
+LeagueConversationService owns existing conversation list and active ID, on-demand selected history/participants and typed mutations. Account/session/phase checks surround the read, selected identity/type is rechecked, and native/WebView presentation uses snapshot indices rather than arbitrary request paths. Active ID is a separate resource; clear is DELETE active, never DELETE history. Manual chat uses the existing normalized quick-message contract and scoped transport; preset selection only fills the editor. Readback compares new explicit self-authored nonhistorical message IDs. Unavailable history is not empty. No persistent chat storage, new Shard or polling. Chat body transport is cancellation-aware.
+
 ## 2026-11-29 — Social management owner (candidate)
 
 LeagueSocialManagementService owns on-demand friends, requests, groups and blocked catalogs with before/after account and phase checks. Both Efficiency views use indexed observed rows, not arbitrary identity paths; the WebView bridge publishes only presentation fields and resolves revision-bound selections in C#. Typed writer shares the existing matchmaking HTTP pool with expected-session scope. Each explicit mutation rereads the catalogs, uses one request, and confirms the exact target state. Empty group deletion excludes default/system groups and groups with members; note/move writes preserve the other field. No background worker or new Shard.

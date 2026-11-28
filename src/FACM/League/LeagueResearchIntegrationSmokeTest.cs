@@ -13,6 +13,7 @@ namespace FACM.League
         {
             ValidateLobbyRoom();
             ValidateSocialManagement();
+            ValidateConversationManagement();
             var fixture = new FakeClient();
             fixture.Muted.Add(First);
             var service = new LeagueChampSelectMuteService(fixture, fixture);
@@ -182,12 +183,116 @@ namespace FACM.League
                 LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Unblock, 6, -1, "") &&
                 !LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Cancel, 3, -1, ""),
                 "Readback must distinguish absent collection from confirmed removal.");
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.ToggleGroup, 5, -1, "", out method, out path, out body) &&
+                body.Contains("\"collapsed\":true") && body.Contains("\"priority\":1"),
+                "Group toggle must preserve name and priority.");
+            observed.Requests = new List<LeagueSocialRow>();
+            observed.Friends.Add(new LeagueSocialRow { Kind = "friend", Id = "request-out", Puuid = "request-out" });
+            Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Cancel, 3, -1, ""),
+                "Request disappearing because it became a friend must not confirm cancellation.");
             observed.Self = "different";
             Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Unblock, 6, -1, ""),
                 "Changed account must not confirm a mutation.");
             Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"../bad\"}]"), "friend") == null &&
                 LeagueSocialManagementService.ParseRows(Bytes("[{\"puuid\":\"request-in\",\"direction\":\"unknown\"}]"), "request") == null,
                 "Invalid identities and unknown request directions must not authorize writes.");
+        }
+
+        private static void ValidateConversationManagement()
+        {
+            var api = new ConversationFixture();
+            var service = new LeagueConversationService(api, api, () => api.Owner);
+            var state = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(state != null && state.Entries.Count == 2 && state.ActiveKnown && state.ActiveId == "friend@chat" &&
+                state.Messages == null && api.DetailReads == 0, "Initial conversation list must not read every history.");
+            var view = service.ApplyAsync(state, LeagueConversationAction.View, 1, "", CancellationToken.None).GetAwaiter().GetResult();
+            Require(view.State == "loaded" && view.Snapshot.Messages.Count == 1 &&
+                view.Snapshot.Members.Count == 1 && view.Snapshot.Messages[0].Sender == 3000000002L &&
+                api.Writes == 0, "Viewing a selected conversation must be read-only and preserve large sender IDs.");
+            var result = service.ApplyAsync(view.Snapshot, LeagueConversationAction.Activate, 2, "", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.ActiveId == "room-chat" && api.Writes == 1,
+                "Active conversation must confirm exact selected ID.");
+            result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Deactivate, 2, "", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.ActiveKnown && result.Snapshot.ActiveId == "" && api.Writes == 2,
+                "Deactivate must confirm an explicitly empty active ID.");
+            result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Send, 1, "hello", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "observed" && result.Snapshot.Messages.Last().IsSelf(result.Snapshot) && api.Writes == 3,
+                "Send must read back a new self-authored nonhistorical message.");
+            api.Apply = false;
+            result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Send, 1, "another", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 4, "HTTP success without a new message must remain unverified.");
+            result = service.ApplyAsync(result.Snapshot, LeagueConversationAction.Send, 1, "another", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "pending" && api.Writes == 4, "Unconfirmed message must not be blindly resent.");
+            var previous = result.Snapshot;
+            api.Self = "other-puuid";
+            result = service.ApplyAsync(previous, LeagueConversationAction.Send, 1, "wrong account", CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 4, "Changed account must not receive a stale conversation write.");
+            string method, path, body;
+            Require(!LeagueConversationService.TryBuild(previous, LeagueConversationAction.Send, "../bad", "hello", out method, out path, out body) &&
+                !LeagueConversationService.TryBuild(previous, LeagueConversationAction.Send, "friend@chat", "\u0001", out method, out path, out body),
+                "Conversation write contract must reject arbitrary targets and invalid message text.");
+            Require(LeagueConversationService.ParseMessages(Bytes("{}")) == null &&
+                LeagueConversationService.ParseMessages(Bytes("[]")).Count == 0 &&
+                LeagueConversationService.ParseEntries(Bytes("[{\"id\":\"../bad\",\"type\":\"chat\"}]")) == null,
+                "Missing collections must not masquerade as empty chat history.");
+            api.Phase = "InProgress";
+            Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
+                "Conversation panel must not load while the game is in progress.");
+        }
+
+        private sealed class ConversationFixture : ILeagueClientApi, ILeagueConversationWriteApi
+        {
+            internal LeagueClientSession Owner = new RoomFixture().Owner;
+            internal string Self = "self-puuid", Phase = "Lobby", Active = "friend@chat";
+            internal bool Apply = true;
+            internal int Writes, DetailReads;
+            private readonly List<object> _messages = new List<object>
+            {
+                new { id = "old-message", body = "previous", type = "chat", fromSummonerId = 3000000002L,
+                    fromPuuid = "friend-puuid", timestamp = "2026-11-29T00:00:00Z", isHistorical = false }
+            };
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+                if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes(json.Serialize(Phase)));
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath)
+                    return Task.FromResult(Bytes(json.Serialize(new { puuid = Self, summonerId = 3000000001L })));
+                if (path == LeagueConversationService.Path)
+                    return Task.FromResult(Bytes("[{\"id\":\"friend@chat\",\"type\":\"chat\",\"gameName\":\"Ally\"},{\"id\":\"room-chat\",\"type\":\"customGame\",\"name\":\"Room\"}]"));
+                if (path == LeagueConversationService.ActivePath) return Task.FromResult(Bytes(json.Serialize(new { id = Active })));
+                if (path.EndsWith("/messages", StringComparison.Ordinal))
+                {
+                    DetailReads++;
+                    return Task.FromResult(Bytes(path.Contains("friend%40chat") ? json.Serialize(_messages) : "[]"));
+                }
+                if (path.EndsWith("/participants", StringComparison.Ordinal))
+                    return Task.FromResult(Bytes("[{\"summonerId\":3000000002,\"puuid\":\"friend-puuid\",\"gameName\":\"Ally\"}]"));
+                if (path.EndsWith("/friend%40chat", StringComparison.Ordinal))
+                    return Task.FromResult(Bytes("{\"id\":\"friend@chat\",\"type\":\"chat\"}"));
+                if (path.EndsWith("/room-chat", StringComparison.Ordinal))
+                    return Task.FromResult(Bytes("{\"id\":\"room-chat\",\"type\":\"customGame\"}"));
+                return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryApplyConversationAsync(LeagueConversationSnapshot expected,
+                LeagueConversationAction action, string id, string message, CancellationToken token)
+            {
+                Require(LeagueEncounterReplayService.SessionMatches(expected.Owner, Owner) && expected.Self == Self,
+                    "Conversation owner changed before write.");
+                string method, path, body;
+                Require(LeagueConversationService.TryBuild(expected, action, id, message, out method, out path, out body),
+                    "Conversation fixture received invalid typed request.");
+                Writes++;
+                if (Apply)
+                {
+                    if (action == LeagueConversationAction.Activate) Active = id;
+                    if (action == LeagueConversationAction.Deactivate) Active = "";
+                    if (action == LeagueConversationAction.Send)
+                        _messages.Add(new { id = "new-" + Writes, body = message, type = "chat", fromSummonerId = 3000000001L,
+                            fromPuuid = Self, timestamp = "2026-11-29T00:01:00Z", isHistorical = false });
+                }
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
         }
 
         private static void ValidateLobbyRoom()

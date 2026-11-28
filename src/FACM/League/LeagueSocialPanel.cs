@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using FACM.AppHost.Modules;
 using FACM.Theming;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -32,21 +33,33 @@ namespace FACM.League
             _module = module;
             Dock = DockStyle.Top; AutoSize = true; WrapContents = false; FlowDirection = FlowDirection.TopDown;
             BackColor = FacmDesignSystem.Canvas; Padding = new Padding(4, 8, 4, 8);
-            _refresh = ButtonFor("社交管理");
+            _refresh = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialManage));
             _refresh.Click += async delegate { await ExecuteAsync(null); };
             Controls.Add(_refresh);
             _body = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown, Visible = false };
-            _target = new ComboBox { Width = 260, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "社交对象" };
-            _group = new ComboBox { Width = 160, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "目标分组" };
-            _text = new TextBox { Width = 260, MaxLength = 128, AccessibleName = "好友名称、备注或分组名称" };
+            _target = new ComboBox { Width = 260, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialTarget) };
+            _group = new ComboBox { Width = 160, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialGroup) };
+            _text = new TextBox { Width = 260, MaxLength = 128, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialInput) };
             _status = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
             _body.Controls.Add(_target); _body.Controls.Add(_group); _body.Controls.Add(_text);
             AddRow(new[] { LeagueSocialAction.Request, LeagueSocialAction.Accept, LeagueSocialAction.Reject, LeagueSocialAction.Cancel });
             AddRow(new[] { LeagueSocialAction.CreateGroup, LeagueSocialAction.RenameGroup, LeagueSocialAction.RemoveGroup });
+            AddRow(new[] { LeagueSocialAction.ToggleGroup });
             AddRow(new[] { LeagueSocialAction.MoveFriend, LeagueSocialAction.SetNote, LeagueSocialAction.RemoveFriend });
             AddRow(new[] { LeagueSocialAction.Block, LeagueSocialAction.Unblock });
             _body.Controls.Add(_status); Controls.Add(_body);
-            _target.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _target.SelectedIndexChanged += delegate
+            {
+                var row = _snapshot?.At(Selected(_target, 0));
+                if (row != null && row.Kind == "friend")
+                {
+                    _text.Text = row.Note ?? string.Empty;
+                    for (var i = 0; i < _group.Items.Count; i++)
+                        if (((Choice)_group.Items[i]).Index == row.Group) _group.SelectedIndex = i;
+                }
+                else _text.Clear();
+                UpdateEnabled();
+            };
             _group.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _text.TextChanged += delegate { UpdateEnabled(); };
             UpdateEnabled();
@@ -60,18 +73,19 @@ namespace FACM.League
         {
             switch (action)
             {
-                case LeagueSocialAction.Request: return "添加好友";
-                case LeagueSocialAction.Accept: return "接受请求";
-                case LeagueSocialAction.Reject: return "拒绝请求";
-                case LeagueSocialAction.Cancel: return "取消请求";
-                case LeagueSocialAction.CreateGroup: return "新建分组";
-                case LeagueSocialAction.RenameGroup: return "重命名分组";
-                case LeagueSocialAction.RemoveGroup: return "删除空分组";
-                case LeagueSocialAction.MoveFriend: return "移动好友";
-                case LeagueSocialAction.SetNote: return "保存备注";
-                case LeagueSocialAction.RemoveFriend: return "删除好友";
-                case LeagueSocialAction.Block: return "屏蔽玩家";
-                case LeagueSocialAction.Unblock: return "解除屏蔽";
+                case LeagueSocialAction.Request: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRequest);
+                case LeagueSocialAction.Accept: return UiTextRuntime.Text(UiTextKeys.LeagueSocialAccept);
+                case LeagueSocialAction.Reject: return UiTextRuntime.Text(UiTextKeys.LeagueSocialReject);
+                case LeagueSocialAction.Cancel: return UiTextRuntime.Text(UiTextKeys.LeagueSocialCancel);
+                case LeagueSocialAction.CreateGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialCreateGroup);
+                case LeagueSocialAction.RenameGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRenameGroup);
+                case LeagueSocialAction.RemoveGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRemoveGroup);
+                case LeagueSocialAction.ToggleGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialToggleGroup);
+                case LeagueSocialAction.MoveFriend: return UiTextRuntime.Text(UiTextKeys.LeagueSocialMove);
+                case LeagueSocialAction.SetNote: return UiTextRuntime.Text(UiTextKeys.LeagueSocialNote);
+                case LeagueSocialAction.RemoveFriend: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRemove);
+                case LeagueSocialAction.Block: return UiTextRuntime.Text(UiTextKeys.LeagueSocialBlock);
+                case LeagueSocialAction.Unblock: return UiTextRuntime.Text(UiTextKeys.LeagueSocialUnblock);
                 default: return "";
             }
         }
@@ -116,9 +130,9 @@ namespace FACM.League
                     foreach (var row in snapshot.Groups.Where(x => x.Meta == false && x.Group.HasValue))
                         _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
             }
-            if (_target.Items.Count > 0) _target.SelectedIndex = 0;
             if (_group.Items.Count > 0) _group.SelectedIndex = 0;
-            _status.Text = status ?? (snapshot == null ? "社交状态不可用" :
+            if (_target.Items.Count > 0) _target.SelectedIndex = 0;
+            _status.Text = status ?? (snapshot == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) :
                 "好友 " + (snapshot.Friends == null ? "—" : snapshot.Friends.Count.ToString()) +
                 " · 请求 " + (snapshot.Requests == null ? "—" : snapshot.Requests.Count.ToString()) +
                 " · 屏蔽 " + (snapshot.Blocked == null ? "—" : snapshot.Blocked.Count.ToString()));
@@ -128,7 +142,7 @@ namespace FACM.League
         {
             if (IsDisposed || !Visible || _request != null) return;
             var source = new CancellationTokenSource(); _request = source;
-            _body.Visible = true; _status.Text = "读取中…"; UpdateEnabled();
+            _body.Visible = true; _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueSocialLoading); UpdateEnabled();
             try
             {
                 if (action.HasValue)
@@ -144,7 +158,7 @@ namespace FACM.League
                 }
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { if (Current(source)) Render(null, "社交状态不可用"); }
+            catch (Exception) { if (Current(source)) Render(null, UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable)); }
             finally
             {
                 if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateEnabled(); }

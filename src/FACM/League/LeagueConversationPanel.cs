@@ -1,0 +1,179 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using FACM.AppHost.Modules;
+using FACM.Services;
+using FACM.Theming;
+
+namespace FACM.League
+{
+    internal sealed class LeagueConversationPanel : FlowLayoutPanel
+    {
+        private sealed class Choice
+        {
+            internal int Index;
+            public string Label { get; set; }
+        }
+        private readonly LeagueEfficiencyModule _module;
+        private readonly FlowLayoutPanel _body;
+        private readonly ComboBox _entries, _presets;
+        private readonly TextBox _history, _message;
+        private readonly Label _active, _members, _status;
+        private readonly Button _refresh, _view, _activate, _deactivate, _send, _usePreset;
+        private LeagueConversationSnapshot _snapshot;
+        private CancellationTokenSource _request;
+
+        internal LeagueConversationPanel(LeagueEfficiencyModule module)
+        {
+            _module = module ?? throw new ArgumentNullException(nameof(module));
+            Dock = DockStyle.Top; AutoSize = true; WrapContents = false; FlowDirection = FlowDirection.TopDown;
+            BackColor = FacmDesignSystem.Canvas; Padding = new Padding(4, 8, 4, 8);
+            _refresh = MakeButton(UiTextKeys.LeagueConversationManage);
+            _refresh.Click += async delegate { await ExecuteAsync(null); };
+            Controls.Add(_refresh);
+            _body = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.TopDown, Visible = false };
+            _entries = new ComboBox { Width = 280, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList,
+                AccessibleName = T(UiTextKeys.LeagueConversationSelect) };
+            _presets = new ComboBox { Width = 190, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = T(UiTextKeys.LeagueConversationPreset) };
+            _history = new TextBox { Width = 280, Height = 160, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                AccessibleName = T(UiTextKeys.LeagueConversationView), BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
+            _message = new TextBox { Width = 280, Height = 52, Multiline = true, MaxLength = LeagueQuickMessagePresets.MaximumMessageLength,
+                AccessibleName = T(UiTextKeys.LeagueConversationMessage) };
+            _active = new Label { AutoSize = true, MaximumSize = new Size(280, 0), ForeColor = FacmDesignSystem.TextMuted };
+            _members = new Label { AutoSize = true, MaximumSize = new Size(280, 0), ForeColor = FacmDesignSystem.TextMuted };
+            _status = new Label { AutoSize = true, MaximumSize = new Size(280, 0), ForeColor = FacmDesignSystem.TextMuted };
+            _view = MakeButton(UiTextKeys.LeagueConversationView);
+            _activate = MakeButton(UiTextKeys.LeagueConversationActivate);
+            _deactivate = MakeButton(UiTextKeys.LeagueConversationDeactivate);
+            _send = MakeButton(UiTextKeys.LeagueConversationSend);
+            _usePreset = MakeButton(UiTextKeys.LeagueConversationUsePreset);
+            _view.Click += async delegate { await ExecuteAsync(LeagueConversationAction.View); };
+            _activate.Click += async delegate { await ExecuteAsync(LeagueConversationAction.Activate); };
+            _deactivate.Click += async delegate { await ExecuteAsync(LeagueConversationAction.Deactivate); };
+            _send.Click += async delegate { await ExecuteAsync(LeagueConversationAction.Send); };
+            _usePreset.Click += delegate
+            {
+                if (_presets.SelectedItem is string) _message.Text = (string)_presets.SelectedItem;
+            };
+            _body.Controls.Add(_active); _body.Controls.Add(_entries);
+            _body.Controls.Add(Row(_view, _activate, _deactivate)); _body.Controls.Add(_members);
+            _body.Controls.Add(_history); _body.Controls.Add(Row(_presets, _usePreset));
+            _body.Controls.Add(_message); _body.Controls.Add(_send); _body.Controls.Add(_status); Controls.Add(_body);
+            _entries.SelectedIndexChanged += delegate { RenderDetail(); UpdateEnabled(); };
+            _message.TextChanged += delegate { UpdateEnabled(); };
+            _presets.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            UpdateEnabled();
+        }
+        private static string T(string key) { return UiTextRuntime.Text(key); }
+        private static Button MakeButton(string key)
+        {
+            return new Button { Text = T(key), AutoSize = true, MinimumSize = new Size(70, 30), FlatStyle = FlatStyle.Flat,
+                BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
+        }
+        private static FlowLayoutPanel Row(params Control[] controls)
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            row.Controls.AddRange(controls); return row;
+        }
+        private int Selected { get { var row = _entries.SelectedItem as Choice; return row == null ? 0 : row.Index; } }
+        private void UpdateEnabled()
+        {
+            var idle = _request == null;
+            var row = _snapshot?.At(Selected);
+            _refresh.Enabled = idle; _entries.Enabled = idle && _entries.Items.Count > 0;
+            _view.Enabled = idle && row != null;
+            _activate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Activate, row.Id);
+            _deactivate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Deactivate, row.Id);
+            _message.Enabled = _presets.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Send, row.Id);
+            _usePreset.Enabled = _presets.Enabled && _presets.SelectedIndex >= 0;
+            _send.Enabled = _message.Enabled && LeagueQuickMessagePresets.NormalizeMessage(_message.Text).Length > 0;
+        }
+        private void RenderDetail()
+        {
+            _history.Clear(); _members.Text = string.Empty;
+            var row = _snapshot?.At(Selected);
+            if (row == null || _snapshot.SelectedId != row.Id) return;
+            if (_snapshot.Members != null)
+                _members.Text = T(UiTextKeys.LeagueConversationMembers) + " · " + string.Join("、", _snapshot.Members
+                    .Select(x => string.IsNullOrWhiteSpace(x.Name) ? T(UiTextKeys.LeagueConversationUnknownMember) : x.Name));
+            if (_snapshot.Messages == null) _history.Text = T(UiTextKeys.LeagueConversationHistoryUnknown);
+            else if (_snapshot.Messages.Count == 0) _history.Text = T(UiTextKeys.LeagueConversationHistoryEmpty);
+            else _history.Text = (_snapshot.Messages.Count > 80 ? T(UiTextKeys.LeagueConversationHistoryLimit) + Environment.NewLine : "") +
+                string.Join(Environment.NewLine, _snapshot.VisibleMessages().Select(x =>
+                    (x.Time.HasValue ? x.Time.Value.ToLocalTime().ToString("HH:mm") + " " : "") +
+                    _snapshot.SenderLabel(x) + ": " + LeagueConversationService.DisplayBody(x.Body)));
+        }
+        private void Render(LeagueConversationSnapshot snapshot, string status)
+        {
+            _snapshot = snapshot; _body.Visible = true;
+            _entries.Items.Clear(); _presets.Items.Clear();
+            _active.Text = snapshot == null ? T(UiTextKeys.LeagueSocialUnavailable) : snapshot.ActiveLabel;
+            if (snapshot != null)
+            {
+                for (var i = 0; i < snapshot.Entries.Count; i++)
+                    _entries.Items.Add(new Choice { Index = i + 1, Label = snapshot.Entries[i].Label });
+                var preferred = snapshot.IndexOf(snapshot.SelectedId ?? snapshot.ActiveId);
+                if (_entries.Items.Count > 0) _entries.SelectedIndex = preferred > 0 ? preferred - 1 : 0;
+                foreach (var text in LeagueQuickMessagePresets.Parse(_module.QuickMessagePresetsJson).Where(x => x.Length > 0))
+                    _presets.Items.Add(text);
+                if (_presets.Items.Count > 0) _presets.SelectedIndex = 0;
+            }
+            _status.Text = status ?? string.Empty;
+            RenderDetail(); UpdateEnabled();
+        }
+        private async Task ExecuteAsync(LeagueConversationAction? action)
+        {
+            if (IsDisposed || !Visible || _request != null) return;
+            var index = Selected; var expected = _snapshot;
+            var message = LeagueQuickMessagePresets.NormalizeMessage(_message.Text);
+            var source = new CancellationTokenSource(); _request = source;
+            _body.Visible = true; _status.Text = T(UiTextKeys.LeagueSocialLoading); UpdateEnabled();
+            try
+            {
+                if (action.HasValue)
+                {
+                    var result = await _module.ApplyConversationAsync(expected, action.Value, index, message, source.Token);
+                    if (Current(source))
+                    {
+                        if (action == LeagueConversationAction.Send && result.State == "observed") _message.Clear();
+                        Render(result.Snapshot, LeagueConversationService.Status(result.State));
+                    }
+                }
+                else
+                {
+                    var snapshot = await _module.ReadConversationsAsync(source.Token);
+                    if (Current(source)) Render(snapshot, null);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { if (Current(source)) Render(null, T(UiTextKeys.LeagueSocialUnavailable)); }
+            finally
+            {
+                if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateEnabled(); }
+                source.Dispose();
+            }
+        }
+        private bool Current(CancellationTokenSource source)
+        {
+            return !IsDisposed && Visible && ReferenceEquals(_request, source) && !source.IsCancellationRequested;
+        }
+        internal void CancelConversation()
+        {
+            var prior = _request; _request = null; if (prior != null) prior.Cancel();
+            _snapshot = null;
+            if (!IsDisposed)
+            {
+                _entries.Items.Clear(); _presets.Items.Clear(); _history.Clear(); _message.Clear();
+                _active.Text = _members.Text = _status.Text = string.Empty; _body.Visible = false; UpdateEnabled();
+            }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) CancelConversation();
+            base.Dispose(disposing);
+        }
+    }
+}

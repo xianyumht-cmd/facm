@@ -63,6 +63,7 @@ namespace FACM.League
         private TableLayoutPanel _settingsRoot, _insightsRoot;
         private LeagueLobbyRoomPanel _roomPanel;
         private LeagueSocialPanel _socialPanel;
+        private LeagueConversationPanel _conversationPanel;
         private readonly Dictionary<string, Label> _insightLabels = new Dictionary<string, Label>();
         private CancellationTokenSource _insightRequest;
         private string _shownInsightPhase;
@@ -501,7 +502,7 @@ namespace FACM.League
             Controls.Add(root);
             VisibleChanged += delegate
             {
-                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); }
+                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); _conversationPanel?.CancelConversation(); }
                 else if (_insightsOpen) RefreshInsights();
             };
             root.SizeChanged += delegate { if (Visible) ReflowSettingRows(root); };
@@ -518,7 +519,7 @@ namespace FACM.League
                 _insightsRoot = new TableLayoutPanel
                 {
                     Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1,
-                    RowCount = 9, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
+                    RowCount = 10, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
                 };
                 _insightsRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
@@ -529,6 +530,7 @@ namespace FACM.League
                     _insightsOpen = false;
                     _roomPanel?.CancelRoom();
                     _socialPanel?.CancelSocial();
+                    _conversationPanel?.CancelConversation();
                     CancelInsightRead();
                     _insightsRoot.Hide();
                     _settingsRoot.Show();
@@ -544,6 +546,9 @@ namespace FACM.League
                 _socialPanel = new LeagueSocialPanel(_module);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_socialPanel, 0, 2);
+                _conversationPanel = new LeagueConversationPanel(_module);
+                _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                _insightsRoot.Controls.Add(_conversationPanel, 0, 3);
                 var keys = new[] { "penalty", "queue", "friends", "rewards", "ranked", "postgame" };
                 var titles = new[] { LeagueEfficiencyUiTextKeys.InsightPenalty, LeagueEfficiencyUiTextKeys.InsightQueue,
                     LeagueEfficiencyUiTextKeys.InsightFriends, LeagueEfficiencyUiTextKeys.InsightRewards,
@@ -558,7 +563,7 @@ namespace FACM.League
                         Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
                     row.Controls.Add(value, 0, 1);
                     _insightLabels.Add(keys[i], value);
-                    _insightsRoot.Controls.Add(row, 0, i + 3);
+                    _insightsRoot.Controls.Add(row, 0, i + 4);
                 }
                 Controls.Add(_insightsRoot);
             }
@@ -580,6 +585,8 @@ namespace FACM.League
                         !string.Equals(_shownInsightPhase, _module.InsightPhase, StringComparison.Ordinal))
                     {
                         _roomPanel?.ObservePhase(_module.InsightPhase);
+                        _socialPanel?.CancelSocial();
+                        _conversationPanel?.CancelConversation();
                         RefreshInsights();
                     }
                 }));
@@ -1679,6 +1686,7 @@ namespace FACM.League
             _insightsOpen = false;
             _roomPanel?.CancelRoom();
             _socialPanel?.CancelSocial();
+            _conversationPanel?.CancelConversation();
             CancelInsightRead();
             _module.DynamicMessageContextChanged -= HandleInsightContextChanged;
             _catalogRequest.Cancel();

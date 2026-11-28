@@ -12,7 +12,7 @@ namespace FACM.League
     internal enum LeagueSocialAction
     {
         Request, Accept, Reject, Cancel, CreateGroup, RenameGroup, RemoveGroup,
-        MoveFriend, SetNote, RemoveFriend, Block, Unblock
+        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup
     }
 
     internal sealed class LeagueSocialRow
@@ -85,11 +85,12 @@ namespace FACM.League
         private readonly Func<LeagueClientSession> _session;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueSocialSnapshot _uncertain;
-        private string _uncertainKey;
-
+ 
         internal LeagueSocialManagementService(ILeagueClientApi read, ILeagueSocialWriteApi write, Func<LeagueClientSession> session)
         {
-            _read = read; _write = write; _session = session;
+            _read = read ?? throw new ArgumentNullException(nameof(read));
+            _write = write ?? throw new ArgumentNullException(nameof(write));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
         }
 
         internal static bool SafeId(string value)
@@ -200,9 +201,15 @@ namespace FACM.League
                 case LeagueSocialAction.Reject:
                 case LeagueSocialAction.Cancel:
                     if (row.Kind != "request" || row.Direction != (action == LeagueSocialAction.Cancel ? "out" : "in") ||
-                        action == LeagueSocialAction.Accept && snapshot.Friends == null) return false;
+                        snapshot.Friends == null || snapshot.Friends.Any(x => SamePlayer(x, row.Puuid))) return false;
                     method = action == LeagueSocialAction.Accept ? "PUT" : "DELETE";
                     path = RequestsPath + "/" + segment; return true;
+                case LeagueSocialAction.ToggleGroup:
+                    if (row.Kind != "group" || !row.Group.HasValue || row.Group < 0 || row.Meta != false ||
+                        !row.Collapsed.HasValue || !row.Priority.HasValue || !Text(row.Name, 128)) return false;
+                    method = "PUT"; path = GroupsPath + "/" + segment;
+                    body = json.Serialize(new { name = row.Name, collapsed = !row.Collapsed.Value, priority = row.Priority.Value });
+                    return true;
                 case LeagueSocialAction.RenameGroup:
                 case LeagueSocialAction.RemoveGroup:
                     if (row.Kind != "group" || !row.Group.HasValue || row.Group <= 0 ||
@@ -261,7 +268,11 @@ namespace FACM.League
                         after.Friends != null && after.Friends.Any(x => SamePlayer(x, row.Puuid));
                 case LeagueSocialAction.Reject:
                 case LeagueSocialAction.Cancel:
-                    return after.Requests != null && after.Requests.All(x => x.Id != row.Id);
+                    return after.Requests != null && after.Requests.All(x => x.Id != row.Id) &&
+                        after.Friends != null && after.Friends.All(x => !SamePlayer(x, row.Puuid));
+                case LeagueSocialAction.ToggleGroup:
+                    return row.Collapsed.HasValue && after.Groups != null && after.Groups.Any(x => x.Id == row.Id &&
+                        x.Name == row.Name && x.Priority == row.Priority && x.Collapsed == !row.Collapsed.Value);
                 case LeagueSocialAction.RenameGroup:
                     return after.Groups != null && after.Groups.Any(x => x.Id == row.Id && x.Name == text);
                 case LeagueSocialAction.RemoveGroup:
@@ -353,14 +364,13 @@ namespace FACM.League
                         if (!expected.SameOwner(fresh) || expected.Fingerprint() != fresh.Fingerprint() ||
                             !TryBuild(fresh, action, index, group, text, out method, out path, out body))
                             return Result("stale", fresh);
-                        var key = method + "\n" + path + "\n" + body;
-                        if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint() &&
-                            _uncertainKey == key) return Result("unverified", fresh);
+                        if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint())
+                            return Result("unverified", fresh);
                         ct.ThrowIfCancellationRequested();
-                        _uncertain = fresh; _uncertainKey = key;
+                        _uncertain = fresh;
                         var response = await _write.TryApplySocialAsync(fresh, action, index, group, text, ct).ConfigureAwait(false);
                         if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
-                        { _uncertain = null; _uncertainKey = null; return Result("rejected", fresh); }
+                        { _uncertain = null; return Result("rejected", fresh); }
                         LeagueSocialSnapshot observed = null;
                         for (var i = 0; i < 3; i++)
                         {
@@ -368,7 +378,7 @@ namespace FACM.League
                             observed = await ReadCoreAsync(fresh.Owner, ct).ConfigureAwait(false);
                             if (!fresh.SameOwner(observed)) { observed = null; break; }
                             if (Confirms(fresh, observed, action, index, group, text))
-                            { _uncertain = null; _uncertainKey = null; return Result("confirmed", observed); }
+                            { _uncertain = null; return Result("confirmed", observed); }
                         }
                         return Result("unverified", observed);
                     }
