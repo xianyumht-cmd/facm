@@ -23,6 +23,8 @@ namespace FACM.League
         private readonly Button _refresh, _queue, _leave, _kick, _promote;
         private readonly ComboBox _queues, _members, _firstRole, _secondRole;
         private readonly Button _positions, _spectator, _grant, _revoke;
+        private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
+        private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
         private readonly FlowLayoutPanel _controls;
         private CancellationTokenSource _request;
@@ -83,6 +85,29 @@ namespace FACM.League
             _members.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _firstRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _secondRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _friends = MakeCombo();
+            _bots = MakeCombo();
+            _botChoice = MakeCombo();
+            _botTeam = MakeCombo();
+            _botTeam.Width = 78;
+            _botTeam.Items.Add(new Option { Id = 1, Label = "蓝队" });
+            _botTeam.Items.Add(new Option { Id = 2, Label = "红队" });
+            _botTeam.SelectedIndex = 0;
+            _joinFriend = MakeButton("加入好友队伍");
+            _inviteFriend = MakeButton("邀请好友");
+            _addBot = MakeButton("添加人机");
+            _editBot = MakeButton("修改人机");
+            _removeBot = MakeButton("移除人机");
+            _joinFriend.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinFriend, Selected(_friends)); };
+            _inviteFriend.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.InviteFriend, Selected(_friends)); };
+            _addBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotAdd, BotValue(false)); };
+            _editBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotEdit, BotValue(true)); };
+            _removeBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotRemove, Selected(_bots)); };
+            _controls.Controls.Add(MakeRow(_friends, _joinFriend, _inviteFriend));
+            _controls.Controls.Add(MakeRow(_botChoice, _botTeam, _addBot));
+            _controls.Controls.Add(MakeRow(_bots, _editBot, _removeBot));
+            foreach (var combo in new[] { _friends, _bots, _botChoice, _botTeam })
+                combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _controls.Controls.Add(_status);
             Controls.Add(_controls);
             UpdateEnabled();
@@ -114,6 +139,11 @@ namespace FACM.League
             return option == null ? 0 : option.Id;
         }
 
+        private long BotValue(bool edit)
+        {
+            return (edit ? Selected(_bots) * 1000000L : 0) + Selected(_botChoice) + Selected(_botTeam) * 10;
+        }
+
         private void UpdateEnabled()
         {
             var idle = _request == null;
@@ -128,6 +158,15 @@ namespace FACM.League
             _spectator.Enabled = idle && _snapshot != null && _snapshot.CanSpectate;
             _grant.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.GrantInvite, Selected(_members));
             _revoke.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.RevokeInvite, Selected(_members));
+            _friends.Enabled = idle && _friends.Items.Count > 0;
+            _joinFriend.Enabled = idle && _snapshot != null && _snapshot.CanJoinFriend(Selected(_friends));
+            _inviteFriend.Enabled = idle && _snapshot != null && _snapshot.CanInviteFriend(Selected(_friends));
+            var bots = idle && _snapshot != null && _snapshot.CanManageBots;
+            _botChoice.Enabled = _botTeam.Enabled = bots && _botChoice.Items.Count > 0;
+            _bots.Enabled = bots && _bots.Items.Count > 0;
+            _addBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, BotValue(false));
+            _editBot.Enabled = bots && Selected(_bots) > 0 && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotEdit, BotValue(true));
+            _removeBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotRemove, Selected(_bots));
         }
 
         private void Render(LeagueLobbyRoomSnapshot snapshot, string status)
@@ -141,6 +180,9 @@ namespace FACM.League
             _status.Text = string.IsNullOrEmpty(status) ? LeagueLobbyRoomText.CatalogStatus(snapshot) : status;
             _members.Items.Clear();
             _queues.Items.Clear();
+            _friends.Items.Clear();
+            _bots.Items.Clear();
+            _botChoice.Items.Clear();
             _firstRole.SelectedIndex = snapshot == null ? 0 : snapshot.FirstRole;
             _secondRole.SelectedIndex = snapshot == null ? 0 : snapshot.SecondRole;
             if (snapshot != null)
@@ -156,6 +198,24 @@ namespace FACM.League
                         _members.Items.Add(new Option { Id = member.Id, Label = member.Name });
             }
             if (_members.Items.Count > 0) _members.SelectedIndex = 0;
+            if (snapshot != null)
+            {
+                if (snapshot.Friends != null)
+                    foreach (var friend in snapshot.Friends.Where(x => snapshot.CanJoinFriend(x.Id) || snapshot.CanInviteFriend(x.Id)))
+                        _friends.Items.Add(new Option { Id = friend.Id, Label = friend.Name });
+                if (snapshot.BotChoices != null)
+                    foreach (var bot in snapshot.BotChoices)
+                        _botChoice.Items.Add(new Option { Id = bot.Value, Label = bot.Name + " · " + LeagueLobbyRoomService.DifficultyLabel(bot.Difficulty) });
+                if (snapshot.Bots != null)
+                    for (var i = 0; i < snapshot.Bots.Count; i++)
+                    {
+                        var bot = snapshot.Bots[i];
+                        _bots.Items.Add(new Option { Id = i + 1, Label = (bot.Team == 100 ? "蓝队" : "红队") + " · " +
+                            (string.IsNullOrWhiteSpace(bot.Name) ? "#" + bot.Champion : bot.Name) });
+                    }
+            }
+            foreach (var combo in new[] { _friends, _bots, _botChoice })
+                if (combo.Items.Count > 0) combo.SelectedIndex = 0;
             UpdateEnabled();
         }
 

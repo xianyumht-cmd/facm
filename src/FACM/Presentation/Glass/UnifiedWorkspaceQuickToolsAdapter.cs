@@ -249,7 +249,9 @@ namespace FACM.Presentation.Glass
                 action.ToString() != parts[3] || !long.TryParse(parts[4], System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out value)) return false;
             string method, path, body;
-            return LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(action, value, out method, out path, out body);
+            return LeagueLobbyRoomService.IsChoiceAction(action)
+                ? LeagueLobbyRoomService.IsChoiceValue(action, value)
+                : LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(action, value, out method, out path, out body);
         }
 
         internal async void HandleRoom(string request)
@@ -321,6 +323,19 @@ namespace FACM.Presentation.Glass
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
                 canSpectate = snapshot != null && snapshot.CanSpectate,
+                canBots = snapshot != null && snapshot.CanManageBots,
+                blueCount = snapshot == null ? 0 : snapshot.BlueCount,
+                redCount = snapshot == null ? 0 : snapshot.RedCount,
+                maxTeamSize = snapshot == null ? 0 : snapshot.MaxTeamSize,
+                friends = snapshot == null || snapshot.Friends == null ? new object[0] : snapshot.Friends
+                    .Where(x => snapshot.CanJoinFriend(x.Id) || snapshot.CanInviteFriend(x.Id))
+                    .Select(x => new { id = x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), label = x.Name,
+                        canJoin = snapshot.CanJoinFriend(x.Id), canInvite = snapshot.CanInviteFriend(x.Id) }).ToArray(),
+                botChoices = snapshot == null || snapshot.BotChoices == null ? new object[0] : snapshot.BotChoices
+                    .Select(x => new { id = x.Value, label = x.Name + " · " + LeagueLobbyRoomService.DifficultyLabel(x.Difficulty) }).ToArray(),
+                bots = snapshot == null || snapshot.Bots == null ? new object[0] : snapshot.Bots
+                    .Select((x, i) => new { id = i + 1, team = x.Team / 100, label = (x.Team == 100 ? "蓝队" : "红队") +
+                        " · " + (string.IsNullOrWhiteSpace(x.Name) ? "#" + x.Champion : x.Name) }).ToArray(),
                 firstRole = snapshot == null ? 0 : snapshot.FirstRole,
                 secondRole = snapshot == null ? 0 : snapshot.SecondRole,
                 roles = Enumerable.Range(0, 7).Select(id => new { id, label = LeagueLobbyRoomText.RoleLabel(id) }).ToArray(),

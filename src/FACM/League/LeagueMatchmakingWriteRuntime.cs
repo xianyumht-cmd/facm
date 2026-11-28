@@ -34,6 +34,12 @@ namespace FACM.League
             LeagueClientSession expected, CancellationToken token);
     }
 
+    internal interface ILeagueLobbyRoomChoiceWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
+            LeagueLobbyRoomAction action, long value, string uuid, CancellationToken token);
+    }
+
     internal interface ILeagueLobbyInviteWriteApi
     {
         Task<LeagueClientWriteResponse> TryInviteAsync(long summonerId, CancellationToken cancellationToken);
@@ -62,7 +68,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -166,6 +172,59 @@ namespace FACM.League
                     return true;
                 default: return false;
             }
+        }
+
+        public Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
+            LeagueLobbyRoomAction action, long value, string uuid, CancellationToken token)
+        {
+            string method, path, body;
+            if (!TryBuildRoomChoiceRequest(snapshot, action, value, uuid, out method, out path, out body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync(method, path, body, token, snapshot.Owner);
+        }
+
+        internal static bool TryBuildRoomChoiceRequest(LeagueLobbyRoomSnapshot snapshot, LeagueLobbyRoomAction action,
+            long value, string uuid, out string method, out string path, out string body)
+        {
+            method = path = body = null;
+            if (snapshot == null || snapshot.Owner == null || !LeagueLobbyRoomService.IsChoiceAction(action) ||
+                !snapshot.Allows(action, value)) return false;
+            if (action == LeagueLobbyRoomAction.JoinFriend)
+            {
+                var party = snapshot.Friends.Single(x => x.Id == value).Party;
+                if (!LeagueLobbyRoomService.SafeSegment(party)) return false;
+                method = "POST"; path = "/lol-lobby/v2/party/" + party + "/join"; return true;
+            }
+            if (action == LeagueLobbyRoomAction.InviteFriend)
+            {
+                method = "POST"; path = OutgoingInvitationsPath; body = BuildOutgoingInvitationJson(value); return true;
+            }
+            const string bots = "/lol-lobby/v1/lobby/custom/bots";
+            LeagueLobbyBot target = null;
+            if (action != LeagueLobbyRoomAction.BotAdd)
+            {
+                var index = action == LeagueLobbyRoomAction.BotRemove ? value : value / 1000000;
+                target = snapshot.Bots[(int)index - 1];
+                if (!LeagueLobbyRoomService.SafeSegment(target.Id) || !LeagueLobbyRoomService.SafeSegment(target.Uuid)) return false;
+            }
+            if (action == LeagueLobbyRoomAction.BotRemove)
+            {
+                method = "DELETE"; path = bots + "/" + target.Id + "/" + target.Uuid + "/" +
+                    target.Team.ToString(CultureInfo.InvariantCulture); return true;
+            }
+            Guid parsed;
+            if (!Guid.TryParseExact(uuid, "D", out parsed) || parsed == Guid.Empty) return false;
+            method = "POST";
+            path = target == null ? bots : bots + "/" + target.Id + "/" + target.Uuid;
+            body = new JavaScriptSerializer().Serialize(new
+            {
+                championId = value % 1000000 / 100,
+                botDifficulty = LeagueLobbyRoomService.DifficultyName((int)(value % 10)),
+                teamId = (value % 100 / 10 * 100).ToString(CultureInfo.InvariantCulture),
+                position = target == null ? string.Empty : target.Position,
+                botUuid = uuid
+            });
+            return true;
         }
 
         public Task<LeagueClientWriteResponse> TryInviteAsync(long summonerId, CancellationToken cancellationToken)

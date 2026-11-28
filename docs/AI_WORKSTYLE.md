@@ -1,3 +1,7 @@
+## 2026-11-29 — Owner-approved business-module batches
+
+Batch related functionality, existing code audit, both presentation surfaces, deterministic tests and canonical documentation before CI. Prefer a complete business stage (typically five to ten related operations when evidence supports them) rather than requiring the owner to trigger a turn for every button. Do not use commit count or lines of code as completion metrics. Report precise remaining evidence gaps, preserve prior verified scope, and keep production authorization separate.
+
 ## 2026-11-29 — Cleanup summary and performance feedback
 
 The owner prefers quantity and aggregate file size rather than per-file names in ordinary cleanup previews. Preserve an explicit reviewed deletion scope and all path/permission protections; distinguish ordinary cache/log cleanup from security component removal. The owner has not observed actual GGman gameplay performance impact; do not sacrifice responsiveness or functionality based on a single diagnostics export resource snapshot.

@@ -1,3 +1,7 @@
+## 2026-11-29 — Party joins and bot identity
+
+The join route alone is not evidence of an eligible party: require explicit open friend presence and a fresh matching target, never a free-form party ID or private party join. A bot champion ID is not a bot instance ID. Require observed botId, botUuid, team and a complete roster for mutation/readback; missing fields disable bot management rather than guessing. Do not infer availability from a static difficulty enum when the local catalog can report it. For historical public contracts see https://github.com/hzSouai/ARAM-Navigator/blob/main/src/index.js, https://lcu.kebs.dev/, and https://gist.github.com/MoonSoo9079/a3ed5cd075e7cf5326af15987be2a59f.
+
 ## 2026-11-29 — Partial ChampSelect fallback and cell identity
 
 A nonempty fallback roster is not necessarily complete. Merge only missing already visible ally rows in the same proven draft, not missing values on existing rows, and do not backfill enemy data. Check draft identity before copying compatibility context; zero is a valid local cell and missing must not parse as zero. Picked counts are not identity counts. No inference of hidden names or old draft membership.

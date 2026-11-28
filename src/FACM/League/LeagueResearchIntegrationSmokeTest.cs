@@ -145,6 +145,7 @@ namespace FACM.League
         {
             ValidateDynamicRoomCatalog();
             ValidateExtendedRoomActions();
+            ValidateRoomChoices();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
             string method, path, body;
@@ -202,6 +203,54 @@ namespace FACM.League
             api.Phase = "Matchmaking";
             Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
                 "Room management must not act during matchmaking.");
+        }
+
+        private static void ValidateRoomChoices()
+        {
+            var owner = new RoomFixture().Owner;
+            var friends = LeagueLobbyRoomService.ParseFriends(Bytes("[{\"summonerId\":3000000002,\"puuid\":\"friend-123\",\"gameName\":\"Friend\",\"availability\":\"chat\",\"lol\":{\"ptyType\":\"open\",\"gameStatus\":\"outOfGame\",\"pty\":\"{\\\"partyId\\\":\\\"party-abc\\\"}\"}},{\"summonerId\":3000000003,\"puuid\":\"friend-456\",\"availability\":\"chat\",\"lol\":{\"ptyType\":\"closed\",\"gameStatus\":\"outOfGame\",\"partyId\":\"party-closed\"}}]"), 3000000001, null);
+            var snapshot = new LeagueLobbyRoomSnapshot { Owner = owner, SelfId = 3000000001, Phase = "None", Friends = friends };
+            string method, path, body;
+            Require(snapshot.CanJoinFriend(3000000002) && !snapshot.CanJoinFriend(3000000003) &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.JoinFriend, 3000000002,
+                    null, out method, out path, out body) && path == "/lol-lobby/v2/party/party-abc/join",
+                "Only a selected explicitly open friend party may produce a join request.");
+            var observed = new LeagueLobbyRoomSnapshot { Owner = owner, SelfId = snapshot.SelfId, Phase = "Lobby", PartyId = "party-abc" };
+            Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.JoinFriend, 3000000002),
+                "Join must confirm the exact selected party.");
+            observed.PartyId = "wrong";
+            Require(!LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.JoinFriend, 3000000002),
+                "Different party must not confirm join.");
+            snapshot.Phase = "Lobby"; snapshot.PartyId = "own-party"; snapshot.CanInviteFriends = true;
+            snapshot.PendingInvites = new List<long>();
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.InviteFriend, 3000000002,
+                null, out method, out path, out body) && body.Contains("3000000002"), "Friend invite must retain 64-bit identity.");
+            snapshot.PendingInvites.Add(3000000002);
+            Require(!snapshot.CanInviteFriend(3000000002), "Pending invitation must not be repeated.");
+            snapshot.IsLeader = true; snapshot.IsCustom = true; snapshot.BotsEnabled = true;
+            snapshot.BlueCount = 1; snapshot.RedCount = 5; snapshot.MaxTeamSize = 5;
+            snapshot.Bots = new List<LeagueLobbyBot> { new LeagueLobbyBot { Id = "bot-1", Uuid = "old-uuid", Team = 100,
+                Champion = 22, Difficulty = 2, Position = "" } };
+            snapshot.BotChoices = LeagueLobbyRoomService.ParseBotChoices(Bytes("[{\"id\":22,\"name\":\"Ashe\",\"active\":true,\"botDifficulties\":[\"EASY\"]},{\"id\":55,\"name\":\"Katarina\",\"active\":false,\"botDifficulties\":[\"HARD\"]}]"));
+            var uuid = "11111111-1111-4111-8111-111111111111";
+            Require(snapshot.BotChoices.Count == 1 && snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, 2212) &&
+                !snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, 2222) && !snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, 2214),
+                "Bot selection must respect live catalog difficulty and team capacity.");
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.BotAdd, 2212,
+                uuid, out method, out path, out body) && path == "/lol-lobby/v1/lobby/custom/bots" &&
+                body.Contains(uuid) && body.Contains("\"botDifficulty\":\"EASY\""), "Bot add request contract drifted.");
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.BotEdit, 1002212,
+                uuid, out method, out path, out body) && path.EndsWith("/bot-1/old-uuid"), "Bot edit must use both observed identities.");
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.BotRemove, 1,
+                null, out method, out path, out body) && method == "DELETE" && path.EndsWith("/bot-1/old-uuid/100"),
+                "Bot remove must use both observed identities and team.");
+            observed.PartyId = snapshot.PartyId;
+            observed.Bots = new List<LeagueLobbyBot> { new LeagueLobbyBot { Uuid = uuid, Team = 100, Champion = 22, Difficulty = 2 } };
+            Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotEdit, 1002212, uuid) &&
+                LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotRemove, 1),
+                "Bot mutation must confirm exact UUID and old identity removal.");
+            Require(!LeagueLobbyRoomService.Confirms(snapshot, snapshot, LeagueLobbyRoomAction.BotAdd, 2212, uuid),
+                "Unchanged room cannot confirm an add.");
         }
 
         private static void ValidateExtendedRoomActions()

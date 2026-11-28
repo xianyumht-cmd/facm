@@ -1,3 +1,7 @@
+## 2026-11-29 — Room selection operations (candidate)
+
+Room choices use the existing revisioned numeric bridge; friend IDs remain decimal strings, while bounded bot values encode snapshot row index, champion, team and difficulty. Only the native owner resolves the selected row to a party or bot identifier. The new typed writer reuses the existing matchmaking HTTP pool and expected client session. Readback confirms exact party, target invitation/member, or generated bot UUID and expected fields (old UUID absent on replacement/removal). Catalogs are on demand; only same-room data is reused for display and every mutation rereads eligibility. No new Shard or poller.
+
 ## 2026-11-29 — ChampSelect roster projection (candidate)
 
 LeagueLiveDataService combines missing observed ally rows only within one existing generic/Team Builder read pair with independently matching draft identity and valid local slot; no cross-refresh cache or extra GET. The second read remains authoritative for existing rows and action state. Conflicting explicit draft identity invalidates the fallback; identity-free compatibility responses retain their existing queue/mode fallback but do not merge roster rows. Both assistant views consume this common projection; unknown names remain unknown.
