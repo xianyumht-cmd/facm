@@ -1526,6 +1526,14 @@ function renderRewardDetails(data){
       var label=kind.value==="recipes"?String(row.label||""):String(row);
       if(!label.toLowerCase().includes(query))return;
       var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
+      if(kind.value==="milestones"&&rewardDetails.canRefresh&&rewardDetails.milestonesLoaded){
+        var count=Number((rewardDetails.milestoneClaimCounts||[])[index]||0);
+        if(Number.isInteger(count)&&count>0){
+          var milestoneClaim=document.createElement("button");milestoneClaim.dataset.milestoneClaim=String(index+1);
+          milestoneClaim.textContent="领取本组 "+count+" 项奖励";
+          milestoneClaim.onclick=function(){applyLoot("milestone-claim",index+1);};item.appendChild(milestoneClaim);
+        }
+      }
       if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded){
         if((rewardDetails.missionClaimIndices||[]).includes(index+1)){
           var claim=document.createElement("button");claim.dataset.missionClaim=String(index+1);claim.textContent="领取奖励";
@@ -1568,6 +1576,8 @@ function renderRewardDetails(data){
 }
 function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
+  if(action==="milestone-claim"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
+      !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
   if(action==="mission-claim"||action==="mission-viewed"){
     if(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
        !(rewardDetails[action==="mission-claim"?"missionClaimIndices":"missionViewedIndices"]||[]).includes(index))return;

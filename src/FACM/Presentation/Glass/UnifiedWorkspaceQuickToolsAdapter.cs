@@ -275,6 +275,7 @@ namespace FACM.Presentation.Glass
                 missionViewedIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanMarkMission(x.row)).Select(x => x.index + 1).ToArray(),
                 milestones = rewards.Milestones?.Select(x => x.ToString()).ToArray(),
+                milestoneClaimCounts = rewards.Milestones?.Select(x => rewards.CanClaimMilestone(x) ? x.MilestoneClaimCount : 0).ToArray(),
                 milestonesLoaded = rewards.MilestonesLoaded
             });
             _publish(new JavaScriptSerializer().Serialize(values));
@@ -305,6 +306,7 @@ namespace FACM.Presentation.Glass
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
+            if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
             if (parts[2] == "mission-claim" || parts[2] == "mission-viewed")
             {
@@ -336,9 +338,12 @@ namespace FACM.Presentation.Glass
             }
             var selected = (action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem) &&
                 index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
+            if (action == LeagueLootAction.MilestoneClaim)
+                selected = index > 0 && expected.Milestones != null && index <= expected.Milestones.Length ? expected.Milestones[index - 1] : null;
             if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
                 selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
-            if (action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
+            if (action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
+                action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
@@ -707,6 +712,9 @@ namespace FACM.Presentation.Glass
                 !RecognizesLootCommand("room:loot:mission-viewed:3:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed:3:0") || RecognizesLootCommand("room:loot:objectives:3:1") ||
                 RecognizesLootCommand("room:loot:mission-claim:3:501") ||
+                !TryParseLootCommand("room:loot:milestone-claim:3:500", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.MilestoneClaim || lootIndex != 500 ||
+                RecognizesLootCommand("room:loot:milestone-claim:3:0") || RecognizesLootCommand("room:loot:milestone-claim:3:501") ||
                 !TryParseLootCommand("room:loot:milestones:3:0", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Milestones || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:milestones:3:1") || RecognizesLootCommand("room:loot:milestones:3:0:1") ||

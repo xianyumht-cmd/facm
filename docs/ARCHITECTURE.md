@@ -1,3 +1,7 @@
+## 2026-11-29 — Milestone group transaction (candidate)
+
+Existing reward owner/gate handles bounded on-demand group discovery, definition/counter projection and group claim. Native/Glass use revision-scoped selected rows and group-wide count. The typed transport only accepts a validated group segment; receipt and counter verification use bounded reads, no persistent observer.
+
 ## 2026-11-29 — Official objectives data and transaction owner (candidate)
 
 Keep the existing reward service/transaction gate. Explicit objectives read projects actual LOL categories/groups/mission windows, status, nested progress, and selected reward group in both views; the old missions endpoint remains a compatible overview only. Typed mission writer separates claim and viewed mark, validates selected reward fingerprint and uses exact session/account before and after writes. Pending reward issuance is not confirmed ownership; missing status does not authorize repeat. No ordinary insight request or worker added.

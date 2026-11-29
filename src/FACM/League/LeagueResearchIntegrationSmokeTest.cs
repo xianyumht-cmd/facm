@@ -20,6 +20,7 @@ namespace FACM.League
             ValidateLootRecipes();
             ValidateLootRedeem();
             ValidateLootMilestones();
+            ValidateMilestoneClaims();
             ValidateOfficialMissions();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
@@ -508,6 +509,45 @@ namespace FACM.League
             Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1, "Account change must suppress another account's result.");
         }
 
+        private static void ValidateMilestoneClaims()
+        {
+            string method, path;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.MilestoneClaim, "group1", out method, out path) &&
+                method == "POST" && path == "/lol-loot/v1/milestones/group1/claim" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.MilestoneClaim, "../bad", out method, out path),
+                "Claim must target the observed group, not a tier or an arbitrary route.");
+            const string group = "{\"id\":\"group1\",\"active\":true,\"milestones\":[{\"id\":\"tier1\",\"threshold\":10,\"rewards\":[{\"quantity\":2,\"lootItem\":{\"localizedName\":\"Chest\"}}]},{\"id\":\"tier2\",\"threshold\":20,\"rewards\":[{\"quantity\":1,\"lootItem\":{\"localizedName\":\"Key\"}}]}]}";
+            const string counter = "{\"lootMilestonesId\":\"group1\",\"counterValue\":20,\"readyToClaimMilestones\":[\"tier1\",\"tier2\"]}";
+            var rows = LeagueRewardsOverviewService.ParseMilestoneGroup(Bytes(group), "group1");
+            Require(LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, Bytes(counter), true) &&
+                rows.All(x => x.MilestoneReady && x.MilestoneClaimCount == 2) && rows[0].Progress == "20/10",
+                "Both eligible tiers must project a group-wide claim.");
+            Require(!LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, Bytes(counter.Replace("group1", "other")), true) &&
+                !LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, Bytes(counter.Replace("tier2", "unknown")), true),
+                "Reject mismatched identity or unknown ready tier.");
+            Require(!LeagueRewardsOverviewService.ConfirmsMilestoneReceipt(Bytes("{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\"]}"), new[] { "tier1", "tier2" }),
+                "A partial receipt is not a group confirmation.");
+            var api = new LootFixture { MilestoneBody = "[" + group + "]", MilestoneDefinition = group, MilestoneCounter = counter };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.CanClaimMilestone(expected.Milestones[0]), "Fresh counter must authorize group claim.");
+            api.MilestoneCounter = counter.Replace("\"tier1\",\"tier2\"", "\"tier1\"");
+            var result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed ready set must invalidate selection.");
+            api.MilestoneCounter = counter;
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestone-claimed" && api.Writes == 1 && result.Rewards.Milestones.All(x => x.Status == "已领取"),
+                "Only completed exact receipt and counter readback confirm group claim.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Completed group cannot be repeated from a stale view.");
+            api = new LootFixture { MilestoneBody = "null", MilestoneDefinition = group, MilestoneCounter = counter,
+                MilestoneItems = "[\"CHEST_1\"]", RecipeBody = "[{\"lootMilestoneIds\":[\"group1\"]}]" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestones" && result.Rewards.CanClaimMilestone(result.Rewards.Milestones[0]),
+                "Official item-to-recipe-to-group discovery must work when catalog is unavailable.");
+        }
+
         private static void ValidateLootMilestones()
         {
             string method, path;
@@ -875,6 +915,7 @@ namespace FACM.League
             internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite, HideChest;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
+            internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
             internal int MilestoneReads;
             internal bool ChangeAccountOnMilestones;
             private string Inventory()
@@ -898,6 +939,10 @@ namespace FACM.League
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (path == LeagueRewardsOverviewService.MilestoneItemsPath) return Task.FromResult(Bytes(MilestoneItems));
+                if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1") return Task.FromResult(Bytes(MilestoneDefinition));
+                if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1/counter") return Task.FromResult(Bytes(MilestoneCounter));
+                if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1/claimProgress") return Task.FromResult(Bytes(MilestoneReceipt));
                 if (path == LeagueRewardsOverviewService.MilestonesPath)
                 {
                     MilestoneReads++;
@@ -942,6 +987,11 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Loot transport owner changed.");
                 Writes++;
                 if (Apply && action == LeagueLootAction.Acknowledge && id == "CHEST_1") New = false;
+                if (Apply && action == LeagueLootAction.MilestoneClaim && id == "group1")
+                {
+                    MilestoneCounter = "{\"lootMilestonesId\":\"group1\",\"counterValue\":20,\"readyToClaimMilestones\":[]}";
+                    MilestoneReceipt = "{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\",\"tier2\"]}";
+                }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }

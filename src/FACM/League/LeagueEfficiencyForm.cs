@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed;
+        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _milestoneClaim;
         private NumericUpDown _craftRepeat;
         private Label _craftCost;
         private Label _lootStatus;
@@ -591,6 +591,8 @@ namespace FACM.League
                         _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
                         _lootMilestones = CreateButton(T(LeagueEfficiencyUiTextKeys.LootReadMilestones), 100, FacmButtonTone.Secondary);
                         _lootMilestones.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Milestones); };
+                        _milestoneClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.MilestoneClaim), 145, FacmButtonTone.Primary);
+                        _milestoneClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.MilestoneClaim); };
                         _objectivesRead = CreateButton(T(LeagueEfficiencyUiTextKeys.ObjectivesRead), 100, FacmButtonTone.Secondary);
                         _missionClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionClaim), 100, FacmButtonTone.Primary);
                         _missionViewed = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionViewed), 100, FacmButtonTone.Secondary);
@@ -616,6 +618,7 @@ namespace FACM.League
                         lootActions.Controls.Add(_craftRepeat); lootActions.Controls.Add(_lootCraft); lootActions.Controls.Add(_craftCost);
                         lootActions.Controls.Add(_lootRedeem);
                         lootActions.Controls.Add(_lootMilestones);
+                        lootActions.Controls.Add(_milestoneClaim);
                         lootActions.Controls.Add(_objectivesRead);
                         lootActions.Controls.Add(_missionClaim);
                         lootActions.Controls.Add(_missionViewed);
@@ -692,6 +695,11 @@ namespace FACM.League
             var idle = _insightRequest == null;
             _lootRefresh.Enabled = idle && _rewardData != null && _rewardData.CanRefresh;
             _lootMilestones.Enabled = _lootRefresh.Enabled;
+            _milestoneClaim.Visible = _rewardKind.SelectedIndex == 3;
+            var milestone = _rewardDetails.SelectedItem as LeagueRewardDetail;
+            _milestoneClaim.Enabled = idle && _rewardKind.SelectedIndex == 3 && _rewardData != null && _rewardData.CanClaimMilestone(milestone);
+            _milestoneClaim.Text = _milestoneClaim.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.MilestoneClaimCount), milestone.MilestoneClaimCount) :
+                T(LeagueEfficiencyUiTextKeys.MilestoneClaim);
             _objectivesRead.Enabled = _lootRefresh.Enabled;
             _missionClaim.Visible = _missionViewed.Visible = _rewardKind.SelectedIndex == 1;
             _missionClaim.Enabled = idle && _rewardKind.SelectedIndex == 1 && _rewardData != null &&
@@ -721,7 +729,7 @@ namespace FACM.League
             if (IsDisposed || !Visible || !_insightsOpen || _insightRequest != null || _rewardData == null) return;
             var expected = _rewardData;
             var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ||
-                action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed ?
+                action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.MilestoneClaim ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
             var recipeIndex = action == LeagueLootAction.Craft && expected.Recipes != null && recipe != null ?
@@ -733,7 +741,8 @@ namespace FACM.League
                 action == LeagueLootAction.Redeem && (_rewardKind.SelectedIndex != 0 || !expected.CanRedeem(selected)) ||
                 action == LeagueLootAction.Craft && (_rewardKind.SelectedIndex != 2 || !expected.CanCraft(recipeIndex, repeat)) ||
                 action == LeagueLootAction.MissionClaim && (_rewardKind.SelectedIndex != 1 || !expected.CanClaimMission(selected)) ||
-                action == LeagueLootAction.MissionViewed && (_rewardKind.SelectedIndex != 1 || !expected.CanMarkMission(selected))) return;
+                action == LeagueLootAction.MissionViewed && (_rewardKind.SelectedIndex != 1 || !expected.CanMarkMission(selected)) ||
+                action == LeagueLootAction.MilestoneClaim && (_rewardKind.SelectedIndex != 3 || !expected.CanClaimMilestone(selected))) return;
             var source = new CancellationTokenSource();
             _insightRequest = source;
             _lootStatus.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
@@ -758,7 +767,7 @@ namespace FACM.League
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 1;
                 }
-                if (action == LeagueLootAction.Milestones)
+                if (action == LeagueLootAction.Milestones || action == LeagueLootAction.MilestoneClaim)
                 {
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 3;

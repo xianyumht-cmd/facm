@@ -1,3 +1,7 @@
+## 2026-11-29 — Milestone click claims a group, not a tier
+
+Original loot JS calls the group id even when clicking one ready tier. Counter membership, not a threshold alone, authorizes a group-wide claim. Revalidate the full set of ready IDs and reward configuration before a single explicit write; a partial or stale receipt is not sufficient. Confirm COMPLETED with exact claimed tier IDs and counter state; retain unresolved group fences and avoid retrying a mutation. A bounded catalog projection cannot authorize a claim when the full group is uncertain.
+
 ## 2026-11-29 — HLMD playbook is not the original JS contract
 
 Independent ZIP validation and direct objectives source inspection revealed SELECT_REWARDS rather than COMPLETED as claim eligibility, and /lol-missions/v1/player with missionIds/empty seriesIds is mark-viewed rather than series choice. The official task page reads grouped objectives rather than the legacy flat missions projection. Follow source call chain, correct the playbook, and do not label REWARDS_PENDING as completed or an HTTP success as actual issuance. A source-derived fixture is not a live capture.
