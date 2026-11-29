@@ -259,6 +259,7 @@ namespace FACM.Presentation.Glass
             values.Add("rewardDetails", rewards == null || !rewards.Available && !rewards.CanRefresh ? null : new
             {
                 summary = rewards.DetailSummary, revision = _rewardRevision, canRefresh = rewards.CanRefresh,
+                assetViewRequested = rewards.AssetViewRequested, assets = rewards.AssetRows,
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
                 newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
@@ -279,6 +280,8 @@ namespace FACM.Presentation.Glass
                 objectivesLoaded = rewards.ObjectivesLoaded, missionViewBatchCount = rewards.MissionViewBatch.Length,
                 missionClaimIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanClaimMission(x.row)).Select(x => x.index + 1).ToArray(),
+                seriesDetailIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanInspectSeries(x.row)).Select(x => x.index + 1).ToArray(),
                 seriesOptIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanOptSeries(x.row)).Select(x => x.index + 1).ToArray(),
                 missionViewedIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
@@ -323,6 +326,8 @@ namespace FACM.Presentation.Glass
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
+            if (parts[2] == "asset-overview") { action = LeagueLootAction.AssetOverview; return index == 0; }
+            if (parts[2] == "series-details") { action = LeagueLootAction.SeriesDetails; return index > 0 && index <= 500; }
             if (parts[2] == "mass-preview") { action = LeagueLootAction.MassPreview; return index == 0; }
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
@@ -430,7 +435,7 @@ namespace FACM.Presentation.Glass
                 selected = index > 0 && expected.StoreCatalog != null && index <= expected.StoreCatalog.Length ? expected.StoreCatalog[index - 1] : null;
             if (action == LeagueLootAction.ProgressClaim)
                 selected = index > 0 && expected.ProgressRewards != null && index <= expected.ProgressRewards.Length ? expected.ProgressRewards[index - 1] : null;
-            if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt)
+            if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails)
                 selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
             if (action == LeagueLootAction.StorePreview && !expected.CanPreviewStore(selected) ||
                 action == LeagueLootAction.StorePurchase && !expected.CanBuyStore(selected) ||
@@ -439,6 +444,7 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
                 action == LeagueLootAction.SeriesOpt && !expected.CanOptSeries(selected) ||
+                action == LeagueLootAction.SeriesDetails && !expected.CanInspectSeries(selected) ||
                 action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
@@ -805,6 +811,11 @@ namespace FACM.Presentation.Glass
             if (!TryParseLootCommand("room:loot:ack:3:500", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:refresh:3:0") ||
+                !TryParseLootCommand("room:loot:asset-overview:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.AssetOverview || lootIndex != 0 || RecognizesLootCommand("room:loot:asset-overview:3:1") ||
+                !TryParseLootCommand("room:loot:series-details:3:500", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.SeriesDetails || lootIndex != 500 || RecognizesLootCommand("room:loot:series-details:3:0") ||
+                RecognizesLootCommand("room:loot:series-details:3:501") ||
                 !TryParseLootCommand("room:loot:mass-preview:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.MassPreview || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:mass-preview:3:1") || RecognizesLootCommand("room:loot:mass-preview:3:0:1") ||

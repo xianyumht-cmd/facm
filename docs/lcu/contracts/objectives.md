@@ -44,3 +44,7 @@ TFT 593336 and 600062 observe `/lol-tft/v1/tft/events` and map `subNavTabs` to `
 ### Series-scoped mission detail projection
 
 The observed series-mission GET used by shared-components (830537–830700) is now consumed for individual mission titles, observed status, and legacy progress/reward projections already used by GGman for `/lol-missions/v1/missions`. The grouped objectives resource retains exclusive authority for claim/viewed writes. Scoped rows have a distinct identity and omit duplicate grouped missions; the full series count remains separate. The existing 16-series detail budget now reads the first bounded page rather than suppressing all details when more series exist; the 500-row presentation bound reports limited data. Missing or malformed scoped resources do not invent progress or authority.
+
+### Targeted series details and grouped operation isolation
+
+The shared-components series-scoped GET is available through an explicit selected series action, including catalog entries beyond the initial 16-series detail fan-out. Fresh series id/internalName/type are matched before the single scoped read; the selected catalog row plus up to 499 child rows are published after account/phase revalidation. Child rows never inherit grouped-objective write authority. Ordinary grouped claim/viewed operations re-read only grouped objectives before and after their writes, avoiding unrelated series/event calls and deadline contention. Existing full catalog refresh remains available. No new protocol or automatic mutation.

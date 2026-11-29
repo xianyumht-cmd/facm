@@ -137,7 +137,29 @@ namespace FACM.League
         internal HashSet<string> AmbiguousLootNames;
         internal bool SpendingBlocked, WalletBalanceUnavailable;
         internal bool? BlueWalletMode;
-        internal bool AssetOverviewLoaded;
+        internal bool AssetOverviewLoaded, AssetViewRequested;
+        internal string[] AssetRows
+        {
+            get
+            {
+                if (!AssetOverviewLoaded) return null;
+                var rows = new List<string> { "已拥有英雄 · " + AssetValue(OwnedChampions),
+                    "已拥有皮肤 · " + AssetValue(OwnedSkins), "点券 · " + AssetValue(RiotPoints),
+                    "蓝色精萃 · " + AssetValue(AssetBlueEssence), "战利品种类 · " + AssetValue(LootKinds),
+                    "战利品数量 · " + AssetValue(LootUnits), "可兑换种类 · " + AssetValue(RedeemableKinds),
+                    "新增种类 · " + AssetValue(NewLootKinds),
+                    "任务 · " + AssetValue(MissionsAvailable ? (long?)MissionItemCount : null),
+                    "已完成任务 · " + AssetValue(MissionStatusKnown ? (long?)MissionsCompleted : null),
+                    "进行中任务 · " + AssetValue(MissionStatusKnown ? (long?)MissionsInProgress : null) };
+                if (LootCounts == null || LootRows == null) { rows.Add("其他战利品货币 · 未知"); return rows.ToArray(); }
+                var currencies = LootRows.Values.Where(x => x.LootType == "CURRENCY" &&
+                    x.LootId != LeagueRewardsOverviewService.BlueCurrencyId && x.LootName != LeagueRewardsOverviewService.BlueCurrencyId)
+                    .OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.LootId, StringComparer.Ordinal).ToArray();
+                rows.AddRange(currencies.Take(480).Select(x => x.Name + " · " + AssetValue(LootCounts.TryGetValue(x.LootId, out var count) ? (long?)count : null)));
+                if (currencies.Length > 480) rows.Add("其他货币明细受限 · 共 " + currencies.Length + " 种");
+                return rows.ToArray();
+            }
+        }
         internal int? OwnedChampions, OwnedSkins;
         internal long? RiotPoints, AssetBlueEssence;
         private static string AssetValue(long? value) { return value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "未知"; }
@@ -157,6 +179,9 @@ namespace FACM.League
         internal int MissionViewCapacity;
         internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
         internal int SeriesCount;
+        internal bool CanInspectSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
+            row != null && Missions != null && Missions.Contains(row) && LeagueLobbyRoomService.SafeSegment(row.SeriesId) &&
+            LeagueLobbyRoomService.SafeSegment(row.SeriesName); }
         internal bool CanOptSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
             row != null && Missions != null && Missions.Contains(row) && row.SeriesId != null && row.SeriesOptAvailable; }
         internal LeagueRewardDetail[] MissionViewBatch
@@ -254,7 +279,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails }
 
     internal interface ILeagueLootWriteApi
     {
@@ -312,6 +337,10 @@ namespace FACM.League
                 switch (State)
                 {
                     case "refreshed": return "刷新请求成功，已重新读取库存";
+                    case "asset-overview": return "已读取资产总览";
+                    case "asset-partial": return "部分资产数据不可用";
+                    case "series-details": return "已读取所选系列任务";
+                    case "series-details-unavailable": return "系列任务明细不可用";
                     case "milestones": return "已读取里程碑";
                     case "milestone-claimed": return "已领取本组奖励";
                     case "milestone-unverified": return "领取结果未确认，请刷新核对";
@@ -471,6 +500,10 @@ namespace FACM.League
                 if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
                     return recipeIndex == 0 && repeat == 0 ?
                         await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.AssetOverview)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ? await AssetOverviewAsync(expected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.SeriesDetails)
+                    return recipeIndex == 0 && repeat == 0 ? await SeriesDetailsAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesOpt)
                     return recipeIndex == 0 && repeat == 0 ? await SeriesOptAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MissionViewedAll)
@@ -570,7 +603,72 @@ namespace FACM.League
             }
         }
 
-        private async Task<LeagueRewardsOverview> ReadObjectivesAsync(LeagueRewardsOverview expected, CancellationToken token)
+        private async Task<LeagueLootActionResult> AssetOverviewAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    await _overview.ReadAssetOverviewAsync(fresh, ct).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    fresh.AssetViewRequested = true;
+                    fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
+                    return Result(fresh.OwnedChampions.HasValue && fresh.OwnedSkins.HasValue && fresh.RiotPoints.HasValue &&
+                        fresh.AssetBlueEssence.HasValue && fresh.LootCounts != null && fresh.MissionsAvailable ? "asset-overview" : "asset-partial", fresh);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("asset-partial"); }
+            }
+        }
+
+        private async Task<LeagueLootActionResult> SeriesDetailsAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token)
+        {
+            if (!Current(expected) || !expected.CanInspectSeries(selected)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(25));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    MarkMissionState(fresh);
+                    var catalog = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
+                        LeagueRewardsOverviewService.SeriesPath, ct).ConfigureAwait(false));
+                    var row = catalog?.SingleOrDefault(x => x.SeriesId == selected.SeriesId);
+                    if (row == null || row.SeriesName != selected.SeriesName || row.SeriesNumericId != selected.SeriesNumericId)
+                        return Result("stale");
+                    var resources = await Task.WhenAll(ReadMilestoneResource(LeagueRewardsOverviewService.SeriesMissionsPath +
+                        Uri.EscapeDataString(row.SeriesName), ct), ReadMilestoneResource(LeagueRewardsOverviewService.TftEventsPath, ct)).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(row, resources[0]);
+                    ApplySeriesOptState(row, LeagueRewardsOverviewService.ParseDailyLoginSeries(resources[1]));
+                    fresh.ObjectivesLoaded = fresh.SeriesCatalogLoaded = true;
+                    fresh.SeriesCount = catalog.Length;
+                    fresh.SeriesCatalogLimited = children == null || children.Length > 499;
+                    fresh.Missions = new[] { row }.Concat((children ?? Array.Empty<LeagueRewardDetail>()).Take(499)).ToArray();
+                    fresh.MissionViewCapacity = 0;
+                    fresh.Available = true;
+                    fresh.SpendingBlocked = HasPendingSpending(fresh);
+                    return Result(children == null ? "series-details-unavailable" : "series-details", fresh);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("series-details-unavailable"); }
+            }
+        }
+
+        private void ApplySeriesOptState(LeagueRewardDetail row, HashSet<string> events)
+        {
+            if (_seriesOptRequests.TryGetValue(row.SeriesId, out var accepted))
+                row.Status = accepted ? "参与请求已接受" : "参与结果待核对";
+            else if (events != null && events.Contains(row.SeriesName) && _seriesOptRequests.Count < 128)
+            { row.SeriesOptAvailable = true; row.Status = "活动每日任务 · 可申请参与"; }
+        }
+
+        private async Task<LeagueRewardsOverview> ReadObjectivesAsync(LeagueRewardsOverview expected, CancellationToken token, bool includeSeries = true)
         {
             var fresh = await ReadBack(expected, token).ConfigureAwait(false);
             if (fresh == null) return null;
@@ -592,6 +690,7 @@ namespace FACM.League
             fresh.Available = fresh.LootAvailable || fresh.MissionsAvailable;
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             MarkMissionState(fresh);
+            if (includeSeries)
             {
                 var series = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
                     LeagueRewardsOverviewService.SeriesPath, token).ConfigureAwait(false));
@@ -629,13 +728,7 @@ namespace FACM.League
                     {
                         var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(await ReadMilestoneResource(
                             LeagueRewardsOverviewService.TftEventsPath, token).ConfigureAwait(false));
-                        foreach (var row in visible)
-                        {
-                            if (_seriesOptRequests.TryGetValue(row.SeriesId, out var accepted))
-                                row.Status = accepted ? "参与请求已接受" : "参与结果待核对";
-                            else if (events != null && events.Contains(row.SeriesName) && _seriesOptRequests.Count < 128)
-                            { row.SeriesOptAvailable = true; row.Status = "活动每日任务 · 可申请参与"; }
-                        }
+                        foreach (var row in visible) ApplySeriesOptState(row, events);
                     }
                     fresh.Missions = missionRows.Concat(visible).Concat(scoped).ToArray();
                     fresh.Available = true;
@@ -690,7 +783,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var fresh = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
                     if (fresh?.Missions == null) return Result("objectives-unavailable", fresh);
                     var rows = fresh.MissionViewBatch;
                     if (rows.Length != selected.Length || rows.Where((row, i) =>
@@ -710,7 +803,7 @@ namespace FACM.League
                         MarkMissionState(fresh);
                         return Result("rejected", fresh);
                     }
-                    var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
                     if (observed?.Missions == null) return Result("missions-view-unverified", observed);
                     var count = rows.Count(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == false));
@@ -733,7 +826,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var fresh = await ReadObjectivesAsync(expected, ct, action == LeagueLootAction.Objectives).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
                     if (action == LeagueLootAction.Objectives) return Result(fresh.Missions == null ? "objectives-unavailable" : "objectives", fresh);
                     if (!fresh.MissionsAvailable) return Result("objectives-unavailable", fresh);
@@ -760,7 +853,7 @@ namespace FACM.League
                         MarkMissionState(fresh);
                         return Result("rejected", fresh);
                     }
-                    var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
                     var after = observed?.Missions?.FirstOrDefault(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd);
                     if (after != null)

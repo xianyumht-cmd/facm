@@ -739,7 +739,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -1508,18 +1508,19 @@ function renderRewardDetails(data){
   rewardDetails=data||null;
   var panel=get("rewardDetailPanel"),list=get("rewardDetailList"),filter=get("rewardFilter"),kind=get("rewardKind");
   panel.hidden=!rewardDetails;
-  get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
+  get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
   kind.disabled=filter.disabled=!rewardDetails;
   var viewedAll=get("missionViewedAll");viewedAll.hidden=true;viewedAll.disabled=true;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
-  if(rewardDetails.storeCatalogLoaded){kind.value="storeCatalog";filter.value="";}
+  if(rewardDetails.assetViewRequested){kind.value="assets";filter.value="";}
+  else if(rewardDetails.storeCatalogLoaded){kind.value="storeCatalog";filter.value="";}
   else if(rewardDetails.progressRewardsLoaded){kind.value="progressRewards";filter.value="";}
   else if(rewardDetails.objectivesLoaded){kind.value="missions";filter.value="";}
   else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
-  else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"||kind.value==="storeCatalog"){kind.value="loot";filter.value="";}
+  else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"||kind.value==="storeCatalog"||kind.value==="assets"&&!Array.isArray(rewardDetails.assets)){kind.value="loot";filter.value="";}
   var massSelections=new Map(),slotSelections=new Map(),storePage=0;
   function draw(){
     list.replaceChildren();
@@ -1568,6 +1569,10 @@ function renderRewardDetails(data){
         if((rewardDetails.missionClaimIndices||[]).includes(index+1)){
           var claim=document.createElement("button");claim.dataset.missionClaim=String(index+1);claim.textContent="领取奖励";
           claim.onclick=function(){applyLoot("mission-claim",index+1);};item.appendChild(claim);
+        }
+        if((rewardDetails.seriesDetailIndices||[]).includes(index+1)){
+          var details=document.createElement("button");details.dataset.seriesDetails=String(index+1);details.textContent="查看系列任务";
+          details.onclick=function(){applyLoot("series-details",index+1);};item.appendChild(details);
         }
         if((rewardDetails.seriesOptIndices||[]).includes(index+1)){
           var opt=document.createElement("button");opt.dataset.seriesOpt=String(index+1);opt.textContent="参与活动任务";
@@ -1686,6 +1691,7 @@ function renderRewardDetails(data){
     }
   }
   get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
+  get("assetRead").onclick=function(){applyLoot("asset-overview",0);};
   get("lootMilestones").onclick=function(){applyLoot("milestones",0);};
   get("massPreview").onclick=function(){applyLoot("mass-preview",0);};
   get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
@@ -1740,6 +1746,9 @@ function applyLoot(action,index,repeat){
   if(action==="mission-viewed-all"&&(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
       !Number.isInteger(Number(rewardDetails.missionViewBatchCount))||Number(rewardDetails.missionViewBatchCount)<1||
       Number(rewardDetails.missionViewBatchCount)>128))return;
+  if(action==="asset-overview"&&index!==0)return;
+  if(action==="series-details"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !(rewardDetails.seriesDetailIndices||[]).includes(index)))return;
   if(action==="series-opt"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
       !(rewardDetails.seriesOptIndices||[]).includes(index)))return;
   if(action==="mission-claim"||action==="mission-viewed"){
@@ -1761,7 +1770,7 @@ function applyLoot(action,index,repeat){
 }
 function lootLoading(){
   rewardDetails=null;
-  get("lootRefresh").disabled=true;
+  get("assetRead").disabled=get("lootRefresh").disabled=true;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("missionViewedAll").disabled=get("progressRead").disabled=get("storeRead").disabled=true;
   get("rewardKind").disabled=get("rewardFilter").disabled=true;
   get("rewardDetailList").replaceChildren();

@@ -34,6 +34,8 @@ namespace FACM.League
             ValidateMissionViewedBatch();
             ValidateMissionSeriesCatalog();
             ValidateSeriesOpt();
+            ValidateTargetedSeriesDetails();
+            ValidateReadOnlyAssetOverview();
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
             ValidateStoreCatalog();
@@ -654,6 +656,48 @@ namespace FACM.League
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, expected.Missions.Single(x => x.SeriesId == "series1"), CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "series-unverified" && result.Rewards == null && api.Writes == 3, "Do not expose next account after participation.");
+        }
+
+        private static void ValidateTargetedSeriesDetails()
+        {
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(),
+                SeriesBody = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(Enumerable.Range(0, 18).Select(i => new { id = "series_" + i, internalName = "event_" + i.ToString("D2") }).ToArray()) };
+            var route = LeagueRewardsOverviewService.SeriesMissionsPath + "event_17";
+            api.StoreBodies[route] = @"[{""id"":""mission_scoped"",""status"":""PENDING"",""title"":""Late series task"",""objectives"":[{""currentValue"":1,""goal"":3}]}]";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var selected = expected.Missions.Single(x => x.SeriesId == "series_17");
+            Require(expected.SeriesCatalogLimited && expected.CanInspectSeries(selected) && !expected.Missions.Any(x => x.SeriesMissionId == "mission_scoped"), "Series outside initial fan-out remain individually inspectable.");
+            var result = service.ApplyAsync(expected, LeagueLootAction.SeriesDetails, selected, CancellationToken.None).GetAwaiter().GetResult();
+            var scoped = result.Rewards.Missions.Single(x => x.SeriesMissionId != null);
+            Require(result.State == "series-details" && scoped.Name == "Late series task" && scoped.Progress == "1/3" &&
+                result.Rewards.MissionViewBatch.Length == 0 && !result.Rewards.CanClaimMission(scoped) && api.Writes == 0, "Selected series reads exact current identity without granting grouped write authority.");
+            api.SeriesBody = api.SeriesBody.Replace("event_17", "changed_17");
+            result = service.ApplyAsync(expected, LeagueLootAction.SeriesDetails, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A changed series identity cannot select another resource.");
+        }
+
+        private static void ValidateReadOnlyAssetOverview()
+        {
+            var api = new LootFixture { CurrencyConfig = "{}", ExtraRows = @",{""lootId"":""CURRENCY_champion"",""count"":55,""type"":""CURRENCY""},{""lootId"":""CURRENCY_cosmetic"",""localizedName"":""橙色精萃"",""count"":7,""type"":""CURRENCY""}" };
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":0}";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.AssetViewRequested && result.Rewards.AssetRows.Contains("点券 · 0") &&
+                result.Rewards.AssetRows.Contains("蓝色精萃 · 55") && result.Rewards.AssetRows.Contains("橙色精萃 · 7") &&
+                api.Writes == 0, "Overview reads source-backed balances and counts without the loot refresh POST.");
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Asset overview accepts no selected item or mutation arguments.");
+            api.LegacyLootUnavailable = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("其他战利品货币 · 未知") && api.Writes == 0,
+                "Known wallet remains visible alongside unknown inventory.");
+            api.ChangeAccountOnAssets = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Never publish a different account's asset overview.");
         }
 
         private static void ValidateMissionViewedBatch()
