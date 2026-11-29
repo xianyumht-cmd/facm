@@ -140,6 +140,24 @@ namespace FACM.League
                     path = lobby;
                     body = "{\"queueId\":" + value.ToString(CultureInfo.InvariantCulture) + "}";
                     return true;
+                case LeagueLobbyRoomAction.CustomCreate:
+                    if (value != 5) return false;
+                    method = "POST"; path = lobby;
+                    body = new JavaScriptSerializer().Serialize(new
+                    {
+                        customGameLobby = new
+                        {
+                            configuration = new { gameMode = "CLASSIC", gameMutator = "", gameServerRegion = "",
+                                mapId = 11, mutators = new { id = 1 }, spectatorPolicy = "NotAllowed", teamSize = 5 },
+                            lobbyName = LeagueLobbyRoomService.CustomRoomName, lobbyPassword = (string)null
+                        },
+                        isCustom = true
+                    });
+                    return true;
+                case LeagueLobbyRoomAction.CustomStart:
+                    if (value != 0) return false;
+                    method = "POST"; path = LeagueLobbyRoomService.CustomStartPath;
+                    return true;
                 case LeagueLobbyRoomAction.Leave:
                     if (value != 0) return false;
                     method = "DELETE";

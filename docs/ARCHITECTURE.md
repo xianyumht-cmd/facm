@@ -1,3 +1,7 @@
+## 2026-11-29 — Custom room lifecycle (candidate)
+
+The existing LeagueLobbyRoomService owns explicit custom creation and start through the typed matchmaking writer. Normal Rift 5v5 creation is offered only without an existing party; eligibility to start must come from a fresh custom room's explicit canStartActivity and local leader/member state. Creation confirmation uses observed configuration, not HTTP success. Start has a limited same-account ChampSelect readback; ordinary room reads remain unavailable in that phase. Account identity brackets room/catalog reads. On-demand views refresh their choices after a confirmed mutation, never treating the pre-write friend/bot catalog as current. Automatic promotion keeps its no-choice read path.
+
 ## 2026-11-29 — Social group selection contract (candidate)
 
 Selectable group display order is independent of the immutable indexed command roster. Both native and Glass use the same observed priority projection, with unknown priority last; selection clears rather than substituting a default destination if the current group is unavailable. A note mutation preserves raw editor whitespace and requires a known selectable paired group. Rename readback checks the paired group fields and phase as well as identity.

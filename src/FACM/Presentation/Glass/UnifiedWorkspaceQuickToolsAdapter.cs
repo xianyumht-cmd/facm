@@ -455,6 +455,8 @@ namespace FACM.Presentation.Glass
                 available = snapshot != null,
                 canQueue = snapshot != null && snapshot.CanQueue,
                 canLeave = snapshot != null && snapshot.CanLeave,
+                canCreateCustom = snapshot != null && snapshot.CanCreateCustom,
+                canStartCustom = snapshot != null && snapshot.CanStartCustom,
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
                 canSpectate = snapshot != null && snapshot.CanSpectate,
@@ -514,6 +516,12 @@ namespace FACM.Presentation.Glass
             long value;
             if (!TryParseRoomCommand("room:apply:3:Kick:3000000002", out revision, out action, out value) ||
                 revision != 3 || action != LeagueLobbyRoomAction.Kick || value != 3000000002L ||
+                !TryParseRoomCommand("room:apply:3:CustomCreate:5", out revision, out action, out value) ||
+                action != LeagueLobbyRoomAction.CustomCreate || value != 5 ||
+                !TryParseRoomCommand("room:apply:3:CustomStart:0", out revision, out action, out value) ||
+                action != LeagueLobbyRoomAction.CustomStart ||
+                TryParseRoomCommand("room:apply:3:CustomCreate:6", out revision, out action, out value) ||
+                TryParseRoomCommand("room:apply:3:CustomStart:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:3:Queue:999999", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:3:99:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:0:Leave:0", out revision, out action, out value))

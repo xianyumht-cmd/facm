@@ -403,6 +403,7 @@ namespace FACM.League
         {
             ValidateDynamicRoomCatalog();
             ValidateExtendedRoomActions();
+            ValidateCustomRoomLifecycle();
             ValidateRoomChoices();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
@@ -511,6 +512,70 @@ namespace FACM.League
                 "Unchanged room cannot confirm an add.");
         }
 
+        private static void ValidateCustomRoomLifecycle()
+        {
+            var api = new RoomFixture();
+            var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            string method, path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.CustomCreate, 5,
+                out method, out path, out body) && method == "POST" && path == LeagueLiveDataService.LobbyPath &&
+                body.Contains("\"customGameLobby\":") && body.Contains("\"gameMode\":\"CLASSIC\"") &&
+                body.Contains("\"mapId\":11") && body.Contains("\"teamSize\":5") &&
+                body.Contains("\"spectatorPolicy\":\"NotAllowed\"") && body.Contains("\"lobbyPassword\":null"),
+                "Custom creation must use the explicit ordinary Rift preset.");
+            Require(!LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.CustomCreate, 6,
+                out method, out path, out body) &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.CustomStart, 0,
+                    out method, out path, out body) && path == LeagueLobbyRoomService.CustomStartPath && body == null,
+                "Custom room action contract drifted.");
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot.CanCreateCustom && !snapshot.CanStartCustom && snapshot.Friends != null,
+                "Only the ordinary creation preset is available without a room.");
+            var result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomCreate, 5, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.IsCustom && result.Snapshot.CustomMap == 11 &&
+                result.Snapshot.CustomName == LeagueLobbyRoomService.CustomRoomName &&
+                result.Snapshot.Friends != null && result.Snapshot.BotChoices != null && api.Writes == 1,
+                "Custom creation must confirm the configuration and refresh on-demand choices.");
+            snapshot = result.Snapshot;
+            Require(!snapshot.CanCreateCustom && !snapshot.CanStartCustom &&
+                !snapshot.Allows(LeagueLobbyRoomAction.CustomStart, 0), "Do not replace an existing room or start without eligibility.");
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomStart, 0, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Ineligible start must not emit a request.");
+            api.CanStart = true;
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot.CanStartCustom, "Eligible ordinary custom lobby must expose start.");
+            api.Leader = false;
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomStart, 0, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Former leader must not start the room.");
+            api.Leader = true;
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            api.Apply = false;
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomStart, 0, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 2, "HTTP success alone must not confirm start.");
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomStart, 0, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 2, "Unknown start must not be repeated.");
+            api.Phase = "ChampSelect";
+            Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
+                "Ordinary room reads must stay unavailable in champion select.");
+
+            api = new RoomFixture { Phase = "Lobby", Extended = true, Custom = true, CanStart = true };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomStart, 0, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot == null && api.Phase == "ChampSelect" && api.Writes == 1,
+                "Start must observe champion selection and clear the room controls.");
+
+            api = new RoomFixture { CustomName = "Wrong room" };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomCreate, 5, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified", "A different custom configuration must not confirm creation.");
+            api = new RoomFixture { ChangeAccountOnRead = 2 };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null && api.Writes == 0,
+                "Changed account during catalog read must invalidate the snapshot.");
+        }
+
         private static void ValidateExtendedRoomActions()
         {
             var api = new RoomFixture { Phase = "Lobby", Queue = 420, Extended = true };
@@ -607,7 +672,9 @@ namespace FACM.League
             internal int Queue;
             internal int Writes;
             internal int StatusCode = 204;
-            internal bool Extended, Custom, Spectator, Invite;
+            internal bool Extended, Custom, Spectator, Invite, CanStart;
+            internal string CustomName = LeagueLobbyRoomService.CustomRoomName;
+            internal int AccountReads, ChangeAccountOnRead;
             internal int FirstRole = 1, SecondRole = 2;
             internal string Policy = "NotAllowed";
             private static string Flag(bool value) { return value ? "true" : "false"; }
@@ -621,12 +688,23 @@ namespace FACM.League
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath)
                     return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath)
-                    return Task.FromResult(Bytes("{\"summonerId\":3000000001}"));
+                {
+                    AccountReads++;
+                    return Task.FromResult(Bytes(ChangeAccountOnRead > 0 && AccountReads >= ChangeAccountOnRead
+                        ? "{\"summonerId\":3000000009}" : "{\"summonerId\":3000000001}"));
+                }
+                if (path == LeagueFriendActivityService.FriendsPath)
+                    return Task.FromResult(Bytes("[{\"summonerId\":3000000003,\"puuid\":\"friend-123\",\"gameName\":\"Friend\",\"availability\":\"chat\",\"lol\":{}}]"));
+                if (path == LeagueLobbyRoomService.BotsEnabledPath) return Task.FromResult(Bytes("true"));
+                if (path == LeagueLobbyRoomService.AvailableBotsPath)
+                    return Task.FromResult(Bytes("[{\"id\":22,\"name\":\"Ashe\",\"active\":true,\"botDifficulties\":[\"EASY\"]}]"));
                 if (path == LeagueLiveDataService.LobbyPath && Phase == "Lobby" && Extended)
-                    return Task.FromResult(Bytes("{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":" + Queue +
+                    return Task.FromResult(Bytes("{\"partyId\":\"fixture-party\",\"canStartActivity\":" + Flag(CanStart) + ",\"gameConfig\":{\"queueId\":" + Queue +
                         ",\"showPositionSelector\":" + Flag(!Custom) + ",\"isCustom\":" + Flag(Custom) +
-                        ",\"customSpectatorPolicy\":\"" + Policy + "\"},\"localMember\":{\"summonerId\":3000000001,\"isLeader\":" +
-                        Flag(Leader) + ",\"isSpectator\":" + Flag(Spectator) + ",\"allowedToggleInvite\":true,\"firstPositionPreference\":\"" +
+                        ",\"mapId\":11,\"gameMode\":\"CLASSIC\",\"maxTeamSize\":5,\"customLobbyName\":\"" + CustomName +
+                        "\",\"customTeam100\":[{\"isBot\":false}],\"customTeam200\":[{\"isBot\":false}],\"customSpectatorPolicy\":\"" + Policy +
+                        "\"},\"invitations\":[],\"localMember\":{\"summonerId\":3000000001,\"isLeader\":" +
+                        Flag(Leader) + ",\"isSpectator\":" + Flag(Spectator) + ",\"allowedInviteOthers\":true,\"allowedToggleInvite\":true,\"firstPositionPreference\":\"" +
                         LeagueLobbyRoomService.RoleName(FirstRole) + "\",\"secondPositionPreference\":\"" +
                         LeagueLobbyRoomService.RoleName(SecondRole) + "\"},\"members\":[{\"summonerId\":3000000001,\"isLeader\":" +
                         Flag(Leader) + "},{\"summonerId\":3000000002,\"isLeader\":" + Flag(!Leader) +
@@ -645,7 +723,9 @@ namespace FACM.League
                 Writes++;
                 if (Apply)
                 {
-                    if (action == LeagueLobbyRoomAction.Queue) { Phase = "Lobby"; Queue = (int)value; }
+                    if (action == LeagueLobbyRoomAction.Queue) { Phase = "Lobby"; Queue = (int)value; Custom = false; }
+                    if (action == LeagueLobbyRoomAction.CustomCreate) { Phase = "Lobby"; Extended = Custom = true; Queue = 0; Policy = "NotAllowed"; }
+                    if (action == LeagueLobbyRoomAction.CustomStart) Phase = "ChampSelect";
                     if (action == LeagueLobbyRoomAction.Promote) Leader = false;
                     if (action == LeagueLobbyRoomAction.Leave) Phase = "None";
                     if (action == LeagueLobbyRoomAction.Positions) { FirstRole = (int)(value / 10); SecondRole = (int)(value % 10); }

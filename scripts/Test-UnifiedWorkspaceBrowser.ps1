@@ -295,6 +295,18 @@ sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
 document.querySelector('[data-action="insight-open"]').click();
+document.querySelector('[data-room-action="read"]').click();
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
+var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
+var roomPass=!createCustom.disabled&&startCustom.disabled;
+createCustom.click();
+roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:2:CustomCreate:5'&&createCustom.disabled;
+sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled;
+startCustom.click();
+roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:false});
+roomPass=roomPass&&createCustom.disabled&&startCustom.disabled;
 document.querySelector('[data-chat-action="read"]').click();
 var chatPass=window.__sceneCommands.includes('room:chat:read');
 sendFixture({type:'conversation-state',revision:3,available:true,active:'Fixture',selected:1,detailIndex:1,historyKnown:true,historyLimited:false,
@@ -412,7 +424,7 @@ recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass;
+pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass&&roomPass;
 var marker=document.createElement('span');
 marker.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');

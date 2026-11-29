@@ -1,3 +1,7 @@
+## 2026-11-29 — Room mutation and choice freshness
+
+Do not confuse ordinary queue creation with custom creation; check observed isCustom and the chosen configuration. A successful ordinary room operation previously dropped friend/bot choices, and a choice mutation copied old capabilities into the new snapshot. Refresh the visible view on demand after a confirmed operation, with no persistent background worker and no repeated write. Keep the verified result if an optional refresh fails, but clear untrusted presentation. Account/session and phase must bracket the read. Custom start readiness must be explicit, not inferred from leader status alone.
+
 ## 2026-11-29 — Avoid implicit group destinations
 
 A missing current group must not silently select the first or last previously selected destination. Reset the destination on every target change, then restore only an observed matching selectable group. Keep display ordering independent of command indices. A group rename is not confirmed if another paired field changed; note whitespace must not cause an untouched editor to become a mutation.

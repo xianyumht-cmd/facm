@@ -22,7 +22,7 @@ namespace FACM.League
         private readonly UiTextCatalog _ui;
         private readonly Button _refresh, _queue, _leave, _kick, _promote;
         private readonly ComboBox _queues, _members, _firstRole, _secondRole;
-        private readonly Button _positions, _spectator, _grant, _revoke;
+        private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
@@ -78,6 +78,11 @@ namespace FACM.League
             _promote.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.Promote, Selected(_members)); };
             _controls.Controls.Add(_description);
             _controls.Controls.Add(MakeRow(_queues, _queue, _leave));
+            _customCreate = MakeButton("创建峡谷5v5（无密码）");
+            _customStart = MakeButton("开始选人");
+            _customCreate.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomCreate, 5); };
+            _customStart.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomStart, 0); };
+            _controls.Controls.Add(MakeRow(_customCreate, _customStart));
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
@@ -150,6 +155,8 @@ namespace FACM.League
             _refresh.Enabled = idle;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
+            _customCreate.Enabled = idle && _snapshot != null && _snapshot.CanCreateCustom;
+            _customStart.Enabled = idle && _snapshot != null && _snapshot.CanStartCustom;
             _members.Enabled = _kick.Enabled = _promote.Enabled = idle && _snapshot != null &&
                 _snapshot.CanManageMembers && _members.Items.Count > 0;
             _firstRole.Enabled = _secondRole.Enabled = idle && _snapshot != null && _snapshot.CanSetPositions;
