@@ -31,6 +31,7 @@ namespace FACM.League
             ValidateOfficialMissions();
             ValidateMissionViewedBatch();
             ValidateProgressRewards();
+            ValidateStoreCatalog();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -600,6 +601,34 @@ namespace FACM.League
                 api.ProgressItems[track] = "[{\"progressRequired\":1,\"rewardOptions\":[{\"rewardGroupId\":\"group_mode\",\"thumbIconPath\":\"mode\"}]}]";
             foreach (var track in api.ProgressItems.Keys) api.ProgressCounters[track] = "{\"counters\":[{\"counterValue\":5}]}";
             return api;
+        }
+
+        private static void ValidateStoreCatalog()
+        {
+            Require(typeof(ILeagueStoreCatalogWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
+                "The production transport must provide the scoped catalog refresh.");
+            var api = new LootFixture();
+            var catalog = @"[{""id"":""store_a"",""displayMetadata"":{""shoppefront"":{""categories"":[""SKINS""]}},""catalogEntries"":[{""id"":""entry_a"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""d620ae7b-cf87-496c-96c5-893c99dc2791"",""itemId"":""skin_a"",""name"":""Fixture Skin""},""paymentOptions"":[{""key"":""rp"",""payments"":[{""name"":""RP"",""finalDelta"":100}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]}]}]";
+            foreach (var store in LeagueStoreCatalogSource.Stores)
+                api.StoreBodies[LeagueStoreCatalogSource.CatalogPath(store)] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath(LeagueStoreCatalogSource.Stores[0])] = catalog;
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":500}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = @"[{""ownershipType"":""OWNED"",""uuid"":""skin_a""}]";
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":2}}";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-catalog" && result.Rewards.StoreCatalogLoaded &&
+                api.StoreRefreshes == 1 && api.Writes == 0 &&
+                result.Rewards.StoreCatalog.Any(x => x.Name == "Fixture Skin" && x.Status.Contains("已拥有") &&
+                    x.Reward.Contains("100") && x.Reward.Contains("500")), "Catalog projects ownership and actual quoted cost without purchasing.");
+            api.StoreBodies.Remove(LeagueStoreCatalogSource.WalletPath("RP"));
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath(LeagueStoreCatalogSource.Stores[1])] = "{}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-catalog-partial" && result.Rewards.StoreCatalog.Any(x => x.Name == "Fixture Skin") &&
+                api.Writes == 0, "Partial reads retain observed offers, without spending.");
+            api.ChangeAccountOnWrite = true;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Never publish the next account's catalog.");
         }
 
         private static void ValidateProgressRewards()
@@ -1478,8 +1507,10 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi
         {
+            internal readonly Dictionary<string, string> StoreBodies = new Dictionary<string, string>(StringComparer.Ordinal);
+            internal int StoreRefreshes;
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
@@ -1541,6 +1572,7 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));
                 if (path == LeagueProgressRewardSource.GrantsPath) return Task.FromResult(Bytes(ProgressGrants));
@@ -1612,6 +1644,15 @@ namespace FACM.League
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
+            public Task<LeagueClientWriteResponse> TryRefreshStoreCatalogAsync(LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Store refresh must match the owner.");
+                StoreRefreshes++;
+                if (ChangeAccountOnWrite) Account += "-changed";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
+
             public Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
                 LeagueClientSession expected, CancellationToken token)
             {

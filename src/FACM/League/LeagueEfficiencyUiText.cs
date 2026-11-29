@@ -51,6 +51,8 @@ namespace FACM.League
         public const string MissionViewed = "LeagueEfficiencyMissionViewed";
         public const string MissionViewedAll = "LeagueEfficiencyMissionViewedAll";
         public const string MissionViewedAllCount = "LeagueEfficiencyMissionViewedAllCount";
+        public const string StoreCatalog = "LeagueEfficiencyStoreCatalog";
+        public const string StoreRead = "LeagueEfficiencyStoreRead";
         public const string ProgressRewards = "LeagueEfficiencyProgressRewards";
         public const string ProgressRead = "LeagueEfficiencyProgressRead";
         public const string ProgressClaim = "LeagueEfficiencyProgressClaim";
@@ -622,6 +624,8 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.MissionViewed, "标记已查看" },
             { LeagueEfficiencyUiTextKeys.MissionViewedAll, "全部标记已查看" },
             { LeagueEfficiencyUiTextKeys.MissionViewedAllCount, "全部标记已查看（{0}）" },
+            { LeagueEfficiencyUiTextKeys.StoreCatalog, "商城" },
+            { LeagueEfficiencyUiTextKeys.StoreRead, "查看商城" },
             { LeagueEfficiencyUiTextKeys.ProgressRewards, "进度奖励" },
             { LeagueEfficiencyUiTextKeys.ProgressRead, "查看进度奖励" },
             { LeagueEfficiencyUiTextKeys.ProgressClaim, "领取本轨道奖励" },

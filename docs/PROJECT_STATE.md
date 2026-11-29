@@ -1,3 +1,7 @@
+## 2026-11-29 — Source-backed storefront catalog (PR #370)
+
+Head 733d854c verified all five candidate Actions green. Reopened exact shared-components and Jade JS text from the repository (see contracts/store.md). Candidate adds explicit scoped digest refresh, active Mythic/Jade/BP catalogs, named-wallet reads, owned inventory UUID matching, velocity/expiry/category/price projection, bounded read concurrency, account/session/phase fencing, searchable Native and paginated Glass presentations. Missing data is shown as unknown; no purchase path or automatic polling. Added source-shaped synthetic integration/browser cases; current candidate CI and actual Tencent acceptance pending. Store purchase, series opt-in and generic reward selection remain outstanding. No scope exclusions changed; main and release untouched.
+
 ## 2026-11-29 — Objective viewed batching, Kiwi progress reward selection and browser regression (PR #370)
 
 Head bcfdc031 passed four gates (Windows 46229162030, UI Text 46229162089, Mayhem 46229162068, HLMD Index 46229162085); Glass 46229162045 failed at Test-UnifiedWorkspaceBrowser.ps1's combined skin/scene marker. The new rental fixture inherited the earlier permanent-item search filter, hiding its rental row. Reproduced that condition using the actual reward-rendering functions with a minimal DOM mock, then verified the corrected fixture's rental button and command. The fixture now uses the intended filters and emits individual check markers for skin, rewards and the other scene groups; no assertion was removed or relaxed.

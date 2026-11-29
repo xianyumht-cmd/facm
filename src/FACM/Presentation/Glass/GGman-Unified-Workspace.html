@@ -739,7 +739,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -1509,17 +1509,18 @@ function renderRewardDetails(data){
   var panel=get("rewardDetailPanel"),list=get("rewardDetailList"),filter=get("rewardFilter"),kind=get("rewardKind");
   panel.hidden=!rewardDetails;
   get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
-  get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
   kind.disabled=filter.disabled=!rewardDetails;
   var viewedAll=get("missionViewedAll");viewedAll.hidden=true;viewedAll.disabled=true;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
-  if(rewardDetails.progressRewardsLoaded){kind.value="progressRewards";filter.value="";}
+  if(rewardDetails.storeCatalogLoaded){kind.value="storeCatalog";filter.value="";}
+  else if(rewardDetails.progressRewardsLoaded){kind.value="progressRewards";filter.value="";}
   else if(rewardDetails.objectivesLoaded){kind.value="missions";filter.value="";}
   else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
-  else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"){kind.value="loot";filter.value="";}
-  var massSelections=new Map(),slotSelections=new Map();
+  else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"||kind.value==="storeCatalog"){kind.value="loot";filter.value="";}
+  var massSelections=new Map(),slotSelections=new Map(),storePage=0;
   function draw(){
     list.replaceChildren();
     var n=Number(rewardDetails&&rewardDetails.missionViewBatchCount||0);
@@ -1528,7 +1529,12 @@ function renderRewardDetails(data){
     var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
     if(!Array.isArray(rows)){list.textContent="数据不可用";return;}
     var fragment=document.createDocumentFragment();
-    rows.slice(0,500).forEach(function(row,index){
+    var store=kind.value==="storeCatalog",pageSize=200;
+    var indexed=rows.map(function(row,index){return {row:row,index:index};});
+    if(store)indexed=indexed.filter(function(entry){return String(entry.row).toLowerCase().includes(query);});
+    var start=store?storePage*pageSize:0;
+    indexed.slice(start,start+(store?pageSize:500)).forEach(function(entry){
+      var row=entry.row,index=entry.index;
       var label=kind.value==="recipes"?String(row.label||""):String(row);
       if(!label.toLowerCase().includes(query))return;
       var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
@@ -1656,6 +1662,14 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(store&&indexed.length>pageSize){
+      var nav=document.createElement("div"),prev=document.createElement("button"),next=document.createElement("button"),page=document.createElement("span");
+      prev.textContent="上一页";next.textContent="下一页";page.textContent=(storePage+1)+"/"+Math.ceil(indexed.length/pageSize);
+      prev.disabled=storePage===0;next.disabled=(storePage+1)*pageSize>=indexed.length;
+      prev.onclick=function(){if(storePage>0){storePage--;draw();}};
+      next.onclick=function(){if(!next.disabled){storePage++;draw();}};
+      nav.append(prev,page,next);list.appendChild(nav);
+    }
   }
   get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
   get("lootMilestones").onclick=function(){applyLoot("milestones",0);};
@@ -1663,7 +1677,8 @@ function renderRewardDetails(data){
   get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
   viewedAll.onclick=function(){applyLoot("mission-viewed-all",0);};
   get("progressRead").onclick=function(){applyLoot("progress-rewards",0);};
-  filter.oninput=kind.onchange=draw;
+  get("storeRead").onclick=function(){applyLoot("store-catalog",0);};
+  filter.oninput=kind.onchange=function(){storePage=0;draw();};
   draw();
 }
 function slotPlan(row,chosen){
@@ -1724,7 +1739,7 @@ function applyLoot(action,index,repeat){
 function lootLoading(){
   rewardDetails=null;
   get("lootRefresh").disabled=true;
-  get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("missionViewedAll").disabled=get("progressRead").disabled=true;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("missionViewedAll").disabled=get("progressRead").disabled=get("storeRead").disabled=true;
   get("rewardKind").disabled=get("rewardFilter").disabled=true;
   get("rewardDetailList").replaceChildren();
   get("rewardDetailSummary").textContent="";

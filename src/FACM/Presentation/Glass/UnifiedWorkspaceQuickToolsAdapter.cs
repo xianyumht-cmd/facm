@@ -284,12 +284,14 @@ namespace FACM.Presentation.Glass
                 milestones = rewards.Milestones?.Select(x => x.ToString()).ToArray(),
                 milestoneClaimCounts = rewards.Milestones?.Select(x => rewards.CanClaimMilestone(x) ? x.MilestoneClaimCount : 0).ToArray(),
                 milestonesLoaded = rewards.MilestonesLoaded,
+                storeCatalogLoaded = rewards.StoreCatalogLoaded,
+                storeCatalog = rewards.StoreCatalog?.Select(x => x.ToString()).ToArray(),
                 progressRewardsLoaded = rewards.ProgressRewardsLoaded,
                 progressRewards = rewards.ProgressRewards?.Select(x => x.ToString()).ToArray(),
                 progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray()
             });
             // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
-            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null ?
+            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null || rewards?.StoreCatalog != null ?
                 16 * 1024 * 1024 : 2 * 1024 * 1024 }.Serialize(values));
         }
 
@@ -322,6 +324,7 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
             if (parts[2] == "mission-viewed-all") { action = LeagueLootAction.MissionViewedAll; return index == 0; }
+            if (parts[2] == "store-catalog") { action = LeagueLootAction.StoreCatalog; return index == 0; }
             if (parts[2] == "progress-rewards") { action = LeagueLootAction.ProgressRewards; return index == 0; }
             if (parts[2] == "progress-claim") { action = LeagueLootAction.ProgressClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxTracks; }
             if (parts[2] == "mission-claim" || parts[2] == "mission-viewed")
@@ -799,6 +802,9 @@ namespace FACM.Presentation.Glass
                 lootAction != LeagueLootAction.MissionViewedAll || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:0:1") ||
+                !TryParseLootCommand("room:loot:store-catalog:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.StoreCatalog || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:store-catalog:3:1") ||
                 !TryParseLootCommand("room:loot:progress-rewards:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.ProgressRewards || lootIndex != 0 ||
                 !TryParseLootCommand("room:loot:progress-claim:3:16", out revision, out lootAction, out lootIndex) ||
