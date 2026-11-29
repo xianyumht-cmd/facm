@@ -1761,6 +1761,9 @@ namespace FACM.League
                     fresh.GrantPage = fresh.GrantPageCount = 0;
                     fresh.GrantDetailsLoaded = details != null;
                     fresh.GrantDetailsLimited = limited;
+                    if (details != null && details.Length > 0 && (_pendingProgressClaims.ContainsKey(selected.GrantInspectId) || _settledProgressClaims.Contains(selected.GrantInspectId)))
+                        details[0].Status += " · 领取结果待核对";
+                    if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
                     fresh.ProgressRewards = details ?? new[] { new LeagueRewardDetail { Name = selected.Name, Category = "奖励明细",
                         Status = "数据不可用", Progress = "仅供查看" } };
                 }

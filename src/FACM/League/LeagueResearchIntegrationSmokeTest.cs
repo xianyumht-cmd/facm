@@ -1680,13 +1680,46 @@ namespace FACM.League
             api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"generic_group\"]") + "]";
             result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Status == "子组引用循环"), "Cycle detection terminates traversal.");
-            api.ProgressGroups = originalGroups.Replace("\"childRewardGroupIds\":[\"nested\"]", "\"childRewardGroupIds\":[\"different\"]") + "";
+            api.ProgressGroups = originalGroups.Replace("\"childRewardGroupIds\":[\"nested\"]", "\"childRewardGroupIds\":[\"different\"]");
             result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Status == "奖励与目录定义不一致"),
                 "Conflicting root child IDs cannot be presented as matching definitions.");
-            api.ProgressGrants = api.ProgressGrants.Replace("\"rewardGroupId\":\"generic_group\"", "\"rewardGroupId\":\"different_group\"");
+            var originalGrants = api.ProgressGrants;
+            api.ProgressGrants = originalGrants.Replace("\"rewardGroupId\":\"generic_group\"", "\"rewardGroupId\":\"different_group\"");
             result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards.GrantDetailReturnPage == 0 && api.Writes == 0, "Changed grant group cannot open the old selected detail.");
+            api.ProgressGrants = originalGrants.Replace(",\"childRewardGroupIds\":[\"nested\"]", "");
+            api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child + "]";
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "grant-details" && result.Rewards.ProgressRewards[0].Progress.Contains("子组来自目录"),
+                "A directory-only child link is distinctly labeled, never inferred as a granted item.");
+            api.ProgressGrants = originalGrants;
+            api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child.Replace("\"quantity\":4,", "") + "]";
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Name == "Child item" && !x.Count.HasValue),
+                "Missing quantity remains unknown rather than zero or a granted amount.");
+            api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child + "]";
+            api.ChangeAccountOnProgressGrants = true;
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Selected detail cannot publish another account.");
+
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var children = Enumerable.Range(0, 4).Select(i => "large_" + i).ToArray();
+            var many = children.Select(id => new { id, active = true, rewardStrategy = "ALL", childRewardGroupIds = Array.Empty<string>(),
+                rewards = Enumerable.Range(0, 128).Select(i => new { id = "reward_" + i, quantity = 1, itemType = "MATERIAL", itemId = i.ToString() }).ToArray() }).ToArray();
+            var childIds = serializer.Serialize(children);
+            var largeGrants = originalGrants.Replace("[\"nested\"]", childIds);
+            var largeGroups = originalGroups.Replace("[\"nested\"]", childIds).TrimEnd(']') + "," + serializer.Serialize(many).TrimStart('[');
+            var bounded = LeagueProgressRewardSource.InspectGrant(Bytes(largeGrants), Bytes(largeGroups), "generic_grant", "generic_group", out var limited);
+            Require(limited && bounded.Length == 500, "Nested traversal stops at the presentation budget and discloses omitted rows.");
+            var sharedChild = child.Replace("\"id\":\"nested\"", "\"id\":\"shared\"");
+            var sharedIds = "[\"nested\",\"shared\"]";
+            var sharedGrants = originalGrants.Replace("[\"nested\"]", sharedIds);
+            var sharedGroups = originalGroups.Replace("[\"nested\"]", sharedIds).TrimEnd(']') + "," +
+                child.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"shared\"]") + "," + sharedChild + "]";
+            var shared = LeagueProgressRewardSource.InspectGrant(Bytes(sharedGrants), Bytes(sharedGroups), "generic_grant", "generic_group", out limited);
+            Require(!limited && shared.Count(x => x.Status == "重复引用，内容已展示") == 1 && shared.Count(x => x.Name == "Child item") == 2,
+                "Shared descendants are displayed once per group, not mistaken for a cycle or counted twice.");
         }
 
         private static LootFixture GenericChoiceFixture()

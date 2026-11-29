@@ -485,21 +485,26 @@ namespace FACM.League
         {
             if (depth > GrantDetailDepth) { GrantDetailIssue(rows, id, "子组层级超出查看范围", ref limited); return; }
             if (path.Contains(id)) { GrantDetailIssue(rows, id, "子组引用循环", ref limited); return; }
+            if (group == null) { GrantDetailIssue(rows, id, "子组定义不可用", ref limited); return; }
             if (!seen.Add(id))
             {
                 AddGrantDetail(rows, new LeagueRewardDetail { Name = id, Category = "子奖励组 · " + parent,
                     Status = "重复引用，内容已展示", Progress = "目录定义" }, ref limited);
                 return;
             }
-            if (group == null) { GrantDetailIssue(rows, id, "子组定义不可用", ref limited); return; }
             path.Add(id);
             var name = Text(Object(group, "localizations"), "title", 160) ?? "奖励组 " + id;
             var strategy = Text(group, "rewardStrategy", 64);
             var status = strategy == "ALL" ? "全部奖励" : strategy == "RANDOM" ? "随机奖励" : strategy == "SELECTION" ? "选择奖励" : "策略未知";
+            if (strategy != "ALL" && strategy != "RANDOM" && strategy != "SELECTION") limited = true;
             var bounds = Object(group, "selectionStrategyConfig");
             var minimum = Count(bounds, "minSelectionsAllowed"); var maximum = Count(bounds, "maxSelectionsAllowed");
-            if (strategy == "SELECTION" && minimum.HasValue && maximum.HasValue && minimum <= maximum)
-                status += " · " + minimum.Value + "–" + maximum.Value + " 项";
+            if (strategy == "SELECTION")
+            {
+                if (minimum.HasValue && maximum.HasValue && minimum <= maximum)
+                    status += " · " + minimum.Value + "–" + maximum.Value + " 项";
+                else { status += " · 选择数量未知"; limited = true; }
+            }
             if (Field(group, "active") is bool active) status += active ? " · 启用" : " · 未启用";
             if (!AddGrantDetail(rows, new LeagueRewardDetail { Name = name, Category = parent == null ? "待选奖励组" : "子奖励组 · " + parent,
                 Status = status, Progress = parent == null ? "当前奖励定义" + (directoryChildren ? " · 子组来自目录" : "") : "目录定义，非发放确认" }, ref limited))
@@ -514,8 +519,11 @@ namespace FACM.League
                     var rewardId = Id(reward, "id");
                     if (rewardId == null || !ids.Add(rewardId))
                     { GrantDetailIssue(rows, name, "奖励身份无效或重复", ref limited); continue; }
-                    var label = Text(Object(reward, "localizations"), "title", 160) ?? Text(reward, "itemType", 64) ?? rewardId;
+                    var type = Text(reward, "itemType", 64);
+                    var item = Text(reward, "itemId") ?? Count(reward, "itemId")?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var label = Text(Object(reward, "localizations"), "title", 160) ?? (type == null ? rewardId : type + " " + (item ?? rewardId));
                     var quantity = Count(reward, "quantity");
+                    if (!quantity.HasValue) limited = true;
                     if (!AddGrantDetail(rows, new LeagueRewardDetail { Name = label, Category = name, Count = quantity,
                         Status = "奖励定义，非发放确认" }, ref limited)) break;
                 }
