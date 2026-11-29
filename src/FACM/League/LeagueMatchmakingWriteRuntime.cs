@@ -34,6 +34,12 @@ namespace FACM.League
             LeagueClientSession expected, CancellationToken token);
     }
 
+    internal interface ILeagueLobbyCustomWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryCreateCustomAsync(LeagueLobbyRoomAction action, long value,
+            LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token);
+    }
+
     internal interface ILeagueLobbyRoomChoiceWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
@@ -68,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -127,10 +133,20 @@ namespace FACM.League
             return SendAllowedAsync(method, path, body, token, expected);
         }
 
+        public Task<LeagueClientWriteResponse> TryCreateCustomAsync(LeagueLobbyRoomAction action, long value,
+            LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token)
+        {
+            string method, path, body;
+            if (expected == null || options == null || !TryBuildRoomRequest(action, value, out method, out path, out body, options))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync(method, path, body, token, expected);
+        }
+
         internal static bool TryBuildRoomRequest(LeagueLobbyRoomAction action, long value,
-            out string method, out string path, out string body)
+            out string method, out string path, out string body, LeagueLobbyCustomOptions options = null)
         {
             method = path = body = null;
+            if (options != null && (!LeagueLobbyRoomService.IsCustomCreation(action) || !options.Valid)) return false;
             const string lobby = LeagueLiveDataService.LobbyPath;
             switch (action)
             {
@@ -149,7 +165,7 @@ namespace FACM.League
                         {
                             configuration = new { gameMode = "CLASSIC", gameMutator = "", gameServerRegion = "",
                                 mapId = 11, mutators = new { id = 1 }, spectatorPolicy = "NotAllowed", teamSize = 5 },
-                            lobbyName = LeagueLobbyRoomService.CustomRoomName, lobbyPassword = (string)null
+                            lobbyName = options?.Name ?? LeagueLobbyRoomService.CustomRoomName, lobbyPassword = options?.Password
                         },
                         isCustom = true
                     });
@@ -163,7 +179,7 @@ namespace FACM.League
                         isCustom = true,
                         customGameLobby = new
                         {
-                            lobbyName = LeagueLobbyRoomService.CustomRoomName, lobbyPassword = "",
+                            lobbyName = options?.Name ?? LeagueLobbyRoomService.CustomRoomName, lobbyPassword = options?.Password ?? "",
                             configuration = new { teamSize = value % 100 / 10,
                                 spectatorPolicy = LeagueLobbyRoomService.CustomPolicy(value % 10) }
                         }

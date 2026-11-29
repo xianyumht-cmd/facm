@@ -271,6 +271,40 @@ namespace FACM.Presentation.Glass
                 : LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(action, value, out method, out path, out body);
         }
 
+        private sealed class CustomRoomCommand
+        {
+            public CustomRoomCommand() { }
+            public int Revision { get; set; }
+            public string Action { get; set; }
+            public long Value { get; set; }
+            public string Name { get; set; }
+            public string Password { get; set; }
+        }
+
+        internal static bool TryParseCustomRoomCommand(string request, out int revision, out LeagueLobbyRoomAction action,
+            out long value, out LeagueLobbyCustomOptions options)
+        {
+            revision = 0; action = LeagueLobbyRoomAction.Queue; value = 0; options = null;
+            const string prefix = "room:custom:";
+            if (string.IsNullOrEmpty(request) || request.Length > 1024 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            CustomRoomCommand command;
+            try { command = new JavaScriptSerializer { MaxJsonLength = 1024 }.Deserialize<CustomRoomCommand>(request.Substring(prefix.Length)); }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            if (command == null || command.Revision <= 0 || !Enum.TryParse(command.Action, false, out action) ||
+                action.ToString() != command.Action || !LeagueLobbyRoomService.IsCustomCreation(action)) return false;
+            var candidate = new LeagueLobbyCustomOptions { Name = command.Name, Password = command.Password };
+            if (!candidate.Valid || (action == LeagueLobbyRoomAction.CustomCreate ? command.Value != 5 :
+                !LeagueLobbyRoomService.ValidCustomQueueValue(command.Value))) return false;
+            revision = command.Revision; value = command.Value; options = candidate; return true;
+        }
+
+        internal static bool RecognizesCustomRoomCommand(string request)
+        {
+            int revision; LeagueLobbyRoomAction action; long value; LeagueLobbyCustomOptions options;
+            return TryParseCustomRoomCommand(request, out revision, out action, out value, out options);
+        }
+
         internal async void HandleRoom(string request)
         {
             if (UnifiedWorkspaceConversationAdapter.Recognizes(request))
@@ -284,7 +318,9 @@ namespace FACM.Presentation.Glass
             int revision = 0;
             var action = LeagueLobbyRoomAction.Queue;
             long value = 0;
-            if (!read && (!TryParseRoomCommand(request, out revision, out action, out value) ||
+            LeagueLobbyCustomOptions options = null;
+            if (!read && (!(TryParseCustomRoomCommand(request, out revision, out action, out value, out options) ||
+                TryParseRoomCommand(request, out revision, out action, out value)) ||
                 revision != _roomRevision || _roomSnapshot == null || !_roomSnapshot.Allows(action, value)))
             {
                 PublishRoom(null, "房间状态已变化，请刷新");
@@ -304,7 +340,7 @@ namespace FACM.Presentation.Glass
                 }
                 else
                 {
-                    var result = await module.ApplyLobbyRoomAsync(expected, action, value, source.Token);
+                    var result = await module.ApplyLobbyRoomAsync(expected, action, value, source.Token, options);
                     if (RoomCurrent(module, source))
                         PublishRoom(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
                 }
@@ -533,6 +569,18 @@ namespace FACM.Presentation.Glass
                 TryParseRoomCommand("room:apply:3:99:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:0:Leave:0", out revision, out action, out value))
                 throw new InvalidOperationException("Room commands escaped their revision, action or value contract.");
+            const string custom = "room:custom:{\"Revision\":3,\"Action\":\"CustomQueue\",\"Value\":123453,\"Name\":\"room: name\",\"Password\":\"fixture:pw\"}";
+            LeagueLobbyCustomOptions options;
+            if (!RecognizesCustomRoomCommand(custom) ||
+                !TryParseCustomRoomCommand(custom, out revision, out action, out value, out options) ||
+                revision != 3 || value != 123453 || action != LeagueLobbyRoomAction.CustomQueue ||
+                options.Name != "room: name" || options.Password != "fixture:pw" ||
+                RecognizesCustomRoomCommand(custom.Replace("\"CustomQueue\"", "\"Queue\"")) ||
+                RecognizesCustomRoomCommand(custom.Replace("\"Revision\":3", "\"Revision\":0")) ||
+                RecognizesCustomRoomCommand(custom.Replace("\"room: name\"", "\" \"")) ||
+                RecognizesCustomRoomCommand(custom.Replace("\"fixture:pw\"", "null")) ||
+                RecognizesCustomRoomCommand("room:custom:{broken"))
+                throw new InvalidOperationException("Custom room command validation failed.");
             const string social = "room:social:apply:{\"Revision\":3,\"Action\":\"SetNote\",\"Index\":1,\"Group\":0,\"Text\":\"note\"}";
             if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand(social) ||
                 RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||

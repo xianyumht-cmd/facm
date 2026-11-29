@@ -405,6 +405,7 @@ namespace FACM.League
             ValidateExtendedRoomActions();
             ValidateCustomRoomLifecycle();
             ValidateCustomQueueCatalog();
+            ValidateCustomRoomOptions();
             ValidateRoomChoices();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
@@ -577,6 +578,46 @@ namespace FACM.League
                 "Changed account during catalog read must invalidate the snapshot.");
         }
 
+        private static void ValidateCustomRoomOptions()
+        {
+            var options = new LeagueLobbyCustomOptions { Name = "周末 \"好友\" 房", Password = "test:123" };
+            string method, path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.CustomQueue, 123551,
+                out method, out path, out body, options) && method == "POST" && path == LeagueLiveDataService.LobbyPath,
+                "Explicit room settings must build a scoped custom request.");
+            var parsed = new System.Web.Script.Serialization.JavaScriptSerializer()
+                .DeserializeObject(body) as Dictionary<string, object>;
+            var custom = parsed["customGameLobby"] as Dictionary<string, object>;
+            Require((string)custom["lobbyName"] == options.Name && (string)custom["lobbyPassword"] == options.Password,
+                "Room name and password must be serialized exactly without delimiter corruption.");
+            Require(!LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.Queue, 430,
+                out method, out path, out body, options), "Custom settings must not apply to matchmaking.");
+            Require(!new LeagueLobbyCustomOptions { Name = " ", Password = "" }.Valid &&
+                !new LeagueLobbyCustomOptions { Name = "room", Password = "x\n" }.Valid &&
+                !new LeagueLobbyCustomOptions { Name = "room", Password = new string('x', 33) }.Valid,
+                "Reject invalid or oversized custom settings before writing.");
+            var api = new RoomFixture();
+            var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomCreate, 5, CancellationToken.None,
+                new LeagueLobbyCustomOptions { Name = "Named room", Password = "test" }).GetAwaiter().GetResult();
+            Require(result.State == "password-unverified" && result.Snapshot.CustomName == "Named room" && api.Writes == 1,
+                "Verify the named room but never claim password protection without readback.");
+            api = new RoomFixture { Catalog = "[" + CustomQueueEntry(1235, 11, "CLASSIC", 5, "Available", true) + "]" };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomQueue, 123551, CancellationToken.None,
+                new LeagueLobbyCustomOptions { Name = "Modern room", Password = "" }).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.CustomName == "Modern room" && api.Writes == 1,
+                "Named modern creation must confirm the selected name and configuration.");
+            api = new RoomFixture();
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomCreate, 5, CancellationToken.None,
+                new LeagueLobbyCustomOptions { Name = "", Password = "" }).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Invalid room settings must not write.");
+        }
+
         private static void ValidateCustomQueueCatalog()
         {
             var modern = CustomQueueEntry(1234, 11, "CLASSIC", 5, "Available", true);
@@ -715,7 +756,7 @@ namespace FACM.League
                 availability + "\",\"isVisible\":" + (visible ? "true" : "false") + "}";
         }
 
-        private sealed class RoomFixture : ILeagueClientApi, ILeagueLobbyRoomWriteApi
+        private sealed class RoomFixture : ILeagueClientApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyCustomWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
@@ -769,6 +810,12 @@ namespace FACM.League
                         "},\"members\":[{\"summonerId\":3000000001,\"isLeader\":" + (Leader ? "true" : "false") +
                         "},{\"summonerId\":3000000002,\"isLeader\":" + (Leader ? "false" : "true") + "}]}"));
                 return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryCreateCustomAsync(LeagueLobbyRoomAction action, long value,
+                LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token)
+            {
+                if (Apply) CustomName = options.Name;
+                return TryApplyRoomAsync(action, value, expected, token);
             }
             public Task<LeagueClientWriteResponse> TryApplyRoomAsync(LeagueLobbyRoomAction action, long value,
                 LeagueClientSession expected, CancellationToken token)

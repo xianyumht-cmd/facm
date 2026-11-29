@@ -24,6 +24,7 @@ namespace FACM.League
         private readonly ComboBox _queues, _members, _firstRole, _secondRole;
         private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart, _customQueueCreate;
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
+        private readonly TextBox _customName, _customPassword;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
@@ -92,7 +93,12 @@ namespace FACM.League
             for (var policy = 1; policy <= 4; policy++)
                 _customPolicy.Items.Add(new Option { Id = policy, Label = LeagueLobbyRoomService.CustomPolicyLabel(policy) });
             _customSize.SelectedIndex = 4; _customPolicy.SelectedIndex = 0;
-            _customQueueCreate = MakeButton("创建自定义（无密码）");
+            _customName = new TextBox { Width = 145, MaxLength = 64, Text = LeagueLobbyRoomService.CustomRoomName, AccessibleName = "房间名称" };
+            _customPassword = new TextBox { Width = 105, MaxLength = 32, UseSystemPasswordChar = true, AccessibleName = "房间密码（选填）" };
+            _customQueueCreate = MakeButton("创建自定义");
+            _customName.TextChanged += delegate { UpdateEnabled(); };
+            _customPassword.TextChanged += delegate { UpdateEnabled(); };
+            _controls.Controls.Add(MakeRow(_customName, _customPassword));
             _customQueueCreate.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomQueue, CustomValue()); };
             foreach (var combo in new[] { _customQueues, _customSize, _customPolicy })
                 combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
@@ -164,6 +170,8 @@ namespace FACM.League
             return (edit ? Selected(_bots) * 1000000L : 0) + Selected(_botChoice) + Selected(_botTeam) * 10;
         }
 
+        private LeagueLobbyCustomOptions CustomOptions() { return new LeagueLobbyCustomOptions { Name = _customName.Text, Password = _customPassword.Text }; }
+
         private long CustomValue() { return Selected(_customQueues) * 100 + Selected(_customSize) * 10 + Selected(_customPolicy); }
 
         private void UpdateEnabled()
@@ -172,10 +180,13 @@ namespace FACM.League
             _refresh.Enabled = idle;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
-            _customCreate.Enabled = idle && _snapshot != null && _snapshot.CanCreateCustom;
+            var canCreate = idle && _snapshot != null && (_snapshot.CanCreateCustom || _snapshot.CanCreateCustomQueue);
+            _customName.Enabled = _customPassword.Enabled = canCreate;
+            var validOptions = canCreate && CustomOptions().Valid;
+            _customCreate.Enabled = validOptions && _snapshot.CanCreateCustom;
             _customStart.Enabled = idle && _snapshot != null && _snapshot.CanStartCustom;
             _customQueues.Enabled = _customSize.Enabled = _customPolicy.Enabled = idle && _snapshot != null && _snapshot.CanCreateCustomQueue;
-            _customQueueCreate.Enabled = idle && _snapshot != null && _snapshot.AllowsCustomQueue(CustomValue());
+            _customQueueCreate.Enabled = validOptions && _snapshot.AllowsCustomQueue(CustomValue());
             _members.Enabled = _kick.Enabled = _promote.Enabled = idle && _snapshot != null &&
                 _snapshot.CanManageMembers && _members.Items.Count > 0;
             _firstRole.Enabled = _secondRole.Enabled = idle && _snapshot != null && _snapshot.CanSetPositions;
@@ -198,6 +209,7 @@ namespace FACM.League
         private void Render(LeagueLobbyRoomSnapshot snapshot, string status)
         {
             _snapshot = snapshot;
+            if (snapshot == null || snapshot.Phase != "None") _customPassword.Clear();
             _controls.Visible = true;
             _description.Text = snapshot == null ? T(LeagueEfficiencyUiTextKeys.RoomUnavailable) :
                 snapshot.Phase == "None" ? T(LeagueEfficiencyUiTextKeys.RoomNone) :
@@ -254,8 +266,11 @@ namespace FACM.League
         {
             if (IsDisposed || !Visible || _request != null || (action.HasValue &&
                 (_snapshot == null || !_snapshot.Allows(action.Value, value)))) return;
+            var options = action.HasValue && LeagueLobbyRoomService.IsCustomCreation(action.Value) ? CustomOptions() : null;
+            if (options != null && !options.Valid) return;
             var source = new CancellationTokenSource();
             _request = source;
+            _customPassword.Clear();
             _controls.Visible = true;
             _status.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
             UpdateEnabled();
@@ -268,7 +283,7 @@ namespace FACM.League
                 }
                 else
                 {
-                    var result = await _module.ApplyLobbyRoomAsync(_snapshot, action.Value, value, source.Token);
+                    var result = await _module.ApplyLobbyRoomAsync(_snapshot, action.Value, value, source.Token, options);
                     if (Current(source)) Render(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
                 }
             }
@@ -306,7 +321,7 @@ namespace FACM.League
             _request = null;
             if (previous != null) previous.Cancel();
             _snapshot = null;
-            if (!IsDisposed) { _controls.Visible = false; UpdateEnabled(); }
+            if (!IsDisposed) { _customPassword.Clear(); _customName.Text = LeagueLobbyRoomService.CustomRoomName; _controls.Visible = false; UpdateEnabled(); }
         }
 
         protected override void Dispose(bool disposing)

@@ -310,10 +310,10 @@ namespace FACM.AppHost.Modules
         }
 
         internal Task<LeagueLobbyRoomResult> ApplyLobbyRoomAsync(LeagueLobbyRoomSnapshot expected,
-            LeagueLobbyRoomAction action, long value, CancellationToken token)
+            LeagueLobbyRoomAction action, long value, CancellationToken token, LeagueLobbyCustomOptions options = null)
         {
             ThrowIfDisposed();
-            return _lobbyRoom.ApplyAsync(expected, action, value, token);
+            return _lobbyRoom.ApplyAsync(expected, action, value, token, options);
         }
 
         internal async Task<LeagueInsightSnapshot> ReadInsightsAsync(string phase, CancellationToken token)

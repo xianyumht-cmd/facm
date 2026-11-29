@@ -300,7 +300,12 @@ sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,ca
 var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
 var roomPass=!createCustom.disabled&&startCustom.disabled;
 createCustom.click();
-roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:2:CustomCreate:5'&&createCustom.disabled;
+var customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
+roomPass=roomPass&&customMessage.startsWith('room:custom:')&&createCustom.disabled;
+if(customMessage.startsWith('room:custom:')){
+ var customCommand=JSON.parse(customMessage.substring('room:custom:'.length));
+ roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
+}
 sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
 roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled;
 startCustom.click();
@@ -311,8 +316,16 @@ sendFixture({type:'room-state',revision:5,available:true,canCreateCustomQueue:tr
 var modernCustom=document.querySelector('[data-room-action="CustomQueue"]'),customSize=document.querySelector('#roomCustomSize'),customPolicy=document.querySelector('#roomCustomPolicy');
 roomPass=roomPass&&modernCustom.disabled&&createCustom.disabled;
 customSize.value='3';customSize.dispatchEvent(new Event('change'));customPolicy.value='3';customPolicy.dispatchEvent(new Event('change'));
+var customName=document.querySelector('#roomCustomName'),customPassword=document.querySelector('#roomCustomPassword');
+customName.value=' ';customName.dispatchEvent(new Event('input'));roomPass=roomPass&&modernCustom.disabled;
+customName.value='Named room';customName.dispatchEvent(new Event('input'));customPassword.value='test:123';customPassword.dispatchEvent(new Event('input'));
 roomPass=roomPass&&!modernCustom.disabled;modernCustom.click();
-roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:5:CustomQueue:123533'&&modernCustom.disabled;
+customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
+roomPass=roomPass&&customMessage.startsWith('room:custom:')&&modernCustom.disabled&&customPassword.value==='';
+if(customMessage.startsWith('room:custom:')){
+ var customCommand=JSON.parse(customMessage.substring('room:custom:'.length));
+ roomPass=roomPass&&customCommand.Revision===5&&customCommand.Action==='CustomQueue'&&customCommand.Value===123533&&customCommand.Name==='Named room'&&customCommand.Password==='test:123';
+}
 sendFixture({type:'room-state',revision:6,available:false});roomPass=roomPass&&modernCustom.disabled;
 document.querySelector('[data-chat-action="read"]').click();
 var chatPass=window.__sceneCommands.includes('room:chat:read');

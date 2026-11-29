@@ -1,3 +1,7 @@
+## 2026-11-29 — Do not infer room password protection from room creation
+
+The custom creation request supports lobbyName and lobbyPassword, but matching name, map, queue and team configuration does not prove the password is enforced. Keep password input masked and transient, exclude it from logs, settings and view snapshots, and report password protection as unverified when the observed DTO does not establish it. Do not test protection by attempting unauthorized joins. A generic team route with a string parameter is not evidence of the red/blue enum.
+
 ## 2026-11-29 — Modern custom queues are not matchmaking queues
 
 A legacy queue-zero custom creation fixture passing CI does not establish modern Tencent compatibility. The 2026-10-16 external implementation reports a queue-based change since 25.18. Separate explicit custom queues from the ordinary matchmaking catalog; never offer a restricted or hidden custom queue, or use a legacy write after modern rejection. Validate map/mode/capacity again before the write and confirm the exact requested settings. Historical schema and current external code are evidence, not live Tencent acceptance.

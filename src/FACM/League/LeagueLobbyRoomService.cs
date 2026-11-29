@@ -39,6 +39,17 @@ namespace FACM.League
         internal int Team, Champion, Difficulty;
     }
 
+    internal sealed class LeagueLobbyCustomOptions
+    {
+        internal string Name, Password;
+        internal bool Valid
+        {
+            get { return !string.IsNullOrWhiteSpace(Name) && Name.Length <= 64 &&
+                Name == Name.Trim() && !Name.Any(char.IsControl) &&
+                Password != null && Password.Length <= 32 && !Password.Any(char.IsControl); }
+        }
+    }
+
     internal sealed class LeagueLobbyCustomQueue
     {
         internal int Map, TeamSize;
@@ -198,6 +209,7 @@ namespace FACM.League
         internal const string QueueCatalogPath = "/lol-game-queues/v1/queues";
         internal const string CustomStartPath = "/lol-lobby/v1/lobby/custom/start-champ-select";
         internal const string CustomRoomName = "GGman 自定义";
+        internal static bool IsCustomCreation(LeagueLobbyRoomAction action) { return action == LeagueLobbyRoomAction.CustomCreate || action == LeagueLobbyRoomAction.CustomQueue; }
         private static readonly string[] SpectatorPolicies = { "", "NotAllowed", "LobbyAllowed", "FriendsAllowed", "AllAllowed" };
         internal static string CustomPolicy(long id) { return id >= 1 && id <= 4 ? SpectatorPolicies[(int)id] : null; }
         internal static string CustomPolicyLabel(int id)
@@ -353,12 +365,13 @@ namespace FACM.League
         }
 
         internal async Task<LeagueLobbyRoomResult> ApplyAsync(LeagueLobbyRoomSnapshot expected,
-            LeagueLobbyRoomAction action, long value, CancellationToken token)
+            LeagueLobbyRoomAction action, long value, CancellationToken token, LeagueLobbyCustomOptions options = null)
         {
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (expected == null || !expected.Allows(action, value) || !Current(expected.Owner))
+                if (expected == null || !expected.Allows(action, value) || !Current(expected.Owner) ||
+                    options != null && (!IsCustomCreation(action) || !options.Valid))
                     return Result("stale", null);
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
@@ -384,13 +397,18 @@ namespace FACM.League
                         // An unresolved mutation owns the unchanged room, including different actions.
                         ct.ThrowIfCancellationRequested();
                         var selectionWriter = _write as ILeagueLobbyRoomChoiceWriteApi;
-                        if (choiceAction && selectionWriter == null) return Result("stale", fresh);
+                        var customWriter = _write as ILeagueLobbyCustomWriteApi;
+                        if (choiceAction && selectionWriter == null || options != null && customWriter == null)
+                            return Result("stale", fresh);
                         var uuid = action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit
                             ? Guid.NewGuid().ToString("D") : null;
                         _uncertainRoom = fresh;
-                        var response = choiceAction
-                            ? await selectionWriter.TryApplyRoomChoiceAsync(fresh, action, value, uuid, ct).ConfigureAwait(false)
-                            : await _write.TryApplyRoomAsync(action, value, fresh.Owner, ct).ConfigureAwait(false);
+                        var response = options != null
+                            ? await customWriter.TryCreateCustomAsync(action, value, options, fresh.Owner, ct).ConfigureAwait(false)
+                            : choiceAction
+                                ? await selectionWriter.TryApplyRoomChoiceAsync(fresh, action, value, uuid, ct).ConfigureAwait(false)
+                                : await _write.TryApplyRoomAsync(action, value, fresh.Owner, ct).ConfigureAwait(false);
+                        var confirmedState = options != null && options.Password.Length > 0 ? "password-unverified" : "confirmed";
                         if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
                         {
                             _uncertainRoom = null;
@@ -403,24 +421,24 @@ namespace FACM.League
                             observed = await ReadCoreAsync(fresh.Owner, ct, allowDraft: action == LeagueLobbyRoomAction.CustomStart).ConfigureAwait(false);
                             if (observed == null || observed.SelfId != fresh.SelfId) { observed = null; break; }
                             observed.CopyCatalog(fresh);
-                            if (Confirms(fresh, observed, action, value, uuid))
+                            if (Confirms(fresh, observed, action, value, uuid, options?.Name))
                             {
                                 _uncertainRoom = null;
-                                if (action == LeagueLobbyRoomAction.CustomStart) return Result("confirmed", null);
+                                if (action == LeagueLobbyRoomAction.CustomStart) return Result(confirmedState, null);
                                 if (fresh.IncludesChoices)
                                 {
                                     try
                                     {
                                         var refreshed = await ReadCoreAsync(fresh.Owner, ct, includeChoices: true).ConfigureAwait(false);
                                         if (refreshed == null || refreshed.SelfId != fresh.SelfId)
-                                            return Result("confirmed", null);
+                                            return Result(confirmedState, null);
                                         refreshed.CopyCatalog(fresh);
                                         observed = refreshed;
                                     }
-                                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("confirmed", null); }
-                                    catch (Exception) when (!token.IsCancellationRequested) { return Result("confirmed", null); }
+                                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result(confirmedState, null); }
+                                    catch (Exception) when (!token.IsCancellationRequested) { return Result(confirmedState, null); }
                                 }
-                                return Result("confirmed", observed);
+                                return Result(confirmedState, observed);
                             }
                             if (!fresh.SameRoom(observed)) break;
                         }
@@ -658,7 +676,7 @@ namespace FACM.League
         }
 
         internal static bool Confirms(LeagueLobbyRoomSnapshot before, LeagueLobbyRoomSnapshot after,
-            LeagueLobbyRoomAction action, long value, string uuid = null)
+            LeagueLobbyRoomAction action, long value, string uuid = null, string customName = null)
         {
             if (after == null || before == null || before.SelfId != after.SelfId ||
                 !LeagueEncounterReplayService.SessionMatches(before.Owner, after.Owner)) return false;
@@ -668,12 +686,12 @@ namespace FACM.League
                 return before.AllowsCustomQueue(value) && before.CustomQueues.TryGetValue((int)(value / 100), out selected) &&
                     after.Phase == "Lobby" && after.IsCustom && after.IsLeader && after.QueueId == value / 100 &&
                     after.CustomMap == selected.Map && after.CustomMode == selected.Mode && after.CustomTeamSize == value % 100 / 10 &&
-                    after.CustomName == CustomRoomName && after.SpectatorPolicy == CustomPolicy(value % 10);
+                    after.CustomName == (customName ?? CustomRoomName) && after.SpectatorPolicy == CustomPolicy(value % 10);
             }
             if (action == LeagueLobbyRoomAction.CustomCreate)
                 return before.Phase == "None" && after.Phase == "Lobby" && after.IsCustom && after.IsLeader &&
                     after.CustomMap == 11 && after.CustomMode == "CLASSIC" && after.CustomTeamSize == value &&
-                    after.CustomName == CustomRoomName && after.SpectatorPolicy == "NotAllowed";
+                    after.CustomName == (customName ?? CustomRoomName) && after.SpectatorPolicy == "NotAllowed";
             if (action == LeagueLobbyRoomAction.CustomStart)
                 return before.CanStartCustom && after.Phase == "ChampSelect";
             if (action == LeagueLobbyRoomAction.Queue) return after.Phase == "Lobby" && after.QueueId == value && !after.IsCustom;
@@ -791,6 +809,7 @@ namespace FACM.League
             switch (state)
             {
                 case "confirmed": return "房间操作已确认";
+                case "password-unverified": return "房间已创建，密码设置未核实";
                 case "already": return "已是所选设置";
                 case "rejected": return "客户端拒绝操作";
                 case "stale": return "房间状态已变化，请刷新";

@@ -1,3 +1,7 @@
+## 2026-11-29 — Transient custom room options (candidate)
+
+The room service accepts optional typed creation options only for the two custom creation actions; the same gate and fresh snapshot/catalog verification apply. The dedicated scoped writer serializes explicit name/password fields. WinForms and the revision-bound WebView command validate bounded input; room passwords remain transient, never included in published snapshots or settings. The visible password input is masked and cleared on submission, refresh and cancellation. Confirmation matches the requested name and configuration, while a nonempty requested password produces a distinct unverified-protection status. Other room operations retain the existing typed contract.
+
 ## 2026-11-29 — Custom queue classification (candidate)
 
 A single live queue catalog read produces separate matchmaking and ordinary custom projections. Positive custom rows require explicit custom classification, availability, visibility and known supported map/mode/team capacity. The typed command encodes selected queue, team size and spectator policy; the service validates against fresh catalog evidence and confirms observed game configuration. Queue-zero legacy creation is a separate explicitly evidenced action, suppressed if any positive custom queue is observed. It is not a retry strategy. Catalog state follows the existing room snapshot and account fences.
