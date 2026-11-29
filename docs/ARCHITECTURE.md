@@ -1,3 +1,7 @@
+## 2026-11-29 — Mission reward choice projection
+
+A SELECT_REWARDS mission may project multiple revision-scoped choice rows, one per observed nonempty reward group. The existing mission ID remains the unique transaction and viewed identity; selection resolves exact mission and group and fingerprints the entire reward list. Counts and viewed batches deduplicate by mission ID. The existing Native/Glass reward list and scoped mission writer are reused without another runtime dependency or background poll.
+
 ## 2026-11-29 — Jade RP bundle quote specialization
 
 Jade permanent-entitlement bundle members retain their first RP payment option separately from the root transport key. The quote sums only unowned members; all members and prices participate in stale-quote comparison. The existing scoped root purchase and full-member receipt reconciliation are reused. Purchase label includes explicit non-refundable agreement. Cash/SKU and top-up remain distinct official payment routes; no automatic recharge, new dependencies or recurring reads.

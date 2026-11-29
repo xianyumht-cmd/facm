@@ -1,3 +1,7 @@
+## 2026-11-29 — Owner storefront scope correction and mission selection
+
+Owner stopped additional work on Jade permanent-entitlement bundles, other combination bundles, fiat/SKU payment and top-up, and BP storefront; preserve verified code. This is an operation-level scope change, not a change to the original matrix count. Prioritize remaining WP6 tasks/rewards before WP7. For mission choices use the source-confirmed explicit selected reward group, not an automatic first choice; keep pending fence at mission identity and deduplicate viewed/counts.
+
 ## 2026-11-29 — Jade member-price bundle route
 
 Jade's dedicated bundle modal differs from Mythic's primary-skin adjustment: sum each first-option member price and subtract owned members. Use only verified permanent distinct unit-quantity entitlements with first-option RP prices and no unresolved prerequisite, retaining the source root key and quantity one. Show non-refundable agreement directly in the explicit purchase action rather than a generic hidden acknowledgment. Do not infer a fiat payment from a SKU or start a top-up automatically. Preserve other fulfillment and official cash routes as unfinished.

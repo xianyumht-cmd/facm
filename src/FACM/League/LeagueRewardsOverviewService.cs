@@ -152,7 +152,8 @@ namespace FACM.League
             {
                 if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || Missions == null || MissionViewCapacity <= 0)
                     return Array.Empty<LeagueRewardDetail>();
-                var rows = Missions.Where(CanMarkMission).OrderBy(x => x.MissionId, StringComparer.Ordinal).ToArray();
+                var rows = Missions.Where(CanMarkMission).GroupBy(x => x.MissionId, StringComparer.Ordinal)
+                    .Select(x => x.First()).OrderBy(x => x.MissionId, StringComparer.Ordinal).ToArray();
                 return rows.Length <= MissionViewCapacity && rows.Length <= LeagueRewardsOverviewService.MaxMissionBatch ?
                     rows : Array.Empty<LeagueRewardDetail>();
             }
@@ -552,9 +553,10 @@ namespace FACM.League
             fresh.MissionStatusKnown = fresh.Missions != null && !limited;
             if (fresh.Missions != null)
             {
-                fresh.MissionItemCount = fresh.Missions.Length;
-                fresh.MissionsCompleted = fresh.Missions.Count(x => x.MissionState == "COMPLETED");
-                fresh.MissionsInProgress = fresh.Missions.Count(x => x.MissionState == "PENDING" || x.MissionState == "UPCOMING");
+                var unique = fresh.Missions.GroupBy(x => x.MissionId, StringComparer.Ordinal).Select(x => x.First()).ToArray();
+                fresh.MissionItemCount = unique.Length;
+                fresh.MissionsCompleted = unique.Count(x => x.MissionState == "COMPLETED");
+                fresh.MissionsInProgress = unique.Count(x => x.MissionState == "PENDING" || x.MissionState == "UPCOMING");
             }
             fresh.Available = fresh.LootAvailable || fresh.MissionsAvailable;
             fresh.SpendingBlocked = HasPendingSpending(fresh);
@@ -620,10 +622,11 @@ namespace FACM.League
                     if (fresh == null) return Result("stale");
                     if (fresh.Missions == null) return Result("objectives-unavailable", fresh);
                     if (action == LeagueLootAction.Objectives) return Result("objectives", fresh);
-                    var row = fresh.Missions.SingleOrDefault(x => x.MissionId == selected.MissionId);
+                    var claim = action == LeagueLootAction.MissionClaim;
+                    var row = fresh.Missions.FirstOrDefault(x => x.MissionId == selected.MissionId &&
+                        (!claim || x.MissionGroup == selected.MissionGroup));
                     if (row == null || row.MissionStart != selected.MissionStart || row.MissionEnd != selected.MissionEnd)
                         return Result("stale", fresh);
-                    var claim = action == LeagueLootAction.MissionClaim;
                     if (claim && (row.MissionGroup != selected.MissionGroup || row.MissionFingerprint != selected.MissionFingerprint ||
                         !fresh.CanClaimMission(row)) || !claim && !fresh.CanMarkMission(row))
                         return Result("stale", fresh);
@@ -643,7 +646,7 @@ namespace FACM.League
                         return Result("rejected", fresh);
                     }
                     var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
-                    var after = observed?.Missions?.SingleOrDefault(x => x.MissionId == row.MissionId &&
+                    var after = observed?.Missions?.FirstOrDefault(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd);
                     if (after != null)
                     {
@@ -1798,20 +1801,28 @@ namespace FACM.League
                             var id = ReadString(row, "id", 128);
                             if (!LeagueLobbyRoomService.SafeSegment(id) || !seen.Add(id)) return null;
                             var rewards = ReadRows(row, "rewards");
-                            var rewardGroup = OfficialRewardGroup(rewards, out var fingerprint, out var label);
-                            if (result.Count >= DetailLimit) { limited = true; continue; }
+                            var choices = OfficialRewardGroups(rewards, out var fingerprint, out var label);
+                            var selectable = state == "SELECT_REWARDS" && choices != null && choices.Length > 0;
+                            var count = selectable ? choices.Length : 1;
+                            if (result.Count + count > DetailLimit) { limited = true; continue; }
                             var isNew = ReadBool(row, "isNew");
                             var status = state == "SELECT_REWARDS" ? "可领取" : state == "REWARDS_PENDING" ? "发放中" :
                                 state == "COMPLETED" ? "已完成" : state == "UPCOMING" ? "即将开始" : "进行中";
-                            result.Add(new LeagueRewardDetail
-                            {
-                                MissionId = id, MissionState = state, MissionGroup = rewardGroup, MissionFingerprint = fingerprint,
-                                MissionStart = ReadTime(row, "startTime").Value, MissionEnd = ReadTime(row, "endTime").Value,
-                                Name = ReadString(row, "title", 160) ?? "未命名任务",
-                                Category = ReadString(group, "localizedTag", 100) ?? ReadString(category, "categoryName", 100) ?? "任务",
-                                Status = status + (isNew == true ? " · 新增" : ""),
-                                IsNew = isNew, Progress = OfficialMissionProgress(row), Reward = label
-                            });
+                            var title = ReadString(row, "title", 160) ?? "未命名任务";
+                            var progress = OfficialMissionProgress(row);
+                            for (int index = 0; index < count; index++)
+                                result.Add(new LeagueRewardDetail
+                                {
+                                    MissionId = id, MissionState = state,
+                                    MissionGroup = selectable ? choices[index].Key : null,
+                                    MissionFingerprint = selectable ? fingerprint : null,
+                                    MissionStart = ReadTime(row, "startTime").Value, MissionEnd = ReadTime(row, "endTime").Value,
+                                    Name = title + (selectable && count > 1 ? " · 奖励 " + (index + 1) + "/" + count : ""),
+                                    Category = ReadString(group, "localizedTag", 100) ?? ReadString(category, "categoryName", 100) ?? "任务",
+                                    Status = status + (isNew == true ? " · 新增" : ""),
+                                    IsNew = isNew, Progress = progress,
+                                    Reward = selectable ? choices[index].Value : label
+                                });
                         }
                     }
                 }
@@ -1839,33 +1850,35 @@ namespace FACM.League
             var start = ReadTime(row, startKey); var end = ReadTime(row, endKey);
             return start.HasValue && end.HasValue && start <= now && end >= now;
         }
-        private static string OfficialRewardGroup(Dictionary<string, object>[] rewards, out string fingerprint, out string label)
+        private static KeyValuePair<string, string>[] OfficialRewardGroups(Dictionary<string, object>[] rewards, out string fingerprint, out string label)
         {
             fingerprint = null; label = "奖励明细未知";
             if (rewards == null || rewards.Length == 0 || rewards.Length > 32 ||
                 rewards.Any(x => !ReadCount(x, "sequence").HasValue) ||
                 rewards.Select(x => ReadCount(x, "sequence")).Distinct().Count() != rewards.Length) return null;
             var ordered = rewards.OrderBy(x => ReadCount(x, "sequence")).ToArray();
-            var group = ReadString(ordered.FirstOrDefault(x => ReadString(x, "rewardGroup", 128) != null), "rewardGroup", 128);
-            var labels = new List<string>(); var keys = new List<object>();
+            var labels = new List<KeyValuePair<string, string>>(); var keys = new List<object>();
             foreach (var reward in ordered)
             {
                 object rawGroup;
                 if (!reward.TryGetValue("rewardGroup", out rawGroup) || !(rawGroup is string)) return null;
                 var g = (string)rawGroup;
+                if (g.Length > 128 || g.Any(char.IsControl) || g.Length > 0 && string.IsNullOrWhiteSpace(g)) return null;
                 var type = ReadString(reward, "rewardType", 64);
                 var name = ReadString(reward, "description", 160);
                 var quantity = ReadCount(reward, "quantity");
                 if (type == null || name == null || !quantity.HasValue || quantity <= 0) return null;
                 var itemId = ReadString(reward, "itemId", 128) ?? ReadCount(reward, "itemId")?.ToString(CultureInfo.InvariantCulture);
-                if (g == group || g.Length == 0) labels.Add(name + " ×" + quantity.Value.ToString(CultureInfo.InvariantCulture));
+                labels.Add(new KeyValuePair<string, string>(g, name + " ×" + quantity.Value.ToString(CultureInfo.InvariantCulture)));
                 keys.Add(new { sequence = ReadCount(reward, "sequence"), group = g, type, name, quantity, itemId });
             }
-            if (labels.Count > 0) label = "奖励 " + string.Join(" · ", labels.Take(8)) +
-                (labels.Count > 8 ? " · 另有 " + (labels.Count - 8) + " 项" : "");
-            if (group == null) return null;
+            var groups = labels.Select(x => x.Key).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+            var choices = groups.Select(g => new KeyValuePair<string, string>(g,
+                "奖励 " + string.Join(" · ", labels.Where(x => x.Key == g || x.Key.Length == 0).Select(x => x.Value)))).ToArray();
+            label = choices.Length == 1 ? choices[0].Value : choices.Length > 1 ? "奖励组 " + choices.Length + " 项" :
+                "奖励 " + string.Join(" · ", labels.Select(x => x.Value));
             fingerprint = new JavaScriptSerializer().Serialize(keys);
-            return group;
+            return choices;
         }
 
         private static string OfficialMissionProgress(Dictionary<string, object> row)

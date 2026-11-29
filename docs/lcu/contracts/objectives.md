@@ -12,6 +12,10 @@ Directly reviewed pinned exact-source members: `rcp-fe-lol-objectives.js` (152,8
 
 Series eligibility and readback fields and generic grant selection strategy still need source/runtime evidence. The shared-components bridge alone is not an authorization to choose arbitrary groups.
 
+### Explicit mission reward-group choice
+
+TFT 609657–610480 (`isSelectable`, `updateRewardSelection`, `celebrate`) uses distinct rewardGroup values to determine selection, then sends the user's selected group as rewardGroups:[group] to PUT /lol-missions/v1/player/{missionId}. The objectives card uses its default first group; this source-confirmed alternative selection path uses the same API. Candidate projects each distinct nonempty group of SELECT_REWARDS as an explicit choice row with all its reward items and unconditional items, orders for presentation by sequence, fingerprints the complete reward list, and rechecks the exact mission/window/choice before one write. All options of one mission share the pending identity; batch viewed/counts deduplicate mission IDs. Nonselectable or pending/completed missions retain one row. No arbitrary ID, no auto-choice, no live claim. TFT 605389–605620 confirms series id/internalName resolution; 346062–346180 maps an event-config dailyLoginSeriesId to OPT_IN. Generic series opt-in eligibility/readback still not established.
+
 ## Kiwi Hub track-bound bulk selection
 
 | Evidence | Source contract and locator |

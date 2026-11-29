@@ -29,6 +29,7 @@ namespace FACM.League
             ValidateMilestoneClaims();
             ValidateMassDisenchant();
             ValidateOfficialMissions();
+            ValidateMissionChoices();
             ValidateMissionViewedBatch();
             ValidateProgressRewards();
             ValidateStoreCatalog();
@@ -460,12 +461,12 @@ namespace FACM.League
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
-        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false, bool multiple = false)
+        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false, bool multiple = false, bool choices = false)
         {
             var row = "{\"id\":\"mission1\",\"title\":\"Fixture task\",\"status\":\"" + status +
                 "\",\"startTime\":0,\"endTime\":4102444800000,\"isNew\":" + (isNew ? "true" : "false") +
                 ",\"objectives\":[{\"progress\":{\"currentProgress\":2,\"totalCount\":5}}]," +
-                "\"rewards\":[{\"sequence\":2,\"rewardGroup\":\"second\",\"rewardType\":\"CURRENCY\",\"description\":\"Second\",\"quantity\":2}," +
+                "\"rewards\":[" + (choices ? "{\"sequence\":2,\"rewardGroup\":\"second\",\"rewardType\":\"CURRENCY\",\"description\":\"Second\",\"quantity\":2}," : "") +
                 "{\"sequence\":1,\"rewardGroup\":\"first\",\"rewardType\":\"CURRENCY\",\"description\":\"First\",\"quantity\":3}]}";
             return "[{\"objectivesCategories\":[{\"startDate\":0,\"endDate\":4102444800000,\"objectives\":[" +
                 "{\"startDate\":0,\"endDate\":4102444800000,\"localizedTag\":\"Fixture group\",\"missions\":[" +
@@ -524,6 +525,49 @@ namespace FACM.League
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1, "Account change must suppress another account's result.");
+        }
+
+        private static void ValidateMissionChoices()
+        {
+            var original = ObjectivesFixture(choices: true);
+            var rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(original), 1000, out var limited);
+            Require(rows != null && rows.Length == 2 && !limited && rows[0].MissionId == rows[1].MissionId &&
+                rows[0].MissionGroup == "first" && rows[0].Reward == "奖励 First ×3" &&
+                rows[1].MissionGroup == "second" && rows[1].Reward == "奖励 Second ×2",
+                "Expose every observed selectable reward group in sequence order.");
+            var shared = original.Replace("\"rewards\":[", "\"rewards\":[{\"sequence\":3,\"rewardGroup\":\"\",\"rewardType\":\"CURRENCY\",\"description\":\"Shared\",\"quantity\":1},");
+            rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(shared), 1000, out limited);
+            Require(rows.All(x => x.Reward.Contains("Shared ×1")), "Unconditional reward details remain visible in every choice.");
+            var api = new LootFixture { ObjectivesBody = original, ExpectedMissionGroup = "second" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.MissionItemCount == 1 && expected.MissionViewBatch.Length == 1 &&
+                expected.Missions.All(expected.CanClaimMission), "Choice rows do not inflate mission or viewed counts.");
+            var selected = expected.Missions.Single(x => x.MissionGroup == "second");
+            api.ObjectivesBody = original.Replace("Second", "Changed");
+            var result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed alternative invalidates the selection.");
+            api.ObjectivesBody = original;
+            api.Apply = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-unverified" && api.Writes == 1 && result.Rewards.Missions.All(x => !result.Rewards.CanClaimMission(x)),
+                "Unresolved selection blocks all groups of the same mission.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "A different reward group cannot replay a pending mission.");
+            api.Apply = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-viewed" && result.Detail == "1/1" && api.LastViewedMissionIds.SequenceEqual(new[] { "mission1" }),
+                "Viewed batching sends one identity for a multi-choice mission.");
+
+            api = new LootFixture { ObjectivesBody = original, ExpectedMissionGroup = "second" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions.Single(x => x.MissionGroup == "second"), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-pending" && api.Writes == 1 && result.Rewards.Missions.Length == 1 &&
+                !result.Rewards.CanClaimMission(result.Rewards.Missions[0]), "A pending mission collapses choices without claiming completion.");
+            var malformed = original.Replace("\"rewardGroup\":\"second\"", "\"rewardGroup\":\"  \"");
+            rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(malformed), 1000, out limited);
+            Require(rows.Length == 1 && rows[0].MissionGroup == null, "Malformed alternatives cannot authorize a partial selection.");
         }
 
         private static void ValidateMissionViewedBatch()
@@ -2094,6 +2138,7 @@ namespace FACM.League
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
+            internal string ExpectedMissionGroup = "first";
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
@@ -2208,7 +2253,7 @@ namespace FACM.League
             {
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "mission1", "Mission owner or identity changed.");
-                Require(action == LeagueLootAction.MissionClaim ? group == "first" : group == null, "Wrong reward group.");
+                Require(action == LeagueLootAction.MissionClaim ? group == ExpectedMissionGroup : group == null, "Wrong reward group.");
                 Writes++;
                 if (Apply)
                 {
