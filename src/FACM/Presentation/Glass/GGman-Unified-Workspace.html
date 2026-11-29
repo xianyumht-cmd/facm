@@ -1538,6 +1538,16 @@ function renderRewardDetails(data){
       var label=kind.value==="recipes"?String(row.label||""):String(row);
       if(!label.toLowerCase().includes(query))return;
       var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
+      if(store&&rewardDetails.canRefresh&&rewardDetails.storeCatalogLoaded){
+        var buyLabel=(rewardDetails.storePurchaseLabels||[])[index];
+        if(typeof buyLabel==="string"&&buyLabel){
+          var buy=document.createElement("button");buy.dataset.storePurchase=String(index+1);
+          buy.textContent="购买 · "+buyLabel;buy.onclick=function(){applyLoot("store-purchase",index+1);};item.appendChild(buy);
+        }else if((rewardDetails.storePreviewIndices||[]).includes(index+1)){
+          var preview=document.createElement("button");preview.dataset.storePreview=String(index+1);
+          preview.textContent="查看支付方式";preview.onclick=function(){applyLoot("store-preview",index+1);};item.appendChild(preview);
+        }
+      }
       if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded){
         var groups=Number((rewardDetails.progressClaimCounts||[])[index]||0);
         if(Number.isInteger(groups)&&groups>0&&groups<=128){
@@ -1711,6 +1721,13 @@ function applyMassSelection(index,selection){
 }
 function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
+  if(action==="store-preview"||action==="store-purchase"){
+    if(get("rewardKind").value!=="storeCatalog"||!rewardDetails.storeCatalogLoaded||
+       !Number.isInteger(index)||index<1||index>5003)return;
+    if(action==="store-preview"&&!(rewardDetails.storePreviewIndices||[]).includes(index))return;
+    if(action==="store-purchase"&&!(typeof (rewardDetails.storePurchaseLabels||[])[index-1]==="string"&&
+       (rewardDetails.storePurchaseLabels||[])[index-1]))return;
+  }
   if(action==="milestone-claim"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
       !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
   if(action==="progress-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||

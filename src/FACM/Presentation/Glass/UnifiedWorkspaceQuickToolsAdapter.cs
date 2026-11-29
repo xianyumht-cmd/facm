@@ -286,6 +286,8 @@ namespace FACM.Presentation.Glass
                 milestonesLoaded = rewards.MilestonesLoaded,
                 storeCatalogLoaded = rewards.StoreCatalogLoaded,
                 storeCatalog = rewards.StoreCatalog?.Select(x => x.ToString()).ToArray(),
+                storePreviewIndices = rewards.StoreCatalog?.Select((row, index) => new { row, index }).Where(x => rewards.CanPreviewStore(x.row) && x.row.StorePlan == null).Select(x => x.index + 1).ToArray(),
+                storePurchaseLabels = rewards.StoreCatalog?.Select(x => rewards.CanBuyStore(x) ? x.StorePlan.Label : null).ToArray(),
                 progressRewardsLoaded = rewards.ProgressRewardsLoaded,
                 progressRewards = rewards.ProgressRewards?.Select(x => x.ToString()).ToArray(),
                 progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray()
@@ -324,6 +326,11 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
             if (parts[2] == "mission-viewed-all") { action = LeagueLootAction.MissionViewedAll; return index == 0; }
+            if (parts[2] == "store-preview" || parts[2] == "store-purchase")
+            {
+                action = parts[2] == "store-preview" ? LeagueLootAction.StorePreview : LeagueLootAction.StorePurchase;
+                return index > 0 && index <= LeagueStoreCatalogSource.MaxEntries + LeagueStoreCatalogSource.Stores.Length;
+            }
             if (parts[2] == "store-catalog") { action = LeagueLootAction.StoreCatalog; return index == 0; }
             if (parts[2] == "progress-rewards") { action = LeagueLootAction.ProgressRewards; return index == 0; }
             if (parts[2] == "progress-claim") { action = LeagueLootAction.ProgressClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxTracks; }
@@ -416,11 +423,15 @@ namespace FACM.Presentation.Glass
                 index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
             if (action == LeagueLootAction.MilestoneClaim)
                 selected = index > 0 && expected.Milestones != null && index <= expected.Milestones.Length ? expected.Milestones[index - 1] : null;
+            if (action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase)
+                selected = index > 0 && expected.StoreCatalog != null && index <= expected.StoreCatalog.Length ? expected.StoreCatalog[index - 1] : null;
             if (action == LeagueLootAction.ProgressClaim)
                 selected = index > 0 && expected.ProgressRewards != null && index <= expected.ProgressRewards.Length ? expected.ProgressRewards[index - 1] : null;
             if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
                 selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
-            if (action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
+            if (action == LeagueLootAction.StorePreview && !expected.CanPreviewStore(selected) ||
+                action == LeagueLootAction.StorePurchase && !expected.CanBuyStore(selected) ||
+                action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
                 action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
                 action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
@@ -802,6 +813,12 @@ namespace FACM.Presentation.Glass
                 lootAction != LeagueLootAction.MissionViewedAll || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:0:1") ||
+                !TryParseLootCommand("room:loot:store-preview:3:1", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.StorePreview || lootIndex != 1 ||
+                !TryParseLootCommand("room:loot:store-purchase:3:1", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.StorePurchase || lootIndex != 1 ||
+                RecognizesLootCommand("room:loot:store-purchase:3:0") ||
+                RecognizesLootCommand("room:loot:store-purchase:3:5004") ||
                 !TryParseLootCommand("room:loot:store-catalog:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.StoreCatalog || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:store-catalog:3:1") ||

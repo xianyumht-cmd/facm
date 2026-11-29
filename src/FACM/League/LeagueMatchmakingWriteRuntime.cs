@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -202,6 +202,13 @@ namespace FACM.League
                 grantId = x.GrantId, rewardGroupId = x.GroupId, selections = x.RewardIds
             }).ToArray());
             return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryPurchaseStoreAsync(LeagueStorePurchasePlan plan, LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !string.Equals(expected.Region, "TENCENT", StringComparison.OrdinalIgnoreCase) ||
+                !LeagueStoreCatalogSource.TryBuildRequest(plan, out var body)) return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", LeagueStoreCatalogSource.PurchasePath, body, token, expected);
         }
 
         public Task<LeagueClientWriteResponse> TryRefreshStoreCatalogAsync(LeagueClientSession expected, CancellationToken token)

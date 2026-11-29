@@ -32,6 +32,7 @@ namespace FACM.League
             ValidateMissionViewedBatch();
             ValidateProgressRewards();
             ValidateStoreCatalog();
+            ValidateStorePurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -629,6 +630,98 @@ namespace FACM.League
             api.ChangeAccountOnWrite = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Never publish the next account's catalog.");
+        }
+
+        private static LootFixture StorePurchaseFixture()
+        {
+            var api = new LootFixture();
+            foreach (var store in LeagueStoreCatalogSource.Stores)
+                api.StoreBodies[LeagueStoreCatalogSource.CatalogPath(store)] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] =
+                @"[{""id"":""store_a"",""catalogEntries"":[{""id"":""entry_a"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""bb69c4a5-35a6-423c-a61a-a1eb4ca1aae7"",""itemId"":""icon_a"",""name"":""raw_icon"",""delta"":1},""paymentOptions"":[{""key"":""rp_option"",""payments"":[{""name"":""RP"",""finalDelta"":100}]},{""key"":""be_option"",""payments"":[{""name"":""BE"",""finalDelta"":50}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]}]}]";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("icon_a")] = @"{""gipName"":""Fixture Icon""}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON")] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":500}";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("BE")] = @"{""BE"":200}";
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":2}}";
+            api.StoreBodies[LeagueStoreCatalogSource.ReceiptPath("receipt_a")] = @"{""status"":""Success""}";
+            return api;
+        }
+
+        private static LeagueRewardsOverview OpenStorePreview(LootFixture api, LeagueLootActionService service)
+        {
+            var catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var selected = catalog.StoreCatalog.Single(x => x.StoreOffer != null);
+            Require(catalog.CanPreviewStore(selected) && !catalog.CanBuyStore(selected), "Catalog alone cannot authorize spending.");
+            return service.ApplyAsync(catalog, LeagueLootAction.StorePreview, selected, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+        }
+
+        private static void ValidateStorePurchase()
+        {
+            Require(typeof(ILeagueStorePurchaseWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
+                "The production transport must implement the scoped store purchase.");
+            var api = StorePurchaseFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 2 && preview.StoreCatalog.All(x => preview.CanBuyStore(x) && x.Name == "Fixture Icon"),
+                "Each observed affordable payment option has its own explicit localized quote.");
+            var rp = preview.StoreCatalog.Single(x => x.StorePlan.Price.Key == "rp_option");
+            string body;
+            Require(LeagueStoreCatalogSource.TryBuildRequest(rp.StorePlan, out body) &&
+                body == "{\"purchaseItems\":[{\"catalogEntryId\":\"entry_a\",\"paymentOptions\":[\"rp_option\"],\"quantity\":1,\"storeId\":\"store_a\"}],\"purchaseTimeOut\":10000}",
+                "Use the exact selected payment key and source quantity in the typed body.");
+            var path = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            var original = api.StoreBodies[path];
+            api.StoreBodies[path] = original.Replace("\"finalDelta\":100", "\"finalDelta\":120");
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Changed price must not silently spend.");
+            api.StoreBodies[path] = original;
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":0}}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "A depleted limit cannot authorize purchase.");
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":2}}";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":99}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Insufficient balance cannot authorize purchase.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":500}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && api.StorePurchaseWrites == 1 &&
+                result.Rewards.StoreCatalog.All(x => !result.Rewards.CanBuyStore(x)), "Success requires terminal receipt and refreshed ownership.");
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 1, "Already owned item must not be purchased again.");
+
+            api = StorePurchaseFixture(); api.StoreDelayedOwnership = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            preview = OpenStorePreview(api, service); rp = preview.StoreCatalog[0];
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Successful receipt with delayed ownership remains fenced.");
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 1, "Do not resubmit before ownership propagation.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON")] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Explicit catalog refresh reconciles the original receipt and ownership.");
+
+            api = StorePurchaseFixture(); api.StoreMissingReceipt = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            preview = OpenStorePreview(api, service); rp = preview.StoreCatalog[0];
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-unverified" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "A successful HTTP status without a valid token is not a receipt.");
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 1, "No automatic retry of ambiguous purchase.");
+
+            api = StorePurchaseFixture(); api.StoreDelayedOwnership = true;
+            api.StoreBodies[LeagueStoreCatalogSource.ReceiptPath("receipt_a")] = @"{""status"":""Failure""}";
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            preview = OpenStorePreview(api, service);
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, preview.StoreCatalog[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-failed" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Authoritative failure releases the pending fence; another purchase requires a new explicit preview.");
+            Require(LeagueStoreCatalogSource.ParseReceiptToken(Bytes("\"bad/path\"")) == null &&
+                LeagueStoreCatalogSource.ParseReceiptStatus(Bytes("{\"status\":\"Pending\"}")) == null,
+                "Receipt token and terminal status are validated.");
         }
 
         private static void ValidateProgressRewards()
@@ -1507,10 +1600,11 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
         {
             internal readonly Dictionary<string, string> StoreBodies = new Dictionary<string, string>(StringComparer.Ordinal);
-            internal int StoreRefreshes;
+            internal int StoreRefreshes, StorePurchaseWrites;
+            internal bool StoreDelayedOwnership, StoreMissingReceipt;
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
@@ -1644,6 +1738,19 @@ namespace FACM.League
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
+            public Task<LeagueClientWriteResponse> TryPurchaseStoreAsync(LeagueStorePurchasePlan plan, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) &&
+                    plan.Offer.Id == "entry_a" && plan.Offer.StoreId == "store_a" &&
+                    plan.Price.Key == "rp_option" && plan.Price.Cost == 100,
+                    "Only the current exact selected offer reaches the fixture writer.");
+                StorePurchaseWrites++;
+                if (!StoreDelayedOwnership && !StoreMissingReceipt)
+                    StoreBodies[LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON")] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200, Body = Bytes(StoreMissingReceipt ? "{}" : "\"receipt_a\"") });
+            }
+
             public Task<LeagueClientWriteResponse> TryRefreshStoreCatalogAsync(LeagueClientSession expected, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();

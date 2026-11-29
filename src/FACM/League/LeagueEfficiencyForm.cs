@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _missionViewedAll, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _storeRead;
+        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _missionViewedAll, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _storeRead, _storePreview, _storeBuy;
         private NumericUpDown _craftRepeat, _massQuantity;
         private FlowLayoutPanel _massEditor, _slotEditor;
         private LeagueLootRecipe _slotCatalog;
@@ -611,6 +611,10 @@ namespace FACM.League
                         _progressClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.ProgressClaim); };
                         _storeRead = CreateButton(T(LeagueEfficiencyUiTextKeys.StoreRead), 120, FacmButtonTone.Secondary);
                         _storeRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.StoreCatalog); };
+                        _storePreview = CreateButton(T(LeagueEfficiencyUiTextKeys.StorePreview), 100, FacmButtonTone.Secondary);
+                        _storeBuy = CreateButton(T(LeagueEfficiencyUiTextKeys.StoreBuy), 160, FacmButtonTone.Primary);
+                        _storePreview.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.StorePreview); };
+                        _storeBuy.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.StorePurchase); };
                         _objectivesRead = CreateButton(T(LeagueEfficiencyUiTextKeys.ObjectivesRead), 100, FacmButtonTone.Secondary);
                         _missionClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionClaim), 100, FacmButtonTone.Primary);
                         _missionViewed = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionViewed), 100, FacmButtonTone.Secondary);
@@ -647,6 +651,8 @@ namespace FACM.League
                         lootActions.Controls.Add(_progressRead);
                         lootActions.Controls.Add(_progressClaim);
                         lootActions.Controls.Add(_storeRead);
+                        lootActions.Controls.Add(_storePreview);
+                        lootActions.Controls.Add(_storeBuy);
                         lootActions.Controls.Add(_lootStatus);
                         _massEditor = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Visible = false, WrapContents = true };
                         _massSearch = new TextBox { Width = 100, MaxLength = 80, AccessibleName = T(LeagueEfficiencyUiTextKeys.MassSearch) };
@@ -743,6 +749,11 @@ namespace FACM.League
                 T(LeagueEfficiencyUiTextKeys.MilestoneClaim);
             _progressRead.Enabled = _lootRefresh.Enabled;
             _storeRead.Enabled = _lootRefresh.Enabled;
+            var storeItem = _rewardDetails.SelectedItem as LeagueRewardDetail;
+            _storePreview.Visible = _storeBuy.Visible = _rewardKind.SelectedIndex == 5;
+            _storePreview.Enabled = idle && _storePreview.Visible && _rewardData != null && _rewardData.CanPreviewStore(storeItem) && storeItem.StorePlan == null;
+            _storeBuy.Enabled = idle && _storeBuy.Visible && _rewardData != null && _rewardData.CanBuyStore(storeItem);
+            _storeBuy.Text = _storeBuy.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.StoreBuyPrice), storeItem.StorePlan.Label) : T(LeagueEfficiencyUiTextKeys.StoreBuy);
             var progress = _rewardDetails.SelectedItem as LeagueRewardDetail;
             _progressClaim.Visible = _rewardKind.SelectedIndex == 4;
             _progressClaim.Enabled = idle && _rewardKind.SelectedIndex == 4 && _rewardData != null && _rewardData.CanClaimProgress(progress);
@@ -932,7 +943,8 @@ namespace FACM.League
             var expected = _rewardData;
             var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ||
                 action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed ||
-                action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.ProgressClaim ?
+                action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.ProgressClaim ||
+                action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
             var recipeIndex = action == LeagueLootAction.Craft && expected.Recipes != null && recipe != null ?
@@ -959,7 +971,9 @@ namespace FACM.League
                 action == LeagueLootAction.MissionViewed && (_rewardKind.SelectedIndex != 1 || !expected.CanMarkMission(selected)) ||
                 action == LeagueLootAction.MissionViewedAll && (_rewardKind.SelectedIndex != 1 || expected.MissionViewBatch.Length == 0) ||
                 action == LeagueLootAction.MilestoneClaim && (_rewardKind.SelectedIndex != 3 || !expected.CanClaimMilestone(selected)) ||
-                action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected))) return;
+                action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected)) ||
+                action == LeagueLootAction.StorePreview && (_rewardKind.SelectedIndex != 5 || !expected.CanPreviewStore(selected)) ||
+                action == LeagueLootAction.StorePurchase && (_rewardKind.SelectedIndex != 5 || !expected.CanBuyStore(selected))) return;
             var source = new CancellationTokenSource();
             _insightRequest = source;
             _lootStatus.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
@@ -995,7 +1009,7 @@ namespace FACM.League
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 4;
                 }
-                if (action == LeagueLootAction.StoreCatalog)
+                if (action == LeagueLootAction.StoreCatalog || action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase)
                 {
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 5;

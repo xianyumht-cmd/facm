@@ -410,6 +410,18 @@ rewardPass=rewardPass&&!!nextStorePage&&rewardList.textContent.includes('Store i
 rewardFilter.value='Store item 200';rewardFilter.dispatchEvent(new Event('input'));
 rewardPass=rewardPass&&rewardList.querySelectorAll('[role=listitem]').length===1&&rewardList.textContent.includes('Store item 200');
 rewardFilter.value='';rewardFilter.dispatchEvent(new Event('input'));
+sendFixture({type:'quick-insights',rewardDetails:{revision:31,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon','Skin'],storePreviewIndices:[1]}});
+var previewStore=rewardList.querySelector('[data-store-preview="1"]');
+rewardPass=rewardPass&&!!previewStore&&!rewardList.querySelector('[data-store-purchase]')&&!rewardList.querySelector('[data-store-preview="2"]');
+if(previewStore)previewStore.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-preview:31:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:32,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon RP','Icon BE'],storePurchaseLabels:['100 点券','50 蓝色精萃']}});
+var buyStore=rewardList.querySelector('[data-store-purchase="2"]');
+rewardPass=rewardPass&&!!buyStore&&buyStore.textContent==='购买 · 50 蓝色精萃';
+if(buyStore)buyStore.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:32:2'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:33,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon pending'],storePurchaseLabels:[null]}});
+rewardPass=rewardPass&&!rewardList.querySelector('[data-store-purchase]')&&!storeRead.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{revision:19,canRefresh:true,loot:[]}});
 var massButton=document.querySelector('#massPreview');
 rewardPass=rewardPass&&!!massButton&&!massButton.disabled;

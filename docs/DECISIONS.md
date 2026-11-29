@@ -1,3 +1,7 @@
+## 2026-11-29 — Payment selection and receipt-backed purchase
+
+Use a separate explicit localized payment quote instead of a purchase button on an unverified directory row. Each source payment key has an independent price; only the user-selected current quote is submitted once. A token is not a successful transaction; authoritative Success/Failure and observed ownership govern the outcome and pending fence. The first scoped single-entitlement implementation is not full storefront parity. Keep unknown and complex purchase shapes preview-only until their actual contracts are implemented.
+
 ## 2026-11-29 — Separate task viewing and progression reward bulk actions
 
 Use the original objectives batch viewed request for explicit task marking and Kiwi Hub's track-bound bulk selection for explicit progress rewards. Keep series opt-in and general selectable reward grants separate until their actual eligibility/selection semantics are verified. The progress catalog is read only on user action, using source-discovered track IDs and bounded parallel reads; the typed writer revalidates the selected complete grant set. No background registrations/polling or automatic reward spend. Observe per-grant state change without claiming permanent ownership; partial/ambiguous outcomes keep unresolved grant IDs fenced.
