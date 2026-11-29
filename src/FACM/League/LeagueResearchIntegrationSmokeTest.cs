@@ -2486,6 +2486,38 @@ namespace FACM.League
                 !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(random, 2, out path, out body) &&
                 !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("MATERIAL_1", "LOOTTABLE_random")), random, 1, out gained, out detail),
                 "A random forge is a single explicit transaction and a loot table is never a concrete receipt item.");
+            var mixedForge = randomForge.Replace("{\"lootName\":\"LOOTTABLE_random\",\"quantity\":3}",
+                "{\"lootName\":\"LOOTTABLE_random\",\"quantity\":3},{\"lootName\":\"MATERIAL_1\",\"quantity\":2}");
+            var mixed = LeagueRewardsOverviewService.ParseRecipes(Bytes(mixedForge), inventory, "CHEST_1", out limited).Single();
+            Require(mixed.ReceiptDriven && mixed.ReceiptAllowsAdditionalOutputs && mixed.MaxRepeat == 1 &&
+                mixed.ReceiptOutputs["MATERIAL_1"] == 2 && mixed.Description.Contains("随机奖励") &&
+                LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(mixed, 1, out path, out body) &&
+                LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt), mixed, 1, out gained, out detail) &&
+                gained["MATERIAL_1"] == 4 &&
+                !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("\"deltaCount\":4", "\"deltaCount\":1")), mixed, 1, out gained, out detail) &&
+                !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("MATERIAL_1", "OTHER_MATERIAL")), mixed, 1, out gained, out detail),
+                "A mixed forge requires its named minimum in concrete receipts, allowing additional random results.");
+            foreach (var malformedMixed in new[] {
+                mixedForge.Replace("\"quantity\":2}", "\"quantity\":0}"),
+                mixedForge.Replace("\"lootName\":\"MATERIAL_1\"", "\"lootName\":\"LOOTTABLE_random\"")
+            })
+                Require(LeagueRewardsOverviewService.ParseRecipes(Bytes(malformedMixed), inventory, "CHEST_1", out limited).Single().MaxRepeat == 0,
+                    "Malformed mixed outputs remain non-writable.");
+            api = new LootFixture { Count = 5, RecipeBody = mixedForge, CraftReceiptBody = receipt, CraftOutputUnits = 4 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt" && api.Writes == 1 && result.Rewards.LootCounts["CHEST_1"] == 4 &&
+                result.Rewards.LootCounts["MATERIAL_1"] == 4, "Mixed forge verifies actual receipt and balance, not a predicted table reward.");
+            api = new LootFixture { Count = 5, RecipeBody = mixedForge,
+                CraftReceiptBody = receipt.Replace("\"deltaCount\":4", "\"deltaCount\":1"), CraftOutputUnits = 1 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1,
+                "Missing declared named output stays unresolved even when input and reported actual balance changed.");
             var empty = randomForge.Replace("[{\"lootName\":\"LOOTTABLE_random\",\"quantity\":3}]", "[]");
             Require(LeagueRewardsOverviewService.ParseRecipes(Bytes(empty), inventory, "CHEST_1", out limited).Single().ReceiptDriven,
                 "An explicit empty output list uses the flexible crafter's reveal path.");

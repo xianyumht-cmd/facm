@@ -89,6 +89,7 @@ namespace FACM.League
         internal string Id, Name, Type, Requirement, DefinitionKey;
         internal bool ReceiptDriven;
         internal Dictionary<string, long> ReceiptOutputs;
+        internal bool ReceiptAllowsAdditionalOutputs;
         internal Dictionary<string, long> Inputs, Outputs;
         internal string[] SlotIds;
         internal Dictionary<string, string> MaterialNames;
@@ -120,6 +121,8 @@ namespace FACM.League
             return other != null && Id == other.Id && Name == other.Name && Type == other.Type &&
                 Requirement == other.Requirement && Description == other.Description && MassKey == other.MassKey &&
                 DefinitionKey == other.DefinitionKey && ReceiptDriven == other.ReceiptDriven &&
+                ReceiptAllowsAdditionalOutputs == other.ReceiptAllowsAdditionalOutputs &&
+                (ReceiptOutputs == null && other.ReceiptOutputs == null || SameCounts(ReceiptOutputs, other.ReceiptOutputs)) &&
                 SlotIds != null && other.SlotIds != null && SlotIds.SequenceEqual(other.SlotIds, StringComparer.Ordinal) &&
                 SameCounts(Inputs, other.Inputs) && SameCounts(Outputs, other.Outputs);
         }
@@ -2961,6 +2964,7 @@ namespace FACM.League
                 var fixedShape = true;
                 var known = slots != null && slots.Length > 0 && slots.Length <= 8;
                 var outputKnown = outputRows != null && outputRows.Length > 0 && outputRows.Length <= 8;
+                var outputShapeValid = outputRows != null && outputRows.Length <= 8;
                 if (known)
                 foreach (var slot in slots)
                 {
@@ -2984,21 +2988,26 @@ namespace FACM.League
                 {
                     var outputName = ReadString(output, "lootName", 128); var quantity = ReadCount(output, "quantity");
                     if (!LeagueLobbyRoomService.SafeSegment(outputName) || quantity == null || quantity <= 0 ||
-                        receiptOutputs.ContainsKey(outputName)) { outputKnown = false; continue; }
+                        receiptOutputs.ContainsKey(outputName)) { outputKnown = outputShapeValid = false; continue; }
                     receiptOutputs.Add(outputName, quantity.Value);
-                    if (inventory.AmbiguousLootNames != null && inventory.AmbiguousLootNames.Contains(outputName)) { outputKnown = false; continue; }
+                    if (inventory.AmbiguousLootNames != null && inventory.AmbiguousLootNames.Contains(outputName))
+                    { outputKnown = outputShapeValid = false; continue; }
+                    if (outputName.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase))
+                    { outputKnown = false; continue; }
                     var match = inventory.LootRows?.Values.SingleOrDefault(x => x.LootName == outputName);
                     var outputId = match?.LootId ?? outputName;
                     outputLabels.Add(LootLabel(inventory, outputId) + " ×" + quantity.Value);
                     if (outputId.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase) || outputs.ContainsKey(outputId))
-                    { outputKnown = false; continue; }
+                    { outputKnown = outputShapeValid = false; continue; }
                     outputs.Add(outputId, quantity.Value);
                 }
-                // Flexible FORGE uses the same reveal receipt as OPEN. Only explicit empty
-                // or unambiguous table-only output definitions qualify as nondeterministic.
-                var randomForge = type == "FORGE" && !forceMaximum && outputRows != null &&
-                    (outputRows.Length == 0 || outputRows.Length <= 8 && receiptOutputs.Count == outputRows.Length &&
-                        receiptOutputs.Keys.All(x => x.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase)));
+                // The flexible crafter reveals actual receipt items, including when named
+                // and table outputs coexist. Never count a table ID as an inventory item.
+                var randomForge = type == "FORGE" && !forceMaximum && outputShapeValid &&
+                    (outputRows.Length == 0 || receiptOutputs.Keys.Any(x => x.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase)));
+                var namedForgeOutputs = randomForge ? receiptOutputs.Where(x => !x.Key.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase))
+                    .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal) : null;
+                var mixedForge = namedForgeOutputs != null && namedForgeOutputs.Count > 0;
                 receipt |= randomForge;
                 var fingerprint = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.Serialize(row);
                 var writable = known && requirement == "" &&
@@ -3020,13 +3029,15 @@ namespace FACM.League
                     if (max > 0 && options.All(x => x.Length > 0))
                     {
                         var catalog = new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
-                            DefinitionKey = fingerprint, ReceiptDriven = receipt, ReceiptOutputs = IsUpgrade(type) ? receiptOutputs : null,
+                            DefinitionKey = fingerprint, ReceiptDriven = receipt, ReceiptOutputs = IsUpgrade(type) ? receiptOutputs : mixedForge ? namedForgeOutputs : null,
+                            ReceiptAllowsAdditionalOutputs = mixedForge,
                             SlotChoices = options.Select(x => x.Select(choice => new LeagueLootSlotOption {
                                 Id = choice, Name = LootLabel(inventory, choice), Count = inventory.LootCounts[choice] }).ToArray()).ToArray(),
                             SlotQuantities = quantities.ToArray(), Inputs = new Dictionary<string, long>(StringComparer.Ordinal),
                             MaterialNames = new Dictionary<string, string>(StringComparer.Ordinal),
                             Outputs = receipt ? new Dictionary<string, long>(StringComparer.Ordinal) : outputs,
-                            MaxRepeat = max, SlotOutputLabel = receipt && !IsUpgrade(type) ? "随机奖励（以领取回执为准）" : string.Join(" · ", outputLabels) };
+                            MaxRepeat = max, SlotOutputLabel = mixedForge ? string.Join(" · ", outputLabels) + " · 随机奖励（以回执为准）" :
+                                receipt && !IsUpgrade(type) ? "随机奖励（以领取回执为准）" : string.Join(" · ", outputLabels) };
                         if (catalog.SlotChoices.Any(x => x.Length > 1))
                         {
                             // A single recipe catalog replaces the combinatorial expansion.
@@ -3087,6 +3098,7 @@ namespace FACM.League
             }
             return new LeagueLootRecipe { Id = catalog.Id, Name = catalog.Name, Type = catalog.Type, Requirement = catalog.Requirement,
                 DefinitionKey = catalog.DefinitionKey, ReceiptDriven = catalog.ReceiptDriven, ReceiptOutputs = catalog.ReceiptOutputs,
+                ReceiptAllowsAdditionalOutputs = catalog.ReceiptAllowsAdditionalOutputs,
                 SlotIds = ids, Inputs = inputs, MaterialNames = names, Outputs = catalog.Outputs, MaxRepeat = (int)max,
                 Description = "每次消耗 " + string.Join(" · ", inputs.Select(x => names[x.Key] + " ×" + x.Value)) + " → " + catalog.SlotOutputLabel };
         }
@@ -3130,8 +3142,9 @@ namespace FACM.League
                 }
             }
             if (labels.Count == 0 || gained.Any(x => x.Value > int.MaxValue) ||
-                recipe.ReceiptOutputs != null && (receiptNames.Count != recipe.ReceiptOutputs.Count ||
-                recipe.ReceiptOutputs.Any(x => !receiptNames.TryGetValue(x.Key, out var n) || n != x.Value * repeat))) return false;
+                recipe.ReceiptOutputs != null && ((!recipe.ReceiptAllowsAdditionalOutputs && receiptNames.Count != recipe.ReceiptOutputs.Count) ||
+                recipe.ReceiptOutputs.Any(x => !receiptNames.TryGetValue(x.Key, out var n) ||
+                    (recipe.ReceiptAllowsAdditionalOutputs ? n < x.Value * repeat : n != x.Value * repeat)))) return false;
             detail = string.Join(" · ", labels.Take(12)) + (labels.Count > 12 ? " · 另 " + (labels.Count - 12) + " 项" : "");
             return true;
         }
