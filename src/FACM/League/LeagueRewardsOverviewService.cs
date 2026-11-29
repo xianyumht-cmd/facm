@@ -2034,8 +2034,10 @@ namespace FACM.League
             if (item == null && group == null)
             {
                 var bytes = await ReadMilestoneResource(LeagueRewardsOverviewService.MilestonesPath, token).ConfigureAwait(false);
-                var tiers = LeagueRewardsOverviewService.ParseMilestones(bytes, out var limited);
                 var directory = LeagueRewardsOverviewService.ParseMilestoneDirectory(bytes);
+                var limited = false;
+                var tiers = directory != null && directory.Length <= 8
+                    ? LeagueRewardsOverviewService.ParseMilestones(bytes, out limited) : null;
                 if (tiers != null && !limited && directory != null && directory.Length <= 8)
                 {
                     rows = tiers;
@@ -3081,7 +3083,7 @@ namespace FACM.League
 
         internal static LeagueRewardDetail[] ParseMilestoneDirectory(byte[] bytes)
         {
-            var root = ReadJson(bytes);
+            var root = ReadJson(bytes, 4 * 1024 * 1024);
             var groups = root as object[];
             if (groups == null && root is Dictionary<string, object> map)
             {
@@ -3761,10 +3763,10 @@ namespace FACM.League
         {
             return ReadString(ReadJson(bytes) as Dictionary<string, object>, "puuid", 128);
         }
-        private static object ReadJson(byte[] bytes)
+        private static object ReadJson(byte[] bytes, int limit = 65536)
         {
-            if (bytes == null || bytes.Length == 0 || bytes.Length > 65536) return null;
-            try { return new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+            if (bytes == null || bytes.Length == 0 || bytes.Length > limit) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = limit }.DeserializeObject(Encoding.UTF8.GetString(bytes)); }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }

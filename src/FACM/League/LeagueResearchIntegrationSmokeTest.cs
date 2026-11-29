@@ -2254,6 +2254,8 @@ namespace FACM.League
             Require(data.MilestoneDirectoryKind == 1 && data.Milestones.Length == 33, "Return to original group directory.");
 
             var large = group.Replace(tier, string.Join(",", Enumerable.Range(1, 501).Select(i => tier.Replace("tier1", "tier_" + i))));
+            large = large.Replace("Key", new string('K', 120));
+            Require(Bytes(large).Length > 65536, "Large directory fixture crosses the small response limit.");
             api = new LootFixture { MilestoneBody = "[" + large + "]", MilestoneDefinition = large,
                 MilestoneCounter = @"{""lootMilestonesId"":""group1"",""counterValue"":1,""readyToClaimMilestones"":[""tier_1"",""tier_501""]}" };
             service = new LeagueLootActionService(api, api, () => api.Owner);
