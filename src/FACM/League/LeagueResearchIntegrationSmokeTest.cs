@@ -2687,6 +2687,21 @@ namespace FACM.League
             api.Count = 5; api.OutputCount = 0; api.RecipeBody = "[" + recipes[0] + "]";
             result = service.ApplyAsync(data, LeagueLootAction.RecipePageNext, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "recipes" && result.Rewards.RecipePage == 1 && result.Rewards.RecipePageCount == 1, "Shrink clamps recipe navigation.");
+            api.RecipeBody = original;
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Recipes, api.Snapshot().Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data == null, "A foreign snapshot cannot authorize even a recipe read.");
+
+            const string holdings = "[{\"lootId\":\"CHEST_1\",\"lootName\":\"CHEST_NAME\",\"count\":5,\"type\":\"CHEST\"}," +
+                "{\"lootId\":\"ALT_1\",\"lootName\":\"ALT_NAME\",\"count\":5,\"type\":\"MATERIAL\"}]";
+            var multi = RecipeFixture().Replace("\"lootIds\":[\"CHEST_1\"]", "\"lootIds\":[\"CHEST_1\",\"ALT_1\"]");
+            api = new LootFixture { InventoryOverride = holdings, RecipeBody = "[" + multi + "]" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = api.Snapshot();
+            data = service.ApplyAsync(data, LeagueLootAction.Recipes, data.Loot.Single(x => x.LootId == "CHEST_1"), CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.InventoryOverride = holdings.Replace("ALT_NAME", "CHANGED_NAME");
+            result = service.ApplyAsync(data, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1,
+                new Dictionary<int, int> { { 1, 2 } }).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Identical count and display label cannot authorize a changed alternative material identity.");
         }
 
         private static void ValidateLootRecipes()

@@ -1911,6 +1911,7 @@ function applyLoot(action,index,repeat){
     if(recipe.forceMaximum)action="craft-max";
   }
   var revision=Number(rewardDetails.revision);
+  if(action==="loot-previous"||action==="loot-next"||action==="recipe-previous"||action==="recipe-next")get("rewardFilter").value="";
   lootLoading();
   post("room:loot:"+action+":"+revision+":"+index+((action==="craft"||action==="craft-max")?":"+repeat:""));
 }

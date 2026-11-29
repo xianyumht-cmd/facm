@@ -325,10 +325,11 @@ sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:5
 rewardPass=rewardPass&&markBatch.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:63,canRefresh:true,loot:['First page'],lootPage:1,lootPages:2,lootPrevious:false,lootNext:true}});
 rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardFilter.value='First';rewardFilter.dispatchEvent(new Event('input'));
 var lootPrev=rewardList.querySelector('[data-loot-page="previous"]'),lootNext=rewardList.querySelector('[data-loot-page="next"]');
 rewardPass=rewardPass&&!!lootPrev&&lootPrev.disabled&&!!lootNext&&!lootNext.disabled;
 if(lootNext)lootNext.click();
-rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-next:63:0';
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-next:63:0'&&rewardFilter.value==='';
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:64,canRefresh:true,loot:['Last item'],lootPage:2,lootPages:2,lootPrevious:true,lootNext:false,recipeIndices:[1]}});
 lootPrev=rewardList.querySelector('[data-loot-page="previous"]');lootNext=rewardList.querySelector('[data-loot-page="next"]');
 rewardPass=rewardPass&&!!lootPrev&&!lootPrev.disabled&&!!lootNext&&lootNext.disabled&&!!rewardList.querySelector('[data-loot-recipes="1"]');

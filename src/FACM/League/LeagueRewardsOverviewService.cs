@@ -2227,6 +2227,15 @@ namespace FACM.League
                 expected.All(x => Count(data, x.Key) == x.Value);
         }
 
+        private static bool SameCraftBalance(LeagueRewardsOverview before, LeagueRewardsOverview after, string id)
+        {
+            if (Count(before, id) != Count(after, id)) return false;
+            var first = Find(before, id); var second = Find(after, id);
+            if (first == null || second == null) return first == null && second == null;
+            return SameLootMark(first, second) && first.Ownership == second.Ownership && first.RedeemStatus == second.RedeemStatus &&
+                first.StoreItemId == second.StoreItemId && first.IsRental == second.IsRental;
+        }
+
         private static bool UnchangedCraftInventory(LeagueRewardsOverview before, LeagueRewardsOverview after)
         {
             if (before?.LootCounts == null || after?.LootCounts == null || before.LootRows == null || after.LootRows == null ||
@@ -2234,9 +2243,7 @@ namespace FACM.League
             // A rejected random craft may have produced an unexpected item; compare the entire positive inventory.
             var ids = before.LootCounts.Where(x => x.Value > 0).Select(x => x.Key)
                 .Union(after.LootCounts.Where(x => x.Value > 0).Select(x => x.Key), StringComparer.Ordinal);
-            return ids.All(id => SameLootMark(Find(before, id), Find(after, id)) &&
-                before.LootRows[id].Ownership == after.LootRows[id].Ownership && before.LootRows[id].RedeemStatus == after.LootRows[id].RedeemStatus &&
-                before.LootRows[id].StoreItemId == after.LootRows[id].StoreItemId && before.LootRows[id].IsRental == after.LootRows[id].IsRental);
+            return ids.All(id => SameCraftBalance(before, after, id));
         }
 
         private async Task<LeagueLootActionResult> MassDisenchantAsync(LeagueRewardsOverview expected, LeagueLootAction action,
@@ -2275,7 +2282,7 @@ namespace FACM.League
                     if (chosen == null || current == null || !chosen.SameRecipe(current)) return Result("stale", fresh);
                     var ids = current.Inputs.Keys.Concat(current.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
                     if (expected.LootCounts == null || expected.BlueWalletMode != fresh.BlueWalletMode ||
-                        ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
+                        ids.Any(id => !SameCraftBalance(expected, fresh, id))) return Result("stale", fresh);
                     var writer = _writer as ILeagueMassDisenchantWriteApi;
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
                     var after = ids.ToDictionary(id => id, id => Count(fresh, id), StringComparer.Ordinal);
@@ -2329,7 +2336,10 @@ namespace FACM.League
                     var originalSource = action == LeagueLootAction.Recipes ? selected : Find(expected, source);
                     var currentSource = Find(fresh, source);
                     if (!SameLootMark(currentSource, originalSource))
-                        return Result("stale", fresh);
+                    {
+                        fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
+                        return Result(fresh.SpendingBlocked ? "craft-unverified" : "stale", fresh);
+                    }
                     var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
                         LeagueRewardsOverviewService.RecipePath + source, t), ct).ConfigureAwait(false);
                     var page = action == LeagueLootAction.Recipes ? 1 : Math.Max(1, expected.RecipePage + direction);
@@ -2359,7 +2369,7 @@ namespace FACM.League
                         !recipe.AcceptsRepeat(repeat) || !current.AcceptsRepeat(repeat)) return Result("stale", fresh);
                     var ids = recipe.Inputs.Keys.Concat(recipe.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
                     if (expected.BlueWalletMode != fresh.BlueWalletMode ||
-                        ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
+                        ids.Any(id => !SameCraftBalance(expected, fresh, id))) return Result("stale", fresh);
                     var writer = _writer as ILeagueLootCraftWriteApi;
                     if (writer == null) return Result("stale", fresh);
                     var afterCounts = ids.ToDictionary(id => id, id => Count(fresh, id), StringComparer.Ordinal);
@@ -2426,7 +2436,7 @@ namespace FACM.League
                     return Result(response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
                         "crafted" : "craft-observed", observed);
                 }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("craft-unverified"); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result(read ? "recipe-unavailable" : "craft-unverified"); }
             }
         }
 
