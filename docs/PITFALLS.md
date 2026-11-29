@@ -1,3 +1,7 @@
+## 2026-11-29 — Edited mass selection must not reuse the default plan
+
+Original loot FE 804600–808900 provides a default proposed category selection. GGman quantity editing must retain candidates excluded only by the default batch cap, use revision-bound indices (not arbitrary identities), omit zero counts from the POST, and rebuild both selected preview and current plan before writing. Last unowned shard protection, configured/local cap and shared unresolved-spend fence still apply. A default label must not misrepresent the user's actual selection; display current selected items and currency totals.
+
 ## 2026-11-29 — Inventory map keys, slot order, random receipts and wallet authority
 
 Original loot FE sends slots in array order, not sorted by slotNumber; its mass lootNames field is built from the inventory map key (lootId), whereas direct redemption uses lootName. Preserve those separate identities and source-derived rarity selection. OPEN has a 10-unit multi-open cap and specific single-open exceptions. Random/auto-redeemed results are actual added/redeemed deltas, not predictable inventory outputs; require valid receipt and matching net counts, distinguish auto-redeemed receipt from ownership. If receipt is missing, do not let consumed inputs alone clear the unresolved spending fence. When config routes CURRENCY_champion through capped wallets, obtain lol_blue_essence on explicit transactions; never treat unavailable wallet as zero or add wallet amount to stale map amount. Revalidate balance source before mutation and readback.

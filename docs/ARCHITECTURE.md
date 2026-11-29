@@ -1,3 +1,7 @@
+## 2026-11-29 — Editable mass selection (candidate)
+
+Category plan owns immutable-by-convention source options, default counts and cap. Native/Glass send bounded sparse option indices and quantities; the same reward service validates and reconstructs an exact plan against current inventory and wallet before the typed mass transport. UI editors are on demand, no new worker or runtime dependency. Keep default execution compatibility for existing callers and use explicit editable selection in both current views.
+
 ## 2026-11-29 — Source-derived recipe and inventory transaction candidate
 
 The existing reward owner reads the official keyed inventory map (legacy array fallback), derives explicit material variants in wire slot order, presents operation-specific labels, and uses the same transaction gate for deterministic or receipt-driven craft. Actual receipt gains are projected into expected counts; auto-redemption is displayed as receipt rather than ownership. Configured blue essence wallet is read during explicit recipe/mass transactions, with account/phase checks and source-consistent readback. No new ordinary poller or UI engine.
