@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD playbook is not the original JS contract
+
+Independent ZIP validation and direct objectives source inspection revealed SELECT_REWARDS rather than COMPLETED as claim eligibility, and /lol-missions/v1/player with missionIds/empty seriesIds is mark-viewed rather than series choice. The official task page reads grouped objectives rather than the legacy flat missions projection. Follow source call chain, correct the playbook, and do not label REWARDS_PENDING as completed or an HTTP success as actual issuance. A source-derived fixture is not a live capture.
+
 ## 2026-11-29 — HLMD archive lost from active branch, not from repository
 
 The owner uploaded the original 16.23 plugin ZIP to the old champion-select branch after the new HLMD task branch was created. Repeated checks of main and the active branch alone incorrectly treated absent source on those branches as absent evidence. The original commit is bb7451e98199d68f3763919c7c28e172ced695bf, ZIP blob ae94f171d251ee7877e50a4d2c34a58623e49be8. Check canonical pinned provenance and relevant refs/history before declaring missing research; synchronize the existing Git blob, not unrelated old branch changes. Text-only connector inability to read binary archives is an access limitation; use an extraction-capable worktree and record actual member-level analysis rather than inferring client fields from public older schemas. No new requests for an already verified upload.

@@ -20,6 +20,7 @@ namespace FACM.League
             ValidateLootRecipes();
             ValidateLootRedeem();
             ValidateLootMilestones();
+            ValidateOfficialMissions();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -441,6 +442,72 @@ namespace FACM.League
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
+        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false)
+        {
+            var row = "{\"id\":\"mission1\",\"title\":\"Fixture task\",\"status\":\"" + status +
+                "\",\"startTime\":0,\"endTime\":4102444800000,\"isNew\":" + (isNew ? "true" : "false") +
+                ",\"objectives\":[{\"progress\":{\"currentProgress\":2,\"totalCount\":5}}]," +
+                "\"rewards\":[{\"sequence\":2,\"rewardGroup\":\"second\",\"rewardType\":\"CURRENCY\",\"description\":\"Second\",\"quantity\":2}," +
+                "{\"sequence\":1,\"rewardGroup\":\"first\",\"rewardType\":\"CURRENCY\",\"description\":\"First\",\"quantity\":3}]}";
+            return "[{\"objectivesCategories\":[{\"startDate\":0,\"endDate\":4102444800000,\"objectives\":[" +
+                "{\"startDate\":0,\"endDate\":4102444800000,\"localizedTag\":\"Fixture group\",\"missions\":[" +
+                row + (duplicate ? "," + row : "") + "]}]}]}]";
+        }
+
+        private static void ValidateOfficialMissions()
+        {
+            string path, body;
+            Require(typeof(ILeagueMissionWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)) &&
+                LeagueMatchmakingWriteApiClient.TryBuildMissionRequest(LeagueLootAction.MissionClaim, "mission1", "first", out path, out body) &&
+                path == "/lol-missions/v1/player/mission1" && body == "{\"rewardGroups\":[\"first\"]}" &&
+                LeagueMatchmakingWriteApiClient.TryBuildMissionRequest(LeagueLootAction.MissionViewed, "mission1", null, out path, out body) &&
+                path == "/lol-missions/v1/player" && body == "{\"missionIds\":[\"mission1\"],\"seriesIds\":[]}" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionRequest(LeagueLootAction.MissionClaim, "../bad", "first", out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionRequest(LeagueLootAction.MissionViewed, "mission1", "first", out path, out body),
+                "Mission transport must match the official selection and viewed contracts.");
+            bool limited;
+            var rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(ObjectivesFixture()), 1000, out limited);
+            Require(rows != null && rows.Length == 1 && !limited && rows[0].MissionGroup == "first" &&
+                rows[0].Progress == "2/5" && rows[0].Reward == "奖励 First ×3" && rows[0].MissionState == "SELECT_REWARDS",
+                "Use official nested mission data and sequence-ordered reward group.");
+            Require(LeagueRewardsOverviewService.ParseObjectives(Bytes(ObjectivesFixture(duplicate: true)), 1000, out limited) == null &&
+                LeagueRewardsOverviewService.ParseObjectives(Bytes(ObjectivesFixture()), 4102444800001, out limited).Length == 0,
+                "Duplicate identities and expired cards must not authorize actions.");
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture() };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "objectives" && result.Rewards.CanClaimMission(result.Rewards.Missions[0]) &&
+                result.Rewards.CanMarkMission(result.Rewards.Missions[0]) && api.Writes == 0, "Explicit official task read.");
+            expected = result.Rewards;
+            api.ObjectivesBody = ObjectivesFixture().Replace("First", "Changed");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed reward must invalidate a visible selection.");
+            api.ObjectivesBody = ObjectivesFixture(); api.Apply = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-unverified" && api.Writes == 1 && !result.Rewards.CanClaimMission(result.Rewards.Missions[0]),
+                "HTTP success without observed status cannot confirm or permit repeat.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Reopening a stale claim cannot repeat an unresolved write.");
+            api.Apply = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewed, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-viewed" && api.Writes == 2 && !result.Rewards.CanMarkMission(result.Rewards.Missions[0]),
+                "Viewed marking is independent of reward claiming.");
+            api.ObjectivesBody = ObjectivesFixture("REWARDS_PENDING", false);
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimMission(result.Rewards.Missions[0]), "Pending rewards must not be claimable.");
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture() };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-pending" && api.Writes == 1, "Pending is not a completed reward.");
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(), ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1, "Account change must suppress another account's result.");
+        }
+
         private static void ValidateLootMilestones()
         {
             string method, path;
@@ -800,14 +867,14 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
             internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite, HideChest;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
-            internal string RecipeBody, ExtraRows = "", MilestoneBody;
+            internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal int MilestoneReads;
             internal bool ChangeAccountOnMilestones;
             private string Inventory()
@@ -830,6 +897,7 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
                 if (path == LeagueRewardsOverviewService.MilestonesPath)
                 {
                     MilestoneReads++;
@@ -840,6 +908,21 @@ namespace FACM.League
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
                 return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
+                LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "mission1", "Mission owner or identity changed.");
+                Require(action == LeagueLootAction.MissionClaim ? group == "first" : group == null, "Wrong reward group.");
+                Writes++;
+                if (Apply)
+                {
+                    if (action == LeagueLootAction.MissionClaim) ObjectivesBody = ObjectivesBody.Replace("SELECT_REWARDS", "REWARDS_PENDING");
+                    else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
+                }
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
             public Task<LeagueClientWriteResponse> TryCraftLootAsync(LeagueLootRecipe recipe, int repeat,
                 LeagueClientSession expected, CancellationToken token)

@@ -31,6 +31,9 @@ namespace FACM.League
         public const string LootRecipes = "LeagueEfficiencyLootRecipes";
         public const string LootMilestones = "LeagueEfficiencyLootMilestones";
         public const string LootReadMilestones = "LeagueEfficiencyLootReadMilestones";
+        public const string ObjectivesRead = "LeagueEfficiencyObjectivesRead";
+        public const string MissionClaim = "LeagueEfficiencyMissionClaim";
+        public const string MissionViewed = "LeagueEfficiencyMissionViewed";
         public const string LootInspectRecipes = "LeagueEfficiencyLootInspectRecipes";
         public const string LootCraft = "LeagueEfficiencyLootCraft";
         public const string LootCraftRepeat = "LeagueEfficiencyLootCraftRepeat";
@@ -578,6 +581,9 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.LootRecipes, "配方" },
             { LeagueEfficiencyUiTextKeys.LootMilestones, "里程碑" },
             { LeagueEfficiencyUiTextKeys.LootReadMilestones, "查看里程碑" },
+            { LeagueEfficiencyUiTextKeys.ObjectivesRead, "查看任务" },
+            { LeagueEfficiencyUiTextKeys.MissionClaim, "领取奖励" },
+            { LeagueEfficiencyUiTextKeys.MissionViewed, "标记已查看" },
             { LeagueEfficiencyUiTextKeys.LootInspectRecipes, "查看配方" },
             { LeagueEfficiencyUiTextKeys.LootCraft, "合成" },
             { LeagueEfficiencyUiTextKeys.LootCraftRepeat, "合成次数" },

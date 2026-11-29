@@ -37,7 +37,7 @@ zip 内文件名即插件目录名（`rcp-fe-lol-champ-select.js` 对应 `plugin
 - 原始上传提交：`bb7451e98199d68f3763919c7c28e172ced695bf`（2026-11-28 14:36:02 UTC），旧分支 `feat/champ-select-mute-20261128`。
 - 原始 ZIP Git blob：`ae94f171d251ee7877e50a4d2c34a58623e49be8`，5,473,522 字节。当前开发分支应保留同一 blob、同一路径；不重新压缩，不改变文件内容。
 - 固定来源：[原始提交中的 ZIP](https://github.com/xianyumht-cmd/facm/blob/bb7451e98199d68f3763919c7c28e172ced695bf/docs/lcu/bundles/plugin-bundles-16.23-tencent.zip)；即使活动分支切换也应按固定提交和 blob 核查。
-- 原始清单宣称 43 个 JS、解压 25.3 MB；本次恢复已通过 Git 树核对文件身份，但尚未独立解压校验 ZIP 中的每个成员。文本型连接器读取 ZIP 返回空内容/非 UTF-8 错误，不能把这当成源文件不存在。
+- 原始清单宣称 43 个 JS、解压 25.3 MB；本次恢复先通过 Git 树核对文件身份；随后用户提供相同 ZIP，已独立验证全部 43 个 JS 成员 CRC，解压总计 26,556,263 字节，SHA-256 2674d8e1ca80e06b2441962fbe530bb01cb1b51ba13388c2647200c2a40c523e。文本型连接器读取 ZIP 返回空内容/非 UTF-8 错误，不能把这当成源文件不存在。
 - 当前仓库已公开，保留原有研究资料的同一 Git 对象，仅供项目分析；不要将原始客户端文件打入 GGman、发布附件或额外分发。解压工作目录使用已忽略的 `artifacts/`，不提交解包文件。
 
 在有正常仓库工作树和 Python 3 的分析环境中，从仓库根目录执行：

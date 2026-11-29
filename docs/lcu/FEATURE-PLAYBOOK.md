@@ -280,7 +280,7 @@ GET    /lol-loot/v1/player-loot                              // 实测 200
 ```
 
 - `craft` 的 `repeat` 是查询参数，表示一次合成多少次；
-- 三个 body（`craftBody` / `massBody` / 里程碑）客户端是从 UI 状态里拼出来的，
+- 原始 loot JS（字符偏移 800300–801200、807400–808500）确认 craftBody 为按 slot 顺序的 lootId 数组，massBody 为 {recipeName,lootNames:[lootName],repeat} 数组；里程碑 claim 是无 body 的整组领取，不是单个阶梯领取。
   实施时要按配方先 `GET /lol-loot/v1/recipes/{recipe}` 拿 `slots`，再填 `lootIds`；
 - 官方等价操作：战利品页面逐个点，批量要开"批量合成"面板。
 
@@ -291,8 +291,9 @@ PUT /lol-missions/v1/player/{missionId}    {"rewardGroups":["<group>"]}
 PUT /lol-missions/v1/player                 {"missionIds":[...],"seriesIds":[]}
 ```
 
-- 第一条是领取某个已完成任务的奖励；
-- 第二条是"选择要做的任务系列"；
+- 16.23 原始 objectives JS（字符偏移 30700–31350）确认第一条的实际门禁为 `SELECT_REWARDS`，按 reward.sequence 排序后取首个非空 rewardGroup；`REWARDS_PENDING` 与 `COMPLETED` 不可再领取。
+- 第二条实际调用者是 markMissionsViewed（字符偏移 143309–143700），用途是标记已查看任务，不是任务系列选择。系列选择仍需另找源码证据。
+- 官方任务页使用 GET /lol-objectives/v1/objectives/lol，按活动分类、分组和任务时间窗筛选；任务进度来自 objectives[].progress.currentProgress / totalCount。
 - 官方等价操作：任务页逐个点"领取"。
 
 ### 5.4 奖励批量选择

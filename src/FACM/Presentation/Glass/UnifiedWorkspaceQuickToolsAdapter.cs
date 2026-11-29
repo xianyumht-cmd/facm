@@ -269,6 +269,11 @@ namespace FACM.Presentation.Glass
                 recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
+                objectivesLoaded = rewards.ObjectivesLoaded,
+                missionClaimIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanClaimMission(x.row)).Select(x => x.index + 1).ToArray(),
+                missionViewedIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanMarkMission(x.row)).Select(x => x.index + 1).ToArray(),
                 milestones = rewards.Milestones?.Select(x => x.ToString()).ToArray(),
                 milestonesLoaded = rewards.MilestonesLoaded
             });
@@ -300,6 +305,12 @@ namespace FACM.Presentation.Glass
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
+            if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
+            if (parts[2] == "mission-claim" || parts[2] == "mission-viewed")
+            {
+                action = parts[2] == "mission-claim" ? LeagueLootAction.MissionClaim : LeagueLootAction.MissionViewed;
+                return index > 0 && index <= 500;
+            }
             action = parts[2] == "recipes" ? LeagueLootAction.Recipes : parts[2] == "redeem" ?
                 LeagueLootAction.Redeem : LeagueLootAction.Acknowledge;
             return (parts[2] == "ack" || parts[2] == "recipes" || parts[2] == "redeem") && index > 0 && index <= 500;
@@ -325,7 +336,11 @@ namespace FACM.Presentation.Glass
             }
             var selected = (action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem) &&
                 index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
-            if (action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
+            if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
+                selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
+            if (action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
+                action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
+                action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
                 action == LeagueLootAction.Craft && !expected.CanCraft(index, repeat))
@@ -685,6 +700,13 @@ namespace FACM.Presentation.Glass
             if (!TryParseLootCommand("room:loot:ack:3:500", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:refresh:3:0") ||
+                !TryParseLootCommand("room:loot:objectives:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.Objectives || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:mission-claim:3:500", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.MissionClaim || lootIndex != 500 ||
+                !RecognizesLootCommand("room:loot:mission-viewed:3:1") ||
+                RecognizesLootCommand("room:loot:mission-viewed:3:0") || RecognizesLootCommand("room:loot:objectives:3:1") ||
+                RecognizesLootCommand("room:loot:mission-claim:3:501") ||
                 !TryParseLootCommand("room:loot:milestones:3:0", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Milestones || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:milestones:3:1") || RecognizesLootCommand("room:loot:milestones:3:0:1") ||

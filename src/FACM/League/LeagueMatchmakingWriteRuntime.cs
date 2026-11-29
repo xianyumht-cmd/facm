@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -143,6 +143,36 @@ namespace FACM.League
             if (action == LeagueLootAction.Redeem && LeagueLobbyRoomService.SafeSegment(id))
             { method = "POST"; path = LeagueRewardsOverviewService.PlayerLootPath + "/" + id + "/redeem"; return true; }
             return false;
+        }
+
+        internal static bool TryBuildMissionRequest(LeagueLootAction action, string id, string group, out string path, out string body)
+        {
+            path = body = null;
+            if (!LeagueLobbyRoomService.SafeSegment(id)) return false;
+            var serializer = new JavaScriptSerializer();
+            if (action == LeagueLootAction.MissionClaim && !string.IsNullOrWhiteSpace(group) &&
+                group.Length <= 128 && !group.Any(char.IsControl))
+            {
+                path = "/lol-missions/v1/player/" + id;
+                body = serializer.Serialize(new { rewardGroups = new[] { group } });
+                return true;
+            }
+            if (action == LeagueLootAction.MissionViewed && group == null)
+            {
+                path = "/lol-missions/v1/player";
+                body = serializer.Serialize(new { missionIds = new[] { id }, seriesIds = new string[0] });
+                return true;
+            }
+            return false;
+        }
+
+        public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
+            LeagueClientSession expected, CancellationToken token)
+        {
+            string path, body;
+            if (expected == null || !TryBuildMissionRequest(action, id, group, out path, out body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("PUT", path, body, token, expected);
         }
 
         internal static bool TryBuildCraftRequest(LeagueLootRecipe recipe, int repeat, out string path, out string body)

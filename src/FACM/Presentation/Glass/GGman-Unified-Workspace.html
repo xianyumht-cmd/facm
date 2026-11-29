@@ -739,7 +739,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootMilestones" disabled>查看里程碑</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootMilestones" disabled>查看里程碑</button><button id="objectivesRead" disabled>查看任务</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -1509,11 +1509,12 @@ function renderRewardDetails(data){
   var panel=get("rewardDetailPanel"),list=get("rewardDetailList"),filter=get("rewardFilter"),kind=get("rewardKind");
   panel.hidden=!rewardDetails;
   get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
-  get("lootMilestones").disabled=get("lootRefresh").disabled;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=get("lootRefresh").disabled;
   kind.disabled=filter.disabled=!rewardDetails;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
-  if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
+  if(rewardDetails.objectivesLoaded){kind.value="missions";filter.value="";}
+  else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
   else if(kind.value==="recipes"||kind.value==="milestones"){kind.value="loot";filter.value="";}
   function draw(){
@@ -1525,6 +1526,16 @@ function renderRewardDetails(data){
       var label=kind.value==="recipes"?String(row.label||""):String(row);
       if(!label.toLowerCase().includes(query))return;
       var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
+      if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded){
+        if((rewardDetails.missionClaimIndices||[]).includes(index+1)){
+          var claim=document.createElement("button");claim.dataset.missionClaim=String(index+1);claim.textContent="领取奖励";
+          claim.onclick=function(){applyLoot("mission-claim",index+1);};item.appendChild(claim);
+        }
+        if((rewardDetails.missionViewedIndices||[]).includes(index+1)){
+          var viewed=document.createElement("button");viewed.dataset.missionViewed=String(index+1);viewed.textContent="标记已查看";
+          viewed.onclick=function(){applyLoot("mission-viewed",index+1);};item.appendChild(viewed);
+        }
+      }
       if(kind.value==="loot"&&rewardDetails&&rewardDetails.canRefresh&&(rewardDetails.newIndices||[]).includes(index+1)){
         var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
       }
@@ -1551,11 +1562,16 @@ function renderRewardDetails(data){
   }
   get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
   get("lootMilestones").onclick=function(){applyLoot("milestones",0);};
+  get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
   filter.oninput=kind.onchange=draw;
   draw();
 }
 function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
+  if(action==="mission-claim"||action==="mission-viewed"){
+    if(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+       !(rewardDetails[action==="mission-claim"?"missionClaimIndices":"missionViewedIndices"]||[]).includes(index))return;
+  }
   if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
   if(action==="recipes"&&(get("rewardKind").value!=="loot"||!(rewardDetails.recipeIndices||[]).includes(index)))return;
   if(action==="redeem"&&(get("rewardKind").value!=="loot"||!(rewardDetails.redeemIndices||[]).includes(index)))return;
@@ -1570,7 +1586,7 @@ function applyLoot(action,index,repeat){
 function lootLoading(){
   rewardDetails=null;
   get("lootRefresh").disabled=true;
-  get("lootMilestones").disabled=true;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=true;
   get("rewardKind").disabled=get("rewardFilter").disabled=true;
   get("rewardDetailList").replaceChildren();
   get("rewardDetailSummary").textContent="";
