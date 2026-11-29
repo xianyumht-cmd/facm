@@ -257,7 +257,7 @@ namespace FACM.Services
                     var count = reader.ReadUInt32(); var directory = reader.ReadUInt32();
                     if (count > DumpStreamLimit) return "Format=minidump;Directory=limited";
                     if (directory < 32 || (long)directory + (long)count * 12 > size) return "Format=minidump;Directory=invalid";
-                    uint? exceptionRva = null;
+                    uint? exceptionRva = null, exceptionBytes = null;
                     uint? moduleRva = null, moduleBytes = null;
                     var modulesAmbiguous = false;
                     for (var i = 0; i < count; i++)
@@ -273,7 +273,7 @@ namespace FACM.Services
                         if (type != 6) continue;
                         if (exceptionRva.HasValue || bytes < 168 || !ValidDumpRange(rva, bytes, size, directory, count))
                             return "Format=minidump;Exception=invalid";
-                        exceptionRva = rva;
+                        exceptionRva = rva; exceptionBytes = bytes;
                     }
                     if (!exceptionRva.HasValue) return "Format=minidump;Exception=not_present";
                     stream.Position = (long)exceptionRva.Value + 8;
@@ -281,9 +281,12 @@ namespace FACM.Services
                     stream.Position = (long)exceptionRva.Value + 24;
                     var address = reader.ReadUInt64();
                     var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant);
-                    if (modulesAmbiguous) return result + ";FaultModule=unverified";
+                    if (modulesAmbiguous || (moduleRva.HasValue &&
+                        RangesOverlap(moduleRva.Value, moduleBytes.Value, exceptionRva.Value, exceptionBytes.Value)))
+                        return result + ";FaultModule=unverified";
                     if (!moduleRva.HasValue) return result + ";FaultModule=not_present";
-                    return result + ";" + ProjectFaultModule(reader, moduleRva.Value, moduleBytes.Value, address, directory, count);
+                    return result + ";" + ProjectFaultModule(reader, moduleRva.Value, moduleBytes.Value, address, directory, count,
+                        exceptionRva.Value, exceptionBytes.Value);
                 }
             }
             catch (IOException) { return "Format=unavailable_or_incomplete"; }
@@ -295,10 +298,13 @@ namespace FACM.Services
                 ((long)rva >= (long)directory + (long)count * 12 || (long)rva + bytes <= directory);
         }
 
+        private static bool RangesOverlap(uint a, uint aBytes, uint b, uint bBytes) =>
+            (long)a < (long)b + bBytes && (long)b < (long)a + aBytes;
+
         // MINIDUMP_MODULE_LIST contains a count and packed 108-byte MINIDUMP_MODULE records.
         // Resolve the exception address only against non-overlapping observed image ranges.
         // Never emit an absolute address, raw module path, memory contents or arbitrary module name.
-        private static string ProjectFaultModule(BinaryReader reader, uint rva, uint bytes, ulong address, uint directory, uint streams)
+        private static string ProjectFaultModule(BinaryReader reader, uint rva, uint bytes, ulong address, uint directory, uint streams, uint exceptionRva, uint exceptionBytes)
         {
             const int moduleRecordBytes = 108;
             const int moduleLimit = 512;
@@ -327,7 +333,9 @@ namespace FACM.Services
             stream.Position = nameRva.Value;
             var length = reader.ReadUInt32();
             if (length == 0 || length > 2048 || (length & 1) != 0 ||
-                !ValidDumpRange(nameRva.Value, length + 4, stream.Length, directory, streams)) return "FaultModule=unverified";
+                !ValidDumpRange(nameRva.Value, length + 4, stream.Length, directory, streams) ||
+                RangesOverlap(nameRva.Value, length + 4, rva, bytes) ||
+                RangesOverlap(nameRva.Value, length + 4, exceptionRva, exceptionBytes)) return "FaultModule=unverified";
             var data = reader.ReadBytes((int)length);
             if (data.Length != length) return "FaultModule=unverified";
             var path = Encoding.Unicode.GetString(data);
@@ -360,6 +368,8 @@ namespace FACM.Services
                 stream.Position = 368; writer.Write(0x100000UL); writer.Write(0x1000u); writer.Write(0u); writer.Write(0u); writer.Write(600u);
                 Require(InspectDump(stream).EndsWith(";FaultModule=ambiguous", StringComparison.Ordinal));
                 stream.Position = 256; writer.Write(uint.MaxValue);
+                Require(InspectDump(stream).EndsWith(";FaultModule=unverified", StringComparison.Ordinal));
+                stream.Position = 52; writer.Write(128u);
                 Require(InspectDump(stream).EndsWith(";FaultModule=unverified", StringComparison.Ordinal));
             }
         }

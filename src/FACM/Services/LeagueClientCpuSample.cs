@@ -42,6 +42,7 @@ namespace FACM.Services
                 {
                     var a = first[i]; var b = second[i];
                     var matched = 0; double total = 0;
+                    double shortest = double.MaxValue, longest = 0;
                     foreach (var pair in a.Samples)
                     {
                         var prior = pair.Value;
@@ -50,14 +51,21 @@ namespace FACM.Services
                         var percent = Calculate(prior.CpuMs, later.CpuMs, elapsed, capacity);
                         if (!percent.HasValue) continue;
                         total += percent.Value;
+                        shortest = Math.Min(shortest, elapsed);
+                        longest = Math.Max(longest, elapsed);
                         matched++;
                     }
                     var complete = a.Complete && b.Complete && matched == a.Detected && matched == b.Detected;
+                    // Per-process samples can have slightly different intervals. Do not publish a physically
+                    // inconsistent group total as if it were a machine-wide measurement.
+                    var consistent = total <= 105 && (matched == 0 || longest - shortest <= 100);
                     output.Append("CpuGroup=").Append(a.Name).Append(";Before=").Append(a.Detected.ToString(CultureInfo.InvariantCulture))
                         .Append(";After=").Append(b.Detected.ToString(CultureInfo.InvariantCulture))
                         .Append(";Matched=").Append(matched.ToString(CultureInfo.InvariantCulture))
-                        .Append(";State=").Append(complete ? (matched == 0 ? "not_running" : "complete") : "partial")
-                        .Append(";MachineCpuPercent=").AppendLine(matched == 0 ? "unknown" : total.ToString("F2", CultureInfo.InvariantCulture));
+                        .Append(";State=").Append(!consistent ? "inconsistent" : complete ? (matched == 0 ? "not_running" : "complete") : "partial")
+                        .Append(";IntervalMinMs=").Append(matched == 0 ? "unknown" : shortest.ToString("F0", CultureInfo.InvariantCulture))
+                        .Append(";IntervalMaxMs=").Append(matched == 0 ? "unknown" : longest.ToString("F0", CultureInfo.InvariantCulture))
+                        .Append(";MachineCpuPercent=").AppendLine(matched == 0 || !consistent ? "unknown" : Math.Min(100, total).ToString("F2", CultureInfo.InvariantCulture));
                 }
             }
             catch (Exception error) { output.AppendLine("CpuSample=unavailable_" + error.GetType().Name); }
@@ -74,9 +82,10 @@ namespace FACM.Services
                 {
                     processes = Process.GetProcessesByName(group.Name);
                     group.Detected = processes.Length;
+                    var attempted = 0;
                     foreach (var process in processes)
                     {
-                        if (group.Samples.Count >= limit) break;
+                        if (attempted++ >= limit) break;
                         try
                         {
                             var sample = new Sample { Id = process.Id, Start = process.StartTime.ToUniversalTime().Ticks,
@@ -99,7 +108,7 @@ namespace FACM.Services
                 double.IsNaN(before) || double.IsNaN(after) || double.IsNaN(elapsedMs)) return null;
             var percent = (after - before) / elapsedMs / processors * 100.0;
             // A small scheduling/readout tolerance; larger inconsistent observations are unknown.
-            if (double.IsInfinity(percent) || percent > 105) return null;
+            if (double.IsInfinity(percent) || double.IsNaN(percent) || percent < 0 || percent > 105) return null;
             return Math.Min(100, percent);
         }
 
@@ -110,7 +119,9 @@ namespace FACM.Services
                 Calculate(600, 100, 500, 4).HasValue ||
                 Calculate(100, 600, 0, 4).HasValue ||
                 Calculate(100, 600, 500, 0).HasValue ||
-                Calculate(0, 5000, 500, 4).HasValue)
+                Calculate(0, 5000, 500, 4).HasValue ||
+                Calculate(double.PositiveInfinity, double.PositiveInfinity, 500, 4).HasValue ||
+                Calculate(100, 200, double.PositiveInfinity, 4).HasValue)
                 throw new InvalidOperationException("League client CPU sample normalization failed.");
         }
     }

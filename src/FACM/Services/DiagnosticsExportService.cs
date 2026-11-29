@@ -467,7 +467,9 @@ namespace FACM.Services
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
                 var receipt = Export(logs, output, now, "3.5.19-smoke",
                     "HealthSchema=1\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n",
-                    "LeagueClientEvidenceSchema=1\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n");
+                    "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
+                    "CpuGroup=LeagueClient;State=complete;MachineCpuPercent=12.50\r\n" +
+                    "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n");
                 if (!File.Exists(receipt.BundlePath) || receipt.LogFilesIncluded != 4 || receipt.LogFilesSkipped != 0)
                     throw new InvalidOperationException("Diagnostics export smoke receipt is invalid.");
                 if (receipt.BundleBytes <= 0 || receipt.BundleBytes > MaxBundleBytes)
@@ -502,7 +504,9 @@ namespace FACM.Services
                     var exported = allText.ToString();
                     if (!exported.Contains("HealthSchema=1") || !exported.Contains("LCUProbe=timeout") ||
                         !exported.Contains("ToolBundleIntegrity=hash_match") ||
-                        !exported.Contains("LeagueClientEvidenceSchema=1") ||
+                        !exported.Contains("LeagueClientEvidenceSchema=2") ||
+                        !exported.Contains("MachineCpuPercent=12.50") ||
+                        !exported.Contains("FaultModule=libcef.dll;ModuleOffset=0x10") ||
                         !exported.Contains("Event=crash;App=LeagueClient.exe;Exception=0xC0000005"))
                         throw new InvalidOperationException("Diagnostics export lost the health snapshot.");
                     if (exported.IndexOf("abc.def.123", StringComparison.OrdinalIgnoreCase) >= 0 ||

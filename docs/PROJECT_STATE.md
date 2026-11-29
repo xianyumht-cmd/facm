@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 CPU/module evidence second-pass (PR #370)
+
+Review of 9189bb2b bounds process read attempts even when metrics fail, checks nonfinite CPU samples and group timing/total consistency, exports actual matched interval range, rejects overlapping exception/module/string structures and extends the real diagnostics ZIP fixture to the schema-2 CPU and module evidence. Still explicit export only; no performance improvement or symbolic stack claimed. Exact-head CI and real client acceptance pending.
+
 ## 2026-11-30 — WP7 client CPU sample and minidump module mapping (PR #370)
 
 Head 31004d9c passed Windows 46293543210, Glass 46293543226, UI Text 46293543310, Mayhem 46293543354 and HLMD Index 46293543284. Explicit diagnostics now samples LeagueClient/Ux/UxRender CPU deltas over one 500 ms interval using monotonic timing and PID/start-time identity. Separates complete, partial and not-running samples; exports machine-normalized group percentages only, no process IDs. Minidump exception address is mapped against bounded module-list records and exports only fixed fault-module labels and relative offsets for known modules; ambiguous/unmapped/unavailable states are explicit, no raw paths or addresses. This is fault-location evidence, not a symbolic stack or proof of causality. Deterministic normalization and malformed/overlapping module fixtures added. Exact-head CI and live sampling pending; no production change.
