@@ -547,6 +547,13 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(!result.Rewards.Missions[0].MissionClaimBlocked && !result.Rewards.CanClaimMission(result.Rewards.Missions[0]),
                 "Only completion reconciles the pending mission without reopening its action.");
+            api.ObjectivesBody = ObjectivesFixture();
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimMission(result.Rewards.Missions[0]) && result.Rewards.MissionClaimBatch.Length == 0,
+                "A terminal observation cannot reopen the same mission window on a stale selection regression.");
+            api.ObjectivesBody = ObjectivesFixture().Replace("\"startTime\":0", "\"startTime\":1");
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.CanClaimMission(result.Rewards.Missions[0]), "A genuinely new mission window is distinct from a settled old window.");
 
             api = new LootFixture { ObjectivesBody = ObjectivesFixture(), Apply = false, WriteStatus = 403 };
             service = new LeagueLootActionService(api, api, () => api.Owner);
@@ -735,6 +742,23 @@ namespace FACM.League
             api.ObjectivesBody = typed.Replace("\"itemId\":123", "\"itemId\":\"123\"");
             result = service.ApplyAsync(data, LeagueLootAction.MissionClaim, data.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "A typed reward identity change invalidates a visually identical selection.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(), Apply = false, ExpectedViewedMissionIds = new[] { "mission1" } };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(data, LeagueLootAction.MissionClaim, data.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-unverified", "Fixture retains an ambiguous claim.");
+            result = service.ApplyAsync(data, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-view-unverified", "Fixture retains an ambiguous viewed request.");
+            api.ObjectivesBody = ObjectivesFixture("COMPLETED", false).Replace("\"startTime\":0", "\"startTime\":1");
+            result = service.ApplyAsync(data, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.MissionClaimPendingCount == 1 && result.Rewards.MissionViewPendingCount == 1,
+                "A different time window cannot reconcile the old pending claim or viewed write.");
+            api.ObjectivesBody = ObjectivesFixture();
+            result = service.ApplyAsync(data, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimMission(result.Rewards.Missions[0]) && !result.Rewards.CanMarkMission(result.Rewards.Missions[0]) &&
+                result.Rewards.MissionClaimBatch.Length == 0 && result.Rewards.MissionViewBatch.Length == 0 && api.Writes == 2,
+                "Unresolved old-window writes remain fenced after a transient different-window response.");
         }
 
         private static void ValidateMissionSeriesCatalog()
