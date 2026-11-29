@@ -60,7 +60,7 @@ namespace FACM.Presentation.Glass
                 }
                 return;
             }
-            if (action != "window" && action != "settlement" && action != "restart" && action != "exit")
+            if (action != "window" && action != "settlement" && action != "restart" && action != "exit" && !LeagueGameRepairService.IsWindowAction(action))
                 return;
             var cancellation = new CancellationTokenSource();
             _repairCancellation = cancellation;
@@ -86,6 +86,7 @@ namespace FACM.Presentation.Glass
                 {
                     LeagueGameRepairResult result;
                     if (action == "window") result = await service.RepairWindowAsync(cancellation.Token);
+                    else if (LeagueGameRepairService.IsWindowAction(action)) result = await service.ManageWindowAsync(action, cancellation.Token);
                     else if (action == "settlement") result = await service.SkipSettlementAsync(cancellation.Token);
                     else result = await service.RestartClientUxAsync(cancellation.Token);
                     if (IsCurrentRepairOperation(cancellation))

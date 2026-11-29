@@ -77,7 +77,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | B9 | League Client performance controls | HLMD performance measurements; existing PerformanceModule | Open — measure actual LeagueClient/Ux/renderer and supported performance settings. |
 | B10 | Client crash recovery | LeagueGameflowReconnectController; LeagueClientUxRepairWriteRuntime | Partial — audit normal relaunch, crash versus exit and bounded recovery. |
 | B11 | One-click complete client exit | LeagueEfficiencyActions; LeagueEfficiencyHotkeys | Partial — verify actual close lifecycle and existing UX. |
-| B12 | League Client window enhancement | Runtime Companion window state | Open — actual League Client window controls not established. |
+| B12 | League Client window enhancement | LeagueGameRepairService; Native/Glass repair pages | Partial — actual Win32 unique lobby window pin/unpin, center, next monitor and session restore candidate; opacity/borderless/scale/persistent multi-monitor settings and field DPI/focus/restore verification open. |
 | C1 | Artificial matchmaking activity / AFK avoidance | Owner excluded | No implementation or substitute project. |
 | C2 | Precise queue information | LeagueQueueStatusService; LeagueLeaverBusterService | Partial — queue estimates and restrictions; full UI and data provenance. |
 | C3 | Multi-channel ready-check reminders | LeagueMatchmakingAutomation | Partial — ready check owner; multi-channel notification coverage open. |

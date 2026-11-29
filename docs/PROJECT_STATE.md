@@ -1,3 +1,7 @@
+## 2026-11-29 — WP7 actual lobby window controls (PR #370)
+
+Head d6a8836 passed Windows 46277763043, Glass 46277763106, UI Text 46277763041, Mayhem 46277763107 and HLMD Index 46277763031. WP6 source-backed retained non-store implementations remain; random/nested grant writes and live acceptance are open, not excluded. Proceed with independent WP7 B12. Candidate extends existing native repair owner with explicit pin/unpin, center, next display and session-owned restore, both surfaces. Require unique visible RCLIENT root of LeagueClientUx, HWND/PID/start-time revalidation, normal window for adjustments, monitor fit, no focus activation, readback, original state and manual-change guards. Auto repair generation invalidates stale geometry writes. No new poller or external process. Transparency, borderless, scaling, persistent per-monitor settings, C4 and actual Win10/Tencent/DPI acceptance remain open. CI pending; no release change.
+
 ## 2026-11-29 — WP6 second-pass series projection and asset browser coverage (PR #370)
 
 Review of a35a2cbb and c64e19c5 found that deduplication before the final series identity check could suppress a valid later shared child. Candidate allocates child display capacity and deduplicates after discarding unstable series, with an exact two-series race fixture. Browser asset fixture now asserts known and unknown collection counts in the rendered rows. Exact-head CI and live verification pending; no new mutation or release change.

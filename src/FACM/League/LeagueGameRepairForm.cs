@@ -99,6 +99,17 @@ namespace FACM.League
                 LeagueGameRepairUiText.FixAutoHint, ToggleAutoRepairAsync, FacmButtonTone.Secondary,
                 delegate(Button button) { _autoButton = button; }));
 
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowPin,
+                LeagueGameRepairUiText.WindowPinHint, () => ManageWindowAsync("window-pin"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowUnpin,
+                LeagueGameRepairUiText.WindowUnpinHint, () => ManageWindowAsync("window-unpin"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowCenter,
+                LeagueGameRepairUiText.WindowCenterHint, () => ManageWindowAsync("window-center"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowNextMonitor,
+                LeagueGameRepairUiText.WindowNextMonitorHint, () => ManageWindowAsync("window-next-monitor"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowReset,
+                LeagueGameRepairUiText.WindowResetHint, () => ManageWindowAsync("window-reset"), FacmButtonTone.Secondary));
+
             _lobbySection = CreateSection(LeagueGameRepairUiText.LobbyGroup);
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
@@ -338,6 +349,12 @@ namespace FACM.League
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = false
             };
+        }
+
+        private async Task ManageWindowAsync(string action)
+        {
+            var result = await _repair.ManageWindowAsync(action, CancellationToken.None).ConfigureAwait(true);
+            if (!IsDisposed) ShowRepairResult(result);
         }
 
         private async Task RepairWindowAsync()

@@ -8,6 +8,15 @@ namespace FACM.League
         public static void Validate()
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
+            Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
+                LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
+                "Only explicit lobby window actions may reach the native owner.");
+            Require(LeagueGameRepairService.CenterWindow(new Rectangle(200, 300, 1280, 720), new Rectangle(-1920, 0, 1920, 1040)) ==
+                new Rectangle(-1600, 160, 1280, 720), "Positioning preserves dimensions on a negative-coordinate monitor.");
+            Require(LeagueGameRepairService.CenterWindow(new Rectangle(0, 0, 1280, 720), new Rectangle(0, 0, 800, 600)) == null,
+                "Do not silently resize or move an oversized window offscreen.");
+            Require(LeagueGameRepairService.CenterWindow(Rectangle.Empty, new Rectangle(0, 0, 1920, 1080)) == null,
+                "Reject unknown window dimensions.");
 
             var hdWork = new Rectangle(0, 0, 1920, 1040);
             Require(LeagueWindowRepairPlanner.IsSane(new Rectangle(120, 80, 1280, 720), hdWork),

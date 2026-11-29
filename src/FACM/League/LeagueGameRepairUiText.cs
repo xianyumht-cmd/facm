@@ -6,6 +6,16 @@ namespace FACM.League
         public const string Hint = "游戏运行期间遇到客户端窗口、大厅或结算异常时使用。";
         public const string WindowGroup = "客户端窗口";
         public const string LobbyGroup = "大厅 / 客户端";
+        public const string WindowPin = "大厅置顶";
+        public const string WindowPinHint = "将实际大厅窗口置顶，不抢占焦点。";
+        public const string WindowUnpin = "取消大厅置顶";
+        public const string WindowUnpinHint = "取消实际大厅窗口的置顶状态。";
+        public const string WindowCenter = "大厅居中";
+        public const string WindowCenterHint = "在当前显示器工作区内居中，不改变窗口大小。";
+        public const string WindowNextMonitor = "移动到下一显示器";
+        public const string WindowNextMonitorHint = "保持窗口大小，移动到下一显示器工作区。";
+        public const string WindowReset = "还原大厅窗口设置";
+        public const string WindowResetHint = "还原本次会话的置顶及位置调整，保留手动变更。";
         public const string FixNow = "立即修复窗口";
         public const string FixNowHint = "按当前显示器、窗口状态与合理尺寸原生修复客户端窗口。";
         public const string FixAuto = "自动修复窗口";

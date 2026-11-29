@@ -1,3 +1,7 @@
+## 2026-11-29 — Actual lobby window management (WP7 candidate)
+
+The existing LeagueGameRepairService owns explicit standard Win32 lobby window pin/unpin, position, next monitor and reset. Unique visible LeagueClientUx RCLIENT root and process creation time fence each action; no game process targeting, injection or credential access. Geometry moves preserve size and reject insufficient working area; original observed state is scoped to the window lifetime and reset respects manual changes. Dispose restores owned topmost state. Existing event-driven repair and explicit movement coordinate via the shared lock/generation; both Native repair and Glass RepairShard use the same owner. No additional background work. Remaining B12 features and field validation are not complete.
+
 ## 2026-11-29 — Mission reward choice projection
 
 A SELECT_REWARDS mission may project multiple revision-scoped choice rows, one per observed nonempty reward group. The existing mission ID remains the unique transaction and viewed identity; selection resolves exact mission and group and fingerprints the entire reward list. Counts and viewed batches deduplicate by mission ID. The existing Native/Glass reward list and scoped mission writer are reused without another runtime dependency or background poll.

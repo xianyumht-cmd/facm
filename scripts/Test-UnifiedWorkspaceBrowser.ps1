@@ -7,8 +7,11 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action='))
-if ($repairActions.Count -ne 5) {
-  throw 'Repair page lost its five direct-action controls.'
+if ($repairActions.Count -ne 10) {
+  throw 'Repair page lost its ten direct-action controls.'
+}
+foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset')) {
+  if (-not $source.Contains('data-repair-action="' + $action + '"')) { throw "Missing lobby window action: $action" }
 }
 if (-not $source.Contains('main>section:not(#home)>h2{display:none}') -or
     $source.Contains('轻触即可进入') -or
