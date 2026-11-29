@@ -36,6 +36,7 @@ namespace FACM.League
             ValidateStorePrerequisites();
             ValidateJadeQuantityPurchase();
             ValidateJadeEntitlementPurchase();
+            ValidateMythicGrantPurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -949,6 +950,103 @@ namespace FACM.League
                     LeagueStoreCatalogSource.CanPreview(LeagueStoreCatalogSource.ParseCatalog(Bytes(body), "MYTHIC_SHOP").Single()),
                     "Source-defined ordinary title, finisher, portrait and banner use entitlement checkout.");
             }
+        }
+
+        private static LootFixture MythicGrantFixture(bool loot)
+        {
+            var api = StorePurchaseFixture();
+            var fulfillment = loot ? @"{""target"":""LOOT_LOOT_SERVER"",""payload"":{""lootName"":""MATERIAL_fixture""},""delta"":5}" :
+                @"{""currencyId"":""currency_fixture"",""delta"":5}";
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] =
+                @"[{""id"":""store_a"",""catalogEntries"":[{""id"":""grant_entry"",""displayMetadata"":{""shoppefront"":{""multiPurchase"":{""enabled"":true,""maxQuantity"":4}}},""purchaseUnits"":[{""fulfillment"":" +
+                fulfillment + @",""paymentOptions"":[{""key"":""rp_grant"",""payments"":[{""name"":""RP"",""finalDelta"":40}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]}]}]";
+            api.StoreBodies[LeagueStoreCatalogSource.CurrencyDataPath] =
+                @"[{""capCurrencyId"":""currency_fixture"",""lolCurrencyId"":""fixture_currency"",""title"":""Fixture Currency""}]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("fixture_currency")] = @"{""fixture_currency"":10}";
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":3}}";
+            api.InventoryOverride = GrantLootInventory(10);
+            api.StoreDelayedOwnership = true;
+            return api;
+        }
+
+        private static string GrantLootInventory(int count, string id = "MATERIAL_fixture")
+        {
+            return "[{\"lootId\":\"" + id + "\",\"lootName\":\"MATERIAL_fixture\",\"localizedName\":\"Fixture Material\",\"type\":\"MATERIAL\",\"count\":" +
+                count + ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}]";
+        }
+
+        private static void ValidateMythicGrantPurchase()
+        {
+            foreach (var loot in new[] { false, true })
+            {
+                var api = MythicGrantFixture(loot);
+                var service = new LeagueLootActionService(api, api, () => api.Owner);
+                var preview = OpenStorePreview(api, service);
+                Require(preview.StoreCatalog.Length == 3 && preview.StoreCatalog.All(x => preview.CanBuyStore(x)),
+                    "Grant package counts are capped by available velocity.");
+                var selected = preview.StoreCatalog.Single(x => x.StorePlan.Lines[0].Quantity == 2);
+                Require(selected.StorePlan.Lines[0].GrantAmount == 10 && selected.StorePlan.Lines[0].TotalCost == 80 &&
+                    selected.StorePlan.Lines[0].GrantBefore == 10 && selected.StorePlan.Label.Contains("2 份") &&
+                    LeagueStoreCatalogSource.TryBuildRequest(selected.StorePlan, out var body) && body.Contains("\"quantity\":10"),
+                    "Two packages of five grant units cost twice the unit price and send ten grant units.");
+                var path = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+                var original = api.StoreBodies[path];
+                api.StoreBodies[path] = original.Replace("\"delta\":5", "\"delta\":6");
+                var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Changed grant amount invalidates the quote.");
+                api.StoreBodies[path] = original;
+                api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":79}";
+                result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Package total must be affordable.");
+                api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":500}";
+                if (loot) api.InventoryOverride = GrantLootInventory(11);
+                else api.StoreBodies[LeagueStoreCatalogSource.WalletPath("fixture_currency")] = @"{""fixture_currency"":11}";
+                result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Changed destination balance invalidates the quote.");
+                if (loot) api.InventoryOverride = GrantLootInventory(10);
+                else api.StoreBodies[LeagueStoreCatalogSource.WalletPath("fixture_currency")] = @"{""fixture_currency"":10}";
+                result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                    "Successful receipt does not prove delivery.");
+                api.StoreBodies[path] = "[]";
+                api.StoreBodies.Remove(LeagueStoreCatalogSource.ReceiptPath("receipt_a"));
+                if (loot) api.InventoryOverride = GrantLootInventory(19);
+                else api.StoreBodies[LeagueStoreCatalogSource.WalletPath("fixture_currency")] = @"{""fixture_currency"":19}";
+                result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked,
+                    "Partial arrival does not release the fence even if the original listing disappears.");
+                if (loot)
+                {
+                    api.InventoryOverride = GrantLootInventory(20, "MATERIAL_other");
+                    result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+                    Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked, "Different loot identity cannot reconcile a grant.");
+                    api.InventoryOverride = GrantLootInventory(20);
+                }
+                else api.StoreBodies[LeagueStoreCatalogSource.WalletPath("fixture_currency")] = @"{""fixture_currency"":20}";
+                result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                    "Full grant amount reconciles without requiring a still-listed offer.");
+            }
+
+            var missing = MythicGrantFixture(false);
+            var svc = new LeagueLootActionService(missing, missing, () => missing.Owner);
+            missing.StoreBodies[LeagueStoreCatalogSource.CurrencyDataPath] = "[]";
+            var unavailable = OpenStorePreview(missing, svc);
+            Require(unavailable.StoreCatalog.All(x => !unavailable.CanBuyStore(x)), "Unknown currency ID cannot be guessed.");
+            missing.StoreBodies[LeagueStoreCatalogSource.CurrencyDataPath] =
+                @"[{""capCurrencyId"":""currency_fixture"",""lolCurrencyId"":""RP"",""title"":""RP""}]";
+            unavailable = OpenStorePreview(missing, svc);
+            Require(unavailable.StoreCatalog.All(x => !unavailable.CanBuyStore(x)), "Same debit and credit wallet remains unsupported.");
+
+            missing = MythicGrantFixture(true);
+            svc = new LeagueLootActionService(missing, missing, () => missing.Owner);
+            missing.InventoryOverride = "[]";
+            unavailable = OpenStorePreview(missing, svc);
+            Require(unavailable.StoreCatalog.All(x => !unavailable.CanBuyStore(x)), "Absent loot is not assumed to have zero count.");
+            missing.StoreBodies[LeagueRewardsOverviewService.PlayerLootPath + "/MATERIAL_fixture"] = GrantLootInventory(0).Trim('[', ']');
+            var zero = OpenStorePreview(missing, svc);
+            Require(zero.StoreCatalog.Length == 3 && zero.StoreCatalog.All(x => zero.CanBuyStore(x) &&
+                x.StorePlan.Lines[0].GrantBefore == 0), "Verified zero-count definition supports a first acquisition.");
         }
 
         private static void ValidateProgressRewards()
@@ -1974,7 +2072,9 @@ namespace FACM.League
                      plan.Offer.Id == "chroma_entry" && plan.Price.Key == "chroma_rp" && plan.Price.Cost == 100 &&
                      plan.Lines.Length == 2 && plan.Lines[1].Offer.Id == "skin_entry" && plan.Lines[1].Price.Key == "skin_be" ||
                      plan.Offer.Id == "rune_entry" && plan.Price.Key == "rune_ip" && plan.Lines[0].Quantity == 3 &&
-                     plan.Lines[0].CountBefore == 3) &&
+                     plan.Lines[0].CountBefore == 3 ||
+                     plan.Offer.Id == "grant_entry" && plan.Price.Key == "rp_grant" && plan.Lines[0].Quantity == 2 &&
+                     plan.Lines[0].GrantAmount == 10 && plan.Lines[0].GrantBefore == 10) &&
                     LeagueStoreCatalogSource.TryBuildRequest(plan, out _),
                     "Only the current exact selected offer reaches the fixture writer.");
                 StorePurchaseWrites++;

@@ -1,3 +1,7 @@
+## 2026-11-29 — Fixed stackable grant reconciliation
+
+Store checkout lines distinguish package count, source fulfillment amount, debit currency and destination wallet or exact loot identity. Fixed grant purchases use package count for price and source delta times count for request quantity. The existing receipt owner records observed starting balance and expected full credit; refresh includes pending wallet even if the offer disappears, and compares full inventory counts and identity for loot. The existing snapshot/row bridge is unchanged.
+
 ## 2026-11-29 — Jade wallet and special-payment separation
 
 The storefront projection identifies SKU and chase-tagged entries from source-defined row and slot metadata across active store records. Ordinary untagged Jade entitlements share the existing quote, scoped writer and ownership reconciliation; quantity, tagged SKU, choice rewards and pass/bundle fulfillment remain distinct purchase shapes. A fresh catalog whose routing changed invalidates a previously selected quote, preserving a read-only row with status rather than silently changing the payment path. Jade champion identity offset is checked during numeric ownership validation. No new dependency or background refresh.

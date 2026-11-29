@@ -1,3 +1,7 @@
+## 2026-11-29 — Mythic fixed grant packages (PR #370)
+
+Head 4ee2704 passed Windows 46239730261, Glass 46239730333, UI Text 46239730310, Mayhem 46239730337, HLMD Index 46239730346. Candidate completes core edits from previous session and adds fixed Mythic currency and chest/material package checkout, source-based package limits and fulfillment delta, destination identity/count verification, stale quote refusal, full credit reconciliation even after listing removal, and regression/browser fixtures. Candidate CI pending; live spend not performed. Same-wallet exchange, non-stackable loot, random grants, bundles, cash/SKU and BP remain open. Main and online release unchanged.
+
 ## 2026-11-29 — Ordinary Jade wallet checkout and payment routing (PR #370)
 
 Head 4110c3d passed Windows 46237371516, Glass 46237371500, UI Text 46237371492, Mayhem 46237371491, HLMD Index 46237371501. Candidate extends the scoped ordinary entitlement path to untagged Jade offers plus titles/finishers/portraits/banners in Mythic/Jade. Source-derived SKU/chase tags across row/slot metadata distinguish special payment/choice routes; missing or malformed bindings and unresolved requirements remain unavailable. Jade skin champion ID offset 60000 is validated, and absent expiry is distinct from malformed expiry. Changed purchase routing returns a read-only row rather than permitting stale checkout. Added source-shaped service and browser fixtures. CI pending, no live spend. Cash/SKU, bundles, BP and stackable currency/loot remain open; main and release unchanged.

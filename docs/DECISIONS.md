@@ -1,3 +1,7 @@
+## 2026-11-29 — Source-backed fixed grant purchases
+
+Use currency asset mappings, not guessed wallet keys, and exact loot identity rather than assuming an absent inventory row means zero. Require verified destination count and explicit package quote; reconcile terminal receipt plus full credit. For now only fixed currency and chest/material grants are supported, with same-wallet debit/credit, random grants and ambiguous fulfillment left read-only. Preserve separate contracts and all prior spending fences. Bound quote enumeration to 5000 rows, a local engineering cap.
+
 ## 2026-11-29 — Wallet-only Jade and metadata routing
 
 Use source-provided row/slot SKU and chase tags rather than inferring payment type from displayed price. Do not send ordinary wallet requests for SKU-tagged entries until their separate payment/fallback contract is implemented. Keep unresolved server prerequisites read-only; source-defined non-expiring ordinary offers may be quoted, but malformed dates are unavailable. Check Jade champion IDs with the source-defined 60000 offset and retain numeric parent-skin ownership. Preserve all prior quantity and receipt fences.
