@@ -442,7 +442,7 @@ namespace FACM.League
         private LeagueClientSession _progressOwner;
         private string _progressAccount;
         private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
-        private readonly Dictionary<string, LeagueProgressSelection> _pendingGenericSelections = new Dictionary<string, LeagueProgressSelection>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LeagueProgressSelection> _pendingGrantSelections = new Dictionary<string, LeagueProgressSelection>(StringComparer.Ordinal);
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
         {
@@ -1272,7 +1272,7 @@ namespace FACM.League
         private void EnsureProgressScope(LeagueRewardsOverview expected)
         {
             if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account) return;
-            _pendingProgressClaims.Clear(); _pendingGenericSelections.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
+            _pendingProgressClaims.Clear(); _pendingGrantSelections.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
         }
 
         private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token)
@@ -1311,12 +1311,10 @@ namespace FACM.League
                 foreach (var entry in _pendingProgressClaims.ToArray())
                     if (grants.TryGetValue(entry.Key, out var grant) && grant.GroupId == entry.Value && grant.Status != LeagueProgressRewardSource.Pending)
                     {
-                        if (_pendingGenericSelections.TryGetValue(entry.Key, out var selection))
-                        {
-                            var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
-                            if (state != "grant-fulfilled" && state != "grant-failed") continue;
-                        }
-                        _pendingProgressClaims.Remove(entry.Key); _pendingGenericSelections.Remove(entry.Key);
+                        if (!_pendingGrantSelections.TryGetValue(entry.Key, out var selection)) continue;
+                        var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
+                        if (state != "grant-fulfilled" && state != "grant-failed") continue;
+                        _pendingProgressClaims.Remove(entry.Key); _pendingGrantSelections.Remove(entry.Key);
                     }
             fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,
                 new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal),
@@ -1358,7 +1356,7 @@ namespace FACM.League
                     var selection = row.GenericChoice.Select(choices);
                     ct.ThrowIfCancellationRequested();
                     _pendingProgressClaims.Add(selection.GrantId, selection.GroupId);
-                    _pendingGenericSelections.Add(selection.GrantId, selection);
+                    _pendingGrantSelections.Add(selection.GrantId, selection);
                     var response = await writer.TrySelectGrantAsync(selection, expected.Owner, ct).ConfigureAwait(false);
                     var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
                     LeagueProgressGrant grant = null;
@@ -1368,8 +1366,8 @@ namespace FACM.League
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
                         grant != null && grant.GroupId == selection.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0)
                     {
-                        _pendingProgressClaims.Remove(selection.GrantId); _pendingGenericSelections.Remove(selection.GrantId);
-                        return Result("rejected", observed);
+                        _pendingProgressClaims.Remove(selection.GrantId); _pendingGrantSelections.Remove(selection.GrantId);
+                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false));
                     }
                     return Result("grant-unverified", observed);
                 }
@@ -1398,19 +1396,30 @@ namespace FACM.League
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
                     ct.ThrowIfCancellationRequested();
                     var selections = row.ProgressSelections;
-                    foreach (var entry in selections) _pendingProgressClaims.Add(entry.GrantId, entry.GroupId);
+                    foreach (var entry in selections)
+                    {
+                        _pendingProgressClaims.Add(entry.GrantId, entry.GroupId);
+                        _pendingGrantSelections.Add(entry.GrantId, entry);
+                    }
                     var response = await writer.TryClaimProgressRewardsAsync(selections, expected.Owner, ct).ConfigureAwait(false);
                     var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
                     var grants = observed?.ProgressGrantStates;
-                    var changed = grants == null ? 0 : selections.Count(entry => grants.TryGetValue(entry.GrantId, out var grant) &&
-                        grant.GroupId == entry.GroupId && grant.Status != LeagueProgressRewardSource.Pending);
+                    var changed = grants == null ? 0 : selections.Count(entry =>
+                    {
+                        if (!grants.TryGetValue(entry.GrantId, out var grant)) return false;
+                        var state = LeagueProgressRewardSource.GenericGrantState(grant, entry);
+                        return state == "grant-submitted" || state == "grant-fulfilled";
+                    });
                     // A bulk call can be partially applied. Do not replay unresolved grants after an ambiguous response.
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
                         grants != null && selections.All(entry => grants.TryGetValue(entry.GrantId, out var grant) &&
-                            grant.GroupId == entry.GroupId && grant.Status == LeagueProgressRewardSource.Pending))
+                            grant.GroupId == entry.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0))
                     {
-                        foreach (var entry in selections) _pendingProgressClaims.Remove(entry.GrantId);
-                        return Result("rejected", observed);
+                        foreach (var entry in selections)
+                        {
+                            _pendingProgressClaims.Remove(entry.GrantId); _pendingGrantSelections.Remove(entry.GrantId);
+                        }
+                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false));
                     }
                     return new LeagueLootActionResult
                     {

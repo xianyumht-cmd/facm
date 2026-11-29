@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 shared grant reconciliation (PR #370)
+
+Head ae1d069b passed Windows 46254539335, Glass 46254539371, UI Text 46254539343, Mayhem 46254539341 and HLMD Index 46254539347. Follow-up applies the existing selected-ID and terminal-state verification to Kiwi bulk claims, retains unresolved and pending-fulfillment fences, distinguishes accepted selection from failure/unknown status, restores fresh action rows after explicit rejection with unchanged empty selections, and adds source-shaped deterministic regression fixtures. New CI and consolidated live validation pending. No new storefront scope, main or release changes.
+
 ## 2026-11-29 — WP6 generic selection second-pass review (PR #370)
 
 Head 0d30da9c passed Windows 46254011796, UI Text 46254011791, Mayhem 46254011778 and HLMD Index 46254011780; Glass 46254011774 was running at review. Follow-up fixes premature pending-fence removal during PENDING_FULFILLMENT and adds a transient-state regression fixture. Glass choice controls mount only for one explicitly opened group, with browser coverage for switching groups and min/max selection. Exact-head follow-up CI/live verification pending. Main and release unchanged.

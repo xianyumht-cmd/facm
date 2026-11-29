@@ -772,7 +772,7 @@ namespace FACM.League
             }).ToArray());
             api.ProgressGrants = serializer.Serialize(groups.Select((group, i) => new
             {
-                info = new { id = "grant_" + group.Substring(6), rewardGroupId = group, status = LeagueProgressRewardSource.Pending },
+                info = new { id = "grant_" + group.Substring(6), rewardGroupId = group, status = LeagueProgressRewardSource.Pending, selectedIds = Array.Empty<string>() },
                 rewardGroup = new { rewards = rewards[i].Select(id => new { id, localizations = new { title = "Reward " + id } }).ToArray() }
             }).ToArray());
             api.ProgressItems["main-track"] = "[{\"progressRequired\":2,\"rewardOptions\":[{\"rewardGroupId\":\"group_a\",\"rewardItemId\":\"boon-open\",\"thumbIconPath\":\"a\"}]}," +
@@ -1511,6 +1511,48 @@ namespace FACM.League
                 "A partially observed batch blocks unresolved grant replay, without blocking an unrelated track.");
             result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Do not resend an uncertain bulk selection.");
+
+            api = ProgressFixture(); api.ProgressStatus = "PENDING_FULFILLMENT";
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            main = expected.ProgressRewards[0];
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "progress-claim-observed" && result.Detail == "2/2" && api.Writes == 1 &&
+                result.Rewards.ProgressRewards[0].Status == "领取结果待核对", "Accepted selections are not yet fulfilled.");
+            var submittedGrants = api.ProgressGrants;
+            api.ProgressGrants = ProgressFixture().ProgressGrants;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]) && result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[1]),
+                "A transient pending-selection response cannot reopen submitted grants or block an unrelated track.");
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Never replay the same batch during fulfillment.");
+            api.ProgressGrants = submittedGrants.Replace("PENDING_FULFILLMENT", "FULFILLED");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards[0].Status == "暂无待领取奖励", "Matching terminal status reconciles the pending batch.");
+
+            foreach (var status in new[] { "FAILED", "UNKNOWN_STATUS", "FULFILLED" })
+            {
+                api = ProgressFixture(); api.ProgressStatus = status; api.ProgressWrongSelection = status == "FULFILLED";
+                service = new LeagueLootActionService(api, api, () => api.Owner);
+                expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+                result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.State == "progress-claim-unverified" && result.Detail == "0/2" && api.Writes == 1,
+                    "Failed, unknown or mismatched selected reward IDs do not count as observed acceptance.");
+                if (status == "FAILED") Require(result.Rewards.ProgressRewards[0].Status == "奖励发放失败", "Expose the observed failure.");
+                else
+                {
+                    api.ProgressGrants = ProgressFixture().ProgressGrants;
+                    result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+                    Require(!result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]), "Ambiguous readback retains the submission fence.");
+                }
+            }
+
+            api = ProgressFixture(); api.Apply = false; api.WriteStatus = 403;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 1 && result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]),
+                "An explicit rejection and unchanged empty selections restore the current preview without automatic retry.");
 
             api = ProgressFixture();
             api.ProgressGroups = api.ProgressGroups.Replace("\"reward_c\"", "\"wrong_reward\"");
@@ -2397,7 +2439,8 @@ namespace FACM.League
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
             internal string[] LastProgressGroups;
-            internal bool PartialProgressClaim, GenericWrongSelection;
+            internal bool PartialProgressClaim, GenericWrongSelection, ProgressWrongSelection;
+            internal string ProgressStatus = "FULFILLED";
             internal string GenericStatus = "FULFILLED";
             internal string[] LastGenericChoices;
             internal int ProgressRegistrations;
@@ -2601,11 +2644,13 @@ namespace FACM.League
                 {
                     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
                     var rows = (object[])serializer.DeserializeObject(ProgressGrants);
-                    var ids = new HashSet<string>(selections.Take(PartialProgressClaim ? 1 : selections.Length).Select(x => x.GrantId), StringComparer.Ordinal);
+                    var selected = selections.Take(PartialProgressClaim ? 1 : selections.Length).ToDictionary(x => x.GrantId, StringComparer.Ordinal);
                     foreach (Dictionary<string, object> row in rows)
                     {
                         var info = (Dictionary<string, object>)row["info"];
-                        if (ids.Contains((string)info["id"])) info["status"] = "FIXTURE_NOT_PENDING";
+                        if (!selected.TryGetValue((string)info["id"], out var entry)) continue;
+                        info["status"] = ProgressStatus;
+                        info["selectedIds"] = ProgressWrongSelection ? new[] { "different_reward" } : entry.RewardIds;
                     }
                     ProgressGrants = serializer.Serialize(rows);
                 }

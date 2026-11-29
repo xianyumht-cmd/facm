@@ -238,14 +238,14 @@ namespace FACM.League
                 if (id == null || group == null || status == null || grants.ContainsKey(id)) return null;
                 var rewards = Rows(Field(Object(row, "rewardGroup"), "rewards"), 128);
                 var ids = RewardIds(rewards);
-                var selection = ids == null || status != Pending ? null : new LeagueProgressSelection
+                var selectedIds = SelectedRewardIds(info);
+                var selection = ids == null || status != Pending || info.ContainsKey("selectedIds") && selectedIds?.Length != 0 ? null : new LeagueProgressSelection
                 {
                     GrantId = id, GroupId = group, RewardIds = ids,
                     Fingerprint = Serializer().Serialize(new { id, group, rewards }),
                     Label = string.Join(" · ", rewards.Select(x => Text(Object(x, "localizations"), "title", 160) ??
                         Text(x, "itemType", 64) ?? Id(x, "id")).Take(8))
                 };
-                var selectedIds = SelectedRewardIds(info);
                 var choice = status == Pending && selectedIds != null && selectedIds.Length == 0 ? ParseGenericGroup(Object(row, "rewardGroup")) : null;
                 if (choice != null && choice.GroupId == group)
                 {
@@ -332,6 +332,8 @@ namespace FACM.League
                 var selections = new List<LeagueProgressSelection>();
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 var uncertain = false;
+                var awaiting = false;
+                var failed = false;
                 var invalid = false;
                 foreach (var milestone in state.Milestones.Where(x => x.Visible && x.Required <= state.Counter))
                 {
@@ -340,7 +342,13 @@ namespace FACM.League
                     if (matches.Length == 0) { uncertain = true; continue; }
                     if (matches.Length != 1) { invalid = true; break; }
                     var grant = matches[0];
-                    if (grant.Status != Pending) continue;
+                    if (grant.Status != Pending)
+                    {
+                        awaiting |= pending.Contains(grant.Id) || grant.Status == "PENDING_FULFILLMENT";
+                        failed |= grant.Status == "FAILED";
+                        uncertain |= grant.Status != "PENDING_FULFILLMENT" && grant.Status != "FULFILLED" && grant.Status != "FAILED";
+                        continue;
+                    }
                     if (grant.Selection == null || !groups.TryGetValue(milestone.GroupId, out var groupIds) || groupIds == null ||
                         !new HashSet<string>(groupIds, StringComparer.Ordinal).SetEquals(grant.Selection.RewardIds))
                     { invalid = true; break; }
@@ -350,10 +358,15 @@ namespace FACM.League
                 row.Reward = selected.Length == 0 ? null : string.Join(" · ", selected.Select(x => x.Label).Take(6)) +
                     (selected.Length > 6 ? " · 另 " + (selected.Length - 6) + " 组" : "");
                 if (invalid || selected.Length > 0 && !ValidSelections(selected)) { row.Status = "奖励明细待核对"; continue; }
-                if (selected.Length == 0) { row.Status = uncertain ? "部分领取状态未知" : "暂无待领取奖励"; continue; }
+                if (selected.Length == 0)
+                {
+                    row.Status = awaiting ? "领取结果待核对" : failed ? "奖励发放失败" : uncertain ? "部分领取状态未知" : "暂无待领取奖励";
+                    continue;
+                }
                 if (selected.Length > remaining || selected.Any(x => pending.Contains(x.GrantId)))
                 { row.Status = "领取结果待核对"; continue; }
-                row.Status = "可领取 " + selected.Length + " 组" + (uncertain ? " · 部分状态未知" : "");
+                row.Status = "可领取 " + selected.Length + " 组" +
+                    (awaiting ? " · 部分待核对" : failed ? " · 部分发放失败" : uncertain ? " · 部分状态未知" : "");
                 row.ProgressSelections = selected;
                 row.ProgressClaimKey = Serializer().Serialize(new { definition.Id, state.Counter,
                     groups = selected.Select(x => new { x.GrantId, x.GroupId, x.Fingerprint }).ToArray() });
