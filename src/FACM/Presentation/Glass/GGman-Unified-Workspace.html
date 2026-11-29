@@ -1517,6 +1517,7 @@ function renderRewardDetails(data){
   else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
   else if(kind.value==="recipes"||kind.value==="milestones"){kind.value="loot";filter.value="";}
+  var massSelections=new Map();
   function draw(){
     list.replaceChildren();
     var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
@@ -1553,7 +1554,50 @@ function renderRewardDetails(data){
       if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
         var inspect=document.createElement("button");inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
       }
-      if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
+      if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&row.mass&&Array.isArray(row.massOptions)){
+        var selection=massSelections.get(index);
+        if(!selection){selection=new Map();row.massOptions.forEach(function(opt,i){if(Number(opt.quantity)>0)selection.set(i+1,Number(opt.quantity));});massSelections.set(index,selection);}
+        var summary=document.createElement("div"),massButton=document.createElement("button");
+        massButton.dataset.lootCraft=String(index+1);massButton.textContent="分解本组";
+        var editor=document.createElement("details"),editTitle=document.createElement("summary");
+        editTitle.textContent="调整数量";editor.appendChild(editTitle);
+        function updateMass(){
+          var count=0,gains=new Map(),valid=true;
+          selection.forEach(function(n,i){var opt=row.massOptions[i-1];if(!opt||!Number.isInteger(n)||n<1||n>Number(opt.maximum)){valid=false;return;}
+            count+=n;var key=String(opt.currencyKey||opt.currency);var gain=gains.get(key)||{name:String(opt.currency),value:0};gain.value+=n*Number(opt.unitValue);gains.set(key,gain);});
+          summary.textContent=count+"/"+Number(row.massCap)+" 件 · "+Array.from(gains.values()).map(function(g){return g.name+" +"+g.value;}).join(" · ");
+          massButton.disabled=!valid||count<1||count>Number(row.massCap);
+        }
+        editor.ontoggle=function(){
+          if(!editor.open||editor.childNodes.length>1)return;
+          var search=document.createElement("input");search.type="search";search.placeholder="搜索碎片";search.maxLength=80;
+          var choices=document.createElement("select");choices.setAttribute("aria-label","选择碎片");choices.style.maxWidth="100%";
+          var amount=document.createElement("input");amount.type="number";amount.min="0";amount.value="0";amount.style.width="60px";
+          amount.setAttribute("aria-label","分解数量");var selectedText=document.createElement("div");
+          var prev=document.createElement("button"),next=document.createElement("button"),pageText=document.createElement("span");
+          prev.textContent="上一页";next.textContent="下一页";var page=0;
+          function syncAmount(){var i=Number(choices.value),opt=row.massOptions[i-1];amount.disabled=!opt;
+            amount.max=String(opt?opt.maximum:0);amount.value=String(selection.get(i)||0);}
+          function selectedSummary(){selectedText.textContent=Array.from(selection.entries()).sort(function(a,b){return a[0]-b[0];})
+            .map(function(pair){return row.massOptions[pair[0]-1].name+" ×"+pair[1];}).join(" · ");}
+          function populate(preferred){var matches=[],q=search.value.trim().toLowerCase();
+            row.massOptions.forEach(function(opt,i){if(String(opt.name).toLowerCase().includes(q))matches.push(i+1);});
+            var pages=Math.max(1,Math.ceil(matches.length/50));page=Math.min(page,pages-1);
+            choices.replaceChildren();matches.slice(page*50,page*50+50).forEach(function(i){var opt=row.massOptions[i-1],option=document.createElement("option");
+              option.value=String(i);option.textContent=String(opt.name)+" · "+(selection.get(i)||0)+"/"+opt.maximum;choices.appendChild(option);});
+            if(preferred&&Array.from(choices.options).some(function(o){return Number(o.value)===preferred;}))choices.value=String(preferred);
+            prev.disabled=page===0;next.disabled=page+1>=pages;pageText.textContent=(page+1)+"/"+pages;syncAmount();}
+          search.oninput=function(){page=0;populate();};prev.onclick=function(){page--;populate();};next.onclick=function(){page++;populate();};
+          choices.onchange=syncAmount;amount.onchange=function(){var i=Number(choices.value),opt=row.massOptions[i-1],n=Number(amount.value);
+            if(!opt||!Number.isInteger(n)||n<0||n>Number(opt.maximum)){syncAmount();return;}
+            if(n===0)selection.delete(i);else selection.set(i,n);populate(i);selectedSummary();updateMass();};
+          editor.appendChild(search);editor.appendChild(choices);editor.appendChild(amount);
+          editor.appendChild(prev);editor.appendChild(pageText);editor.appendChild(next);editor.appendChild(selectedText);
+          populate();selectedSummary();
+        };
+        massButton.onclick=function(){if(!massButton.disabled)applyMassSelection(index+1,selection);};
+        updateMass();item.appendChild(editor);item.appendChild(summary);item.appendChild(massButton);
+      } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
         var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(Math.min(20,Number(row.maxRepeat)));repeat.value="1";
         repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;
         var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
@@ -1575,6 +1619,15 @@ function renderRewardDetails(data){
   get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
   filter.oninput=kind.onchange=draw;
   draw();
+}
+function applyMassSelection(index,selection){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0||get("rewardKind").value!=="recipes")return;
+  var row=(rewardDetails.recipes||[])[index-1];if(!row||!row.mass||Number(row.maxRepeat)!==1||!Array.isArray(row.massOptions))return;
+  var parts=[],total=0,valid=true;
+  selection.forEach(function(n,i){var opt=row.massOptions[i-1];if(!Number.isInteger(i)||i<1||!opt||!Number.isInteger(n)||n<1||n>Number(opt.maximum)){valid=false;return;}
+    total+=n;parts.push(i+"="+n);});
+  if(!valid||total<1||total>Number(row.massCap)||total>20)return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:mass-craft:"+revision+":"+index+":"+parts.join(","));
 }
 function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;

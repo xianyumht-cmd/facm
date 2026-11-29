@@ -267,7 +267,10 @@ namespace FACM.Presentation.Glass
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
                 recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
-                    costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
+                    costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray(),
+                    massCap = x.MassCap,
+                    massOptions = x.MassOptions?.Select(item => new { name = item.Name, quantity = item.Repeat,
+                        maximum = item.Maximum, unitValue = item.UnitValue, currency = item.CurrencyName, currencyKey = item.CurrencyId }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
                 objectivesLoaded = rewards.ObjectivesLoaded,
                 missionClaimIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
@@ -319,17 +322,48 @@ namespace FACM.Presentation.Glass
             return (parts[2] == "ack" || parts[2] == "recipes" || parts[2] == "redeem") && index > 0 && index <= 500;
         }
 
+        internal static bool TryParseMassCraftCommand(string message, out int revision, out int index, out Dictionary<int, int> selection)
+        {
+            revision = index = 0; selection = null;
+            if (string.IsNullOrEmpty(message) || message.Length > 256) return false;
+            var parts = message.Split(':');
+            if (parts.Length != 6 || parts[0] != "room" || parts[1] != "loot" || parts[2] != "mass-craft" ||
+                !int.TryParse(parts[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out revision) ||
+                revision <= 0 || !int.TryParse(parts[4], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out index) || index < 1 || index > 100) return false;
+            var pairs = parts[5].Split(',');
+            if (pairs.Length == 0 || pairs.Length > LeagueRewardsOverviewService.MaxCraftRepeat) return false;
+            var result = new Dictionary<int, int>();
+            foreach (var pair in pairs)
+            {
+                var fields = pair.Split('=');
+                if (fields.Length != 2 || !int.TryParse(fields[0], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var item) || item < 1 || item > 10000 ||
+                    !int.TryParse(fields[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                        out var amount) || amount < 1 || amount > LeagueRewardsOverviewService.MaxCraftRepeat ||
+                    result.ContainsKey(item)) return false;
+                result.Add(item, amount);
+            }
+            if (result.Values.Sum() > LeagueRewardsOverviewService.MaxCraftRepeat) return false;
+            selection = result;
+            return true;
+        }
+
         internal static bool RecognizesLootCommand(string message)
         {
             int revision, index; LeagueLootAction action;
-            return TryParseLootCommand(message, out revision, out action, out index);
+            return TryParseLootCommand(message, out revision, out action, out index) ||
+                TryParseMassCraftCommand(message, out revision, out index, out _);
         }
 
         private async void HandleLoot(string message)
         {
             int revision, index, repeat; LeagueLootAction action;
-            if (!_insightsOpen || !_canPublish() || _insightCancellation != null ||
-                !TryParseLootCommand(message, out revision, out action, out index, out repeat)) return;
+            if (!_insightsOpen || !_canPublish() || _insightCancellation != null) return;
+            Dictionary<int, int> massSelection = null;
+            if (TryParseMassCraftCommand(message, out revision, out index, out massSelection))
+            { action = LeagueLootAction.Craft; repeat = 1; }
+            else if (!TryParseLootCommand(message, out revision, out action, out index, out repeat)) return;
             var module = _owner(); var snapshot = _insightSnapshot; var expected = snapshot?.Rewards;
             if (revision != _rewardRevision || module == null || expected == null ||
                 !expected.CanRefresh || expected.Phase != module.InsightPhase)
@@ -349,7 +383,9 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
-                action == LeagueLootAction.Craft && !expected.CanCraft(index, repeat))
+                action == LeagueLootAction.Craft && (!expected.CanCraft(index, repeat) ||
+                    massSelection != null && (expected.RecipeSource != LeagueRewardsOverviewService.MassSource ||
+                        LeagueRewardsOverviewService.SelectMassPlan(expected.Recipes[index - 1], expected, massSelection) == null)))
             {
                 PublishInsights(null, module.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
                 return;
@@ -361,7 +397,7 @@ namespace FACM.Presentation.Glass
             try
             {
                 var result = await module.ApplyLootActionAsync(expected, action, selected, source.Token,
-                    action == LeagueLootAction.Craft ? index : 0, repeat);
+                    action == LeagueLootAction.Craft ? index : 0, repeat, massSelection);
                 if (InsightCurrent(module, source, expected.Phase))
                 {
                     snapshot.Rewards = result.Rewards;
@@ -727,6 +763,14 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:redeem:3:0") || RecognizesLootCommand("room:loot:redeem:3:501") ||
                 RecognizesLootCommand("room:loot:redeem:3:1:2"))
                 throw new InvalidOperationException("Loot commands escaped their typed revision and index contract.");
+            if (!TryParseMassCraftCommand("room:loot:mass-craft:3:2:1=2,10000=3", out revision, out lootIndex, out var quantities) ||
+                revision != 3 || lootIndex != 2 || quantities.Count != 2 || quantities[1] != 2 || quantities[10000] != 3 ||
+                !RecognizesLootCommand("room:loot:mass-craft:3:2:1=1") ||
+                RecognizesLootCommand("room:loot:mass-craft:3:2:1=1,1=2") || RecognizesLootCommand("room:loot:mass-craft:3:2:1=0") ||
+                RecognizesLootCommand("room:loot:mass-craft:3:2:1=20,2=1") || RecognizesLootCommand("room:loot:mass-craft:3:2:10001=1") ||
+                RecognizesLootCommand("room:loot:mass-craft:3:2:1=-1") || RecognizesLootCommand("room:loot:mass-craft:3:2:") ||
+                RecognizesLootCommand("room:loot:mass-craft:0:2:1=1"))
+                throw new InvalidOperationException("Mass selection escaped its bounded revision/index/quantity contract.");
             int lootRepeat;
             if (!TryParseLootCommand("room:loot:craft:3:100:20", out revision, out lootAction, out lootIndex, out lootRepeat) ||
                 revision != 3 || lootAction != LeagueLootAction.Craft || lootIndex != 100 || lootRepeat != 20 ||

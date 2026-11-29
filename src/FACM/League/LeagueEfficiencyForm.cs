@@ -70,7 +70,14 @@ namespace FACM.League
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
         private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _milestoneClaim, _massPreview;
-        private NumericUpDown _craftRepeat;
+        private NumericUpDown _craftRepeat, _massQuantity;
+        private FlowLayoutPanel _massEditor;
+        private ComboBox _massItems;
+        private TextBox _massSearch;
+        private Label _massSelectionText;
+        private LeagueLootRecipe _massCatalog;
+        private readonly Dictionary<int, int> _massSelection = new Dictionary<int, int>();
+        private bool _updatingMassEditor;
         private Label _craftCost;
         private Label _lootStatus;
         private readonly Dictionary<string, Label> _insightLabels = new Dictionary<string, Label>();
@@ -573,7 +580,7 @@ namespace FACM.League
                     row.Controls.Add(value, 0, 1);
                     if (keys[i] == "rewards")
                     {
-                        row.RowCount = 5;
+                        row.RowCount = 6;
                         _rewardSummary = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.TextMuted };
                         var choices = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _rewardKind = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -626,7 +633,19 @@ namespace FACM.League
                         lootActions.Controls.Add(_missionClaim);
                         lootActions.Controls.Add(_missionViewed);
                         lootActions.Controls.Add(_lootStatus);
-                        row.Controls.Add(lootActions, 0, 4);
+                        _massEditor = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Visible = false, WrapContents = true };
+                        _massSearch = new TextBox { Width = 100, MaxLength = 80, AccessibleName = T(LeagueEfficiencyUiTextKeys.MassSearch) };
+                        _massItems = new ComboBox { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = T(LeagueEfficiencyUiTextKeys.MassItem) };
+                        _massQuantity = new NumericUpDown { Minimum = 0, Maximum = LeagueRewardsOverviewService.MaxCraftRepeat,
+                            Width = 58, AccessibleName = T(LeagueEfficiencyUiTextKeys.MassQuantity) };
+                        _massSelectionText = new Label { AutoSize = true, ForeColor = FacmDesignSystem.Text, MaximumSize = new Size(340, 0) };
+                        _massEditor.Controls.Add(_massSearch); _massEditor.Controls.Add(_massItems);
+                        _massEditor.Controls.Add(_massQuantity); _massEditor.Controls.Add(_massSelectionText);
+                        _massSearch.TextChanged += delegate { PopulateMassItems(); };
+                        _massItems.SelectedIndexChanged += delegate { SyncMassQuantity(); };
+                        _massQuantity.ValueChanged += delegate { ChangeMassQuantity(); };
+                        row.Controls.Add(_massEditor, 0, 4);
+                        row.Controls.Add(lootActions, 0, 5);
                         UpdateLootActions();
                     }
                     _insightLabels.Add(keys[i], value);
@@ -722,11 +741,98 @@ namespace FACM.League
             _craftRepeat.Enabled = idle && recipe != null && !recipe.IsMass && recipe.MaxRepeat > 0;
             _craftRepeat.Visible = _rewardKind.SelectedIndex == 2 && (recipe == null || !recipe.IsMass);
             _lootCraft.Text = T(CraftActionKey(recipe));
+            UpdateMassEditor(_rewardKind.SelectedIndex == 2 && recipe?.MassOptions != null ? recipe : null, idle);
+            var massPlan = _massCatalog == null ? null : LeagueRewardsOverviewService.SelectMassPlan(_massCatalog, _rewardData, _massSelection);
             _lootCraft.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 2 &&
-                _rewardData.CanCraft(index, (int)_craftRepeat.Value);
+                _rewardData.CanCraft(index, (int)_craftRepeat.Value) && (_massCatalog == null || massPlan != null);
+            _craftCost.Visible = _rewardKind.SelectedIndex == 2 && _massCatalog == null;
             _craftCost.Text = recipe != null && recipe.MaxRepeat > 0 && _craftRepeat.Value <= recipe.MaxRepeat ?
                 string.Join(" · ", recipe.Inputs.Select(x => string.Format(T(LeagueEfficiencyUiTextKeys.LootCraftCost),
                     recipe.MaterialNames[x.Key], x.Value * (int)_craftRepeat.Value))) : string.Empty;
+        }
+
+        private sealed class MassItemChoice
+        {
+            internal int Index;
+            internal string Label;
+            public override string ToString() { return Label; }
+        }
+
+        private void UpdateMassEditor(LeagueLootRecipe catalog, bool idle)
+        {
+            if (_massEditor == null) return;
+            _massEditor.Visible = catalog != null;
+            _massEditor.Enabled = idle;
+            if (!ReferenceEquals(_massCatalog, catalog))
+            {
+                _massCatalog = catalog; _massSelection.Clear();
+                if (catalog != null)
+                    for (var i = 0; i < catalog.MassOptions.Length; i++)
+                        if (catalog.MassOptions[i].Repeat > 0) _massSelection.Add(i + 1, catalog.MassOptions[i].Repeat);
+                _updatingMassEditor = true;
+                try { _massSearch.Clear(); } finally { _updatingMassEditor = false; }
+                PopulateMassItems();
+            }
+            if (catalog == null) { _massSelectionText.Text = ""; return; }
+            var count = _massSelection.Values.Sum();
+            var preview = LeagueRewardsOverviewService.SelectMassPlan(catalog, _rewardData, _massSelection);
+            var summary = string.Format(T(LeagueEfficiencyUiTextKeys.MassCount), count, catalog.MassCap);
+            var selected = string.Join(" · ", _massSelection.OrderBy(x => x.Key)
+                .Select(x => catalog.MassOptions[x.Key - 1].Name + " ×" + x.Value));
+            _massSelectionText.Text = summary + (preview == null ? "" : " · " + string.Join(" · ",
+                preview.Outputs.Select(x => _rewardData.LootNames[x.Key] + " +" + x.Value))) +
+                (selected.Length == 0 ? "" : Environment.NewLine + selected);
+        }
+
+        private void PopulateMassItems(int preferred = 0)
+        {
+            if (_massItems == null || _updatingMassEditor) return;
+            _updatingMassEditor = true;
+            _massItems.BeginUpdate();
+            try
+            {
+                _massItems.Items.Clear();
+                if (_massCatalog != null)
+                {
+                    var query = _massSearch.Text.Trim();
+                    for (var i = 0; i < _massCatalog.MassOptions.Length; i++)
+                    {
+                        var item = _massCatalog.MassOptions[i];
+                        if (item.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        _massSelection.TryGetValue(i + 1, out var count);
+                        var entry = new MassItemChoice { Index = i + 1, Label = item.Name + " · " + count + "/" + item.Maximum };
+                        var position = _massItems.Items.Add(entry);
+                        if (entry.Index == preferred) _massItems.SelectedIndex = position;
+                    }
+                }
+                if (_massItems.SelectedIndex < 0 && _massItems.Items.Count > 0) _massItems.SelectedIndex = 0;
+            }
+            finally { _massItems.EndUpdate(); _updatingMassEditor = false; }
+            SyncMassQuantity();
+        }
+
+        private void SyncMassQuantity()
+        {
+            if (_updatingMassEditor || _massQuantity == null) return;
+            var item = _massItems.SelectedItem as MassItemChoice;
+            _updatingMassEditor = true;
+            try
+            {
+                _massQuantity.Enabled = item != null && _massCatalog != null;
+                _massQuantity.Value = 0;
+                _massQuantity.Maximum = item == null || _massCatalog == null ? 0 : _massCatalog.MassOptions[item.Index - 1].Maximum;
+                if (item != null && _massSelection.TryGetValue(item.Index, out var count)) _massQuantity.Value = count;
+            }
+            finally { _updatingMassEditor = false; }
+        }
+
+        private void ChangeMassQuantity()
+        {
+            if (_updatingMassEditor || _massCatalog == null || !(_massItems.SelectedItem is MassItemChoice item)) return;
+            var count = (int)_massQuantity.Value;
+            if (count == 0) _massSelection.Remove(item.Index); else _massSelection[item.Index] = count;
+            PopulateMassItems(item.Index);
+            UpdateLootActions();
         }
 
         private static string CraftActionKey(LeagueLootRecipe recipe)
@@ -753,6 +859,9 @@ namespace FACM.League
             var recipeIndex = action == LeagueLootAction.Craft && expected.Recipes != null && recipe != null ?
                 Array.IndexOf(expected.Recipes, recipe) + 1 : 0;
             var repeat = action == LeagueLootAction.Craft ? (int)_craftRepeat.Value : 0;
+            var massSelection = action == LeagueLootAction.Craft && recipe?.MassOptions != null ?
+                new Dictionary<int, int>(_massSelection) : null;
+            if (massSelection != null && LeagueRewardsOverviewService.SelectMassPlan(recipe, expected, massSelection) == null) return;
             if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
                 (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected)) ||
                 action == LeagueLootAction.Recipes && (_rewardKind.SelectedIndex != 0 || !expected.CanInspectRecipe(selected)) ||
@@ -767,7 +876,7 @@ namespace FACM.League
             UpdateLootActions();
             try
             {
-                var result = await _module.ApplyLootActionAsync(expected, action, selected, source.Token, recipeIndex, repeat);
+                var result = await _module.ApplyLootActionAsync(expected, action, selected, source.Token, recipeIndex, repeat, massSelection);
                 if (IsDisposed || Disposing || !Visible || !_insightsOpen || source.IsCancellationRequested ||
                     !ReferenceEquals(_insightRequest, source) || expected.Phase != _module.InsightPhase) return;
                 _rewardData = result.Rewards;
