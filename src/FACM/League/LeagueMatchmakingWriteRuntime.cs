@@ -185,7 +185,7 @@ namespace FACM.League
                 plan.Inputs == null || plan.Outputs == null) return false;
             var entries = plan.MassEntries;
             if (entries.Any(x => x == null || !LeagueLobbyRoomService.SafeSegment(x.LootId) ||
-                !LeagueLobbyRoomService.SafeSegment(x.LootName) || !LeagueLobbyRoomService.SafeSegment(x.RecipeName) ||
+                !LeagueLobbyRoomService.SafeSegment(x.LootName) || x.LootName != x.LootId || !LeagueLobbyRoomService.SafeSegment(x.RecipeName) ||
                 !LeagueLobbyRoomService.SafeSegment(x.CurrencyId) || x.Repeat <= 0 || x.Repeat > LeagueRewardsOverviewService.MaxCraftRepeat ||
                 x.UnitValue <= 0 || x.UnitValue > int.MaxValue || x.LootId == x.CurrencyId) ||
                 entries.Sum(x => x.Repeat) > LeagueRewardsOverviewService.MaxCraftRepeat ||
@@ -210,9 +210,11 @@ namespace FACM.League
         {
             path = body = null;
             if (recipe == null || !LeagueLobbyRoomService.SafeSegment(recipe.Id) ||
-                recipe.Inputs == null || recipe.Inputs.Count == 0 || recipe.Outputs == null || recipe.Outputs.Count == 0 ||
+                recipe.Inputs == null || recipe.Inputs.Count == 0 || recipe.Outputs == null ||
                 recipe.SlotIds == null || recipe.SlotIds.Length == 0 || recipe.SlotIds.Length > 8 ||
-                recipe.Requirement != "" || (recipe.Type != "FORGE" && recipe.Type != "DISENCHANT") ||
+                recipe.Requirement != "" || recipe.ReceiptDriven != LeagueRewardsOverviewService.UsesCraftReceipt(recipe.Type) ||
+                (!recipe.ReceiptDriven && (recipe.Outputs.Count == 0 || (recipe.Type != "FORGE" && recipe.Type != "DISENCHANT"))) ||
+                (recipe.ReceiptDriven && (recipe.Outputs.Count != 0 || repeat > (recipe.Type == "OPEN" ? 10 : 1))) ||
                 repeat < 1 || repeat > LeagueRewardsOverviewService.MaxCraftRepeat || repeat > recipe.MaxRepeat) return false;
             if (recipe.SlotIds.Any(x => !LeagueLobbyRoomService.SafeSegment(x) || !recipe.Inputs.ContainsKey(x)) ||
                 recipe.Inputs.Any(x => !LeagueLobbyRoomService.SafeSegment(x.Key) || x.Value <= 0 ||
