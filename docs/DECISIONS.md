@@ -1,3 +1,7 @@
+## 2026-11-29 — Separate task viewing and progression reward bulk actions
+
+Use the original objectives batch viewed request for explicit task marking and Kiwi Hub's track-bound bulk selection for explicit progress rewards. Keep series opt-in and general selectable reward grants separate until their actual eligibility/selection semantics are verified. The progress catalog is read only on user action, using source-discovered track IDs and bounded parallel reads; the typed writer revalidates the selected complete grant set. No background registrations/polling or automatic reward spend. Observe per-grant state change without claiming permanent ownership; partial/ambiguous outcomes keep unresolved grant IDs fenced.
+
 ## 2026-11-29 — HLMD text-first research assets (owner approved)
 
 Adopt checked-in historical plugin pages, original-source locators, reviewed semantic contracts and a lossless text representation of the exact already checked-in ZIP in FACM itself, as clarified by the owner on 2026-11-29. Do not create another repository or require repeated uploads. The pinned ZIP is canonical; a source-capable worktree is auxiliary. Exact text is research-only and never included in GGman, release assets or raw CI logs. Permanent CI is read-only and verifies provenance, deterministic metadata and every text part against the original archive; no production runtime dependency. Exact source accessibility is not complete semantic or live review.

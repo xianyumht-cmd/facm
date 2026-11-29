@@ -5,7 +5,7 @@ Read alongside the [source locator](../source-index/README.md), [feature playboo
 | Domain | Entry |
 |---|---|
 | Loot, inventory and crafting | [loot](loot.md) |
-| Objectives and missions | [objectives](objectives.md) |
+| Objectives, missions and Kiwi progress rewards | [objectives](objectives.md) |
 | Store and explicit purchases | [store](store.md) |
 | Champion selection, rooms, social and postgame | [playbook sections 1–4](../FEATURE-PLAYBOOK.md), [open source re-audit](../CAPABILITY-LEDGER.md) |
 

@@ -337,12 +337,14 @@ rewardPass=rewardPass&&!!redeemButton&&!rewardList.querySelector('[data-loot-red
 if(redeemButton)redeemButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:12:2'&&lootRefresh.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:25,canRefresh:true,loot:['Rental skin · 7 days'],redeemIndices:[1],rentalIndices:[1],recipeIndices:[],newIndices:[],missions:[]}});
+rewardFilter.value='rental';rewardFilter.dispatchEvent(new Event('input'));
 var rentButton=rewardList.querySelector('[data-loot-redeem="1"]');
 rewardPass=rewardPass&&!!rentButton&&rentButton.textContent==='租用 1 件';
 if(rentButton)rentButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:25:1';
 sendFixture({type:'quick-insights',lootStatus:'Redeemed',rewardDetails:{summary:'Inventory',revision:13,canRefresh:true,loot:['Permanent item'],redeemIndices:[],recipeIndices:[],newIndices:[],missions:[]}});
-rewardPass=rewardPass&&!rewardList.querySelector('[data-loot-redeem]')&&!lootRefresh.disabled;
+rewardFilter.value='permanent';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.textContent.includes('Permanent item')&&!rewardList.querySelector('[data-loot-redeem]')&&!lootRefresh.disabled;
 var milestoneButton=document.querySelector('#lootMilestones');
 rewardPass=rewardPass&&!!milestoneButton&&!milestoneButton.disabled;
 if(milestoneButton)milestoneButton.click();
@@ -376,6 +378,27 @@ var missionViewed=rewardList.querySelector('[data-mission-viewed="1"]');
 rewardPass=rewardPass&&!!missionViewed&&!rewardList.querySelector('[data-mission-claim]');
 if(missionViewed)missionViewed.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-viewed:18:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:26,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionViewedIndices:[1,2],missionViewBatchCount:2}});
+var viewedAll=document.querySelector('#missionViewedAll');
+rewardPass=rewardPass&&!viewedAll.hidden&&!viewedAll.disabled&&viewedAll.textContent.includes('2');
+rewardFilter.value='Task A';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&viewedAll.textContent.includes('2')&&rewardList.children.length===1;
+viewedAll.click();
+rewardPass=rewardPass&&viewedAll.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-viewed-all:26:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:27,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionViewBatchCount:0}});
+rewardPass=rewardPass&&viewedAll.disabled&&!viewedAll.hidden;
+var progressRead=document.querySelector('#progressRead');
+rewardPass=rewardPass&&!progressRead.disabled;
+progressRead.click();
+rewardPass=rewardPass&&progressRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-rewards:27:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:28,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track','Locked track'],progressClaimCounts:[2,0]}});
+var progressClaim=rewardList.querySelector('[data-progress-claim="1"]');
+rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&rewardFilter.value===''&&!!progressClaim&&
+ progressClaim.textContent==='领取 2 组奖励'&&!rewardList.querySelector('[data-progress-claim="2"]');
+if(progressClaim)progressClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-claim:28:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:29,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track'],progressClaimCounts:[0]}});
+rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&!rewardList.querySelector('[data-progress-claim]')&&!progressRead.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{revision:19,canRefresh:true,loot:[]}});
 var massButton=document.querySelector('#massPreview');
 rewardPass=rewardPass&&!!massButton&&!massButton.disabled;
@@ -579,7 +602,13 @@ recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass&&roomPass&&rewardPass;
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass];
+pass=checks.every(Boolean);
+checks.forEach(function(ok,i){
+ var mark=document.createElement('span');
+ mark.style.cssText='position:fixed;left:'+((i+1)*16)+'px;top:0;width:12px;height:12px;z-index:2147483647;background:'+(ok?'#00ff00':'#ff0000');
+ document.body.appendChild(mark);
+});
 var marker=document.createElement('span');
 marker.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');
@@ -612,7 +641,14 @@ foreach ($skin in $skins) {
   $bitmap=[System.Drawing.Bitmap]::FromFile($imagePath)
   try{
     $marker=$bitmap.GetPixel(4,4)
-    if($marker.G -lt 180 -or $marker.R -gt 140){throw "Saved skin did not recolor unified home: $($skin.Id)"}
+    if($marker.G -lt 180 -or $marker.R -gt 140){
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards')
+      $failed=@(for($i=0;$i -lt $checks.Length;$i++){
+        $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
+        if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}
+      })
+      throw "Unified browser fixture failed: $($skin.Id); checks: $($failed -join ', ')"
+    }
   }finally{$bitmap.Dispose()}
   Write-Host "GGman skin rendered from native bridge: $($skin.Id)"
 }

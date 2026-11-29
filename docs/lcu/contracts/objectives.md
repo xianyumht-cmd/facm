@@ -1,12 +1,26 @@
-# Objectives and missions — Tencent 16.23
+# Objectives, missions and progress rewards — Tencent 16.23
 
-Member: `rcp-fe-lol-objectives.js`. Recorded [playbook §5.3–5.4](../FEATURE-PLAYBOOK.md) and [ledger](../CAPABILITY-LEDGER.md); no independent reread in this bootstrap.
+Directly reviewed pinned exact-source members: `rcp-fe-lol-objectives.js` (152,879 code points), `rcp-fe-lol-kiwi-hub.js` (85,942 code points), and shared-components slices. See [playbook §5.3–5.4](../FEATURE-PLAYBOOK.md) and [ledger](../CAPABILITY-LEDGER.md). All source offsets are zero-based Unicode code points.
 
-| Operation | Recorded contract | Source character locator |
+| Operation | Source contract | Source locator |
 |---|---|---|
-| Objective groups | GET /lol-objectives/v1/objectives/lol; categories, groups, missions, time windows; progress.currentProgress / totalCount. | 84466–92700 |
-| Single claim | PUT /lol-missions/v1/player/{missionId} with rewardGroups array; SELECT_REWARDS, sequence ordering and first nonempty rewardGroup; pending/completed not claimable. | 25464, 30838, 30700–31350 |
-| Viewed | PUT /lol-missions/v1/player with missionIds and seriesIds; markMissionsViewed, not series selection. | 143309–143700 |
-| Series selection / bulk rewards | Actual series selection and POST /lol-rewards/v1/select-bulk body, eligibility and receipts remain separate research targets. | Not established |
+| Objective groups | GET /lol-objectives/v1/objectives/lol; categories, groups, missions, time windows; progress.currentProgress / totalCount. | objectives 84466–92700 |
+| Single claim | PUT /lol-missions/v1/player/{missionId} with rewardGroups array; SELECT_REWARDS, sequence ordering and first nonempty rewardGroup; pending/completed not claimable. | objectives 25464, 30838, 30700–31350 |
+| Viewed batch | PUT /lol-missions/v1/player with missionIds containing new missions and batched viewed IDs, seriesIds empty; not reward claim or series selection. Candidate submits the complete eligible snapshot, validates fresh IDs/windows and reconciles each observed flag. | objectives 143309–143700, markMissionsViewed |
+| Series opt-in | Observe GET /lol-missions/v1/series; PUT /lol-missions/v2/player/opt with option=OPT_IN and seriesId. The shared handler can display official confirmation before writing. | shared-components 825800–827000, 830537; missionsSeriesOpt |
+| Generic grant selection | Observe /lol-rewards/v1/grants, retain PENDING_SELECTION with info.id/rewardGroupId and rewardGroup rewards; POST /lol-rewards/v1/grants/{grantId}/select forwards caller payload. | shared-components 832832–833226, addRewardsListeners |
 
-Distinguish visible mission states and confirmed rewards. HTTP success or route presence alone is not proof.
+Series eligibility and readback fields and generic grant selection strategy still need source/runtime evidence. The shared-components bridge alone is not an authorization to choose arbitrary groups.
+
+## Kiwi Hub track-bound bulk selection
+
+| Evidence | Source contract and locator |
+|---|---|
+| Static tracks | GET /lol-game-data/assets/v1/kiwi-hub.json; first root progressTrack.id and modesObjectiveGroupList.ModesObjectiveGroups[].displayData.progressTrack.id. `initStaticData` (about 74250–74950). |
+| Track state | GET /lol-reward-track/register/{id} during source initialization, observe /lol-progression/v1/groups/{id}/instanceData counters[0].counterValue and /lol-reward-track/{id}/reward-track/items. `initObservedData` (75100–76050). |
+| Groups and grants | GET /lol-rewards/v1/groups and /lol-rewards/v1/grants. Map group.id to rewards and grant.info.rewardGroupId to actual grant. Group title data in localizations.title. `initObservedData`, 54073–54480, 75241, 75371. |
+| Gate | First rewardOptions entry's rewardGroupId, positive progressRequired <= counterValue, actual grant.info.status == PENDING_SELECTION and grant.rewardGroup.rewards; visible milestones have first thumbIconPath. Lock and prerequisite boon mapping use reached rewardOptions[].rewardItemId. `_updateProgressionMilestones`, `_unlockGroupsForReward`, `_getGroupMilestoneStatus`, `isGroupLocked` (78800–79020, 80280–83500). |
+| Bulk request | POST /lol-rewards/v1/select-bulk with an array of {grantId: grant.info.id, rewardGroupId: first reward option's group, selections: grant.rewardGroup.rewards.map(id)} for claimable visible milestones of one track. `claimProgressionRewards` 78561–78820; `_convertMilestoneToGrantSelectionRequest` 80039–80200. |
+| Readback | Source recomputes status from actual grants; no explicit bulk receipt interpretation in this member. Candidate compares exact selected identities to observed nonpending status, reports counts without asserting fulfillment/ownership, and fences unresolved identities. |
+
+Candidate uses only source-discovered track IDs and matching group/grant reward identities, locks and prerequisite rules, explicit read/claim, both UI surfaces and bounded on-demand concurrency. No polling or arbitrary IDs. Limits (16 tracks, 128 grant groups and 1,024 reward IDs; batches are never silently truncated) are product guardrails, not claimed official limits. Actual Tencent catalog, terminal enum and receipt shapes remain live-unverified. Source semantics, CI and live validation are distinct.

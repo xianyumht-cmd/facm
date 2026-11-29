@@ -276,14 +276,17 @@ namespace FACM.Presentation.Glass
                     massOptions = x.MassOptions?.Select(item => new { name = item.Name, quantity = item.Repeat,
                         maximum = item.Maximum, unitValue = item.UnitValue, currency = item.CurrencyName, currencyKey = item.CurrencyId }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
-                objectivesLoaded = rewards.ObjectivesLoaded,
+                objectivesLoaded = rewards.ObjectivesLoaded, missionViewBatchCount = rewards.MissionViewBatch.Length,
                 missionClaimIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanClaimMission(x.row)).Select(x => x.index + 1).ToArray(),
                 missionViewedIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanMarkMission(x.row)).Select(x => x.index + 1).ToArray(),
                 milestones = rewards.Milestones?.Select(x => x.ToString()).ToArray(),
                 milestoneClaimCounts = rewards.Milestones?.Select(x => rewards.CanClaimMilestone(x) ? x.MilestoneClaimCount : 0).ToArray(),
-                milestonesLoaded = rewards.MilestonesLoaded
+                milestonesLoaded = rewards.MilestonesLoaded,
+                progressRewardsLoaded = rewards.ProgressRewardsLoaded,
+                progressRewards = rewards.ProgressRewards?.Select(x => x.ToString()).ToArray(),
+                progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray()
             });
             // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
             _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null ?
@@ -318,6 +321,9 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
+            if (parts[2] == "mission-viewed-all") { action = LeagueLootAction.MissionViewedAll; return index == 0; }
+            if (parts[2] == "progress-rewards") { action = LeagueLootAction.ProgressRewards; return index == 0; }
+            if (parts[2] == "progress-claim") { action = LeagueLootAction.ProgressClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxTracks; }
             if (parts[2] == "mission-claim" || parts[2] == "mission-viewed")
             {
                 action = parts[2] == "mission-claim" ? LeagueLootAction.MissionClaim : LeagueLootAction.MissionViewed;
@@ -407,11 +413,15 @@ namespace FACM.Presentation.Glass
                 index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
             if (action == LeagueLootAction.MilestoneClaim)
                 selected = index > 0 && expected.Milestones != null && index <= expected.Milestones.Length ? expected.Milestones[index - 1] : null;
+            if (action == LeagueLootAction.ProgressClaim)
+                selected = index > 0 && expected.ProgressRewards != null && index <= expected.ProgressRewards.Length ? expected.ProgressRewards[index - 1] : null;
             if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
                 selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
-            if (action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
+            if (action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
+                action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
                 action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
+                action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
@@ -785,6 +795,16 @@ namespace FACM.Presentation.Glass
                 !TryParseLootCommand("room:loot:mission-claim:3:500", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.MissionClaim || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:mission-viewed:3:1") ||
+                !TryParseLootCommand("room:loot:mission-viewed-all:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.MissionViewedAll || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:mission-viewed-all:3:1") ||
+                RecognizesLootCommand("room:loot:mission-viewed-all:3:0:1") ||
+                !TryParseLootCommand("room:loot:progress-rewards:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.ProgressRewards || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:progress-claim:3:16", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.ProgressClaim || lootIndex != 16 ||
+                RecognizesLootCommand("room:loot:progress-claim:3:0") || RecognizesLootCommand("room:loot:progress-claim:3:17") ||
+                RecognizesLootCommand("room:loot:progress-rewards:3:1") || RecognizesLootCommand("room:loot:progress-rewards:3:0:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed:3:0") || RecognizesLootCommand("room:loot:objectives:3:1") ||
                 RecognizesLootCommand("room:loot:mission-claim:3:501") ||
                 !TryParseLootCommand("room:loot:milestone-claim:3:500", out revision, out lootAction, out lootIndex) ||

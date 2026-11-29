@@ -1,3 +1,9 @@
+## 2026-11-29 — Reward fixture state and bulk selection provenance
+
+Glass run 46229162045 reported a combined skin marker failure after the rental fixture inherited the permanent-item filter. Test the actual row with the intended filter; preserve existing assertions and split visual diagnostic markers by check group. A green Windows fixture does not establish the browser result.
+
+Do not confuse mission viewed batching with mission series selection or progression rewards. Kiwi Hub constructs the bulk selection from visible reached milestones, actual pending grants and all reward IDs in the bound grant; its static lock and prerequisite boon rules matter. Never post arbitrary IDs from the browser. Missing grants, changed/malformed group definitions and unresolved partial responses are not evidence of entitlement or successful ownership. Report observed grant status change separately from verified reward fulfillment.
+
 ## 2026-11-29 — Distinguish forced craft maximum, receipt-only output and rental status
 
 The 16.23 client forces the full affordable count only for MATERIAL_key_fragment_forge; ordinary 20-repeat product caps must not silently reduce this special action, and a changed inventory must invalidate the preview. A random FORGE result is an actual receipt, not a predicted table item. Do not classify malformed output schemas as random. An enabled redeem_rental context-menu action and rentalGames/rentalSeconds are distinct from the permanent upgrade price; check no unexpected currency charge, exact consumed count and ALREADY_RENTED rather than inventing a permanent ownership state. Fixture success is not live Tencent validation.

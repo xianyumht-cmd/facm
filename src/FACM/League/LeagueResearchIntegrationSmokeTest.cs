@@ -29,6 +29,8 @@ namespace FACM.League
             ValidateMilestoneClaims();
             ValidateMassDisenchant();
             ValidateOfficialMissions();
+            ValidateMissionViewedBatch();
+            ValidateProgressRewards();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -450,7 +452,7 @@ namespace FACM.League
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
-        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false)
+        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false, bool multiple = false)
         {
             var row = "{\"id\":\"mission1\",\"title\":\"Fixture task\",\"status\":\"" + status +
                 "\",\"startTime\":0,\"endTime\":4102444800000,\"isNew\":" + (isNew ? "true" : "false") +
@@ -459,7 +461,7 @@ namespace FACM.League
                 "{\"sequence\":1,\"rewardGroup\":\"first\",\"rewardType\":\"CURRENCY\",\"description\":\"First\",\"quantity\":3}]}";
             return "[{\"objectivesCategories\":[{\"startDate\":0,\"endDate\":4102444800000,\"objectives\":[" +
                 "{\"startDate\":0,\"endDate\":4102444800000,\"localizedTag\":\"Fixture group\",\"missions\":[" +
-                row + (duplicate ? "," + row : "") + "]}]}]}]";
+                row + (duplicate ? "," + row : multiple ? "," + row.Replace("mission1", "mission2") : "") + "]}]}]}]";
         }
 
         private static void ValidateOfficialMissions()
@@ -514,6 +516,153 @@ namespace FACM.League
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1, "Account change must suppress another account's result.");
+        }
+
+        private static void ValidateMissionViewedBatch()
+        {
+            string path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildMissionViewedRequest(new[] { "mission1", "mission2" }, out path, out body) &&
+                path == "/lol-missions/v1/player" && body == "{\"missionIds\":[\"mission1\",\"mission2\"],\"seriesIds\":[]}" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionViewedRequest(new[] { "mission1", "mission1" }, out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionViewedRequest(new[] { "../bad" }, out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionViewedRequest(new string[0], out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildMissionViewedRequest(Enumerable.Range(0, 129).Select(x => "mission" + x).ToArray(), out path, out body),
+                "Official viewed batching uses a single bounded missionIds array and no invented series IDs.");
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true) };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.MissionViewBatch.Length == 2 && api.Writes == 0, "A complete task snapshot exposes the exact viewed batch.");
+            api.ObjectivesBody = ObjectivesFixture();
+            var result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A changed task set must not silently replace the selected batch.");
+            api.ObjectivesBody = ObjectivesFixture(multiple: true);
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-viewed" && result.Detail == "2/2" && api.Writes == 1 &&
+                api.LastViewedMissionIds.SequenceEqual(new[] { "mission1", "mission2" }) &&
+                result.Rewards.MissionViewBatch.Length == 0 && result.Rewards.Missions.All(x => x.IsNew == false),
+                "One batch write confirms every selected mission and retains individual claim eligibility.");
+            Require(result.Rewards.Missions.All(result.Rewards.CanClaimMission), "Viewed marking is not reward claiming.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "A stale batch cannot replay after successful readback.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), PartialMissionView = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-view-unverified" && result.Detail == "1/2" && api.Writes == 1 &&
+                result.Rewards.MissionViewBatch.Length == 0 && !result.Rewards.CanMarkMission(result.Rewards.Missions.Single(x => x.MissionId == "mission2")),
+                "Partial readback keeps the unresolved mission blocked, not silently retried.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Pending batch cannot be replayed.");
+            api.ObjectivesBody = ObjectivesFixture(isNew: false, multiple: true);
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.MissionViewCapacity == LeagueRewardsOverviewService.MaxMissionBatch,
+                "Later observed flags reconcile pending identities.");
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards.MissionViewBatch.Length == 2 && api.Writes == 1,
+                "An explicit rejection restores the unchanged batch for a new user action.");
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-view-unverified" && result.Rewards == null && api.Writes == 1,
+                "An account change must not expose another account's batch state.");
+        }
+
+        private static LootFixture ProgressFixture()
+        {
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var api = new LootFixture();
+            api.ProgressConfig = "[{\"progressTrack\":{\"id\":\"main-track\"},\"modesObjectiveGroupList\":{\"ModesObjectiveGroups\":[" +
+                "{\"displayData\":{\"name\":\"Mode\",\"progressTrack\":{\"id\":\"mode-track\"}},\"prerequisiteBoon\":{\"id\":\"boon-open\"}}," +
+                "{\"displayData\":{\"name\":\"Locked\",\"progressTrack\":{\"id\":\"locked-track\"}},\"locked\":true}," +
+                "{\"displayData\":{\"name\":\"Waiting\",\"progressTrack\":{\"id\":\"waiting-track\"}},\"prerequisiteBoon\":{\"id\":\"boon-missing\"}}]}}]";
+            var groups = new[] { "group_a", "group_b", "group_future", "group_hidden", "group_mode" };
+            var rewards = new[] { new[] { "reward_a", "reward_b" }, new[] { "reward_c" }, new[] { "reward_future" },
+                new[] { "reward_hidden" }, new[] { "reward_mode" } };
+            api.ProgressGroups = serializer.Serialize(groups.Select((group, i) => new
+            {
+                id = group, rewards = rewards[i].Select(id => new { id, localizations = new { title = "Reward " + id } }).ToArray()
+            }).ToArray());
+            api.ProgressGrants = serializer.Serialize(groups.Select((group, i) => new
+            {
+                info = new { id = "grant_" + group.Substring(6), rewardGroupId = group, status = LeagueProgressRewardSource.Pending },
+                rewardGroup = new { rewards = rewards[i].Select(id => new { id, localizations = new { title = "Reward " + id } }).ToArray() }
+            }).ToArray());
+            api.ProgressItems["main-track"] = "[{\"progressRequired\":2,\"rewardOptions\":[{\"rewardGroupId\":\"group_a\",\"rewardItemId\":\"boon-open\",\"thumbIconPath\":\"a\"}]}," +
+                "{\"progressRequired\":3,\"rewardOptions\":[{\"rewardGroupId\":\"group_b\",\"thumbIconPath\":\"b\"}]}," +
+                "{\"progressRequired\":9,\"rewardOptions\":[{\"rewardGroupId\":\"group_future\",\"thumbIconPath\":\"future\"}]}," +
+                "{\"progressRequired\":1,\"rewardOptions\":[{\"rewardGroupId\":\"group_hidden\"}]}]";
+            foreach (var track in new[] { "mode-track", "locked-track", "waiting-track" })
+                api.ProgressItems[track] = "[{\"progressRequired\":1,\"rewardOptions\":[{\"rewardGroupId\":\"group_mode\",\"thumbIconPath\":\"mode\"}]}]";
+            foreach (var track in api.ProgressItems.Keys) api.ProgressCounters[track] = "{\"counters\":[{\"counterValue\":5}]}";
+            return api;
+        }
+
+        private static void ValidateProgressRewards()
+        {
+            Require(typeof(ILeagueProgressRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
+                "The real scoped writer must implement progress reward selection.");
+            var api = ProgressFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            var expected = result.Rewards;
+            var main = expected.ProgressRewards[0];
+            Require(result.State == "progress-rewards" && expected.ProgressRewards.Length == 4 &&
+                expected.CanClaimProgress(main) && main.ProgressSelections.Length == 2 &&
+                expected.CanClaimProgress(expected.ProgressRewards[1]) && !expected.CanClaimProgress(expected.ProgressRewards[2]) &&
+                !expected.CanClaimProgress(expected.ProgressRewards[3]) && api.ProgressRegistrations == 4 && api.Writes == 0,
+                "Discover all official tracks; reached visible pending grants only, with locks and prerequisite boons.");
+            string body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildProgressRewardRequest(main.ProgressSelections, out body) &&
+                body == "[{\"grantId\":\"grant_a\",\"rewardGroupId\":\"group_a\",\"selections\":[\"reward_a\",\"reward_b\"]},{\"grantId\":\"grant_b\",\"rewardGroupId\":\"group_b\",\"selections\":[\"reward_c\"]}]" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildProgressRewardRequest(new[] { main.ProgressSelections[0], main.ProgressSelections[0] }, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildProgressRewardRequest(new[] { new LeagueProgressSelection
+                    { GrantId = "bad/id", GroupId = "group_a", RewardIds = new[] { "reward_a" } } }, out body),
+                "Use the exact source-derived array of grantId, rewardGroupId and selections.");
+            api.ProgressCounters["main-track"] = "{\"counters\":[{\"counterValue\":6}]}";
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && api.ProgressRegistrations == 4,
+                "Revalidate current track progress without registering again on a claim.");
+            api.ProgressCounters["main-track"] = "{\"counters\":[{\"counterValue\":5}]}";
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "progress-claim-observed" && result.Detail == "2/2" && api.Writes == 1 &&
+                api.LastProgressGroups.SequenceEqual(new[] { "group_a", "group_b" }) &&
+                !result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]) && api.ProgressRegistrations == 4,
+                "Submit all eligible grants in the chosen track once and observe exact grant status changes.");
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "The previous track preview cannot repeat a completed selection.");
+
+            api = ProgressFixture(); api.PartialProgressClaim = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "progress-claim-unverified" && result.Detail == "1/2" && api.Writes == 1 &&
+                !result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]) &&
+                result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[1]),
+                "A partially observed batch blocks unresolved grant replay, without blocking an unrelated track.");
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Do not resend an uncertain bulk selection.");
+
+            api = ProgressFixture();
+            api.ProgressGroups = api.ProgressGroups.Replace("\"reward_c\"", "\"wrong_reward\"");
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]) && api.Writes == 0,
+                "Mismatch between the observed group and the actual grant prevents a partial or guessed claim.");
+            api = ProgressFixture(); api.ChangeAccountOnWrite = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "progress-claim-unverified" && result.Rewards == null && api.Writes == 1,
+                "An account transition cannot expose another account's grants.");
+            Require(LeagueProgressRewardSource.ParseDefinitions(Bytes("[{}]")) == null &&
+                LeagueProgressRewardSource.ParseTrack(Bytes("{}"), Bytes("[]")) == null &&
+                LeagueProgressRewardSource.ParseGrants(Bytes("[{\"info\":{\"id\":\"grant\",\"rewardGroupId\":\"group\"}}]")) == null,
+                "Missing static, counter or grant identities do not create writable plans.");
         }
 
         private static void ValidateMassDisenchant()
@@ -1329,7 +1478,7 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueMassDisenchantWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
@@ -1340,6 +1489,14 @@ namespace FACM.League
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
+            internal string[] LastViewedMissionIds;
+            internal bool PartialMissionView;
+            internal string ProgressConfig, ProgressGroups, ProgressGrants;
+            internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
+            internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
+            internal string[] LastProgressGroups;
+            internal bool PartialProgressClaim;
+            internal int ProgressRegistrations;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
             internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
             internal int CraftOutputUnits;
@@ -1384,6 +1541,17 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
+                if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));
+                if (path == LeagueProgressRewardSource.GrantsPath) return Task.FromResult(Bytes(ProgressGrants));
+                foreach (var track in ProgressItems)
+                {
+                    if (path == LeagueProgressRewardSource.RegisterPath(track.Key))
+                    { Interlocked.Increment(ref ProgressRegistrations); return Task.FromResult(Bytes("{}")); }
+                    if (path == LeagueProgressRewardSource.ItemsPath(track.Key)) return Task.FromResult(Bytes(track.Value));
+                    if (path == LeagueProgressRewardSource.CounterPath(track.Key))
+                        return Task.FromResult(Bytes(ProgressCounters[track.Key]));
+                }
                 if (path == LeagueRewardsOverviewService.MassConfigPath) return Task.FromResult(Bytes(MassConfig));
                 if (path == LeagueRewardsOverviewService.CurrencyConfigurationPath) return Task.FromResult(Bytes(CurrencyConfig));
                 if (path == LeagueRewardsOverviewService.BlueWalletPath)
@@ -1439,6 +1607,48 @@ namespace FACM.League
                 if (Apply)
                 {
                     if (action == LeagueLootAction.MissionClaim) ObjectivesBody = ObjectivesBody.Replace("SELECT_REWARDS", "REWARDS_PENDING");
+                    else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
+                }
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
+            }
+            public Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
+                LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) &&
+                    selections.Select(x => x.GroupId).SequenceEqual(new[] { "group_a", "group_b" }),
+                    "Only the explicit current track selection may reach the writer.");
+                Writes++; LastProgressGroups = selections.Select(x => x.GroupId).ToArray();
+                if (Apply)
+                {
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var rows = (object[])serializer.DeserializeObject(ProgressGrants);
+                    var ids = new HashSet<string>(selections.Take(PartialProgressClaim ? 1 : selections.Length).Select(x => x.GrantId), StringComparer.Ordinal);
+                    foreach (Dictionary<string, object> row in rows)
+                    {
+                        var info = (Dictionary<string, object>)row["info"];
+                        if (ids.Contains((string)info["id"])) info["status"] = "FIXTURE_NOT_PENDING";
+                    }
+                    ProgressGrants = serializer.Serialize(rows);
+                }
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
+            }
+            public Task<LeagueClientWriteResponse> TryMarkMissionsViewedAsync(string[] ids, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && ids.SequenceEqual(new[] { "mission1", "mission2" }),
+                    "Batch transport requires the exact selected identities.");
+                Writes++; LastViewedMissionIds = ids.ToArray();
+                if (Apply)
+                {
+                    if (PartialMissionView)
+                    {
+                        var at = ObjectivesBody.IndexOf("\"isNew\":true", StringComparison.Ordinal);
+                        ObjectivesBody = ObjectivesBody.Substring(0, at) + "\"isNew\":false" +
+                            ObjectivesBody.Substring(at + "\"isNew\":true".Length);
+                    }
                     else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
                 }
                 if (ChangeAccountOnWrite) Account = "other-account";

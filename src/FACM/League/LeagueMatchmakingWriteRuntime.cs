@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -161,11 +161,27 @@ namespace FACM.League
             }
             if (action == LeagueLootAction.MissionViewed && group == null)
             {
-                path = "/lol-missions/v1/player";
-                body = serializer.Serialize(new { missionIds = new[] { id }, seriesIds = new string[0] });
-                return true;
+                return TryBuildMissionViewedRequest(new[] { id }, out path, out body);
             }
             return false;
+        }
+
+        internal static bool TryBuildMissionViewedRequest(string[] ids, out string path, out string body)
+        {
+            path = body = null;
+            if (ids == null || ids.Length == 0 || ids.Length > LeagueRewardsOverviewService.MaxMissionBatch ||
+                ids.Any(x => !LeagueLobbyRoomService.SafeSegment(x)) ||
+                ids.Distinct(StringComparer.Ordinal).Count() != ids.Length) return false;
+            path = "/lol-missions/v1/player";
+            body = new JavaScriptSerializer().Serialize(new { missionIds = ids, seriesIds = new string[0] });
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryMarkMissionsViewedAsync(string[] ids, LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !TryBuildMissionViewedRequest(ids, out var path, out var body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("PUT", path, body, token, expected);
         }
 
         public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
@@ -175,6 +191,25 @@ namespace FACM.League
             if (expected == null || !TryBuildMissionRequest(action, id, group, out path, out body))
                 return Task.FromResult<LeagueClientWriteResponse>(null);
             return SendAllowedAsync("PUT", path, body, token, expected);
+        }
+
+        internal static bool TryBuildProgressRewardRequest(LeagueProgressSelection[] selections, out string body)
+        {
+            body = null;
+            if (!LeagueProgressRewardSource.ValidSelections(selections)) return false;
+            body = new JavaScriptSerializer().Serialize(selections.Select(x => new
+            {
+                grantId = x.GrantId, rewardGroupId = x.GroupId, selections = x.RewardIds
+            }).ToArray());
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
+            LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !TryBuildProgressRewardRequest(selections, out var body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", LeagueProgressRewardSource.SelectPath, body, token, expected);
         }
 
         internal static bool TryBuildMassRequest(LeagueLootRecipe plan, out string body)

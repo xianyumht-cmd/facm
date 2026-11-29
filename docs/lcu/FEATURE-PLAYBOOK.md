@@ -297,15 +297,21 @@ PUT /lol-missions/v1/player                 {"missionIds":[...],"seriesIds":[]}
 ```
 
 - 16.23 原始 objectives JS（字符偏移 30700–31350）确认第一条的实际门禁为 `SELECT_REWARDS`，按 reward.sequence 排序后取首个非空 rewardGroup；`REWARDS_PENDING` 与 `COMPLETED` 不可再领取。
-- 第二条实际调用者是 markMissionsViewed（字符偏移 143309–143700），用途是标记已查看任务，不是任务系列选择。系列选择仍需另找源码证据。
+- 第二条实际调用者是 markMissionsViewed（字符偏移 143309–143700），一次提交新增及已查看批次的 missionIds，seriesIds 为空。候选新增全部可标记任务批量操作，逐 ID 核对结果，不是领取奖励。
+- 独立的系列选择已在 shared-components 826403、826552、830537 定位：GET /lol-missions/v1/series，PUT /lol-missions/v2/player/opt，body 为 option=OPT_IN 与 seriesId；可选官方确认界面。真实系列资格及回读字段仍需复核。
 - 官方任务页使用 GET /lol-objectives/v1/objectives/lol，按活动分类、分组和任务时间窗筛选；任务进度来自 objectives[].progress.currentProgress / totalCount。
 - 官方等价操作：任务页逐个点"领取"。
 
-### 5.4 奖励批量选择
+### 5.4 奖励批量选择（Kiwi Hub 进度奖励）
 
 ```http
 POST /lol-rewards/v1/select-bulk
 ```
+
+- 原始 `rcp-fe-lol-kiwi-hub.js` 的 initStaticData/initObservedData 读取静态主/模式进度轨道，注册后读取 progression counter、reward-track items、rewards groups/grants（73700–76050）。
+- claimProgressionRewards（78561–78820）收集该轨道可领取且可见里程碑；_convertMilestoneToGrantSelectionRequest（80039–80200）构造 `[{grantId,rewardGroupId,selections:[rewardId,...]}]`。门禁为进度达标、第一 rewardOptions、thumbIconPath、实际 PENDING_SELECTION grant，以及锁与 prerequisite boon（78800–79020、80280–83500）。
+- 候选实现独立进度奖励目录、轨道批量领取与两套界面；请求前核对实际 grant、group、reward ID 和当前进度，回读逐 grant 状态，未核对项不重复提交。不把状态变化等同于永久所有权或已证实发放。
+- 通用单 grant 选择另在 shared-components 832832–833226；不能将任意选择策略混入 Kiwi 轨道批量领取。实际国服数据及回执仍待集中验证。
 
 ---
 

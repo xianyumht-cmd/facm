@@ -49,6 +49,12 @@ namespace FACM.League
         public const string ObjectivesRead = "LeagueEfficiencyObjectivesRead";
         public const string MissionClaim = "LeagueEfficiencyMissionClaim";
         public const string MissionViewed = "LeagueEfficiencyMissionViewed";
+        public const string MissionViewedAll = "LeagueEfficiencyMissionViewedAll";
+        public const string MissionViewedAllCount = "LeagueEfficiencyMissionViewedAllCount";
+        public const string ProgressRewards = "LeagueEfficiencyProgressRewards";
+        public const string ProgressRead = "LeagueEfficiencyProgressRead";
+        public const string ProgressClaim = "LeagueEfficiencyProgressClaim";
+        public const string ProgressClaimCount = "LeagueEfficiencyProgressClaimCount";
         public const string LootInspectRecipes = "LeagueEfficiencyLootInspectRecipes";
         public const string LootCraft = "LeagueEfficiencyLootCraft";
         public const string LootCraftRepeat = "LeagueEfficiencyLootCraftRepeat";
@@ -614,6 +620,12 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.ObjectivesRead, "查看任务" },
             { LeagueEfficiencyUiTextKeys.MissionClaim, "领取奖励" },
             { LeagueEfficiencyUiTextKeys.MissionViewed, "标记已查看" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedAll, "全部标记已查看" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedAllCount, "全部标记已查看（{0}）" },
+            { LeagueEfficiencyUiTextKeys.ProgressRewards, "进度奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressRead, "查看进度奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressClaim, "领取本轨道奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressClaimCount, "领取 {0} 组奖励" },
             { LeagueEfficiencyUiTextKeys.LootInspectRecipes, "查看配方" },
             { LeagueEfficiencyUiTextKeys.LootCraft, "合成" },
             { LeagueEfficiencyUiTextKeys.LootCraftRepeat, "合成次数" },

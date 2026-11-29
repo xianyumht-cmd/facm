@@ -26,6 +26,8 @@ namespace FACM.League
         internal bool MilestoneReady;
         internal string MilestoneClaimKey;
         internal int MilestoneClaimCount;
+        internal string ProgressTrackId, ProgressClaimKey;
+        internal LeagueProgressSelection[] ProgressSelections;
         internal long? StoreItemId, UpgradeCost, DisenchantValue, RentalGames, RentalSeconds;
         internal string DisenchantRecipe, DisplayCategory, Tags;
         internal bool? IsRental;
@@ -141,6 +143,27 @@ namespace FACM.League
         internal bool CanMarkMission(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded &&
             Missions != null && row != null && Missions.Contains(row) && row.MissionId != null && row.IsNew == true &&
             !row.MissionViewedBlocked; }
+        internal int MissionViewCapacity;
+        internal LeagueRewardDetail[] MissionViewBatch
+        {
+            get
+            {
+                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || Missions == null || MissionViewCapacity <= 0)
+                    return Array.Empty<LeagueRewardDetail>();
+                var rows = Missions.Where(CanMarkMission).OrderBy(x => x.MissionId, StringComparer.Ordinal).ToArray();
+                return rows.Length <= MissionViewCapacity && rows.Length <= LeagueRewardsOverviewService.MaxMissionBatch ?
+                    rows : Array.Empty<LeagueRewardDetail>();
+            }
+        }
+        internal bool ProgressRewardsLoaded;
+        internal LeagueRewardDetail[] ProgressRewards;
+        internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
+        internal bool CanClaimProgress(LeagueRewardDetail row)
+        {
+            return CanRefresh && ProgressRewardsLoaded && ProgressRewards != null && row != null &&
+                ProgressRewards.Contains(row) && row.ProgressClaimKey != null &&
+                LeagueProgressRewardSource.ValidSelections(row.ProgressSelections);
+        }
         internal LeagueRewardDetail[] Milestones;
         internal bool CanClaimMilestone(LeagueRewardDetail row) { return CanRefresh && MilestonesLoaded &&
             !MilestoneDetailsLimited && Milestones != null && row != null && Milestones.Contains(row) &&
@@ -206,7 +229,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim }
 
     internal interface ILeagueLootWriteApi
     {
@@ -217,6 +240,13 @@ namespace FACM.League
     internal interface ILeagueMissionWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
+            LeagueClientSession expected, CancellationToken token);
+        Task<LeagueClientWriteResponse> TryMarkMissionsViewedAsync(string[] ids, LeagueClientSession expected, CancellationToken token);
+    }
+
+    internal interface ILeagueProgressRewardWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
             LeagueClientSession expected, CancellationToken token);
     }
 
@@ -251,6 +281,12 @@ namespace FACM.League
                     case "mission-claimed": return "任务奖励已领取";
                     case "mission-pending": return "奖励已提交，等待发放";
                     case "mission-viewed": return "任务已标记为查看";
+                    case "missions-viewed": return "已标记全部所选任务为查看" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
+                    case "missions-view-unverified": return "部分任务查看状态待核对" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
+                    case "progress-rewards": return "已读取进度奖励";
+                    case "progress-unavailable": return "进度奖励数据不可用";
+                    case "progress-claim-observed": return "已观察到奖励组领取状态更新" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
+                    case "progress-claim-unverified": return "进度奖励领取结果待核对" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
                     case "mission-unverified": return "任务操作结果未确认，请刷新核对";
                     case "confirmed": return "已清除新增标记";
                     case "already": return "新增标记已清除";
@@ -305,6 +341,9 @@ namespace FACM.League
         private string _missionAccount;
         private readonly Dictionary<string, string> _pendingMissionClaims = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _pendingMissionViews = new HashSet<string>(StringComparer.Ordinal);
+        private LeagueClientSession _progressOwner;
+        private string _progressAccount;
+        private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
         {
@@ -368,6 +407,12 @@ namespace FACM.League
             try
             {
                 if (selection != null && action != LeagueLootAction.Craft) return Result("stale");
+                if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
+                    return recipeIndex == 0 && repeat == 0 ?
+                        await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.MissionViewedAll)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ?
+                        await MarkAllMissionsViewedAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
                     return recipeIndex == 0 && repeat == 0 ?
                         await MissionActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
@@ -448,8 +493,13 @@ namespace FACM.League
                 if (row.MissionState == "COMPLETED" || row.MissionState == "REWARDS_PENDING")
                     _pendingMissionClaims.Remove(row.MissionId);
                 if (row.IsNew == false) _pendingMissionViews.Remove(row.MissionId);
+            }
+            snapshot.MissionViewCapacity = Math.Max(0, LeagueRewardsOverviewService.MaxMissionBatch - _pendingMissionViews.Count);
+            foreach (var row in snapshot.Missions)
+            {
+                if (row.MissionId == null) continue;
                 row.MissionClaimBlocked = _pendingMissionClaims.ContainsKey(row.MissionId) || _pendingMissionClaims.Count >= 128;
-                row.MissionViewedBlocked = _pendingMissionViews.Contains(row.MissionId) || _pendingMissionViews.Count >= 128;
+                row.MissionViewedBlocked = _pendingMissionViews.Contains(row.MissionId) || snapshot.MissionViewCapacity == 0;
             }
         }
 
@@ -475,6 +525,48 @@ namespace FACM.League
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             MarkMissionState(fresh);
             return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> MarkAllMissionsViewedAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            var selected = expected.MissionViewBatch;
+            if (selected.Length == 0) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    if (fresh?.Missions == null) return Result("objectives-unavailable", fresh);
+                    var rows = fresh.MissionViewBatch;
+                    if (rows.Length != selected.Length || rows.Where((row, i) =>
+                        row.MissionId != selected[i].MissionId || row.MissionStart != selected[i].MissionStart ||
+                        row.MissionEnd != selected[i].MissionEnd).Any()) return Result("stale", fresh);
+                    var writer = _writer as ILeagueMissionWriteApi;
+                    if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
+                    var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (rows.Any(x => now < x.MissionStart || now > x.MissionEnd)) return Result("stale", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    var ids = rows.Select(x => x.MissionId).ToArray();
+                    foreach (var id in ids) _pendingMissionViews.Add(id);
+                    var response = await writer.TryMarkMissionsViewedAsync(ids, expected.Owner, ct).ConfigureAwait(false);
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
+                    {
+                        foreach (var id in ids) _pendingMissionViews.Remove(id);
+                        MarkMissionState(fresh);
+                        return Result("rejected", fresh);
+                    }
+                    var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    if (observed?.Missions == null) return Result("missions-view-unverified", observed);
+                    var count = rows.Count(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
+                        x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == false));
+                    return new LeagueLootActionResult { State = count == rows.Length ? "missions-viewed" : "missions-view-unverified",
+                        Rewards = observed, Detail = count + "/" + rows.Length };
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("missions-view-unverified"); }
+            }
         }
 
         private async Task<LeagueLootActionResult> MissionActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
@@ -530,6 +622,102 @@ namespace FACM.League
                     return Result("mission-unverified", observed);
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("mission-unverified"); }
+            }
+        }
+
+        private void EnsureProgressScope(LeagueRewardsOverview expected)
+        {
+            if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account) return;
+            _pendingProgressClaims.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
+        }
+
+        private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token)
+        {
+            var fresh = await ReadBack(expected, token).ConfigureAwait(false);
+            if (fresh == null) return null;
+            EnsureProgressScope(expected);
+            fresh.ProgressRewardsLoaded = true;
+            fresh.SpendingBlocked = HasPendingSpending(fresh);
+            var config = await ReadMilestoneResource(LeagueProgressRewardSource.ConfigPath, token).ConfigureAwait(false);
+            var definitions = LeagueProgressRewardSource.ParseDefinitions(config);
+            if (definitions == null) return await ContextAsync(expected, token).ConfigureAwait(false) ? fresh : null;
+            var states = new Dictionary<string, LeagueProgressTrackState>(StringComparer.Ordinal);
+            // Bound concurrency and discover track identities exclusively from the official static data.
+            for (var i = 0; i < definitions.Length; i += 4)
+            {
+                if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+                var batch = definitions.Skip(i).Take(4).ToArray();
+                var results = await Task.WhenAll(batch.Select(async definition =>
+                {
+                    if (register)
+                        await ReadMilestoneResource(LeagueProgressRewardSource.RegisterPath(definition.Id), token).ConfigureAwait(false);
+                    var pair = await Task.WhenAll(
+                        ReadMilestoneResource(LeagueProgressRewardSource.CounterPath(definition.Id), token),
+                        ReadMilestoneResource(LeagueProgressRewardSource.ItemsPath(definition.Id), token)).ConfigureAwait(false);
+                    return LeagueProgressRewardSource.ParseTrack(pair[0], pair[1]);
+                })).ConfigureAwait(false);
+                for (var j = 0; j < batch.Length; j++) states.Add(batch[j].Id, results[j]);
+            }
+            var resources = await Task.WhenAll(ReadMilestoneResource(LeagueProgressRewardSource.GrantsPath, token),
+                ReadMilestoneResource(LeagueProgressRewardSource.GroupsPath, token)).ConfigureAwait(false);
+            if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            var grants = LeagueProgressRewardSource.ParseGrants(resources[0]);
+            var groups = LeagueProgressRewardSource.ParseGroups(resources[1]);
+            fresh.ProgressGrantStates = grants;
+            if (grants != null)
+                foreach (var entry in _pendingProgressClaims.ToArray())
+                    if (grants.TryGetValue(entry.Key, out var grant) && grant.GroupId == entry.Value &&
+                        grant.Status != LeagueProgressRewardSource.Pending) _pendingProgressClaims.Remove(entry.Key);
+            fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,
+                new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal),
+                Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
+            fresh.Available = fresh.Available || fresh.ProgressRewards != null;
+            return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> ProgressRewardActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, CancellationToken token)
+        {
+            var claim = action == LeagueLootAction.ProgressClaim;
+            if (!Current(expected) || (claim ? !expected.CanClaimProgress(selected) : selected != null)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadProgressRewardsAsync(expected, !claim, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    if (fresh.ProgressRewards == null) return Result("progress-unavailable", fresh);
+                    if (!claim) return Result("progress-rewards", fresh);
+                    var row = fresh.ProgressRewards.SingleOrDefault(x => x.ProgressTrackId == selected.ProgressTrackId);
+                    if (!fresh.CanClaimProgress(row) || row.ProgressClaimKey != selected.ProgressClaimKey) return Result("stale", fresh);
+                    var writer = _writer as ILeagueProgressRewardWriteApi;
+                    if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    var selections = row.ProgressSelections;
+                    foreach (var entry in selections) _pendingProgressClaims.Add(entry.GrantId, entry.GroupId);
+                    var response = await writer.TryClaimProgressRewardsAsync(selections, expected.Owner, ct).ConfigureAwait(false);
+                    var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
+                    var grants = observed?.ProgressGrantStates;
+                    var changed = grants == null ? 0 : selections.Count(entry => grants.TryGetValue(entry.GrantId, out var grant) &&
+                        grant.GroupId == entry.GroupId && grant.Status != LeagueProgressRewardSource.Pending);
+                    // A bulk call can be partially applied. Do not replay unresolved grants after an ambiguous response.
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
+                        grants != null && selections.All(entry => grants.TryGetValue(entry.GrantId, out var grant) &&
+                            grant.GroupId == entry.GroupId && grant.Status == LeagueProgressRewardSource.Pending))
+                    {
+                        foreach (var entry in selections) _pendingProgressClaims.Remove(entry.GrantId);
+                        return Result("rejected", observed);
+                    }
+                    return new LeagueLootActionResult
+                    {
+                        State = changed == selections.Length ? "progress-claim-observed" : "progress-claim-unverified",
+                        Rewards = observed, Detail = changed + "/" + selections.Length
+                    };
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { return Result(claim ? "progress-claim-unverified" : "progress-unavailable"); }
             }
         }
 
@@ -1008,6 +1196,7 @@ namespace FACM.League
         internal const string MassCategoriesPath = "/lol-loot/v1/player-display-categories";
         internal const string MissionsPath = "/lol-missions/v1/missions";
         internal const string ObjectivesPath = "/lol-objectives/v1/objectives/lol";
+        internal const int MaxMissionBatch = 128;
         internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";
         internal const string MilestoneGroupPath = "/lol-loot/v1/milestones/";
         internal const string MilestoneItemsPath = "/lol-loot/v1/milestones/items";
