@@ -2758,10 +2758,10 @@ namespace FACM.League
                     LootMapReads++;
                     if (MarkRegressionRead > 0 && LootMapReads == MarkRegressionRead)
                     {
-                        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-                        var items = (object[])serializer.DeserializeObject(InventoryOverride);
+                        var regressionSerializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                        var items = (object[])regressionSerializer.DeserializeObject(InventoryOverride);
                         items.Cast<Dictionary<string, object>>().Single(x => (string)x["lootId"] == "A")["isNew"] = true;
-                        InventoryOverride = serializer.Serialize(items);
+                        InventoryOverride = regressionSerializer.Serialize(items);
                     }
                     if (LootMapOverride != null) return Task.FromResult(Bytes(LootMapOverride));
                     if (!UseLootMap) return Task.FromResult<byte[]>(null);
