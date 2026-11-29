@@ -1,3 +1,7 @@
+## 2026-11-30 — On-demand CPU and dump fault mapping (WP7 candidate)
+
+LeagueClientDiagnosticEvidence now uses one explicit export-only short sample for actual client CPU deltas. Match samples by process identity and normalize elapsed monotonic time by logical processor count; report churn/partial samples separately. Bounded minidump module-list parsing maps the exception address to a fixed known module label and relative image offset; no absolute address, arbitrary module names or dump memory exported. No background sampling or new dependencies.
+
 ## 2026-11-30 — Unified window attribute ownership (WP7 candidate)
 
 LeagueWindowAttributeChange now tracks original, last observed and pending requested values for frame, alpha, pin and geometry. The existing native owner reconciles uncertain writes, preserves externally changed geometry, and attempts full restoration on explicit reset, owner replacement and disposal. Hidden/non-normal windows and unavailable original display bounds refuse geometry writes. No new process or poller.

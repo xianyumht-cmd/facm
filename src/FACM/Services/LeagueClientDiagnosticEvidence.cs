@@ -20,9 +20,10 @@ namespace FACM.Services
         internal static string Capture(DateTime utcNow)
         {
             var output = new StringBuilder();
-            output.AppendLine("LeagueClientEvidenceSchema=1");
+            output.AppendLine("LeagueClientEvidenceSchema=2");
             output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
             AppendProcesses(output);
+            LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit);
             AppendEvents(output, utcNow);
             try
             {
@@ -152,7 +153,7 @@ namespace FACM.Services
             return null;
         }
 
-        private static string KnownFaultModule(string value)
+        internal static string KnownFaultModule(string value)
         {
             // Arbitrary module names can contain user-specific names. Keep only fixed diagnostic labels.
             foreach (var name in new[] { "ntdll.dll", "KERNELBASE.dll", "kernel32.dll", "ucrtbase.dll",
@@ -257,26 +258,116 @@ namespace FACM.Services
                     if (count > DumpStreamLimit) return "Format=minidump;Directory=limited";
                     if (directory < 32 || (long)directory + (long)count * 12 > size) return "Format=minidump;Directory=invalid";
                     uint? exceptionRva = null;
+                    uint? moduleRva = null, moduleBytes = null;
+                    var modulesAmbiguous = false;
                     for (var i = 0; i < count; i++)
                     {
                         stream.Position = (long)directory + i * 12L;
                         var type = reader.ReadUInt32(); var bytes = reader.ReadUInt32(); var rva = reader.ReadUInt32();
+                        if (type == 4)
+                        {
+                            if (moduleRva.HasValue || !ValidDumpRange(rva, bytes, size, directory, count))
+                                modulesAmbiguous = true;
+                            else { moduleRva = rva; moduleBytes = bytes; }
+                        }
                         if (type != 6) continue;
-                        if (exceptionRva.HasValue || bytes < 168 || rva < 32 || (long)rva + bytes > size ||
-                            ((long)rva < (long)directory + (long)count * 12 && (long)rva + bytes > directory))
+                        if (exceptionRva.HasValue || bytes < 168 || !ValidDumpRange(rva, bytes, size, directory, count))
                             return "Format=minidump;Exception=invalid";
                         exceptionRva = rva;
                     }
                     if (!exceptionRva.HasValue) return "Format=minidump;Exception=not_present";
                     stream.Position = (long)exceptionRva.Value + 8;
-                    return "Format=minidump;Exception=0x" + reader.ReadUInt32().ToString("X8", Invariant);
+                    var code = reader.ReadUInt32();
+                    stream.Position = (long)exceptionRva.Value + 24;
+                    var address = reader.ReadUInt64();
+                    var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant);
+                    if (modulesAmbiguous) return result + ";FaultModule=unverified";
+                    if (!moduleRva.HasValue) return result + ";FaultModule=not_present";
+                    return result + ";" + ProjectFaultModule(reader, moduleRva.Value, moduleBytes.Value, address, directory, count);
                 }
             }
             catch (IOException) { return "Format=unavailable_or_incomplete"; }
         }
 
+        private static bool ValidDumpRange(uint rva, uint bytes, long size, uint directory, uint count)
+        {
+            return rva >= 32 && bytes > 0 && (long)rva + bytes <= size &&
+                ((long)rva >= (long)directory + (long)count * 12 || (long)rva + bytes <= directory);
+        }
+
+        // MINIDUMP_MODULE_LIST contains a count and packed 108-byte MINIDUMP_MODULE records.
+        // Resolve the exception address only against non-overlapping observed image ranges.
+        // Never emit an absolute address, raw module path, memory contents or arbitrary module name.
+        private static string ProjectFaultModule(BinaryReader reader, uint rva, uint bytes, ulong address, uint directory, uint streams)
+        {
+            const int moduleRecordBytes = 108;
+            const int moduleLimit = 512;
+            var stream = reader.BaseStream;
+            if (bytes < 4 || address == 0) return "FaultModule=unverified";
+            stream.Position = rva;
+            var count = reader.ReadUInt32();
+            if (count > moduleLimit || 4L + count * (long)moduleRecordBytes > bytes) return "FaultModule=unverified";
+            uint? nameRva = null;
+            ulong offset = 0;
+            for (var i = 0; i < count; i++)
+            {
+                stream.Position = (long)rva + 4L + i * moduleRecordBytes;
+                var imageBase = reader.ReadUInt64();
+                var imageSize = reader.ReadUInt32();
+                reader.ReadUInt32(); // Checksum.
+                reader.ReadUInt32(); // TimeDateStamp.
+                var name = reader.ReadUInt32();
+                if (imageSize == 0 || address < imageBase || address - imageBase >= imageSize) continue;
+                if (nameRva.HasValue) return "FaultModule=ambiguous";
+                nameRva = name;
+                offset = address - imageBase;
+            }
+            if (!nameRva.HasValue) return "FaultModule=not_mapped";
+            if (!ValidDumpRange(nameRva.Value, 4, stream.Length, directory, streams)) return "FaultModule=unverified";
+            stream.Position = nameRva.Value;
+            var length = reader.ReadUInt32();
+            if (length == 0 || length > 2048 || (length & 1) != 0 ||
+                !ValidDumpRange(nameRva.Value, length + 4, stream.Length, directory, streams)) return "FaultModule=unverified";
+            var data = reader.ReadBytes((int)length);
+            if (data.Length != length) return "FaultModule=unverified";
+            var path = Encoding.Unicode.GetString(data);
+            var slash = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
+            var label = KnownFaultModule(path.Substring(slash + 1));
+            return "FaultModule=" + label + (label == "other" || label == "unknown" ? string.Empty :
+                ";ModuleOffset=0x" + offset.ToString("X", Invariant));
+        }
+
+        private static void ValidateModuleProjection()
+        {
+            using (var stream = new MemoryStream(new byte[1024]))
+            using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
+            {
+                writer.Write(0x504d444du); writer.Write(0xa793u); writer.Write(2u); writer.Write(32u);
+                stream.Position = 32; writer.Write(6u); writer.Write(168u); writer.Write(64u);
+                writer.Write(4u); writer.Write(220u); writer.Write(256u);
+                stream.Position = 72; writer.Write(0xc0000005u);
+                stream.Position = 88; writer.Write(0x100010UL);
+                stream.Position = 256; writer.Write(1u);
+                writer.Write(0x100000UL); writer.Write(0x1000u); writer.Write(0u); writer.Write(0u); writer.Write(600u);
+                stream.Position = 600;
+                var path = Encoding.Unicode.GetBytes(@"C:\private\libcef.dll");
+                writer.Write((uint)path.Length); writer.Write(path);
+                Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005;FaultModule=libcef.dll;ModuleOffset=0x10");
+                stream.Position = 600; path = Encoding.Unicode.GetBytes(@"C:\private\unknown.dll");
+                writer.Write((uint)path.Length); writer.Write(path);
+                Require(InspectDump(stream).EndsWith(";FaultModule=other", StringComparison.Ordinal));
+                stream.Position = 256; writer.Write(2u);
+                stream.Position = 368; writer.Write(0x100000UL); writer.Write(0x1000u); writer.Write(0u); writer.Write(0u); writer.Write(600u);
+                Require(InspectDump(stream).EndsWith(";FaultModule=ambiguous", StringComparison.Ordinal));
+                stream.Position = 256; writer.Write(uint.MaxValue);
+                Require(InspectDump(stream).EndsWith(";FaultModule=unverified", StringComparison.Ordinal));
+            }
+        }
+
         internal static void ValidateForSmokeTest()
         {
+            LeagueClientCpuSample.ValidateForSmokeTest();
+            ValidateModuleProjection();
             const string begin = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
             const string end = "</EventData></Event>";
             var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
@@ -304,7 +395,7 @@ namespace FACM.Services
                     stream.Position = 32; writer.Write(6u); writer.Write(168u); writer.Write(64u);
                     stream.Position = 72; writer.Write(0xc0000005u);
                 }
-                Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005");
+                Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005;FaultModule=not_present");
                 stream.Position = 40;
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) writer.Write(uint.MaxValue);
                 Require(InspectDump(stream) == "Format=minidump;Exception=invalid");
