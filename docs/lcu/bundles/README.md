@@ -22,7 +22,7 @@
 
 ## 使用注意
 
-- 这些是 Riot / 腾讯客户端的发行资源，仅作为本机逆向研究的分析对象留档，不要对外分发；
+- 这些是 Riot / 腾讯客户端的发行资源，仅作为 FACM 研究资产留档，不打入产品或发布附件；
 - 里面包含客户端的压缩后代码，**没有**账号凭据、token 或个人信息；
 - 大文件（5.2 MB zip）通过普通 Git 提交；后续如果频繁更新，应改用 release 附件而不是继续
   往历史里堆二进制。
@@ -38,7 +38,7 @@ zip 内文件名即插件目录名（`rcp-fe-lol-champ-select.js` 对应 `plugin
 - 原始 ZIP Git blob：`ae94f171d251ee7877e50a4d2c34a58623e49be8`，5,473,522 字节。当前开发分支应保留同一 blob、同一路径；不重新压缩，不改变文件内容。
 - 固定来源：[原始提交中的 ZIP](https://github.com/xianyumht-cmd/facm/blob/bb7451e98199d68f3763919c7c28e172ced695bf/docs/lcu/bundles/plugin-bundles-16.23-tencent.zip)；即使活动分支切换也应按固定提交和 blob 核查。
 - 原始清单宣称 43 个 JS、解压 25.3 MB；本次恢复先通过 Git 树核对文件身份；随后用户提供相同 ZIP，已独立验证全部 43 个 JS 成员 CRC，解压总计 26,556,263 字节，SHA-256 2674d8e1ca80e06b2441962fbe530bb01cb1b51ba13388c2647200c2a40c523e。文本型连接器读取 ZIP 返回空内容/非 UTF-8 错误，不能把这当成源文件不存在。
-- 当前仓库已公开，保留原有研究资料的同一 Git 对象，仅供项目分析；不要将原始客户端文件打入 GGman、发布附件或额外分发。解压工作目录使用已忽略的 `artifacts/`，不提交解包文件。
+- 当前仓库已公开，原始 ZIP 已在仓库中；所有者明确要求同仓库内保留该既有资产的无损文本表示，以便文本接口读取。仍保留原始 Git 对象，不将研究资料打入 GGman、发布附件或额外分发。普通临时解压目录使用已忽略的 `artifacts/`。
 
 在有正常仓库工作树和 Python 3 的分析环境中，从仓库根目录执行：
 
@@ -53,4 +53,4 @@ python -m zipfile -e docs/lcu/bundles/plugin-bundles-16.23-tencent.zip artifacts
 
 ## 长期文本入口（2026-11-29）
 
-[HLMD source-index](../source-index/README.md) 是后续开发的固定文本入口，[contracts](../contracts/README.md) 汇总已审查语义。使用 `python docs/lcu/tools-hlmd-index.py --verify-archive` 核对原始 ZIP；`--scan` 生成元数据，`--private-chunks` 仅在忽略目录生成完整原始文本分片。已验证的文档与定位数据可跨会话直接读取；未审查逻辑仍需真实源码。不得将原始分片或上下文作为公共 CI 日志、制品或仓库文件发布。保留原始文件，不要求重复上传。
+[HLMD source-index](../source-index/README.md) 是后续开发的固定文本入口，[contracts](../contracts/README.md) 汇总已审查语义。使用 `python docs/lcu/tools-hlmd-index.py --verify-archive` 核对原始 ZIP；`--scan` 生成元数据，`--private-chunks` 仅在忽略目录生成完整原始文本分片。已验证的文档与定位数据可跨会话直接读取；未审查逻辑仍需真实源码。所有者已明确要求既有 ZIP 的无损文本表示存放于同一个 FACM 仓库，入口为 `../source-text/16.23-tencent/manifest.json`（初次生成待 CI）。不得在 CI 日志、发布制品中打印或打包源码。保留原始文件，不要求重复上传。

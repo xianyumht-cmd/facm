@@ -1,6 +1,6 @@
 ## 2026-11-29 — Persistent HLMD text-first access (owner approved)
 
-Use the repository's [text research entry point](lcu/source-index/README.md) for every takeover. Keep summarized source-derived contracts directly readable through text connectors; use a real Git worktree and verified private source chunks for unresolved implementation details. Do not make repeated attachment uploads or archive extraction a normal per-turn dependency. Preserve original ZIP identity; no new public source mirror.
+Use the repository's [text research entry point](lcu/source-index/README.md) for every takeover. Keep summarized source-derived contracts and the lossless source text representation of the existing archive directly readable through text connectors in FACM itself, as clarified by the owner. Use a real Git worktree as auxiliary. Do not make repeated attachment uploads, separate repositories or archive extraction a normal per-turn dependency. Preserve original ZIP identity; research-only text must not enter GGman runtime or release.
 
 ## 2026-11-29 — HLMD source-first completion
 
