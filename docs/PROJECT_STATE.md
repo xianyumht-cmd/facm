@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 mission claim and viewed reconciliation (PR #370)
+
+Second-pass review of objective selection (original 16.23 source 30700–31350) and actual grouped mission service found premature release during REWARDS_PENDING and pre-write snapshots returned on rejection. Candidate retains pending claims until COMPLETED, blocks alternative selection after a transient regression, observes rejection against the fresh account-fenced exact mission/window/reward group or viewed batch before unlocking, and exposes unresolved selection text. Added regression cases for pending/terminal, multiple choices, rejected single and batch account changes. Previous candidate 53031df6 CI was running when this review began. New exact-head CI and consolidated live verification pending; main/release unchanged.
+
 ## 2026-11-29 — WP6 shared grant reconciliation (PR #370)
 
 Head ae1d069b passed Windows 46254539335, Glass 46254539371, UI Text 46254539343, Mayhem 46254539341 and HLMD Index 46254539347. Follow-up applies the existing selected-ID and terminal-state verification to Kiwi bulk claims, retains unresolved and pending-fulfillment fences, distinguishes accepted selection from failure/unknown status, restores fresh action rows after explicit rejection with unchanged empty selections, and adds source-shaped deterministic regression fixtures. New CI and consolidated live validation pending. No new storefront scope, main or release changes.

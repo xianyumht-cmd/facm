@@ -527,6 +527,31 @@ namespace FACM.League
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "mission-pending" && api.Writes == 1, "Pending is not a completed reward.");
+            api.ObjectivesBody = ObjectivesFixture();
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimMission(result.Rewards.Missions[0]) &&
+                result.Rewards.Missions[0].Status.StartsWith("领取结果待核对", StringComparison.Ordinal), "Pending fulfillment cannot reopen a transient selection.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Never replay the unresolved reward.");
+            api.ObjectivesBody = ObjectivesFixture("COMPLETED", false);
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.Missions[0].MissionClaimBlocked && !result.Rewards.CanClaimMission(result.Rewards.Missions[0]),
+                "Only completion reconciles the pending mission without reopening its action.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(), Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 1 && result.Rewards.CanClaimMission(result.Rewards.Missions[0]) &&
+                result.Rewards.Missions[0].Status.StartsWith("可领取", StringComparison.Ordinal), "A confirmed rejection restores only the matching fresh choice.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(), Apply = false, WriteStatus = 403, ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1,
+                "Even a rejected write cannot publish an old account's snapshot.");
+
             api = new LootFixture { ObjectivesBody = ObjectivesFixture(), ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
@@ -572,6 +597,12 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions.Single(x => x.MissionGroup == "second"), CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "mission-pending" && api.Writes == 1 && result.Rewards.Missions.Length == 1 &&
                 !result.Rewards.CanClaimMission(result.Rewards.Missions[0]), "A pending mission collapses choices without claiming completion.");
+            api.ObjectivesBody = original;
+            result = service.ApplyAsync(expected, LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.Missions.Length == 2 && result.Rewards.Missions.All(x => !result.Rewards.CanClaimMission(x)),
+                "A pending mission blocks all reward alternatives on a transient response.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaim, expected.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Do not allow switching reward choices while fulfillment is unresolved.");
             var malformed = original.Replace("\"rewardGroup\":\"second\"", "\"rewardGroup\":\"  \"");
             rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(malformed), 1000, out limited);
             Require(rows.Length == 1 && rows[0].MissionGroup == null, "Malformed alternatives cannot authorize a partial selection.");
@@ -747,6 +778,12 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "rejected" && result.Rewards.MissionViewBatch.Length == 2 && api.Writes == 1,
                 "An explicit rejection restores the unchanged batch for a new user action.");
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), Apply = false, WriteStatus = 403, ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-view-unverified" && result.Rewards == null && api.Writes == 1,
+                "A rejected batch cannot publish the previous account's mission rows.");
             api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;

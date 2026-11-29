@@ -607,7 +607,7 @@ namespace FACM.League
             foreach (var row in snapshot.Missions)
             {
                 if (row.MissionId == null) continue;
-                if (row.MissionState == "COMPLETED" || row.MissionState == "REWARDS_PENDING")
+                if (row.MissionState == "COMPLETED")
                     _pendingMissionClaims.Remove(row.MissionId);
                 if (row.IsNew == false) _pendingMissionViews.Remove(row.MissionId);
             }
@@ -616,6 +616,8 @@ namespace FACM.League
             {
                 if (row.MissionId == null) continue;
                 row.MissionClaimBlocked = _pendingMissionClaims.ContainsKey(row.MissionId) || _pendingMissionClaims.Count >= 128;
+                if (row.MissionState == "SELECT_REWARDS" && _pendingMissionClaims.ContainsKey(row.MissionId))
+                    row.Status = "领取结果待核对" + (row.IsNew == true ? " · 新增" : "");
                 row.MissionViewedBlocked = _pendingMissionViews.Contains(row.MissionId) || snapshot.MissionViewCapacity == 0;
             }
         }
@@ -814,14 +816,16 @@ namespace FACM.League
                     var ids = rows.Select(x => x.MissionId).ToArray();
                     foreach (var id in ids) _pendingMissionViews.Add(id);
                     var response = await writer.TryMarkMissionsViewedAsync(ids, expected.Owner, ct).ConfigureAwait(false);
-                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                    {
-                        foreach (var id in ids) _pendingMissionViews.Remove(id);
-                        MarkMissionState(fresh);
-                        return Result("rejected", fresh);
-                    }
                     var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
                     if (observed?.Missions == null) return Result("missions-view-unverified", observed);
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
+                        rows.All(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
+                            x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == true)))
+                    {
+                        foreach (var id in ids) _pendingMissionViews.Remove(id);
+                        MarkMissionState(observed);
+                        return Result("rejected", observed);
+                    }
                     var count = rows.Count(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == false));
                     return new LeagueLootActionResult { State = count == rows.Length ? "missions-viewed" : "missions-view-unverified",
@@ -864,15 +868,20 @@ namespace FACM.League
                     else _pendingMissionViews.Add(row.MissionId);
                     var response = await writer.TryApplyMissionAsync(action, row.MissionId, claim ? row.MissionGroup : null,
                         expected.Owner, ct).ConfigureAwait(false);
-                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                    {
-                        if (claim) _pendingMissionClaims.Remove(row.MissionId); else _pendingMissionViews.Remove(row.MissionId);
-                        MarkMissionState(fresh);
-                        return Result("rejected", fresh);
-                    }
                     var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
                     var after = observed?.Missions?.FirstOrDefault(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd);
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) && after != null &&
+                        (claim ? observed.Missions.Any(x => x.MissionId == row.MissionId && x.MissionStart == row.MissionStart &&
+                            x.MissionEnd == row.MissionEnd && x.MissionState == "SELECT_REWARDS" && x.MissionGroup == row.MissionGroup &&
+                            x.MissionFingerprint == row.MissionFingerprint) : after.IsNew == true))
+                    {
+                        if (claim) _pendingMissionClaims.Remove(row.MissionId); else _pendingMissionViews.Remove(row.MissionId);
+                        MarkMissionState(observed);
+                        if (claim) foreach (var item in observed.Missions.Where(x => x.MissionId == row.MissionId && x.MissionState == "SELECT_REWARDS"))
+                            item.Status = "可领取" + (item.IsNew == true ? " · 新增" : "");
+                        return Result("rejected", observed);
+                    }
                     if (after != null)
                     {
                         if (claim && after.MissionState == "COMPLETED")
