@@ -17,6 +17,12 @@ namespace FACM.League
                 "Do not silently resize or move an oversized window offscreen.");
             Require(LeagueGameRepairService.CenterWindow(Rectangle.Empty, new Rectangle(0, 0, 1920, 1080)) == null,
                 "Reject unknown window dimensions.");
+            var targetArea = new Rectangle(-1920, 0, 1920, 1040);
+            var target = new Rectangle(-1600, 160, 1280, 720);
+            Require(LeagueGameRepairService.ConfirmWindowPosition(target, target, targetArea) &&
+                !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1700, 160, 1280, 720), target, targetArea) &&
+                !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1600, 160, 1200, 675), target, targetArea),
+                "Do not report a rejected center or DPI-resized window as the exact requested position.");
 
             var hdWork = new Rectangle(0, 0, 1920, 1040);
             Require(LeagueWindowRepairPlanner.IsSane(new Rectangle(120, 80, 1280, 720), hdWork),

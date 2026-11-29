@@ -288,6 +288,18 @@ cases.forEach(function(pair){
 });
 sendFixture({type:'status',connected:false,observed:true,clientProcess:true,gameProcess:false});
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
+sendFixture('detail:repair');
+sendFixture({type:'repair-state',available:true,auto:false});
+['window-pin','window-unpin','window-center','window-next-monitor','window-reset'].forEach(function(action){
+ var button=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
+ scenePass=scenePass&&!!button&&!button.disabled;
+ if(button)button.click();
+ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:'+action;
+ sendFixture({type:'repair-result',status:'success',message:'已确认窗口操作'});
+ scenePass=scenePass&&document.querySelector('#repairResult').textContent==='已确认窗口操作';
+});
+sendFixture({type:'repair-state',available:false});
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled;
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');
