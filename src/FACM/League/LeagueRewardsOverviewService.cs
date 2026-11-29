@@ -58,8 +58,18 @@ namespace FACM.League
         }
     }
 
+    internal sealed class LeagueLootSlotOption
+    {
+        internal string Id, Name;
+        internal long Count;
+    }
+
     internal sealed class LeagueLootRecipe
     {
+        internal LeagueLootSlotOption[][] SlotChoices;
+        internal long[] SlotQuantities;
+        internal string SlotOutputLabel;
+        internal bool HasSlotPicker { get { return SlotChoices != null; } }
         internal string Id, Name, Type, Requirement, DefinitionKey;
         internal bool ReceiptDriven;
         internal Dictionary<string, long> ReceiptOutputs;
@@ -81,6 +91,7 @@ namespace FACM.League
             new JavaScriptSerializer().Serialize(MassEntries.Select(x => new { x.LootId, x.LootName, x.RecipeName, x.Repeat, x.UnitValue, x.CurrencyId }).ToArray()); } }
         internal long CostPer { get { return Inputs != null && Inputs.Count == 1 ? Inputs.Values.Single() : 0; } }
         public override string ToString() { return IsMass ? Name + " · " + MassOptions.Length + " 种" :
+            HasSlotPicker ? Name + " · " + SlotChoices.Length + " 个材料槽位 · " + SlotOutputLabel :
             Name + " · " + Description + (MaxRepeat > 0 ? " · 最多 " + MaxRepeat + " 次" : " · 暂不可操作"); }
         internal bool SameRecipe(LeagueLootRecipe other)
         {
@@ -332,13 +343,14 @@ namespace FACM.League
 
         internal async Task<LeagueLootActionResult> ApplyAsync(LeagueRewardsOverview expected, LeagueLootAction action,
             LeagueRewardDetail selected, CancellationToken token, int recipeIndex = 0, int repeat = 0,
-            IReadOnlyDictionary<int, int> massSelection = null)
+            IReadOnlyDictionary<int, int> materialSelection = null)
         {
+            // Snapshot caller input before crossing an async gate.
+            var selection = materialSelection == null ? null : new Dictionary<int, int>(materialSelection);
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (massSelection != null && (action != LeagueLootAction.Craft || expected?.RecipeSource != LeagueRewardsOverviewService.MassSource))
-                    return Result("stale");
+                if (selection != null && action != LeagueLootAction.Craft) return Result("stale");
                 if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
                     return recipeIndex == 0 && repeat == 0 ?
                         await MissionActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
@@ -348,9 +360,9 @@ namespace FACM.League
                 if (action == LeagueLootAction.Redeem)
                     return recipeIndex == 0 && repeat == 0 ? await RedeemAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MassPreview || action == LeagueLootAction.Craft && expected?.RecipeSource == LeagueRewardsOverviewService.MassSource)
-                    return await MassDisenchantAsync(expected, action, selected, recipeIndex, repeat, token, massSelection).ConfigureAwait(false);
+                    return await MassDisenchantAsync(expected, action, selected, recipeIndex, repeat, token, selection).ConfigureAwait(false);
                 if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft)
-                    return await RecipeActionAsync(expected, action, selected, recipeIndex, repeat, token).ConfigureAwait(false);
+                    return await RecipeActionAsync(expected, action, selected, recipeIndex, repeat, token, selection).ConfigureAwait(false);
                 if (recipeIndex != 0 || repeat != 0 || !Current(expected) || action != LeagueLootAction.Refresh && action != LeagueLootAction.Acknowledge ||
                     action == LeagueLootAction.Refresh && selected != null ||
                     action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected)) return Result("stale");
@@ -806,7 +818,7 @@ namespace FACM.League
         }
 
         private async Task<LeagueLootActionResult> RecipeActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
-            LeagueRewardDetail selected, int recipeIndex, int repeat, CancellationToken token)
+            LeagueRewardDetail selected, int recipeIndex, int repeat, CancellationToken token, IReadOnlyDictionary<int, int> selection)
         {
             if (!Current(expected) || (action == LeagueLootAction.Recipes ?
                 !expected.CanInspectRecipe(selected) || recipeIndex != 0 || repeat != 0 :
@@ -837,8 +849,16 @@ namespace FACM.League
                     }
                     if (action == LeagueLootAction.Recipes) return Result("recipes", fresh);
                     var recipe = expected.Recipes[recipeIndex - 1];
-                    var current = fresh.Recipes.SingleOrDefault(x => recipe.SameRecipe(x));
-                    if (current == null || repeat > current.MaxRepeat) return Result("stale", fresh);
+                    var current = fresh.Recipes.SingleOrDefault(x => x.Id == recipe.Id);
+                    if (current == null || current.HasSlotPicker != recipe.HasSlotPicker) return Result("stale", fresh);
+                    if (recipe.HasSlotPicker)
+                    {
+                        recipe = LeagueRewardsOverviewService.SelectSlotPlan(recipe, expected, selection);
+                        current = LeagueRewardsOverviewService.SelectSlotPlan(current, fresh, selection);
+                    }
+                    else if (selection != null) return Result("stale", fresh);
+                    if (recipe == null || current == null || !recipe.SameRecipe(current) ||
+                        repeat > recipe.MaxRepeat || repeat > current.MaxRepeat) return Result("stale", fresh);
                     var ids = recipe.Inputs.Keys.Concat(recipe.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
                     if (expected.BlueWalletMode != fresh.BlueWalletMode ||
                         ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
@@ -1602,63 +1622,80 @@ namespace FACM.League
                 var fingerprint = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.Serialize(row);
                 var writable = known && requirement == "" &&
                     (receipt ? !IsUpgrade(type) || outputKnown : outputKnown && (type == "FORGE" || type == "DISENCHANT"));
-                var before = recipes.Count;
-                var visits = 0; var truncated = false;
                 if (writable && options.All(x => x.Length > 0) && options.Any(x => x.Contains(source)))
                 {
-                    var selected = new string[options.Count];
-                    var input = new Dictionary<string, long>(StringComparer.Ordinal);
-                    void Expand(int slot)
+                    var max = RecipeRepeatLimit(row, id, type);
+                    if (!receipt)
                     {
-                        if (++visits > 12000 || recipes.Count >= 100) { truncated = true; return; }
-                        if (slot == options.Count)
+                        foreach (var pair in outputs)
                         {
-                            if (!input.ContainsKey(source) || !receipt && outputs.Keys.Any(input.ContainsKey)) return;
-                            long max = RecipeRepeatLimit(row, id, type);
-                            foreach (var pair in input) max = Math.Min(max, inventory.LootCounts[pair.Key] / pair.Value);
-                            if (!receipt)
-                            foreach (var pair in outputs)
-                            {
-                                long count; inventory.LootCounts.TryGetValue(pair.Key, out count);
-                                max = Math.Min(max, (int.MaxValue - count) / pair.Value);
-                            }
-                            if (max <= 0) return;
-                            var inputs = new Dictionary<string, long>(input, StringComparer.Ordinal);
-                            var labels = inputs.Keys.ToDictionary(x => x, x => LootLabel(inventory, x), StringComparer.Ordinal);
-                            recipes.Add(new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
-                                DefinitionKey = fingerprint, ReceiptDriven = receipt,
-                                ReceiptOutputs = IsUpgrade(type) ? receiptOutputs : null,
-                                SlotIds = selected.ToArray(), Inputs = inputs, MaterialNames = labels,
-                                Outputs = receipt ? new Dictionary<string, long>(StringComparer.Ordinal) : outputs,
-                                MaxRepeat = (int)max, Description = "每次消耗 " + string.Join(" · ", inputs.Select(x => labels[x.Key] + " ×" + x.Value)) +
-                                    " → " + (type == "OPEN" || type == "REROLL" ? "随机奖励（以领取回执为准）" : string.Join(" · ", outputLabels)) });
-                            return;
+                            long count; inventory.LootCounts.TryGetValue(pair.Key, out count);
+                            max = (int)Math.Min(max, (int.MaxValue - count) / pair.Value);
                         }
-                        foreach (var choice in options[slot])
-                        {
-                            if (truncated) break;
-                            long old; input.TryGetValue(choice, out old);
-                            var next = old + quantities[slot];
-                            if (next > inventory.LootCounts[choice]) continue;
-                            input[choice] = next; selected[slot] = choice;
-                            Expand(slot + 1);
-                            if (old == 0) input.Remove(choice); else input[choice] = old;
-                        }
+                        options = options.Select(x => x.Where(y => !outputs.ContainsKey(y)).ToArray()).ToList();
                     }
-                    Expand(0);
+                    if (max > 0 && options.All(x => x.Length > 0))
+                    {
+                        var catalog = new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
+                            DefinitionKey = fingerprint, ReceiptDriven = receipt, ReceiptOutputs = IsUpgrade(type) ? receiptOutputs : null,
+                            SlotChoices = options.Select(x => x.Select(choice => new LeagueLootSlotOption {
+                                Id = choice, Name = LootLabel(inventory, choice), Count = inventory.LootCounts[choice] }).ToArray()).ToArray(),
+                            SlotQuantities = quantities.ToArray(), Inputs = new Dictionary<string, long>(StringComparer.Ordinal),
+                            MaterialNames = new Dictionary<string, string>(StringComparer.Ordinal),
+                            Outputs = receipt ? new Dictionary<string, long>(StringComparer.Ordinal) : outputs,
+                            MaxRepeat = max, SlotOutputLabel = type == "OPEN" || type == "REROLL" ? "随机奖励（以领取回执为准）" : string.Join(" · ", outputLabels) };
+                        if (catalog.SlotChoices.Any(x => x.Length > 1))
+                        {
+                            // A single recipe catalog replaces the combinatorial expansion.
+                            recipes.Add(catalog);
+                            continue;
+                        }
+                        var fixedSelection = Enumerable.Range(1, options.Count).ToDictionary(x => x, x => 1);
+                        var fixedPlan = SelectSlotPlan(catalog, inventory, fixedSelection);
+                        if (fixedPlan != null) { recipes.Add(fixedPlan); continue; }
+                    }
                 }
-                if (truncated) limited = true;
-                if (before == recipes.Count && recipes.Count < 100)
-                    recipes.Add(new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
-                        DefinitionKey = fingerprint, Inputs = new Dictionary<string, long>(StringComparer.Ordinal),
-                        Outputs = outputs, MaterialNames = new Dictionary<string, string>(StringComparer.Ordinal),
-                        Description = "每次消耗 " + (inputLabels.Count == 0 ? "未知" : string.Join(" · ", inputLabels)) +
-                            " → 产出 " + (outputLabels.Count == 0 ? "未知" : string.Join(" · ", outputLabels)) +
-                            (!string.IsNullOrEmpty(requirement) ? " · " + requirement : "") });
+                recipes.Add(new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
+                    DefinitionKey = fingerprint, Inputs = new Dictionary<string, long>(StringComparer.Ordinal),
+                    Outputs = outputs, MaterialNames = new Dictionary<string, string>(StringComparer.Ordinal),
+                    Description = "每次消耗 " + (inputLabels.Count == 0 ? "未知" : string.Join(" · ", inputLabels)) +
+                        " → 产出 " + (outputLabels.Count == 0 ? "未知" : string.Join(" · ", outputLabels)) +
+                        (!string.IsNullOrEmpty(requirement) ? " · " + requirement : "") });
                 if (recipes.Count >= 100) limited = true;
             }
             if (duplicate) { limited = true; foreach (var recipe in recipes) recipe.MaxRepeat = 0; }
             return recipes.Take(100).ToArray();
+        }
+
+        internal static LeagueLootRecipe SelectSlotPlan(LeagueLootRecipe catalog, LeagueRewardsOverview inventory,
+            IReadOnlyDictionary<int, int> selection)
+        {
+            if (catalog == null || !catalog.HasSlotPicker || catalog.MaxRepeat <= 0 || inventory?.LootCounts == null ||
+                selection == null || catalog.SlotQuantities == null || catalog.SlotChoices.Length != catalog.SlotQuantities.Length ||
+                catalog.SlotChoices.Length < 1 || catalog.SlotChoices.Length > 8 || selection.Count != catalog.SlotChoices.Length) return null;
+            var ids = new string[catalog.SlotChoices.Length];
+            var inputs = new Dictionary<string, long>(StringComparer.Ordinal);
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < ids.Length; i++)
+            {
+                if (!selection.TryGetValue(i + 1, out var index) || index < 1 || index > catalog.SlotChoices[i].Length) return null;
+                var option = catalog.SlotChoices[i][index - 1];
+                var quantity = catalog.SlotQuantities[i];
+                if (option == null || quantity <= 0 || !LeagueLobbyRoomService.SafeSegment(option.Id) ||
+                    !inventory.LootCounts.TryGetValue(option.Id, out var count) || count != option.Count) return null;
+                inputs.TryGetValue(option.Id, out var previous);
+                var total = previous + quantity;
+                if (total > count) return null;
+                inputs[option.Id] = total; ids[i] = option.Id; names[option.Id] = option.Name;
+            }
+            if (!catalog.ReceiptDriven && catalog.Outputs.Keys.Any(inputs.ContainsKey)) return null;
+            long max = catalog.MaxRepeat;
+            foreach (var pair in inputs) max = Math.Min(max, inventory.LootCounts[pair.Key] / pair.Value);
+            if (max <= 0) return null;
+            return new LeagueLootRecipe { Id = catalog.Id, Name = catalog.Name, Type = catalog.Type, Requirement = catalog.Requirement,
+                DefinitionKey = catalog.DefinitionKey, ReceiptDriven = catalog.ReceiptDriven, ReceiptOutputs = catalog.ReceiptOutputs,
+                SlotIds = ids, Inputs = inputs, MaterialNames = names, Outputs = catalog.Outputs, MaxRepeat = (int)max,
+                Description = "每次消耗 " + string.Join(" · ", inputs.Select(x => names[x.Key] + " ×" + x.Value)) + " → " + catalog.SlotOutputLabel };
         }
 
         internal static bool TryReadCraftReceipt(byte[] bytes, LeagueLootRecipe recipe, int repeat,
