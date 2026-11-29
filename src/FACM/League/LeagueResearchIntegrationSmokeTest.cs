@@ -443,6 +443,9 @@ namespace FACM.League
 
         private static void ValidateLootMilestones()
         {
+            string method, path;
+            Require(!LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Milestones, null, out method, out path),
+                "Milestone catalog reads must never be routed to the mutation transport.");
             var row = "{\"id\":\"tier1\",\"threshold\":10,\"rewards\":[{\"quantity\":2,\"lootItem\":{\"localizedName\":\"Fixture chest\"}}]}";
             var group = "{\"id\":\"group1\",\"storeGroupTitle\":\"Fixture event\",\"active\":true,\"errorCachingMilestoneSet\":false,\"milestones\":[" + row + "]}";
             bool limited;
