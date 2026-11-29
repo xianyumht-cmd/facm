@@ -1724,6 +1724,16 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="loot"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.lootPage)&&
+       Number.isInteger(rewardDetails.lootPages)&&rewardDetails.lootPage>=1&&rewardDetails.lootPage<=rewardDetails.lootPages&&rewardDetails.lootPages>1){
+      var lootNav=document.createElement("div"),lootPrev=document.createElement("button"),lootNext=document.createElement("button"),lootPage=document.createElement("span");
+      lootPrev.dataset.lootPage="previous";lootNext.dataset.lootPage="next";
+      lootPrev.textContent="上一页";lootNext.textContent="下一页";lootPage.textContent=rewardDetails.lootPage+"/"+rewardDetails.lootPages;
+      lootPrev.disabled=rewardDetails.lootPrevious!==true||rewardDetails.lootPage<=1;
+      lootNext.disabled=rewardDetails.lootNext!==true||rewardDetails.lootPage>=rewardDetails.lootPages;
+      lootPrev.onclick=function(){applyLoot("loot-previous",0);};lootNext.onclick=function(){applyLoot("loot-next",0);};
+      lootNav.append(lootPrev,lootPage,lootNext);list.prepend(lootNav);
+    }
     if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.missionPage)&&
        Number.isInteger(rewardDetails.missionPages)&&rewardDetails.missionPage>=1&&rewardDetails.missionPage<=rewardDetails.missionPages&&rewardDetails.missionPages>1){
       var missionNav=document.createElement("div"),missionPrev=document.createElement("button"),missionNext=document.createElement("button"),missionPage=document.createElement("span");
@@ -1849,6 +1859,11 @@ function applyLoot(action,index,repeat){
     var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
     if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||
        !Number.isInteger(grantPages)||grantPage<1||grantPage>grantPages||(action==="grant-previous"?rewardDetails.grantPrevious!==true||grantPage<=1:rewardDetails.grantNext!==true||grantPage>=grantPages))return;
+  }
+  if(action==="loot-previous"||action==="loot-next"){
+    var lootPage=rewardDetails.lootPage,lootPages=rewardDetails.lootPages;
+    if(index!==0||get("rewardKind").value!=="loot"||!Number.isInteger(lootPage)||!Number.isInteger(lootPages)||
+       lootPage<1||lootPage>lootPages||(action==="loot-previous"?rewardDetails.lootPrevious!==true||lootPage<=1:rewardDetails.lootNext!==true||lootPage>=lootPages))return;
   }
   if(action==="mission-previous"||action==="mission-next"){
     var missionPage=rewardDetails.missionPage,missionPages=rewardDetails.missionPages;

@@ -261,6 +261,8 @@ namespace FACM.Presentation.Glass
                 summary = rewards.DetailSummary, revision = _rewardRevision, canRefresh = rewards.CanRefresh,
                 assetViewRequested = rewards.AssetViewRequested, assets = rewards.AssetRows,
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
+                lootPage = rewards.LootPage, lootPages = rewards.LootPageCount,
+                lootPrevious = rewards.CanPageLoot(-1), lootNext = rewards.CanPageLoot(1),
                 lootMarkBatchCount = rewards.LootMarkBatch.Length,
                 newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
@@ -351,6 +353,8 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
+            if (parts[2] == "loot-previous" || parts[2] == "loot-next")
+            { action = parts[2] == "loot-previous" ? LeagueLootAction.LootPagePrevious : LeagueLootAction.LootPageNext; return index == 0; }
             if (parts[2] == "mission-previous" || parts[2] == "mission-next")
             { action = parts[2] == "mission-previous" ? LeagueLootAction.MissionPagePrevious : LeagueLootAction.MissionPageNext; return index == 0; }
             if (parts[2] == "mission-viewed-all") { action = LeagueLootAction.MissionViewedAll; return index == 0; }
@@ -505,6 +509,8 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.SeriesPageNext && !expected.CanPageSeries(1) ||
                 action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
                 action == LeagueLootAction.MissionClaimBatch && expected.MissionClaimBatch.Length == 0 ||
+                action == LeagueLootAction.LootPagePrevious && !expected.CanPageLoot(-1) ||
+                action == LeagueLootAction.LootPageNext && !expected.CanPageLoot(1) ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.AcknowledgeBatch && expected.LootMarkBatch.Length == 0 ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
@@ -892,6 +898,11 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:mass-preview:3:1") || RecognizesLootCommand("room:loot:mass-preview:3:0:1") ||
                 !TryParseLootCommand("room:loot:objectives:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.Objectives || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:loot-previous:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.LootPagePrevious || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:loot-next:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.LootPageNext || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:loot-next:3:1") || RecognizesLootCommand("room:loot:loot-previous:3:0:1") ||
                 !TryParseLootCommand("room:loot:mission-previous:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.MissionPagePrevious || lootIndex != 0 ||
                 !TryParseLootCommand("room:loot:mission-next:3:0", out revision, out lootAction, out lootIndex) ||

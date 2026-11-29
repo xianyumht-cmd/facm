@@ -323,6 +323,17 @@ rewardPass=rewardPass&&!markBatch.hidden&&!markBatch.disabled&&markBatch.textCon
 markBatch.click();rewardPass=rewardPass&&markBatch.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:ack-batch:50:0';
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:51,canRefresh:true,loot:['A','B'],newIndices:[],lootMarkBatchCount:0,missions:[]}});
 rewardPass=rewardPass&&markBatch.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:63,canRefresh:true,loot:['First page'],lootPage:1,lootPages:2,lootPrevious:false,lootNext:true}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+var lootPrev=rewardList.querySelector('[data-loot-page="previous"]'),lootNext=rewardList.querySelector('[data-loot-page="next"]');
+rewardPass=rewardPass&&!!lootPrev&&lootPrev.disabled&&!!lootNext&&!lootNext.disabled;
+if(lootNext)lootNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-next:63:0';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:64,canRefresh:true,loot:['Last item'],lootPage:2,lootPages:2,lootPrevious:true,lootNext:false,recipeIndices:[1]}});
+lootPrev=rewardList.querySelector('[data-loot-page="previous"]');lootNext=rewardList.querySelector('[data-loot-page="next"]');
+rewardPass=rewardPass&&!!lootPrev&&!lootPrev.disabled&&!!lootNext&&lootNext.disabled&&!!rewardList.querySelector('[data-loot-recipes="1"]');
+if(lootPrev)lootPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-previous:64:0';
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:9,canRefresh:true,loot:['Old item','Forge material'],newIndices:[],recipeIndices:[2],missions:[]}});
 rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardFilter.value='forge';rewardFilter.dispatchEvent(new Event('input'));
 var recipeInspect=rewardList.querySelector('button');

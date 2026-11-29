@@ -142,6 +142,10 @@ namespace FACM.League
         internal Dictionary<string, long> LootCounts;
         internal Dictionary<string, string> LootNames;
         internal Dictionary<string, LeagueRewardDetail> LootRows;
+        internal int LootPage, LootPageCount;
+        internal bool LootIdentityIncomplete;
+        internal bool CanPageLoot(int direction) { return CanRefresh && LootAvailable && LootRows != null && Loot != null &&
+            LootPage > 0 && LootPage <= LootPageCount && (direction == -1 && LootPage > 1 || direction == 1 && LootPage < LootPageCount); }
         internal HashSet<string> AmbiguousLootNames;
         internal bool SpendingBlocked, WalletBalanceUnavailable;
         internal bool? BlueWalletMode;
@@ -310,7 +314,8 @@ namespace FACM.League
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     (LootMarkPending != null && LootMarkPending.Count > 0 ? " · 新增标记待核对 " + LootMarkPending.Count + " 项" : "") +
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
-                    (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
+                    (LootIdentityIncomplete || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
+                    (LootPageCount > 1 ? " · 战利品 " + LootPage + "/" + LootPageCount + " 页" : "") +
                     (MissionPageCount > 1 ? " · 任务目录 " + MissionPage + "/" + MissionPageCount + " 页" : "") +
                     (MissionClaimPendingCount > 0 ? " · 任务领取待核对 " + MissionClaimPendingCount + " 项" : "") +
                     (MissionViewPendingCount > 0 ? " · 任务查看待核对 " + MissionViewPendingCount + " 项" : "") +
@@ -340,7 +345,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails, MissionPagePrevious, MissionPageNext }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails, MissionPagePrevious, MissionPageNext, LootPagePrevious, LootPageNext }
 
     internal interface ILeagueLootWriteApi
     {
@@ -457,6 +462,8 @@ namespace FACM.League
                     case "marks-batch-confirmed": return "已清除新增标记 · " + Detail;
                     case "marks-batch-unverified": return "批量清除已停止，请核对库存 · " + Detail;
                     case "already": return "新增标记已清除";
+                    case "loot-page": return "已读取战利品";
+                    case "loot-page-unavailable": return "战利品数据不可用";
                     case "recipes": return "已读取配方";
                     case "mass-preview": return "已生成分解清单";
                     case "mass-unavailable": return "批量分解数据不可用";
@@ -719,6 +726,9 @@ namespace FACM.League
                 if (action == LeagueLootAction.Milestones || action == LeagueLootAction.MilestoneClaim)
                     return recipeIndex == 0 && repeat == 0 ?
                         await MilestoneActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.LootPagePrevious || action == LeagueLootAction.LootPageNext)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ?
+                        await LootPageAsync(expected, action == LeagueLootAction.LootPagePrevious ? -1 : 1, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.Redeem)
                     return recipeIndex == 0 && repeat == 0 ? await RedeemAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MassPreview || action == LeagueLootAction.Craft && expected?.RecipeSource == LeagueRewardsOverviewService.MassSource)
@@ -2101,6 +2111,25 @@ namespace FACM.League
                 (before.IsRental == true ? row.RedeemStatus == "ALREADY_RENTED" :
                     row.Ownership == "OWNED" && row.RedeemStatus == "ALREADY_OWNED");
         }
+        private async Task<LeagueLootActionResult> LootPageAsync(LeagueRewardsOverview expected, int direction, CancellationToken token)
+        {
+            if (!Current(expected) || !expected.CanPageLoot(direction)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                try
+                {
+                    var fresh = await ReadBack(expected, deadline.Token).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    if (!fresh.LootAvailable) return Result("loot-page-unavailable", fresh);
+                    LeagueRewardsOverviewService.ProjectLootPage(fresh, expected.LootPage + direction);
+                    fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
+                    return Result("loot-page", fresh);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("loot-page-unavailable"); }
+            }
+        }
+
         private async Task<LeagueLootActionResult> RedeemAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token)
         {
             if (!Current(expected) || !expected.CanRedeem(selected)) return Result("stale");
@@ -2256,7 +2285,7 @@ namespace FACM.League
                     if (!LeagueLobbyRoomService.SafeSegment(source)) return Result("stale");
                     var fresh = await ReadBack(expected, ct, true).ConfigureAwait(false);
                     if (fresh == null || fresh.LootCounts == null) return Result("recipe-unavailable", fresh);
-                    if (action == LeagueLootAction.Recipes && Count(fresh, source) != selected.Count)
+                    if (action == LeagueLootAction.Recipes && !SameLootMark(Find(fresh, source), selected))
                         return Result("stale", fresh);
                     var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
                         LeagueRewardsOverviewService.RecipePath + source, t), ct).ConfigureAwait(false);
@@ -2385,6 +2414,7 @@ namespace FACM.League
             result.Owner = expected.Owner; result.Account = expected.Account; result.Phase = expected.Phase;
             ReconcilePending(expected, result);
             MarkLootState(result);
+            LeagueRewardsOverviewService.ProjectLootPage(result, Math.Max(1, expected.LootPage));
             return result;
         }
     }
@@ -2494,11 +2524,19 @@ namespace FACM.League
             snapshot.LootItemCount = snapshot.LootRows.Count;
             snapshot.LootUnits = snapshot.LootCounts.Values.Sum();
             snapshot.LootKinds = snapshot.LootCounts.Values.Count(x => x > 0);
-            var holdings = snapshot.LootRows.Values.Where(x => x.Count > 0).OrderBy(x => x.Category, StringComparer.Ordinal)
-                .ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
-            snapshot.LootDetailsLimited |= holdings.Length > DetailLimit;
-            snapshot.Loot = holdings.Take(DetailLimit).ToArray();
+            ProjectLootPage(snapshot, Math.Max(1, snapshot.LootPage));
             return true;
+        }
+
+        internal static void ProjectLootPage(LeagueRewardsOverview snapshot, int page)
+        {
+            if (snapshot?.LootRows == null || !snapshot.LootAvailable) return;
+            var holdings = snapshot.LootRows.Values.Where(x => x.Count != 0).OrderBy(x => x.Category, StringComparer.Ordinal)
+                .ThenBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.LootId, StringComparer.Ordinal).ToArray();
+            snapshot.LootPageCount = Math.Max(1, (holdings.Length + DetailLimit - 1) / DetailLimit);
+            snapshot.LootPage = Math.Max(1, Math.Min(page, snapshot.LootPageCount));
+            snapshot.LootDetailsLimited = snapshot.LootIdentityIncomplete || snapshot.LootPageCount > 1;
+            snapshot.Loot = holdings.Skip((snapshot.LootPage - 1) * DetailLimit).Take(DetailLimit).ToArray();
         }
 
         internal static LeagueRewardsOverview Parse(byte[] loot, byte[] missions)
@@ -2509,7 +2547,6 @@ namespace FACM.League
             {
                 overview.LootAvailable = true;
                 overview.LootItemCount = lootItems.Length;
-                var details = new List<LeagueRewardDetail>();
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 var counts = new Dictionary<string, long>(StringComparer.Ordinal);
                 var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -2545,9 +2582,7 @@ namespace FACM.League
                     var detail = LootItem(entry);
                     allRows.Add(id, detail);
                     if (detail.LootName != null && !lootNames.Add(detail.LootName)) ambiguousNames.Add(detail.LootName);
-                    // Zero-count rows are retained for identity/ownership readback, not displayed as holdings.
-                    if (count == 0) continue;
-                    details.Add(detail);
+                    // Zero-count rows remain available for identity and ownership readback.
                 }
                 overview.LootCounts = countsKnown ? counts : null;
                 overview.LootNames = names;
@@ -2557,9 +2592,8 @@ namespace FACM.League
                 overview.LootKinds = countsKnown ? (int?)kinds : null;
                 overview.RedeemableKinds = redeemKnown ? (int?)redeemable : null;
                 overview.NewLootKinds = newKnown ? (int?)newItems : null;
-                overview.LootDetailsLimited = details.Count > DetailLimit || seen.Count != lootItems.Length;
-                overview.Loot = details.OrderBy(x => x.Category, StringComparer.Ordinal).ThenBy(x => x.Name, StringComparer.Ordinal)
-                    .Take(DetailLimit).ToArray();
+                overview.LootIdentityIncomplete = seen.Count != lootItems.Length || !countsKnown;
+                ProjectLootPage(overview, 1);
             }
             var missionItems = ParseArray(missions);
             if (missionItems != null)

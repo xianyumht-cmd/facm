@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateConversationManagement();
             ValidateRewardDetails();
             ValidateLootActions();
+            ValidateLootPaging();
             ValidateAssetOverview();
             ValidateLootMapAcknowledgement();
             ValidateLootMarkBatch();
@@ -2344,6 +2345,38 @@ namespace FACM.League
             api.ChangeAccountOnAssets = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "unverified" && result.Rewards == null, "Do not publish an asset overview after account transition.");
+        }
+
+        private static void ValidateLootPaging()
+        {
+            var api = new LootFixture { UseLootMap = true, InventoryOverride = "[" + string.Join(",", Enumerable.Range(1, 501).Select(i =>
+                "{\"lootId\":\"item_" + i.ToString("D4") + "\",\"lootName\":\"item_" + i.ToString("D4") + "\",\"localizedName\":\"Item\",\"type\":\"CHEST\",\"count\":1,\"isNew\":true}")) + "]" };
+            var original = api.InventoryOverride;
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = api.Snapshot();
+            Require(data.LootPage == 1 && data.LootPageCount == 2 && data.Loot.Length == 500 && data.LootKinds == 501 &&
+                data.CanPageLoot(1) && !data.CanPageLoot(-1), "Full inventory counts and stable identity ordering survive bounded presentation.");
+            var result = service.ApplyAsync(data, LeagueLootAction.LootPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Cannot navigate before the first inventory page.");
+            result = service.ApplyAsync(data, LeagueLootAction.LootPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            var second = result.Rewards;
+            var row = second.Loot.Single();
+            Require(result.State == "loot-page" && second.LootPage == 2 && row.LootId == "item_0501" && second.CanAcknowledge(row) &&
+                second.CanInspectRecipe(row) && second.LootMarkBatch.Length == 8 && !second.CanPageLoot(1) && api.Writes == 0,
+                "Late holdings have their real action identity and retain the full-inventory batch.");
+            result = service.ApplyAsync(second, LeagueLootAction.Acknowledge, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Rewards.LootPage == 2 && result.Rewards.Loot.Single().IsNew == false && api.Writes == 1,
+                "Late-page acknowledgement uses exact identity and preserves the page on readback.");
+            api.InventoryOverride = original.Replace("\"lootName\":\"item_0501\"", "\"lootName\":\"changed\"");
+            result = service.ApplyAsync(second, LeagueLootAction.Recipes, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Same quantity does not authorize a recipe for a changed material identity.");
+            api.InventoryOverride = "[]";
+            result = service.ApplyAsync(second, LeagueLootAction.LootPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "loot-page" && result.Rewards.LootPage == 1 && result.Rewards.LootPageCount == 1 && result.Rewards.Loot.Length == 0,
+                "Empty or shrinking inventory clamps to the current page.");
+            api.Account = "other-account";
+            result = service.ApplyAsync(second, LeagueLootAction.LootPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 1, "Page read cannot cross accounts.");
         }
 
         private static void ValidateLootActions()
