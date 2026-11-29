@@ -177,8 +177,8 @@ namespace FACM.League
 
         private readonly object _sync = new object();
         private LeagueWindowNative.WindowIdentity _managedWindow;
-        private Rectangle? _originalBounds, _appliedBounds;
-        private bool? _originalTopMost, _appliedTopMost;
+        private readonly LeagueWindowAttributeChange<Rectangle> _boundsChange = new LeagueWindowAttributeChange<Rectangle>();
+        private readonly LeagueWindowAttributeChange<bool> _pinChange = new LeagueWindowAttributeChange<bool>();
         private readonly LeagueWindowAttributeChange _frameChange = new LeagueWindowAttributeChange();
         private readonly LeagueWindowAttributeChange _opacityChange = new LeagueWindowAttributeChange();
         private long _windowChangeGeneration;
@@ -320,16 +320,23 @@ namespace FACM.League
                 {
                     token.ThrowIfCancellationRequested();
                     if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                    if (action == "window-reset" && _managedWindow != null)
+                        return RestoreWindowLocked(_managedWindow);
+                    if (action == "window-appearance-reset" && _managedWindow != null)
+                    {
+                        var restored = RestoreAppearanceLocked(_managedWindow, out var changed);
+                        return Result(restored, changed, restored ? "success" : "window-unverified",
+                            restored ? "大厅外观已还原，保留手动变更" : "大厅外观还原未确认", "appearance-restore");
+                    }
                     var target = LeagueWindowNative.TryFindUniqueWindow();
                     if (target == null) return Result(false, false, "no-client", "未找到唯一的英雄联盟客户端窗口", "window=missing-or-ambiguous");
                     if (_managedWindow != null && !_managedWindow.Same(target))
                     {
                         if (!_managedWindow.IsGone())
                         {
-                            var pinRestored = RestorePinLocked();
-                            var appearanceRestored = RestoreAppearanceLocked(_managedWindow, out _);
-                            if (!pinRestored || !appearanceRestored)
-                                return Result(false, false, "window-unverified", "原大厅窗口外观还原未确认，请重试", "previous-window-unverified");
+                            var previous = RestoreWindowLocked(_managedWindow);
+                            if (!previous.Success)
+                                return Result(false, previous.Changed, "window-unverified", "原大厅窗口设置还原未确认，请重试", "previous-window-unverified");
                         }
                         ClearManagedWindow();
                     }
@@ -354,20 +361,12 @@ namespace FACM.League
                     if (action == "window-pin" || action == "window-unpin")
                     {
                         var desired = action == "window-pin";
-                        if (!LeagueWindowNative.TryGetTopMost(target.Handle, out var current))
-                            return Result(false, false, "window-read-failed", "读取大厅置顶状态失败", "topmost-unavailable");
-                        if (current == desired) return Result(true, false, "healthy", desired ? "大厅已置顶" : "大厅未置顶", "unchanged");
-                        if (!_originalTopMost.HasValue || _appliedTopMost != current) _originalTopMost = current;
                         if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle))
                             return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive");
-                        var sent = LeagueWindowNative.SetTopMost(target.Handle, desired);
-                        if (!target.IsCurrent() || !LeagueWindowNative.TryGetTopMost(target.Handle, out var observed))
-                            return Result(false, false, "window-unverified", "置顶状态未确认", "topmost-unverified");
-                        if (observed != current) _appliedTopMost = observed;
-                        if (!sent || observed != desired)
-                            return Result(false, observed != current, "window-unverified", "置顶状态未确认", "topmost-unverified");
-                        _appliedTopMost = desired;
-                        return Result(true, true, "success", desired ? "大厅已置顶" : "大厅已取消置顶", "topmost-confirmed");
+                        var confirmed = _pinChange.Apply(desired, target.TryReadTopMost, target.SetTopMost, out var changed);
+                        return Result(confirmed, changed, confirmed ? (changed ? "success" : "healthy") : "window-unverified",
+                            confirmed ? (desired ? "大厅已置顶" : "大厅未置顶") : "置顶状态未确认",
+                            confirmed ? "topmost-confirmed" : "topmost-unverified");
                     }
                     if (!LeagueWindowNative.TryGetBounds(target.Handle, out var before))
                         return Result(false, false, "window-read-failed", "读取大厅窗口位置失败", "bounds-unavailable");
@@ -393,20 +392,21 @@ namespace FACM.League
                     else bounds = CenterWindow(before, screen.WorkingArea);
                     if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
                     if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
-                    if (!_originalBounds.HasValue || _appliedBounds != before) _originalBounds = before;
                     SuppressWindowRepairLocked();
                     if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle) || !target.IsCurrent() ||
                         LeagueWindowNative.IsMinimized(target.Handle) || LeagueWindowNative.IsMaximized(target.Handle) ||
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
                     var requested = bounds.Value;
-                    var moved = requested.Size == before.Size ? LeagueWindowNative.Move(target.Handle, requested.Location) :
-                        LeagueWindowNative.SetBounds(target.Handle, requested.Left, requested.Top, requested.Width, requested.Height, SwpNoZOrder | SwpNoActivate);
-                    if (!target.IsCurrent() || !LeagueWindowNative.TryGetBounds(target.Handle, out var after))
-                        return Result(false, false, "window-unverified", "大厅位置未确认", "move-unverified");
-                    if (after != before) _appliedBounds = after;
+                    var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
+                    {
+                        if (!target.TryReadNormalBounds(out var actual) || actual != before) return false;
+                        return target.SetNormalBounds(desired);
+                    }, out var geometryChanged);
+                    if (!target.TryReadNormalBounds(out var after))
+                        return Result(false, geometryChanged, "window-unverified", "大厅位置未确认", "move-unverified");
                     if (!moved || !ConfirmWindowPosition(after, bounds.Value, screen.WorkingArea))
-                        return Result(false, after != before, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
+                        return Result(false, geometryChanged, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
                     if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
                         return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
                     return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :
@@ -456,8 +456,7 @@ namespace FACM.League
 
         private void ClearManagedWindow()
         {
-            _managedWindow = null; _originalBounds = _appliedBounds = null;
-            _originalTopMost = _appliedTopMost = null;
+            _managedWindow = null; _boundsChange.Clear(); _pinChange.Clear();
             _frameChange.Clear(); _opacityChange.Clear();
         }
 
@@ -491,53 +490,43 @@ namespace FACM.League
             return opacity && frame;
         }
 
-        private bool RestorePinLocked()
+        private bool RestorePinLocked(out bool changed)
         {
+            changed = false;
             var owner = _managedWindow;
-            if (!_appliedTopMost.HasValue || !_originalTopMost.HasValue) return true;
+            if (!_pinChange.Pending) return true;
             if (owner == null) return false;
-            if (owner.IsGone()) { _appliedTopMost = _originalTopMost = null; return true; }
-            if (!owner.IsCurrent(false) || !LeagueWindowNative.TryGetTopMost(owner.Handle, out var current)) return false;
-            if (current != _appliedTopMost.Value)
-            { _appliedTopMost = _originalTopMost = null; return true; }
-            if (!LeagueWindowNative.Responsive(owner.Handle) || !LeagueWindowNative.SetTopMost(owner.Handle, _originalTopMost.Value) ||
-                !owner.IsCurrent(false) || !LeagueWindowNative.TryGetTopMost(owner.Handle, out var observed) ||
-                observed != _originalTopMost.Value) return false;
-            _appliedTopMost = _originalTopMost = null;
-            return true;
+            if (owner.IsGone()) { _pinChange.Clear(); return true; }
+            if (!owner.IsCurrent(false) || !LeagueWindowNative.Responsive(owner.Handle)) return false;
+            return _pinChange.Restore(owner.TryReadTopMost, owner.SetTopMost, out changed);
         }
 
         private LeagueGameRepairResult RestoreWindowLocked(LeagueWindowNative.WindowIdentity owner)
         {
-            var pin = RestorePinLocked();
-            var appearance = RestoreAppearanceLocked(owner, out var changed);
-            if (_originalBounds.HasValue && _appliedBounds.HasValue)
+            if (owner.IsGone())
             {
-                if (!owner.IsCurrent() || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
-                    !LeagueWindowNative.TryGetBounds(owner.Handle, out var current))
-                    return Result(false, false, "window-unverified", "请恢复大厅普通窗口后重试还原", "bounds-unavailable");
-                if (current == _appliedBounds.Value)
-                {
-                    var original = _originalBounds.Value;
-                    if (!Screen.AllScreens.Any(x => x.WorkingArea.Contains(original)))
-                        return Result(false, false, "no-fit", "原显示器位置已不可用，未强制移动大厅", "original-monitor-unavailable");
-                    SuppressWindowRepairLocked();
-                    if (!owner.IsCurrent() || !LeagueWindowNative.Responsive(owner.Handle))
-                        return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive");
-                    var restored = LeagueWindowNative.SetBounds(owner.Handle, original.Left, original.Top, original.Width, original.Height,
-                        SwpNoZOrder | SwpNoActivate);
-                    if (!owner.IsCurrent() || !LeagueWindowNative.TryGetBounds(owner.Handle, out var after))
-                        return Result(false, false, "window-unverified", "大厅原位置未确认", "restore-unverified");
-                    _appliedBounds = after;
-                    if (!restored || after != original)
-                        return Result(false, after != current, "window-unverified", "大厅原位置或尺寸未确认", "restore-unverified");
-                    changed = true;
-                }
-                _originalBounds = _appliedBounds = null;
+                ClearManagedWindow();
+                return Result(true, false, "healthy", "原大厅窗口已关闭", "owner-gone");
             }
-            if (pin && appearance) ClearManagedWindow();
-            return Result(pin && appearance, changed, pin && appearance ? "success" : "window-unverified",
-                pin && appearance ? "已还原窗口设置，保留手动调整" : "大厅置顶或外观还原未确认", "owned-restore");
+            var pin = RestorePinLocked(out var pinChanged);
+            var appearance = RestoreAppearanceLocked(owner, out var appearanceChanged);
+            var bounds = true;
+            var geometryChanged = false;
+            if (_boundsChange.Pending)
+            {
+                bounds = owner.IsCurrent() && LeagueWindowNative.Responsive(owner.Handle);
+                if (bounds)
+                {
+                    SuppressWindowRepairLocked();
+                    bounds = _boundsChange.Restore(owner.TryReadNormalBounds, original =>
+                        Screen.AllScreens.Any(x => x.WorkingArea.Contains(original)) && owner.SetNormalBounds(original),
+                        out geometryChanged);
+                }
+            }
+            var ok = pin && appearance && bounds;
+            if (ok) ClearManagedWindow();
+            return Result(ok, pinChanged || appearanceChanged || geometryChanged, ok ? "success" : "window-unverified",
+                ok ? "已还原窗口设置，保留手动调整" : "大厅窗口设置还原未确认，请恢复普通窗口后重试", "owned-restore");
         }
 
         public async Task<LeagueGameRepairResult> RepairWindowAsync(CancellationToken cancellationToken)
@@ -763,9 +752,8 @@ namespace FACM.League
                 _queueFollowup?.Dispose();
                 var queueShutdown = _queueWindow.Stop();
                 if (queueShutdown != null) AppLog.Info("League queue window: " + queueShutdown);
-                RestorePinLocked();
-                if (!RestoreAppearanceLocked(_managedWindow, out _))
-                    AppLog.Info("League lobby appearance restoration unverified.");
+                if (_managedWindow != null && !RestoreWindowLocked(_managedWindow).Success)
+                    AppLog.Info("League lobby window restoration unverified.");
                 ClearManagedWindow();
             }
         }
@@ -816,6 +804,28 @@ namespace FACM.League
                 private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+
+                internal bool TryReadTopMost(out bool value)
+                {
+                    value = false;
+                    return IsCurrent(false) && LeagueWindowNative.TryGetTopMost(Handle, out value) && IsCurrent(false);
+                }
+
+                internal bool SetTopMost(bool value) => IsCurrent(false) && LeagueWindowNative.SetTopMost(Handle, value);
+
+                internal bool TryReadNormalBounds(out Rectangle value)
+                {
+                    value = Rectangle.Empty;
+                    return IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle) &&
+                        TryGetBounds(Handle, out value) && IsCurrent();
+                }
+
+                internal bool SetNormalBounds(Rectangle value)
+                {
+                    if (!TryReadNormalBounds(out var before)) return false;
+                    return value.Size == before.Size ? Move(Handle, value.Location) :
+                        SetBounds(Handle, value.Left, value.Top, value.Width, value.Height, SwpNoZOrder | SwpNoActivate);
+                }
 
                 internal bool TryReadFrame(out int value)
                 {

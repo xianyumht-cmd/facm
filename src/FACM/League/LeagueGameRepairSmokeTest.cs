@@ -11,6 +11,7 @@ namespace FACM.League
             ValidateQueueWindowPolicy();
             ValidateLobbyPlacement();
             ValidateWindowAttributeChanges();
+            ValidateWindowGeometryOwnership();
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
                 !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),
@@ -100,6 +101,43 @@ namespace FACM.League
             fixture.Value = 7; fixture.RejectWrite = true;
             Require(!state.Apply(0, fixture.Read, fixture.Write, out _) && !state.Pending && fixture.Value == 7,
                 "Rejected frame write leaves the original intact.");
+        }
+
+        private static void ValidateWindowGeometryOwnership()
+        {
+            var state = new LeagueWindowAttributeChange<Rectangle>();
+            var original = new Rectangle(20, 30, 1280, 720);
+            var first = new Rectangle(80, 90, 1280, 720);
+            var second = new Rectangle(160, 180, 1152, 648);
+            var observed = original;
+            var blocked = false;
+            var writes = 0;
+            LeagueWindowAttributeRead<Rectangle> read = (out Rectangle value) => { value = observed; return !blocked; };
+            Func<Rectangle, bool> write = value => { writes++; observed = value; return true; };
+            Require(state.Apply(first, read, write, out _) && state.Pending, "Own the initial actual geometry.");
+            Require(!state.Apply(second, read, value => { blocked = true; return false; }, out _) && state.Pending,
+                "Unreadable second write must retain the previous applied geometry.");
+            blocked = false;
+            Require(state.Restore(read, write, out _) && observed == original && !state.Pending,
+                "A rejected second adjustment still restores the original geometry.");
+            Require(!state.Apply(second, read, value => { observed = value; blocked = true; return true; }, out _) && state.Pending,
+                "Unobserved geometry mutation remains restorable.");
+            blocked = false;
+            Require(state.Restore(read, write, out _) && observed == original && !state.Pending,
+                "Later observed requested geometry restores the original.");
+            Require(state.Apply(first, read, write, out _), "Establish owned geometry again.");
+            observed = second;
+            var count = writes;
+            Require(state.Restore(read, write, out _) && writes == count && observed == second,
+                "Do not overwrite a later manual adjustment.");
+            var pin = new LeagueWindowAttributeChange<bool>();
+            var pinned = false;
+            LeagueWindowAttributeRead<bool> readPin = (out bool value) => { value = pinned; return !blocked; };
+            Require(!pin.Apply(true, readPin, value => { pinned = value; blocked = true; return true; }, out _) && pin.Pending,
+                "An unobserved pin request retains original state.");
+            blocked = false;
+            Require(pin.Restore(readPin, value => { pinned = value; return true; }, out _) && !pinned && !pin.Pending,
+                "Restore the same observed pin even after failed readback.");
         }
 
         private sealed class AttributeFixture

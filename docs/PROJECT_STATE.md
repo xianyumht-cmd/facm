@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 unified owned geometry and pin restoration (PR #370)
+
+Head 48a6ebac passed Windows 46291929797, Glass 46291929724, UI Text 46291929718, Mayhem 46291929717 and HLMD Index 46291929827. Candidate shares the existing attribute restoration model across geometry and topmost state, keeping both previous and requested values when readback is unavailable. Explicit reset targets the original owner even when current visible discovery fails; a new window cannot discard unresolved previous geometry. Shutdown attempts full owned restoration, preserving observed manual changes and refusing an unavailable original monitor. Deterministic geometry/pin and second-write uncertainty fixtures added. Actual Win10 geometry/CEF/focus acceptance and exact-head CI pending; tray hiding remains open. No production change.
+
 ## 2026-11-30 — WP7 crash evidence second-pass (PR #370)
 
 Review of c01044ee adds fixed known fault-module labels (other names never exported), rejects empty/overlapping dump filename suffixes without aborting enumeration, discards files observed changing during read and verifies the new diagnostic entry in the actual bounded ZIP smoke test. No raw dumps or arbitrary module names. Exact-head CI and field verification pending.

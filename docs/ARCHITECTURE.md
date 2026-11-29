@@ -1,3 +1,7 @@
+## 2026-11-30 — Unified window attribute ownership (WP7 candidate)
+
+LeagueWindowAttributeChange now tracks original, last observed and pending requested values for frame, alpha, pin and geometry. The existing native owner reconciles uncertain writes, preserves externally changed geometry, and attempts full restoration on explicit reset, owner replacement and disposal. Hidden/non-normal windows and unavailable original display bounds refuse geometry writes. No new process or poller.
+
 ## 2026-11-30 — League diagnostic evidence (WP7 candidate)
 
 The existing explicit DiagnosticsExportService invokes LeagueClientDiagnosticEvidence once per export. A separate bounded text entry contains resource snapshots grouped by the three exact client executable names, allowlisted Windows crash/hang/WER fields and default WER minidump structure/exception code only. The collector does not retain raw event/dump data or create new dump files, background tasks, LCU sessions or registry settings. No absence-of-crash or root-cause conclusion follows from missing evidence.
