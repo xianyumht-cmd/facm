@@ -1438,6 +1438,11 @@ namespace FACM.League
                 "Observe exact selected IDs and pending fulfillment; do not register again or claim ownership.");
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Do not replay consumed selection.");
+            api.ProgressGrants = GenericChoiceFixture().ProgressGrants;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.All(x => x.GenericChoice == null), "A transient return to selection after pending fulfillment must not reopen the grant.");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Pending fulfillment retains its duplicate-submission fence.");
             api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 409;
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;

@@ -1311,8 +1311,11 @@ namespace FACM.League
                 foreach (var entry in _pendingProgressClaims.ToArray())
                     if (grants.TryGetValue(entry.Key, out var grant) && grant.GroupId == entry.Value && grant.Status != LeagueProgressRewardSource.Pending)
                     {
-                        if (_pendingGenericSelections.TryGetValue(entry.Key, out var selection) &&
-                            LeagueProgressRewardSource.GenericGrantState(grant, selection) == null) continue;
+                        if (_pendingGenericSelections.TryGetValue(entry.Key, out var selection))
+                        {
+                            var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
+                            if (state != "grant-fulfilled" && state != "grant-failed") continue;
+                        }
                         _pendingProgressClaims.Remove(entry.Key); _pendingGenericSelections.Remove(entry.Key);
                     }
             fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,

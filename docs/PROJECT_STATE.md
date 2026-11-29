@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 generic selection second-pass review (PR #370)
+
+Head 0d30da9c passed Windows 46254011796, UI Text 46254011791, Mayhem 46254011778 and HLMD Index 46254011780; Glass 46254011774 was running at review. Follow-up fixes premature pending-fence removal during PENDING_FULFILLMENT and adds a transient-state regression fixture. Glass choice controls mount only for one explicitly opened group, with browser coverage for switching groups and min/max selection. Exact-head follow-up CI/live verification pending. Main and release unchanged.
+
 ## 2026-11-29 — WP6 generic grant selection (PR #370)
 
 Head 6ddf433a passed Windows 46253027564, Glass 46253027636, UI Text 46253027520, Mayhem 46253027531, HLMD Index 46253027568. Second engineering cycle: exact shared-components and Kiwi source cross-checked with supplemental public Swagger blob 4cc9e1d6f0c58fe5075f518207db3744623240e7. Candidate adds generic SELECTION group parser, independent group consistency, min/max and explicit reward choices in Native/Glass, single grant typed transport, fresh fingerprint, shared pending fence, selectedIds and terminal-state readback. Kiwi gates remain independent; no auto choice, no bypass via generic catalog. Added regression fixtures and browser interaction validation; narrowed series opt pre/post reads to selected series. Unknown/nested/random strategies, broader series eligibility/enrollment, remaining loot and actual lobby placement/live acceptance remain open. New CI pending; main and release unchanged.
