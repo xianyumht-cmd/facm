@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateConversationManagement();
             ValidateRewardDetails();
             ValidateLootActions();
+            ValidateAssetOverview();
             ValidateLootMapAcknowledgement();
             ValidateLootRecipes();
             ValidateForcedMaximumForge();
@@ -1544,6 +1545,30 @@ namespace FACM.League
                 "Account changes during the catalog read must suppress stale results.");
         }
 
+        private static void ValidateAssetOverview()
+        {
+            var api = new LootFixture { CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}", BlueWallet = 1234 };
+            var champions = LeagueStoreCatalogSource.InventoryPath("CHAMPION");
+            var skins = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
+            api.StoreBodies[champions] = @"[{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":2,""ownershipType"":""RENTED""}]";
+            api.StoreBodies[skins] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":0}";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "refreshed" && result.Rewards.AssetOverviewLoaded && result.Rewards.OwnedChampions == 1 &&
+                result.Rewards.OwnedSkins == 0 && result.Rewards.RiotPoints == 0 && result.Rewards.AssetBlueEssence == 1234 &&
+                result.Rewards.LootUnits == 2 && result.Rewards.DetailSummary.Contains("蓝色精萃 1234") && api.Writes == 1,
+                "Display actual distinct owned items, zero balances and configured blue wallet without changing spend inventory.");
+            api.StoreBodies[champions] = "{}"; api.StoreBodies.Remove(skins); api.CurrencyConfig = "{}";
+            api.ExtraRows = @",{""lootId"":""CURRENCY_champion"",""count"":55,""type"":""CURRENCY""}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.OwnedChampions == null && result.Rewards.OwnedSkins == null && result.Rewards.RiotPoints == 0 &&
+                result.Rewards.AssetBlueEssence == 55, "Independent asset failures remain unknown; the verified legacy balance is retained.");
+            api.ChangeAccountOnAssets = true;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && result.Rewards == null, "Do not publish an asset overview after account transition.");
+        }
+
         private static void ValidateLootActions()
         {
             string method, path;
@@ -2200,7 +2225,7 @@ namespace FACM.League
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string SeriesBody, SeriesMissionsBody;
             internal int SeriesReads;
-            internal bool ChangeAccountOnSeries;
+            internal bool ChangeAccountOnSeries, ChangeAccountOnAssets;
             internal string ExpectedMissionGroup = "first";
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
@@ -2261,6 +2286,7 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.SeriesMissionsPath + "event_one")
                 { SeriesReads++; return Task.FromResult(Bytes(SeriesMissionsBody)); }
+                if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));

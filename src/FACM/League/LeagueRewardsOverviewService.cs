@@ -136,6 +136,13 @@ namespace FACM.League
         internal HashSet<string> AmbiguousLootNames;
         internal bool SpendingBlocked, WalletBalanceUnavailable;
         internal bool? BlueWalletMode;
+        internal bool AssetOverviewLoaded;
+        internal int? OwnedChampions, OwnedSkins;
+        internal long? RiotPoints, AssetBlueEssence;
+        private static string AssetValue(long? value) { return value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "未知"; }
+        internal string AssetSummary { get { return !AssetOverviewLoaded ? null :
+            "英雄 " + AssetValue(OwnedChampions) + " · 皮肤 " + AssetValue(OwnedSkins) +
+            " · 点券 " + AssetValue(RiotPoints) + " · 蓝色精萃 " + AssetValue(AssetBlueEssence); } }
         internal string RecipeSource;
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
@@ -219,6 +226,7 @@ namespace FACM.League
                 if (!Available) return "奖励数据不可用";
                 return "可兑换种类 " + (RedeemableKinds.HasValue ? RedeemableKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
+                    (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
                     (GrantCatalogLoaded ? " · 其他待选奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
@@ -508,8 +516,12 @@ namespace FACM.League
                         ReconcilePending(expected, observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                         if (id == null)
+                        {
+                            await _overview.ReadAssetOverviewAsync(observed, ct).ConfigureAwait(false);
+                            if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("unverified");
                             return Result(response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
                                 "refreshed" : "unverified", observed);
+                        }
                         var after = Find(observed, id);
                         if (after != null && after.Count == selected.Count && after.IsNew == false)
                             return Result("confirmed", observed);
@@ -1690,6 +1702,28 @@ namespace FACM.League
             var missions = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(MissionsPath, t), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return Parse(loot, missions);
+        }
+
+        // Explicit reward refresh only. The separate display values never authorize a spend.
+        internal async Task ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token)
+        {
+            if (snapshot == null) return;
+            var paths = new[] { LeagueStoreCatalogSource.InventoryPath("CHAMPION"),
+                LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN"), LeagueStoreCatalogSource.WalletPath("RP"),
+                CurrencyConfigurationPath };
+            var values = await Task.WhenAll(paths.Select(path => LeagueInsightService.ReadGroupAsync(
+                ct => _reader.TryGetBytesAsync(path, ct), token))).ConfigureAwait(false);
+            snapshot.OwnedChampions = LeagueStoreCatalogSource.ParseOwnedContent(values[0])?.Count;
+            snapshot.OwnedSkins = LeagueStoreCatalogSource.ParseOwnedContent(values[1])?.Count;
+            snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP");
+            var mode = ReadBlueWalletMode(values[3]);
+            if (mode == true)
+                snapshot.AssetBlueEssence = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
+                    ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence");
+            else if (mode == false && snapshot.LootCounts != null && snapshot.LootCounts.TryGetValue(BlueCurrencyId, out var balance))
+                snapshot.AssetBlueEssence = balance;
+            else snapshot.AssetBlueEssence = null;
+            snapshot.AssetOverviewLoaded = true;
         }
 
         internal static bool? ReadBlueWalletMode(byte[] bytes)
