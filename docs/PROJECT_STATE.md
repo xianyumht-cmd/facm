@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 event reward track collection (PR #370)
+
+Head 5ec74259 passed Windows 46257895550, Glass 46257895516, UI Text 46257895496, Mayhem 46257895483 and HLMD Index 46257895571. Newly reviewed original event-hub member establishes an independent reward-track claim-all operation; candidate adds explicit catalog and selected event collection in Native and Glass. Uses source-discovered event IDs/types, fresh remaining count and identity, bodyless scoped POST, zero-count observation (not item ownership), account/phase fences, partial/ambiguous protection and bounded independent reads. Added transport/service/command/browser fixtures. No purchase, top-up, pass storefront or automatic claim expansion. Exact-head CI and live acceptance pending.
+
 ## 2026-11-29 — WP6 batch collection second-pass review (PR #370)
 
 Initial batch candidate fbe3d28e was committed; follow-up keeps internal batch pre/post reads scoped to the official grouped missions resource with existing account/phase checks, performing one complete inventory/presentation read at the end rather than two per task. Added partial acceptance, changed second reward, eight-row boundary and next-click continuation fixtures; tests assert the exact final inventory read count. No automatic claim, no new polling, no release change. Exact-head CI and live validation pending.

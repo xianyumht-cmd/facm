@@ -40,6 +40,7 @@ namespace FACM.League
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
             ValidateGenericGrantChoice();
+            ValidateEventRewards();
             ValidateStoreCatalog();
             ValidateStorePurchase();
             ValidateStorePrerequisites();
@@ -1567,6 +1568,63 @@ namespace FACM.League
             Require(result.State == "grant-unverified" && result.Rewards == null && api.Writes == 1, "Generic reward readback cannot publish another account.");
         }
 
+        private static void ValidateEventRewards()
+        {
+            const string events = "[{\"eventId\":\"event_a\",\"eventInfo\":{\"eventType\":\"kActivityCenterMilestones\",\"localizedShortName\":\"Activity\",\"startDate\":\"2026-01-01\"}},{\"eventId\":\"event_b\",\"eventInfo\":{\"eventType\":\"kSeasonPass\"}},{\"eventId\":\"unknown\",\"eventInfo\":{\"eventType\":\"Unknown\"}}]";
+            Require(typeof(ILeagueEventRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)) &&
+                LeagueProgressRewardSource.EventRewardPath("event_a", true) == "/lol-event-hub/v1/events/event_a/reward-track/claim-all" &&
+                LeagueProgressRewardSource.EventRewardPath("../bad", true) == null &&
+                LeagueProgressRewardSource.ParseEvents(Bytes(events)).Length == 2 &&
+                LeagueProgressRewardSource.ParseEvents(Bytes(events.Replace("event_b", "event_a"))) == null &&
+                LeagueProgressRewardSource.ParseEventRewardCount(Bytes("{\"rewardsCount\":0}")) == 0 &&
+                !LeagueProgressRewardSource.ParseEventRewardCount(Bytes("{\"rewardsCount\":-1}")).HasValue &&
+                !LeagueProgressRewardSource.ParseEventRewardCount(Bytes("{}")).HasValue,
+                "Use only source-discovered event identities, known track types and explicit nonnegative counts.");
+            var api = new LootFixture { EventCatalog = events, EventCount = 3 };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = expected.ProgressRewards.Single(x => x.EventId == "event_a");
+            Require(expected.CanClaimEvent(row) && row.EventRewardCount == 3 && expected.ProgressRewards.Length == 2 &&
+                !expected.CanClaimEvent(expected.ProgressRewards[1]) && api.Writes == 0 && api.ProgressRegistrations == 0,
+                "Independent activity reward read does not register Kiwi tracks, purchase or claim.");
+            api.EventCount = 4;
+            var result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed count invalidates the preview.");
+            api.EventCount = 3; api.EventCatalog = events.Replace("2026-01-01", "2026-02-01");
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed event definition invalidates the preview.");
+            api.EventCatalog = events;
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-claim-observed" && result.Rewards.ProgressRewards.Single().EventRewardCount == 0 &&
+                !result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]) && api.Writes == 1, "Observe the selected event's zero remaining count, not item ownership.");
+
+            api = new LootFixture { EventCatalog = events, EventCount = 3, EventRemainingAfterWrite = 1 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-claim-unverified" && result.Detail == "剩余 1 项" && api.Writes == 1 &&
+                !result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]), "A partial count change remains fenced.");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]), "Refresh does not replay an unresolved claim.");
+            api.EventCount = 0;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards[0].Status == "暂无待领取奖励", "Later zero reconciles the exact pending event.");
+            api.EventCount = 2;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]), "New rewards can be collected after reconciliation.");
+
+            api = new LootFixture { EventCatalog = events, EventCount = 3, Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 1 && result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]),
+                "Explicit rejection and unchanged event count restore an explicit action.");
+            api.ChangeAccountOnWrite = true;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.EventClaim, result.Rewards.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-claim-unverified" && result.Rewards == null && api.Writes == 2,
+                "Account change suppresses even rejected activity claim readback.");
+        }
+
         private static void ValidateProgressRewards()
         {
             Require(typeof(ILeagueProgressRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
@@ -2515,7 +2573,7 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueEventRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
         {
             internal readonly Dictionary<string, string> StoreBodies = new Dictionary<string, string>(StringComparer.Ordinal);
             internal int StoreRefreshes, StorePurchaseWrites;
@@ -2539,6 +2597,9 @@ namespace FACM.League
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
+            internal string EventCatalog;
+            internal long? EventCount;
+            internal long EventRemainingAfterWrite;
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
             internal string[] LastProgressGroups;
@@ -2601,6 +2662,9 @@ namespace FACM.League
                 { SeriesReads++; return Task.FromResult(Bytes(SeriesMissionsBody)); }
                 if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
+                if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
+                if (path == LeagueProgressRewardSource.EventRewardPath("event_a", false))
+                    return Task.FromResult(Bytes(EventCount.HasValue ? "{\"rewardsCount\":" + EventCount.Value + "}" : "{}"));
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));
                 if (path == LeagueProgressRewardSource.GrantsPath) return Task.FromResult(Bytes(ProgressGrants));
@@ -2724,6 +2788,16 @@ namespace FACM.League
                 StoreRefreshes++;
                 if (ChangeAccountOnWrite) Account += "-changed";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
+
+            public Task<LeagueClientWriteResponse> TryClaimEventRewardsAsync(string id, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "event_a", "Exact selected event identity required.");
+                Writes++;
+                if (Apply) EventCount = EventRemainingAfterWrite;
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
 
             public Task<LeagueClientWriteResponse> TrySelectGrantAsync(LeagueProgressSelection selected, LeagueClientSession expected, CancellationToken token)

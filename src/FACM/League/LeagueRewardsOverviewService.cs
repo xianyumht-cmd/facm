@@ -29,6 +29,9 @@ namespace FACM.League
         internal string MilestoneClaimKey;
         internal int MilestoneClaimCount;
         internal string ProgressTrackId, ProgressClaimKey;
+        internal string EventId, EventKey;
+        internal long? EventRewardCount;
+        internal bool EventClaimReady;
         internal LeagueProgressSelection[] ProgressSelections;
         internal LeagueGenericGrantChoice GenericChoice;
         internal LeagueStoreOffer StoreOffer;
@@ -219,6 +222,9 @@ namespace FACM.League
         internal int GrantCatalogCount;
         internal LeagueRewardDetail[] ProgressRewards;
         internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
+        internal bool CanClaimEvent(LeagueRewardDetail row) { return CanRefresh && ProgressRewardsLoaded &&
+            row != null && ProgressRewards != null && ProgressRewards.Contains(row) && row.EventClaimReady &&
+            row.EventRewardCount > 0 && row.EventKey != null && LeagueLobbyRoomService.SafeSegment(row.EventId); }
         internal bool CanChooseGeneric(LeagueRewardDetail row) { return CanRefresh && ProgressRewardsLoaded && ProgressRewards != null &&
             row != null && ProgressRewards.Contains(row) && row.GenericChoice != null; }
         internal bool CanClaimGeneric(LeagueRewardDetail row, IReadOnlyDictionary<int, int> choices)
@@ -297,7 +303,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim }
 
     internal interface ILeagueLootWriteApi
     {
@@ -331,6 +337,11 @@ namespace FACM.League
     {
         Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
             LeagueClientSession expected, CancellationToken token);
+    }
+
+    internal interface ILeagueEventRewardWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryClaimEventRewardsAsync(string id, LeagueClientSession expected, CancellationToken token);
     }
 
     internal interface ILeagueGenericGrantWriteApi
@@ -391,6 +402,10 @@ namespace FACM.League
                     case "store-purchased-pending": return "商城交易成功，库存待同步";
                     case "store-failed": return "商城交易失败（客户端回执）";
                     case "store-unverified": return "商城交易结果待核对，请查看商城刷新回执";
+                    case "event-rewards": return "已读取活动奖励";
+                    case "event-rewards-unavailable": return "活动奖励数据不可用";
+                    case "event-claim-observed": return "活动待领取数量已清零（不代表资产已到账）";
+                    case "event-claim-unverified": return "活动领取结果待核对" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
                     case "progress-rewards": return "已读取进度奖励";
                     case "progress-unavailable": return "进度奖励数据不可用";
                     case "progress-claim-observed": return "已观察到奖励组领取状态更新" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
@@ -458,6 +473,7 @@ namespace FACM.League
         private string _progressAccount;
         private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, LeagueProgressSelection> _pendingGrantSelections = new Dictionary<string, LeagueProgressSelection>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LeagueRewardDetail> _pendingEventClaims = new Dictionary<string, LeagueRewardDetail>(StringComparer.Ordinal);
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
         {
@@ -529,6 +545,9 @@ namespace FACM.League
                 if (action == LeagueLootAction.StoreCatalog)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await StoreCatalogActionAsync(expected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim)
+                    return recipeIndex == 0 && repeat == 0 ?
+                        await EventRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
                     return recipeIndex == 0 && repeat == 0 ?
                         await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
@@ -1355,7 +1374,103 @@ namespace FACM.League
         private void EnsureProgressScope(LeagueRewardsOverview expected)
         {
             if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account) return;
-            _pendingProgressClaims.Clear(); _pendingGrantSelections.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
+            _pendingProgressClaims.Clear(); _pendingGrantSelections.Clear(); _pendingEventClaims.Clear();
+            _progressOwner = expected.Owner; _progressAccount = expected.Account;
+        }
+
+        private void MarkEventRewardState(LeagueRewardDetail row)
+        {
+            row.EventClaimReady = false;
+            if (_pendingEventClaims.TryGetValue(row.EventId, out var pending))
+            {
+                if (pending.EventKey == row.EventKey && row.EventRewardCount == 0) _pendingEventClaims.Remove(row.EventId);
+                else
+                {
+                    row.Status = "领取结果待核对";
+                    return;
+                }
+            }
+            if (!row.EventRewardCount.HasValue) row.Status = "待领取数量未知";
+            else if (row.EventRewardCount == 0) row.Status = "暂无待领取奖励";
+            else if (_pendingEventClaims.Count >= LeagueProgressRewardSource.MaxEvents) row.Status = "领取结果待核对";
+            else { row.Status = "可领取"; row.EventClaimReady = true; }
+        }
+
+        private async Task<LeagueRewardsOverview> ReadEventRewardsAsync(LeagueRewardsOverview expected, string selectedId, CancellationToken token)
+        {
+            var fresh = await ReadBack(expected, token).ConfigureAwait(false);
+            if (fresh == null) return null;
+            EnsureProgressScope(expected);
+            fresh.ProgressRewardsLoaded = true;
+            fresh.SpendingBlocked = HasPendingSpending(fresh);
+            var rows = LeagueProgressRewardSource.ParseEvents(await ReadMilestoneResource(
+                LeagueProgressRewardSource.EventsPath, token).ConfigureAwait(false));
+            if (rows != null)
+            {
+                if (selectedId != null) rows = rows.Where(x => x.EventId == selectedId).ToArray();
+                for (var start = 0; start < rows.Length; start += 4)
+                {
+                    if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+                    var batch = rows.Skip(start).Take(4).ToArray();
+                    var values = await Task.WhenAll(batch.Select(row => ReadMilestoneResource(
+                        LeagueProgressRewardSource.EventRewardPath(row.EventId, false), token))).ConfigureAwait(false);
+                    for (var i = 0; i < batch.Length; i++)
+                        batch[i].EventRewardCount = LeagueProgressRewardSource.ParseEventRewardCount(values[i]);
+                }
+                if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+                foreach (var row in rows)
+                {
+                    row.Progress = row.EventRewardCount.HasValue ? "待领取 " + row.EventRewardCount.Value + " 项" : null;
+                    MarkEventRewardState(row);
+                }
+                fresh.Available = true;
+            }
+            else if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            fresh.ProgressRewards = rows;
+            return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> EventRewardActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, CancellationToken token)
+        {
+            var claim = action == LeagueLootAction.EventClaim;
+            if (!Current(expected) || (claim ? !expected.CanClaimEvent(selected) : selected != null)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadEventRewardsAsync(expected, claim ? selected.EventId : null, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    if (!claim) return Result(fresh.ProgressRewards == null ? "event-rewards-unavailable" : "event-rewards", fresh);
+                    var row = fresh.ProgressRewards?.SingleOrDefault();
+                    var writer = _writer as ILeagueEventRewardWriteApi;
+                    if (!fresh.CanClaimEvent(row) || row.EventKey != selected.EventKey || row.EventRewardCount != selected.EventRewardCount ||
+                        writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    _pendingEventClaims.Add(row.EventId, row);
+                    var response = await writer.TryClaimEventRewardsAsync(row.EventId, expected.Owner, ct).ConfigureAwait(false);
+                    var observed = await ReadEventRewardsAsync(expected, row.EventId, ct).ConfigureAwait(false);
+                    var after = observed?.ProgressRewards?.SingleOrDefault();
+                    if (after != null && after.EventKey == row.EventKey)
+                    {
+                        if (after.EventRewardCount == 0) return Result("event-claim-observed", observed);
+                        if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
+                            after.EventRewardCount == row.EventRewardCount)
+                        {
+                            _pendingEventClaims.Remove(row.EventId);
+                            MarkEventRewardState(after);
+                            return Result("rejected", observed);
+                        }
+                    }
+                    return new LeagueLootActionResult { State = "event-claim-unverified", Rewards = observed,
+                        Detail = after != null && after.EventKey == row.EventKey && after.EventRewardCount.HasValue ?
+                            "剩余 " + after.EventRewardCount.Value + " 项" : null };
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { return Result(claim ? "event-claim-unverified" : "event-rewards-unavailable"); }
+            }
         }
 
         private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token)

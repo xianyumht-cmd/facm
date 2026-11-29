@@ -65,6 +65,48 @@ namespace FACM.League
         internal const string SelectPath = "/lol-rewards/v1/select-bulk";
         internal static string SingleSelectPath(string id) { return GrantsPath + "/" + id + "/select"; }
         internal const string Pending = "PENDING_SELECTION";
+        internal const string EventsPath = "/lol-event-hub/v1/events";
+        internal const int MaxEvents = 128;
+        private static readonly HashSet<string> EventRewardTypes = new HashSet<string>(StringComparer.Ordinal)
+        { "kEventShop", "kHallOfLegends", "kSeasonPass", "kActivityCenterMilestones", "kDemaciaPass" };
+
+        internal static string EventRewardPath(string id, bool claim)
+        {
+            return LeagueLobbyRoomService.SafeSegment(id) ? EventsPath + "/" + id + "/reward-track/" +
+                (claim ? "claim-all" : "unclaimed-rewards") : null;
+        }
+
+        internal static LeagueRewardDetail[] ParseEvents(byte[] bytes)
+        {
+            var rows = Rows(Json(bytes), MaxEvents);
+            if (rows == null) return null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<LeagueRewardDetail>();
+            foreach (var row in rows)
+            {
+                var id = Id(row, "eventId");
+                if (id == null)
+                {
+                    var numeric = Count(row, "eventId");
+                    if (numeric > 0) id = numeric.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                if (!LeagueLobbyRoomService.SafeSegment(id) || !seen.Add(id)) return null;
+                var info = Object(row, "eventInfo");
+                var type = Text(info, "eventType", 64);
+                if (type == null || !EventRewardTypes.Contains(type)) continue;
+                // A count-only claim is scoped to the exact event identity and observed definition.
+                var key = Serializer().Serialize(new { id, type, start = Field(info, "startDate"), end = Field(info, "endDate"),
+                    subtype = Text(info, "seasonPassSubType", 64) });
+                result.Add(new LeagueRewardDetail { EventId = id, EventKey = key, Category = "活动奖励",
+                    Name = Text(info, "localizedShortName", 160) ?? "活动 " + id, Status = "待领取数量未知" });
+            }
+            return result.OrderBy(x => x.EventId, StringComparer.Ordinal).ToArray();
+        }
+
+        internal static long? ParseEventRewardCount(byte[] bytes)
+        {
+            return Count(Json(bytes) as Dictionary<string, object>, "rewardsCount");
+        }
         internal const int MaxTracks = 16, MaxGroups = 128, MaxRewardIds = 1024;
         private const int MaxJsonBytes = 4 * 1024 * 1024;
 

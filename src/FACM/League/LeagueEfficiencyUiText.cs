@@ -63,6 +63,9 @@ namespace FACM.League
         public const string StoreBuyPrice = "LeagueEfficiencyStoreBuyPrice";
         public const string ProgressRewards = "LeagueEfficiencyProgressRewards";
         public const string ProgressRead = "LeagueEfficiencyProgressRead";
+        public const string EventRead = "LeagueEfficiencyEventRead";
+        public const string EventClaim = "LeagueEfficiencyEventClaim";
+        public const string EventClaimCount = "LeagueEfficiencyEventClaimCount";
         public const string GenericGrantClaim = "LeagueEfficiencyGenericGrantClaim";
         public const string GenericGrantChoices = "LeagueEfficiencyGenericGrantChoices";
         public const string ProgressClaim = "LeagueEfficiencyProgressClaim";
@@ -646,6 +649,9 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.StoreBuyPrice, "购买 · {0}" },
             { LeagueEfficiencyUiTextKeys.ProgressRewards, "进度奖励" },
             { LeagueEfficiencyUiTextKeys.ProgressRead, "查看进度奖励" },
+            { LeagueEfficiencyUiTextKeys.EventRead, "查看活动奖励" },
+            { LeagueEfficiencyUiTextKeys.EventClaim, "领取活动奖励" },
+            { LeagueEfficiencyUiTextKeys.EventClaimCount, "领取活动 {0} 项奖励" },
             { LeagueEfficiencyUiTextKeys.GenericGrantClaim, "领取所选奖励" },
             { LeagueEfficiencyUiTextKeys.GenericGrantChoices, "选择奖励" },
             { LeagueEfficiencyUiTextKeys.ProgressClaim, "领取本轨道奖励" },
