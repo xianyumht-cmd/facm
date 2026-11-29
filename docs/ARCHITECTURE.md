@@ -1,3 +1,7 @@
+## 2026-11-29 — Shared inventory authority for acknowledgement
+
+The existing reward owner shares its map-first inventory byte reader between overview/readback and the pre-write new-mark check. Legacy list fallback is allowed only when the map response has no bytes, never when a nonempty authoritative map is empty, malformed or has conflicting identity. The existing context, mark fence and exact count/flag readback are unchanged; no new worker.
+
 ## 2026-11-29 — Free-slot material selection candidate
 
 The reward owner retains one recipe catalog with ordered slot quantities and affordable alternatives instead of generating material combinations. Native and Glass select independent slot ordinals; the shared materialSelection argument passes through LeagueEfficiencyModule and LeagueClientModule and is reconstructed against fresh inventory/definition under the existing reward gate. Fixed recipes remain direct plans. The typed writer refuses unselected catalogs; no new runtime dependency or normal background polling.

@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateConversationManagement();
             ValidateRewardDetails();
             ValidateLootActions();
+            ValidateLootMapAcknowledgement();
             ValidateLootRecipes();
             ValidateCraftReceiptsAndMap();
             ValidateFreeSlotPicker();
@@ -772,6 +773,50 @@ namespace FACM.League
                 "A changed account after mutation must not publish another account's inventory.");
         }
 
+        private static void ValidateLootMapAcknowledgement()
+        {
+            var api = new LootFixture { UseLootMap = true, LegacyLootUnavailable = true };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Rewards.Loot[0].IsNew == false &&
+                result.Rewards.LootUnits == 2 && api.Writes == 1 && api.LootMapReads == 2 && api.LegacyLootReads == 0,
+                "Map-only inventory must support acknowledgement with the same source before and after writing.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "already" && api.Writes == 1 && api.LegacyLootReads == 0,
+                "An already cleared mark in the official map must not be written again.");
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.Refresh, null,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "refreshed" && api.Writes == 2 && api.LegacyLootReads == 0,
+                "Refresh must use the same map-only inventory source.");
+
+            api = new LootFixture { UseLootMap = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            api.LootMapOverride = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"count\":3,\"isNew\":true}}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && api.LegacyLootReads == 0,
+                "A stale legacy list must not override a newer map quantity.");
+            api.LootMapOverride = "{}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && api.LegacyLootReads == 0,
+                "An authoritative empty map is not a reason to fall back to a stale legacy list.");
+            api.LootMapOverride = "{\"WRONG\":{\"lootId\":\"CHEST_1\",\"count\":2,\"isNew\":true}}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && api.LegacyLootReads == 0,
+                "Malformed nonempty map identities must not authorize a legacy-list write.");
+            api.LootMapOverride = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"count\":2,\"isNew\":false}}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "already" && api.Writes == 0 && api.LegacyLootReads == 0,
+                "The map's cleared mark takes precedence over a legacy list that still reports it as new.");
+        }
+
         private static string RecipeFixture(int cost = 2, string type = "FORGE", string output = "MATERIAL_1",
             string materials = "\"CHEST_1\"", string requirement = "")
         {
@@ -1169,6 +1214,9 @@ namespace FACM.League
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
             internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite, HideChest;
+            internal bool UseLootMap, LegacyLootUnavailable;
+            internal int LootMapReads, LegacyLootReads;
+            internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
@@ -1197,7 +1245,22 @@ namespace FACM.League
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
+                if (path == LeagueRewardsOverviewService.PlayerLootMapPath)
+                {
+                    LootMapReads++;
+                    if (LootMapOverride != null) return Task.FromResult(Bytes(LootMapOverride));
+                    if (!UseLootMap) return Task.FromResult<byte[]>(null);
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var rows = (object[])serializer.DeserializeObject(Inventory());
+                    var map = rows.Cast<Dictionary<string, object>>().ToDictionary(
+                        row => (string)row["lootId"], row => row, StringComparer.Ordinal);
+                    return Task.FromResult(Bytes(serializer.Serialize(map)));
+                }
+                if (path == LeagueRewardsOverviewService.PlayerLootPath)
+                {
+                    LegacyLootReads++;
+                    return Task.FromResult(LegacyLootUnavailable ? null : Bytes(Inventory()));
+                }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
                 if (path == LeagueRewardsOverviewService.MassConfigPath) return Task.FromResult(Bytes(MassConfig));

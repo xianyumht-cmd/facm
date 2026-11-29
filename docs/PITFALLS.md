@@ -1,3 +1,7 @@
+## 2026-11-29 — Do not mix map and legacy inventory authority
+
+When an operation previews and reads back the official keyed inventory map, use the same map-first source for pre-write verification. A stale legacy list can falsely authorize an old count or new flag; a missing legacy endpoint can reject an otherwise valid map-only operation. Fallback only when no map bytes are returned, not for a valid empty map or nonempty malformed payload. Test map-only, conflicting legacy and malformed/empty responses as separate cases.
+
 ## 2026-11-29 — Free-slot picker must aggregate before calculating repeat
 
 Original loot JS constructs slot state from the recipe slots array (140900–144500) and submits that exact order (151033–151600). Do not enumerate the Cartesian product or treat per-slot count limits independently when a lootId appears in multiple slots. Reconstruct exact selected material quantities before computing maximum repeat, reject incomplete/invalid ordinals and stale identities, and compare the fresh plan before one explicit write. Single eligible option autofill is a GGman choice; official autofill is based on a single declared ID. Source-specific forced maximum for key-fragment forge is a separate remaining contract.

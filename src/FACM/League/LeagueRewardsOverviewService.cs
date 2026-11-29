@@ -379,8 +379,7 @@ namespace FACM.League
                         var id = action == LeagueLootAction.Acknowledge ? selected.LootId : null;
                         if (id != null)
                         {
-                            var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
-                                LeagueRewardsOverviewService.PlayerLootPath, t), ct).ConfigureAwait(false);
+                            var bytes = await _overview.ReadLootBytesAsync(ct).ConfigureAwait(false);
                             var before = LeagueRewardsOverviewService.Parse(bytes, null);
                             var row = Find(before, id);
                             if (row == null || row.Count != selected.Count || !row.IsNew.HasValue ||
@@ -996,11 +995,17 @@ namespace FACM.League
             _reader = reader ?? throw new ArgumentNullException(nameof(reader));
         }
 
-        public async Task<LeagueRewardsOverview> ReadAsync(CancellationToken cancellationToken)
+        internal async Task<byte[]> ReadLootBytesAsync(CancellationToken cancellationToken)
         {
             var loot = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(PlayerLootMapPath, t), cancellationToken).ConfigureAwait(false);
             if (loot == null || loot.Length == 0)
                 loot = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(PlayerLootPath, t), cancellationToken).ConfigureAwait(false);
+            return loot;
+        }
+
+        public async Task<LeagueRewardsOverview> ReadAsync(CancellationToken cancellationToken)
+        {
+            var loot = await ReadLootBytesAsync(cancellationToken).ConfigureAwait(false);
             var missions = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(MissionsPath, t), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return Parse(loot, missions);
