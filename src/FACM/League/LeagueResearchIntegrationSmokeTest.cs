@@ -578,7 +578,7 @@ namespace FACM.League
         {
             const string catalog = "[{\"id\":\"series1\",\"internalName\":\"event_one\",\"title\":\"Event One\"}]";
             var api = new LootFixture { ObjectivesBody = ObjectivesFixture(choices: true), SeriesBody = catalog,
-                SeriesMissionsBody = "[{\"id\":\"mission1\",\"status\":\"COMPLETED\"},{\"id\":\"mission2\",\"status\":\"PENDING\"}]" };
+                SeriesMissionsBody = "[{\"id\":\"mission1\",\"status\":\"COMPLETED\"},{\"id\":\"mission2\",\"status\":\"PENDING\",\"title\":\"Scoped task\",\"objectives\":[{\"currentValue\":2,\"goal\":5}]}]" };
             var service = new LeagueLootActionService(api, api, () => api.Owner);
             var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             var data = result.Rewards;
@@ -588,6 +588,12 @@ namespace FACM.League
                 series.Name == "Event One" && series.Progress == "任务 2 项 · 已完成 1 项" &&
                 !data.CanClaimMission(series) && !data.CanMarkMission(series) && api.Writes == 0 && api.SeriesReads == 1,
                 "Series catalog uses the observed internal name for detail reads, without duplicating mission counts or authorizing writes.");
+            var scoped = data.Missions.Single(x => x.SeriesMissionId != null);
+            Require(scoped.SeriesMissionId == "mission2" && scoped.Name == "Scoped task" && scoped.Category == "Event One" &&
+                scoped.Progress == "2/5" && scoped.Status == "进行中" && !data.CanMarkMission(scoped) &&
+                !data.CanClaimMission(scoped) && !data.CanOptSeries(scoped), "Display scoped mission progress without duplicate objective rows or write authority.");
+            result = service.ApplyAsync(data, LeagueLootAction.MissionClaim, scoped, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A series-only row cannot authorize a claim.");
             api.SeriesMissionsBody = "{}";
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.Rewards.SeriesCatalogLimited && result.Rewards.Missions.Single(x => x.SeriesId != null).Progress == "任务明细未知",
@@ -601,6 +607,12 @@ namespace FACM.League
             Require(result.State == "objectives" && result.Rewards.SeriesCatalogLoaded && !result.Rewards.MissionsAvailable &&
                 result.Rewards.MissionViewBatch.Length == 0 && result.Rewards.Missions.All(x => !result.Rewards.CanClaimMission(x)),
                 "Series query remains independent when the objectives resource fails.");
+            api.SeriesMissionsBody = "[{\"id\":\"mission2\",\"status\":\"PENDING\"}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.Missions.Any(x => x.SeriesMissionId == "mission2") && result.Rewards.MissionViewBatch.Length == 0,
+                "Series-only details remain visible when the grouped resource fails.");
+            Require(LeagueRewardsOverviewService.ParseSeriesMissionDetails(series, Bytes("[{\"id\":\"same\",\"status\":\"COMPLETED\"},{\"id\":\"same\",\"status\":\"PENDING\"}]")) == null,
+                "Reject malformed duplicate scoped identities.");
             api.ChangeAccountOnSeries = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
@@ -1602,6 +1614,12 @@ namespace FACM.League
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.Rewards.OwnedChampions == null && result.Rewards.OwnedSkins == null && result.Rewards.RiotPoints == 0 &&
                 result.Rewards.AssetBlueEssence == 55, "Independent asset failures remain unknown; the verified legacy balance is retained.");
+            api.LegacyLootUnavailable = true;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && !result.Rewards.LootAvailable && result.Rewards.AssetOverviewLoaded &&
+                result.Rewards.RiotPoints == 0 && result.Rewards.AssetBlueEssence == null && result.Rewards.DetailSummary.Contains("点券 0"),
+                "Asset reads remain independent from failed loot inventory, without claiming a successful loot refresh.");
+            api.LegacyLootUnavailable = false;
             api.ChangeAccountOnAssets = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "unverified" && result.Rewards == null, "Do not publish an asset overview after account transition.");

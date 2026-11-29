@@ -19,7 +19,7 @@ namespace FACM.League
         public long? Count { get; set; }
         internal string LootId, LootName, LootType, Ownership, RedeemStatus;
         internal string MissionId, MissionState, MissionGroup, MissionFingerprint;
-        internal string SeriesId, SeriesName;
+        internal string SeriesId, SeriesName, SeriesMissionId;
         internal bool SeriesNumericId, SeriesOptAvailable;
         internal bool MissionClaimBlocked, MissionViewedBlocked;
         internal long MissionStart, MissionEnd;
@@ -525,14 +525,14 @@ namespace FACM.League
                             return Result("rejected");
                         }
                         var observed = await ReadBack(expected, ct).ConfigureAwait(false);
-                        if (observed == null || !observed.LootAvailable) return Result("unverified", observed);
+                        if (observed == null || id != null && !observed.LootAvailable) return Result("unverified", observed);
                         ReconcilePending(expected, observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                         if (id == null)
                         {
                             await _overview.ReadAssetOverviewAsync(observed, ct).ConfigureAwait(false);
                             if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("unverified");
-                            return Result(response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
+                            return Result(observed.LootAvailable && response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
                                 "refreshed" : "unverified", observed);
                         }
                         var after = Find(observed, id);
@@ -603,15 +603,26 @@ namespace FACM.League
                     var capacity = Math.Max(0, 500 - missionRows.Length);
                     var visible = series.Take(capacity).ToArray();
                     fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
-                    if (series.Length <= LeagueRewardsOverviewService.MaxSeriesDetails)
+                    var scoped = new List<LeagueRewardDetail>();
+                    var shown = new HashSet<string>(missionRows.Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
+                    // Query the bounded first page even if additional series exist. The count and limited flag
+                    // describe the full observed catalog; only grouped objectives can authorize mission writes.
+                    var detailRows = visible.Take(LeagueRewardsOverviewService.MaxSeriesDetails).ToArray();
+                    for (int start = 0; start < detailRows.Length; start += 4)
                     {
-                        for (int start = 0; start < visible.Length; start += 4)
+                        var batch = detailRows.Skip(start).Take(4).ToArray();
+                        var details = await Task.WhenAll(batch.Select(row => ReadMilestoneResource(
+                            LeagueRewardsOverviewService.SeriesMissionsPath + Uri.EscapeDataString(row.SeriesName), token))).ConfigureAwait(false);
+                        for (int i = 0; i < batch.Length; i++)
                         {
-                            var batch = visible.Skip(start).Take(4).ToArray();
-                            var details = await Task.WhenAll(batch.Select(row => ReadMilestoneResource(
-                                LeagueRewardsOverviewService.SeriesMissionsPath + Uri.EscapeDataString(row.SeriesName), token))).ConfigureAwait(false);
-                            for (int i = 0; i < batch.Length; i++)
-                                if (!LeagueRewardsOverviewService.ApplySeriesMissionCounts(batch[i], details[i])) fresh.SeriesCatalogLimited = true;
+                            var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(batch[i], details[i]);
+                            if (children == null) { fresh.SeriesCatalogLimited = true; continue; }
+                            foreach (var child in children)
+                            {
+                                if (!shown.Add(child.SeriesMissionId)) continue;
+                                if (scoped.Count >= capacity - visible.Length) { fresh.SeriesCatalogLimited = true; break; }
+                                scoped.Add(child);
+                            }
                         }
                     }
                     if (visible.Length > 0)
@@ -626,7 +637,7 @@ namespace FACM.League
                             { row.SeriesOptAvailable = true; row.Status = "活动每日任务 · 可申请参与"; }
                         }
                     }
-                    fresh.Missions = missionRows.Concat(visible).ToArray();
+                    fresh.Missions = missionRows.Concat(visible).Concat(scoped).ToArray();
                     fresh.Available = true;
                 }
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
@@ -1785,6 +1796,8 @@ namespace FACM.League
                 snapshot.AssetBlueEssence = balance;
             else snapshot.AssetBlueEssence = null;
             snapshot.AssetOverviewLoaded = true;
+            snapshot.Available |= snapshot.OwnedChampions.HasValue || snapshot.OwnedSkins.HasValue ||
+                snapshot.RiotPoints.HasValue || snapshot.AssetBlueEssence.HasValue;
         }
 
         internal static bool? ReadBlueWalletMode(byte[] bytes)
@@ -1950,22 +1963,33 @@ namespace FACM.League
             return result;
         }
 
-        internal static bool ApplySeriesMissionCounts(LeagueRewardDetail series, byte[] bytes)
+        internal static LeagueRewardDetail[] ParseSeriesMissionDetails(LeagueRewardDetail series, byte[] bytes)
         {
             var rows = ParseArray(bytes);
-            if (series == null || series.SeriesId == null || rows == null) return false;
+            if (series == null || series.SeriesId == null || rows == null) return null;
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<LeagueRewardDetail>();
             var completed = 0;
             foreach (var row in rows)
             {
                 var id = ReadString(row, "id", 128);
-                if (!LeagueLobbyRoomService.SafeSegment(id) || !ids.Add(id)) return false;
+                if (!LeagueLobbyRoomService.SafeSegment(id) || !ids.Add(id)) return null;
                 var status = ReadString(row, "status", 64);
-                if (status == null) return false;
+                if (status == null) return null;
                 if (status == "COMPLETED") completed++;
+                var reward = ReadObject(row, "rewardsStatus");
+                var text = status == "COMPLETED" ? "已完成" : status == "IN_PROGRESS" || status == "PENDING" ? "进行中" :
+                    status == "UPCOMING" ? "即将开始" : status == "SELECT_REWARDS" ? "奖励待选择" :
+                    status == "REWARDS_PENDING" ? "奖励发放中" : "状态未知";
+                // Keep the source identity distinct from an actionable objective identity.
+                result.Add(new LeagueRewardDetail { SeriesMissionId = id,
+                    Name = ReadString(row, "title", 160) ?? ReadString(row, "name", 160) ??
+                        ReadString(row, "internalName", 160) ?? "未命名任务",
+                    Category = series.Name, Status = text,
+                    Progress = Progress(row), Reward = RewardDescription(reward) });
             }
             series.Progress = "任务 " + rows.Length + " 项 · 已完成 " + completed + " 项";
-            return true;
+            return result.ToArray();
         }
 
         // The official objectives controller filters time windows before exposing mission cards.
