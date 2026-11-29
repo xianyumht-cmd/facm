@@ -268,7 +268,9 @@ namespace FACM.Presentation.Glass
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
                 recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
-                missions = rewards.Missions?.Select(x => x.ToString()).ToArray()
+                missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
+                milestones = rewards.Milestones?.Select(x => x.ToString()).ToArray(),
+                milestonesLoaded = rewards.MilestonesLoaded
             });
             _publish(new JavaScriptSerializer().Serialize(values));
         }
@@ -297,6 +299,7 @@ namespace FACM.Presentation.Glass
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
+            if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             action = parts[2] == "recipes" ? LeagueLootAction.Recipes : parts[2] == "redeem" ?
                 LeagueLootAction.Redeem : LeagueLootAction.Acknowledge;
             return (parts[2] == "ack" || parts[2] == "recipes" || parts[2] == "redeem") && index > 0 && index <= 500;

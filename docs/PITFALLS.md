@@ -1,3 +1,7 @@
+## 2026-11-29 — Milestone configuration is not claim eligibility
+
+The milestone catalog provides configured thresholds and rewards, while actual counter and claim progress are separate resources. An active group does not establish a claimable tier. Preserve unknown eligibility and do not infer the current counter from a target or issue a claim on that basis. Public 26.20 metadata also leaves the list response type unspecified; array and coherent keyed projections are candidate support, not proven Tencent format.
+
 ## 2026-11-29 — Display caps and non-spending mutation reconciliation
 
 A bounded visible inventory is not an incomplete transport response. Use the full validated inventory map for mark eligibility and readback rather than rejecting every selection beyond 500 holdings. Conversely, a duplicate/malformed inventory cannot authorize a write. Do not clear an unresolved mark on a missing row, conflict or rate limit; keep it scoped to that item so unrelated marks do not inherit the failure.

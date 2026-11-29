@@ -72,6 +72,8 @@ namespace FACM.League
         internal string RecipeSource;
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
+        internal bool MilestonesLoaded, MilestoneDetailsLimited;
+        internal LeagueRewardDetail[] Milestones;
         internal bool CanRefresh { get { return Owner != null && LeagueDynamicMessageService.SafePuuid(Account) && (Phase == "Lobby" || Phase == "None"); } }
         internal bool CanAcknowledge(LeagueRewardDetail row) { return CanInspectRecipe(row) && row.IsNew == true; }
         internal bool CanInspectRecipe(LeagueRewardDetail row) { return CanRefresh && LootCounts != null && LootRows != null &&
@@ -112,7 +114,7 @@ namespace FACM.League
                 if (!Available) return "奖励数据不可用";
                 return "可兑换种类 " + (RedeemableKinds.HasValue ? RedeemableKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
-                    (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited ? " · 明细受限" : "") +
+                    (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (Recipes != null && RecipeSource != null ? " · 配方 " +
                         (LootNames != null && LootNames.TryGetValue(RecipeSource, out var name) ? name : RecipeSource) : "");
@@ -132,7 +134,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones }
 
     internal interface ILeagueLootWriteApi
     {
@@ -157,6 +159,8 @@ namespace FACM.League
                 switch (State)
                 {
                     case "refreshed": return "刷新请求成功，已重新读取库存";
+                    case "milestones": return "已读取里程碑目标和奖励，领取状态未知";
+                    case "milestones-unavailable": return "里程碑数据不可用";
                     case "confirmed": return "已清除新增标记";
                     case "already": return "新增标记已清除";
                     case "recipes": return "已读取配方";
@@ -248,6 +252,9 @@ namespace FACM.League
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                if (action == LeagueLootAction.Milestones)
+                    return selected == null && recipeIndex == 0 && repeat == 0 ?
+                        await ReadMilestonesAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.Redeem)
                     return recipeIndex == 0 && repeat == 0 ? await RedeemAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft)
@@ -307,6 +314,40 @@ namespace FACM.League
             finally { _gate.Release(); }
         }
 
+        private async Task<LeagueLootActionResult> ReadMilestonesAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
+                        LeagueRewardsOverviewService.MilestonesPath, t), ct).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    fresh.Milestones = LeagueRewardsOverviewService.ParseMilestones(bytes, out var limited);
+                    fresh.MilestonesLoaded = true;
+                    fresh.MilestoneDetailsLimited = limited;
+                    fresh.Available |= fresh.Milestones != null;
+                    fresh.SpendingBlocked = HasPendingSpending(fresh);
+                    return Result(fresh.Milestones == null ? "milestones-unavailable" : "milestones", fresh);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { return Result("milestones-unavailable"); }
+            }
+        }
+
+        private bool HasPendingSpending(LeagueRewardsOverview snapshot)
+        {
+            return (_craftExpected != null && _craftAccount == snapshot.Account &&
+                LeagueEncounterReplayService.SessionMatches(_craftOwner, snapshot.Owner)) ||
+                (_redeemPending != null && _redeemAccount == snapshot.Account &&
+                LeagueEncounterReplayService.SessionMatches(_redeemOwner, snapshot.Owner));
+        }
+
         internal void MarkSpendingState(LeagueRewardsOverview snapshot)
         {
             if (snapshot == null || !snapshot.CanRefresh) return;
@@ -315,10 +356,7 @@ namespace FACM.League
             if (!_gate.Wait(0)) { snapshot.SpendingBlocked = true; return; }
             try
             {
-                snapshot.SpendingBlocked = (_craftExpected != null && _craftAccount == snapshot.Account &&
-                    LeagueEncounterReplayService.SessionMatches(_craftOwner, snapshot.Owner)) ||
-                    (_redeemPending != null && _redeemAccount == snapshot.Account &&
-                    LeagueEncounterReplayService.SessionMatches(_redeemOwner, snapshot.Owner));
+                snapshot.SpendingBlocked = HasPendingSpending(snapshot);
             }
             finally { _gate.Release(); }
         }
@@ -493,6 +531,7 @@ namespace FACM.League
         internal const string RecipePath = "/lol-loot/v1/recipes/initial-item/";
         internal const int MaxCraftRepeat = 20;
         internal const string MissionsPath = "/lol-missions/v1/missions";
+        internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";
         internal const string DetailUnavailable = "数据不可用";
         internal const string DetailEmpty = "无匹配记录";
         private const int DetailLimit = 500;
@@ -602,6 +641,80 @@ namespace FACM.League
             }
             overview.Available = overview.LootAvailable || overview.MissionsAvailable;
             return overview;
+        }
+
+        internal static LeagueRewardDetail[] ParseMilestones(byte[] bytes, out bool limited)
+        {
+            limited = false;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 4 * 1024 * 1024) return null;
+            object root;
+            try
+            {
+                root = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.DeserializeObject(Encoding.UTF8.GetString(bytes));
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            var groups = root as object[];
+            if (groups == null && root is Dictionary<string, object> map)
+            {
+                // A keyed projection is usable only when each key matches its explicit group identity.
+                if (map.Any(x => x.Key != ReadString(x.Value as Dictionary<string, object>, "id", 128))) return null;
+                groups = map.Values.ToArray();
+            }
+            if (groups == null || groups.Length > 1000) return null;
+            var result = new List<LeagueRewardDetail>();
+            var groupIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var raw in groups)
+            {
+                var group = raw as Dictionary<string, object>;
+                var id = ReadString(group, "id", 128);
+                if (id == null || !groupIds.Add(id)) return null;
+                object rawRows;
+                var rows = group.TryGetValue("milestones", out rawRows) ? rawRows as object[] : null;
+                if (rows == null || rows.Length > 1000) return null;
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                var title = ReadString(group, "storeGroupTitle", 160) ?? "奖励组";
+                var active = ReadBool(group, "active");
+                var cacheError = ReadBool(group, "errorCachingMilestoneSet");
+                var status = cacheError == true ? "配置读取异常" : active == true ? "活动已启用" :
+                    active == false ? "活动未启用" : "活动状态未知";
+                foreach (var rawRow in rows)
+                {
+                    var row = rawRow as Dictionary<string, object>;
+                    var rowId = ReadString(row, "id", 128);
+                    if (rowId == null || !ids.Add(rowId)) return null;
+                    if (result.Count >= DetailLimit) { limited = true; continue; }
+                    var threshold = ReadCount(row, "threshold");
+                    result.Add(new LeagueRewardDetail
+                    {
+                        Name = title, Category = "里程碑", Status = status + " · 领取状态未知",
+                        Progress = threshold.HasValue ? "目标 " + threshold.Value.ToString(CultureInfo.InvariantCulture) : "目标未知",
+                        Reward = MilestoneRewardDescription(row)
+                    });
+                }
+            }
+            return result.ToArray();
+        }
+
+        private static string MilestoneRewardDescription(Dictionary<string, object> row)
+        {
+            object raw;
+            var rewards = row.TryGetValue("rewards", out raw) ? raw as object[] : null;
+            if (rewards == null || rewards.Length == 0 || rewards.Length > 32) return "奖励明细未知";
+            var labels = new List<string>();
+            foreach (var entry in rewards)
+            {
+                var reward = entry as Dictionary<string, object>;
+                var item = ReadObject(reward, "lootItem");
+                var itemId = ReadCount(reward, "itemId");
+                var name = ReadString(item, "localizedName", 160) ??
+                    (itemId > 0 ? "物品 #" + itemId.Value.ToString(CultureInfo.InvariantCulture) : null);
+                var quantity = ReadCount(reward, "quantity");
+                if (name == null || quantity == null || quantity <= 0) return "奖励明细未知";
+                labels.Add(name + " ×" + quantity.Value.ToString(CultureInfo.InvariantCulture));
+            }
+            return "奖励 " + string.Join(" · ", labels.Take(8)) +
+                (labels.Count > 8 ? " · 另有 " + (labels.Count - 8) + " 项" : "");
         }
 
         private static string LootLabel(LeagueRewardsOverview inventory, string id)

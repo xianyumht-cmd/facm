@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateLootActions();
             ValidateLootRecipes();
             ValidateLootRedeem();
+            ValidateLootMilestones();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -440,6 +441,52 @@ namespace FACM.League
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
+        private static void ValidateLootMilestones()
+        {
+            var row = "{\"id\":\"tier1\",\"threshold\":10,\"rewards\":[{\"quantity\":2,\"lootItem\":{\"localizedName\":\"Fixture chest\"}}]}";
+            var group = "{\"id\":\"group1\",\"storeGroupTitle\":\"Fixture event\",\"active\":true,\"errorCachingMilestoneSet\":false,\"milestones\":[" + row + "]}";
+            bool limited;
+            var rows = LeagueRewardsOverviewService.ParseMilestones(Bytes("[" + group + "]"), out limited);
+            Require(rows != null && rows.Length == 1 && !limited && rows[0].Name == "Fixture event" &&
+                rows[0].Progress == "目标 10" && rows[0].Reward == "奖励 Fixture chest ×2" &&
+                rows[0].Status.Contains("领取状态未知"), "Milestone configuration must not imply claim eligibility.");
+            rows = LeagueRewardsOverviewService.ParseMilestones(Bytes("{\"group1\":" + group + "}"), out limited);
+            Require(rows != null && rows.Length == 1, "A keyed catalog must agree with its own identity.");
+            Require(LeagueRewardsOverviewService.ParseMilestones(Bytes("{\"wrong\":" + group + "}"), out limited) == null &&
+                LeagueRewardsOverviewService.ParseMilestones(Bytes("[" + group + "," + group + "]"), out limited) == null &&
+                LeagueRewardsOverviewService.ParseMilestones(Bytes("[" + group.Replace(row, row + "," + row) + "]"), out limited) == null,
+                "Reject ambiguous milestone and group identities.");
+            rows = LeagueRewardsOverviewService.ParseMilestones(Bytes("[]"), out limited);
+            Require(rows != null && rows.Length == 0 && !limited, "An empty catalog is not an unavailable catalog.");
+            rows = LeagueRewardsOverviewService.ParseMilestones(Bytes("[" + group.Replace("\"threshold\":10", "\"threshold\":-1")
+                .Replace("\"quantity\":2", "\"quantity\":-1") + "]"), out limited);
+            Require(rows != null && rows[0].Progress == "目标未知" && rows[0].Reward == "奖励明细未知",
+                "Invalid threshold and reward amounts must not appear as known zero.");
+            rows = LeagueRewardsOverviewService.ParseMilestones(Bytes("[" + group.Replace(row, string.Join(",", Enumerable.Range(1, 501)
+                .Select(i => row.Replace("tier1", "tier_" + i)))) + "]"), out limited);
+            Require(rows != null && rows.Length == 500 && limited, "Milestone display has a bounded detail projection.");
+            var api = new LootFixture { MilestoneBody = "[" + group + "]" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestones" && result.Rewards.MilestonesLoaded &&
+                result.Rewards.Milestones.Length == 1 && api.MilestoneReads == 1 && api.Writes == 0,
+                "Explicit milestone catalog action must be read only.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Milestones, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.MilestoneReads == 1, "Unexpected selected row cannot be used for a catalog request.");
+            api.MilestoneBody = "{}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestones" && result.Rewards.Milestones.Length == 0, "An empty keyed catalog remains known empty.");
+            api.MilestoneBody = "null";
+            result = service.ApplyAsync(expected, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestones-unavailable" && result.Rewards.MilestonesLoaded && result.Rewards.Milestones == null,
+                "Unavailable catalog must not erase other reward details or masquerade as empty.");
+            api.ChangeAccountOnMilestones = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
+                "Account changes during the catalog read must suppress stale results.");
+        }
+
         private static void ValidateLootActions()
         {
             string method, path;
@@ -757,7 +804,9 @@ namespace FACM.League
             internal string Account = "fixture-account", Phase = "Lobby";
             internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite, HideChest;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
-            internal string RecipeBody, ExtraRows = "";
+            internal string RecipeBody, ExtraRows = "", MilestoneBody;
+            internal int MilestoneReads;
+            internal bool ChangeAccountOnMilestones;
             private string Inventory()
             {
                 var row = "{\"lootId\":\"CHEST_1\",\"localizedName\":\"Chest\",\"type\":\"Chest\",\"count\":" + Count +
@@ -778,6 +827,12 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeagueRewardsOverviewService.MilestonesPath)
+                {
+                    MilestoneReads++;
+                    if (ChangeAccountOnMilestones) Account = "other-account";
+                    return Task.FromResult(Bytes(MilestoneBody));
+                }
                 if (path == LeagueRewardsOverviewService.RecipePath + "CHEST_1") return Task.FromResult(Bytes(RecipeBody));
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));

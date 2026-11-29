@@ -1,3 +1,7 @@
+## 2026-11-29 — Explicit milestone catalog within reward owner (candidate)
+
+Milestone catalog is an on-demand read through LeagueLootActionService under its existing gate and account/phase/session checks, separate from normal inventory and mission reads. Catalog rows project configured thresholds and reward information, not actual progress or entitlement. Both Efficiency surfaces use a typed revision-scoped action and share the bounded projection. No additional worker or ordinary read.
+
 ## 2026-11-29 — Mark acknowledgement uses complete inventory (candidate)
 
 The display cap is a presentation limit, not an identity validation rule. Selected mark and recipe actions require a complete unique inventory count projection and actual selected row; mark readback uses the complete internal row map. Keep at most 128 unresolved marks per current session/account, keyed by loot ID, independent of the spending fence. A missing or malformed row cannot reconcile a pending mark; explicit cleared flag or changed quantity can. Neither native nor Glass needs a second inventory owner or an added ordinary read.
