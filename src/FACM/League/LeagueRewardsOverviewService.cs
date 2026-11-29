@@ -225,7 +225,9 @@ namespace FACM.League
             row != null && StoreCatalog.Contains(row) && LeagueStoreCatalogSource.CanPreview(row.StoreOffer); }
         internal bool CanBuyStore(LeagueRewardDetail row) { return !SpendingBlocked && CanPreviewStore(row) && row.StorePlan != null; }
         internal bool ProgressRewardsLoaded, GrantCatalogLoaded, GrantCatalogLimited;
-        internal int GrantCatalogCount;
+        internal int GrantCatalogCount, GrantPage, GrantPageCount;
+        internal bool CanPageGrants(int direction) { return CanRefresh && ProgressRewardsLoaded && GrantCatalogLoaded && ProgressRewards != null &&
+            GrantPage > 0 && GrantPage <= GrantPageCount && (direction == -1 && GrantPage > 1 || direction == 1 && GrantPage < GrantPageCount); }
         internal LeagueRewardDetail[] ProgressRewards;
         internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
         internal bool CanClaimEvent(LeagueRewardDetail row) { return CanRefresh && ProgressRewardsLoaded &&
@@ -306,6 +308,7 @@ namespace FACM.League
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
                     (SeriesPageCount > 1 ? (SeriesDetailPaged ? " · 系列明细 " : " · 系列目录 ") + SeriesPage + "/" + SeriesPageCount + " 页" : "") +
                     (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
+                    (GrantPageCount > 1 ? " · 奖励目录 " + GrantPage + "/" + GrantPageCount + " 页" : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
                     (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
@@ -327,7 +330,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext }
 
     internal interface ILeagueLootWriteApi
     {
@@ -665,7 +668,8 @@ namespace FACM.League
                 if (action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim)
                     return recipeIndex == 0 && repeat == 0 ?
                         await EventRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
-                if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
+                if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim ||
+                    action == LeagueLootAction.GrantPagePrevious || action == LeagueLootAction.GrantPageNext)
                     return recipeIndex == 0 && repeat == 0 ?
                         await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.AssetOverview)
@@ -1658,7 +1662,7 @@ namespace FACM.League
             }
         }
 
-        private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token)
+        private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token, int page = 1)
         {
             var fresh = await ReadBack(expected, token).ConfigureAwait(false);
             if (fresh == null) return null;
@@ -1710,14 +1714,21 @@ namespace FACM.League
                 .SelectMany(x => x.Milestones.Select(m => m.GroupId)), StringComparer.Ordinal);
             var tracks = fresh.ProgressRewards ?? Array.Empty<LeagueRewardDetail>();
             pending.UnionWith(_settledProgressClaims);
-            var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, 500 - tracks.Length, out var total,
-                LeagueProgressRewardSource.ParseGenericGroups(resources[1]), definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null),
-                remaining, _genericGrantFollowups);
+            var capacity = 500 - tracks.Length;
+            var confirmedGroups = LeagueProgressRewardSource.ParseGenericGroups(resources[1]);
+            var completeTrackDiscovery = definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null);
+            var requestedPage = grants == null ? 1 : Math.Max(1, page);
+            var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, capacity, out var total,
+                confirmedGroups, completeTrackDiscovery, remaining, _genericGrantFollowups, (requestedPage - 1) * capacity);
             if (grants != null)
             {
                 fresh.GrantCatalogLoaded = true;
                 fresh.GrantCatalogCount = total;
-                fresh.GrantCatalogLimited = catalog.Length != total;
+                fresh.GrantPageCount = Math.Max(1, (total + capacity - 1) / capacity);
+                fresh.GrantPage = Math.Min(requestedPage, fresh.GrantPageCount);
+                if (fresh.GrantPage != requestedPage)
+                    catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, capacity, out total,
+                        confirmedGroups, completeTrackDiscovery, remaining, _genericGrantFollowups, (fresh.GrantPage - 1) * capacity);
             }
             if (catalog != null) fresh.ProgressRewards = tracks.Concat(catalog).ToArray();
             fresh.Available = fresh.Available || fresh.ProgressRewards != null;
@@ -1734,7 +1745,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
+                    var fresh = await ReadProgressRewardsAsync(expected, false, ct, Math.Max(1, expected.GrantPage)).ConfigureAwait(false);
                     var row = fresh?.ProgressRewards?.SingleOrDefault(x => x.GenericChoice?.GrantId == selected.GenericChoice.GrantId);
                     if (fresh == null || !fresh.CanClaimGeneric(row, choices) || row.GenericChoice.ChoiceKey != selected.GenericChoice.ChoiceKey)
                         return Result("stale", fresh);
@@ -1763,7 +1774,7 @@ namespace FACM.League
                     {
                         _pendingProgressClaims.Remove(selection.GrantId); _pendingGrantSelections.Remove(selection.GrantId);
                         _genericGrantFollowups.Remove(selection.GrantId);
-                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false));
+                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct, Math.Max(1, expected.GrantPage)).ConfigureAwait(false));
                     }
                     return Result("grant-unverified", observed);
                 }
@@ -1775,14 +1786,17 @@ namespace FACM.League
             LeagueRewardDetail selected, CancellationToken token)
         {
             var claim = action == LeagueLootAction.ProgressClaim;
-            if (!Current(expected) || (claim ? !expected.CanClaimProgress(selected) : selected != null)) return Result("stale");
+            var direction = action == LeagueLootAction.GrantPagePrevious ? -1 : action == LeagueLootAction.GrantPageNext ? 1 : 0;
+            if (!Current(expected) || (claim ? !expected.CanClaimProgress(selected) : selected != null) ||
+                direction != 0 && !expected.CanPageGrants(direction)) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(45));
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadProgressRewardsAsync(expected, !claim, ct).ConfigureAwait(false);
+                    var page = direction != 0 ? expected.GrantPage + direction : claim ? Math.Max(1, expected.GrantPage) : 1;
+                    var fresh = await ReadProgressRewardsAsync(expected, !claim && direction == 0, ct, page).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
                     if (fresh.ProgressRewards == null) return Result("progress-unavailable", fresh);
                     if (!claim) return Result("progress-rewards", fresh);
@@ -1798,7 +1812,7 @@ namespace FACM.League
                         _pendingGrantSelections.Add(entry.GrantId, entry);
                     }
                     var response = await writer.TryClaimProgressRewardsAsync(selections, expected.Owner, ct).ConfigureAwait(false);
-                    var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
+                    var observed = await ReadProgressRewardsAsync(expected, false, ct, page).ConfigureAwait(false);
                     var grants = observed?.ProgressGrantStates;
                     var changed = grants == null ? 0 : selections.Count(entry =>
                     {
@@ -1815,7 +1829,7 @@ namespace FACM.League
                         {
                             _pendingProgressClaims.Remove(entry.GrantId); _pendingGrantSelections.Remove(entry.GrantId);
                         }
-                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false));
+                        return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct, page).ConfigureAwait(false));
                     }
                     return new LeagueLootActionResult
                     {

@@ -459,6 +459,16 @@ rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&rewardFilter.value=
  progressClaim.textContent==='领取 2 组奖励'&&!rewardList.querySelector('[data-progress-claim="2"]');
 if(progressClaim)progressClaim.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-claim:28:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:57,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','First page'],grantPage:1,grantPages:2,grantPrevious:false,grantNext:true}});
+var grantPrev=rewardList.querySelector('[data-grant-page="previous"]'),grantNext=rewardList.querySelector('[data-grant-page="next"]');
+rewardPass=rewardPass&&!!grantPrev&&grantPrev.disabled&&!!grantNext&&!grantNext.disabled;
+if(grantNext)grantNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-next:57:0'&&!rewardList.querySelector('[data-grant-page]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:58,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Last page'],grantPage:2,grantPages:2,grantPrevious:true,grantNext:false}});
+grantPrev=rewardList.querySelector('[data-grant-page="previous"]');grantNext=rewardList.querySelector('[data-grant-page="next"]');
+rewardPass=rewardPass&&!!grantPrev&&!grantPrev.disabled&&!!grantNext&&grantNext.disabled;
+if(grantPrev)grantPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-previous:58:0';
 sendFixture({type:'quick-insights',rewardDetails:{revision:44,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Reward choice','Other choice'],progressClaimCounts:[0,0,0],genericChoices:[null,{minimum:2,maximum:2,labels:['One ×1','Two ×1','Three ×1']},{minimum:1,maximum:1,labels:['Other ×1']}]}});
 rewardPass=rewardPass&&!rewardList.querySelector('[data-grant-option]')&&rewardList.querySelectorAll('[data-grant-open]').length===2;
 var otherGrant=rewardList.querySelector('[data-grant-open="3"]');if(otherGrant)otherGrant.click();

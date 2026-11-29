@@ -42,6 +42,7 @@ namespace FACM.League
             ValidateReadOnlyAssetOverview();
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
+            ValidateGenericGrantPaging();
             ValidateGenericGrantChoice();
             ValidateAllGrant();
             ValidateEventRewards();
@@ -1591,6 +1592,48 @@ namespace FACM.League
             Require(total == 6 && limited.Length == 1, "Bound the displayed grant rows without losing the actual count.");
         }
 
+        private static void ValidateGenericGrantPaging()
+        {
+            var api = GenericChoiceFixture();
+            var original = api.ProgressGrants;
+            var filler = Enumerable.Range(0, 500).Select(i => new { info = new { id = "filler_" + i.ToString("D4"),
+                rewardGroupId = "other_" + i.ToString("D4"), status = LeagueProgressRewardSource.Pending },
+                rewardGroup = new { localizations = new { title = "A filler " + i.ToString("D4") }, rewards = new[] { new { id = "filler_reward" } } } });
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            api.ProgressGrants = original.TrimEnd(']') + "," + serializer.Serialize(filler.ToArray()).TrimStart('[');
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.GrantCatalogCount == 501 && data.GrantPage == 1 && data.GrantPageCount == 2 && data.ProgressRewards.Length == 500 &&
+                !data.CanPageGrants(-1) && data.CanPageGrants(1) && data.ProgressRewards.All(x => x.GenericChoice == null) &&
+                data.CanClaimProgress(data.ProgressRewards[0]), "First page retains track actions and bounded generic rows.");
+            var result = service.ApplyAsync(data, LeagueLootAction.GrantPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale", "Cannot page before the first grant page.");
+            data = service.ApplyAsync(data, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = data.ProgressRewards.Single(x => x.GenericChoice != null);
+            var choices = new Dictionary<int, int> { { 1, 1 }, { 3, 1 } };
+            Require(data.GrantPage == 2 && data.ProgressRewards.Length == 9 && data.CanPageGrants(-1) && !data.CanPageGrants(1) &&
+                data.CanClaimGeneric(row, choices) && data.CanClaimProgress(data.ProgressRewards[0]) && api.ProgressRegistrations == 4 && api.Writes == 0,
+                "Late grant is selectable without registering tracks again or bypassing track authority.");
+            api.Apply = false; api.WriteStatus = 403;
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards.GrantPage == 2 && result.Rewards.ProgressRewards.Any(x => x.GenericChoice != null) && api.Writes == 1,
+                "Confirmed late-page rejection restores its current page and selection.");
+            api.Apply = true; api.WriteStatus = 200;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.GenericGrantClaim, result.Rewards.ProgressRewards.Single(x => x.GenericChoice != null),
+                CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-fulfilled" && result.Rewards.GrantPage == 1 && result.Rewards.ProgressRewards.Any(x => x.Category == "奖励结果") && api.Writes == 2,
+                "Claim from a later page uses the exact grant identity and returns its visible result on page one.");
+            api.ProgressGrants = original;
+            data = service.ApplyAsync(result.Rewards, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.GrantPage == 1 && data.GrantPageCount == 1 && !data.CanPageGrants(1) && data.ProgressRewards.All(x => x.GenericChoice == null),
+                "Shrink clamps to current page and settled grant remains fenced.");
+            api.ProgressGrants = original.TrimEnd(']') + "," + serializer.Serialize(filler.ToArray()).TrimStart('[');
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.ChangeAccountOnProgressGrants = true;
+            result = service.ApplyAsync(data, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 2, "A page request cannot publish a different account.");
+        }
+
         private static LootFixture GenericChoiceFixture()
         {
             var api = ProgressFixture();
@@ -2903,7 +2946,7 @@ namespace FACM.League
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
-            internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite;
+            internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
             internal string ExpectedMissionGroup = "first";
             internal string[] ExpectedClaimMissionIds;
             internal int MissionApplyLimit = int.MaxValue;
@@ -2989,7 +3032,11 @@ namespace FACM.League
                     return Task.FromResult(Bytes(EventCount.HasValue ? "{\"rewardsCount\":" + EventCount.Value + "}" : "{}"));
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));
-                if (path == LeagueProgressRewardSource.GrantsPath) return Task.FromResult(Bytes(ProgressGrants));
+                if (path == LeagueProgressRewardSource.GrantsPath)
+                {
+                    if (ChangeAccountOnProgressGrants) Account = "other-account";
+                    return Task.FromResult(Bytes(ProgressGrants));
+                }
                 foreach (var track in ProgressItems)
                 {
                     if (path == LeagueProgressRewardSource.RegisterPath(track.Key))

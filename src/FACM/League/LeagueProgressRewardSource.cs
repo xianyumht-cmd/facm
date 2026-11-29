@@ -376,7 +376,7 @@ namespace FACM.League
         internal static LeagueRewardDetail[] BuildGrantCatalog(Dictionary<string, LeagueProgressGrant> grants,
             HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total,
             Dictionary<string, LeagueGenericGrantChoice> confirmedGroups = null, bool completeTrackDiscovery = false, int remaining = 0,
-            Dictionary<string, LeagueGenericGrantFollowup> followups = null)
+            Dictionary<string, LeagueGenericGrantFollowup> followups = null, int offset = 0)
         {
             var history = followups == null ? Array.Empty<LeagueGenericGrantFollowup>() : followups.Values
                 .OrderBy(x => x.TerminalState != null).ThenByDescending(x => x.Order).ToArray();
@@ -386,8 +386,9 @@ namespace FACM.League
                 .Where(x => x.Status == Pending && !trackGroups.Contains(x.GroupId) && (followups == null || !followups.ContainsKey(x.Id)))
                 .OrderBy(x => x.Title ?? x.GroupId, StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
             total += matches.Length;
-            var rows = history.Take(Math.Max(0, capacity)).Select(x => FollowupRow(x, grants)).ToArray();
-            return rows.Concat(matches.Take(Math.Max(0, capacity - rows.Length)).Select(x =>
+            offset = Math.Max(0, offset);
+            var rows = history.Skip(offset).Take(Math.Max(0, capacity)).Select(x => FollowupRow(x, grants)).ToArray();
+            return rows.Concat(matches.Skip(Math.Max(0, offset - history.Length)).Take(Math.Max(0, capacity - rows.Length)).Select(x =>
             {
                 var choice = !pending.Contains(x.Id) && remaining > 0 && completeTrackDiscovery && x.Choice != null &&
                     confirmedGroups != null && confirmedGroups.TryGetValue(x.GroupId, out var group) && group.GroupKey == x.Choice.GroupKey ? x.Choice : null;

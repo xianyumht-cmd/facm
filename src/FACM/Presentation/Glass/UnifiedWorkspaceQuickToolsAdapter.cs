@@ -298,6 +298,8 @@ namespace FACM.Presentation.Glass
                 storePreviewIndices = rewards.StoreCatalog?.Select((row, index) => new { row, index }).Where(x => rewards.CanPreviewStore(x.row) && x.row.StorePlan == null).Select(x => x.index + 1).ToArray(),
                 storePurchaseLabels = rewards.StoreCatalog?.Select(x => rewards.CanBuyStore(x) ? x.StorePlan.Label : null).ToArray(),
                 progressRewardsLoaded = rewards.ProgressRewardsLoaded,
+                grantPage = rewards.GrantPage, grantPages = rewards.GrantPageCount,
+                grantPrevious = rewards.CanPageGrants(-1), grantNext = rewards.CanPageGrants(1),
                 progressRewards = rewards.ProgressRewards?.Select(x => x.ToString()).ToArray(),
                 progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray(),
                 eventClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimEvent(x) ? x.EventRewardCount.Value : 0L).ToArray(),
@@ -352,6 +354,8 @@ namespace FACM.Presentation.Glass
             }
             if (parts[2] == "store-catalog") { action = LeagueLootAction.StoreCatalog; return index == 0; }
             if (parts[2] == "progress-rewards") { action = LeagueLootAction.ProgressRewards; return index == 0; }
+            if (parts[2] == "grant-previous" || parts[2] == "grant-next")
+            { action = parts[2] == "grant-previous" ? LeagueLootAction.GrantPagePrevious : LeagueLootAction.GrantPageNext; return index == 0; }
             if (parts[2] == "event-rewards") { action = LeagueLootAction.EventRewards; return index == 0; }
             if (parts[2] == "event-claim") { action = LeagueLootAction.EventClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxEvents; }
             if (parts[2] == "progress-claim") { action = LeagueLootAction.ProgressClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxTracks; }
@@ -478,6 +482,8 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
                 action == LeagueLootAction.EventClaim && !expected.CanClaimEvent(selected) ||
                 action == LeagueLootAction.GenericGrantClaim && !expected.CanClaimGeneric(selected, materialSelection) ||
+                action == LeagueLootAction.GrantPagePrevious && !expected.CanPageGrants(-1) ||
+                action == LeagueLootAction.GrantPageNext && !expected.CanPageGrants(1) ||
                 action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
                 action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
@@ -899,6 +905,11 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:store-catalog:3:1") ||
                 !TryParseLootCommand("room:loot:progress-rewards:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.ProgressRewards || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:grant-previous:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.GrantPagePrevious || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:grant-next:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.GrantPageNext || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:grant-next:3:1") || RecognizesLootCommand("room:loot:grant-previous:3:0:1") ||
                 !TryParseGrantClaimCommand("room:loot:grant-claim:3:500:1,128", out revision, out lootIndex, out var grantSelection) ||
                 revision != 3 || lootIndex != 500 || grantSelection.Count != 2 || grantSelection[128] != 1 ||
                 RecognizesLootCommand("room:loot:grant-claim:3:1:1,1") || RecognizesLootCommand("room:loot:grant-claim:3:1:0") ||
