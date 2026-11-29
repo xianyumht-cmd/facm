@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _assetRead, _seriesDetails, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionClaimBatch, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _eventRead, _eventClaim, _storeRead, _storePreview, _storeBuy;
+        private Button _lootRefresh, _assetRead, _seriesDetails, _lootAcknowledge, _lootAcknowledgeBatch, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionClaimBatch, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _eventRead, _eventClaim, _storeRead, _storePreview, _storeBuy;
         private NumericUpDown _craftRepeat, _massQuantity;
         private CheckedListBox _grantChoices;
         private Button _grantClaim;
@@ -641,6 +641,8 @@ namespace FACM.League
                         _missionViewed.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.MissionViewed); };
                         _missionViewedAll.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.MissionViewedAll); };
                         _lootAcknowledge = CreateButton(T(LeagueEfficiencyUiTextKeys.LootAcknowledge), 126, FacmButtonTone.Secondary);
+                        _lootAcknowledgeBatch = CreateButton(T(LeagueEfficiencyUiTextKeys.LootAcknowledgeBatch), 160, FacmButtonTone.Secondary);
+                        _lootAcknowledgeBatch.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.AcknowledgeBatch); };
                         _lootRecipes = CreateButton(T(LeagueEfficiencyUiTextKeys.LootInspectRecipes), 100, FacmButtonTone.Secondary);
                         _lootRedeem = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRedeem), 90, FacmButtonTone.Primary);
                         _lootRedeem.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Redeem); };
@@ -655,7 +657,7 @@ namespace FACM.League
                         _lootRefresh.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Refresh); };
                         _lootAcknowledge.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Acknowledge); };
                         _rewardDetails.SelectedIndexChanged += delegate { _craftRepeat.Value = 1; UpdateLootActions(); };
-                        lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootRecipes);
+                        lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootAcknowledgeBatch); lootActions.Controls.Add(_lootRecipes);
                         lootActions.Controls.Add(_craftRepeat); lootActions.Controls.Add(_lootCraft); lootActions.Controls.Add(_craftCost);
                         lootActions.Controls.Add(_lootRedeem);
                         lootActions.Controls.Add(_lootMilestones);
@@ -823,7 +825,11 @@ namespace FACM.League
                 _rewardData.CanAcknowledge(_rewardDetails.SelectedItem as LeagueRewardDetail);
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
             var index = _rewardData?.Recipes == null || recipe == null ? 0 : Array.IndexOf(_rewardData.Recipes, recipe) + 1;
-            _lootRecipes.Visible = _lootAcknowledge.Visible = _rewardKind.SelectedIndex == 0;
+            _lootRecipes.Visible = _lootAcknowledge.Visible = _lootAcknowledgeBatch.Visible = _rewardKind.SelectedIndex == 0;
+            var markCount = _rewardData?.LootMarkBatch.Length ?? 0;
+            _lootAcknowledgeBatch.Enabled = idle && _lootAcknowledgeBatch.Visible && markCount > 0;
+            _lootAcknowledgeBatch.Text = markCount > 0 ? string.Format(T(LeagueEfficiencyUiTextKeys.LootAcknowledgeBatchCount), markCount) :
+                T(LeagueEfficiencyUiTextKeys.LootAcknowledgeBatch);
             _lootRedeem.Visible = _rewardKind.SelectedIndex == 0;
             var redeemItem = _rewardDetails.SelectedItem as LeagueRewardDetail;
             _lootRedeem.Text = T(redeemItem?.RentalRedeemable == true ? LeagueEfficiencyUiTextKeys.LootRent : LeagueEfficiencyUiTextKeys.LootRedeem);
@@ -1033,6 +1039,7 @@ namespace FACM.League
             }
             if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
                 (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected)) ||
+                action == LeagueLootAction.AcknowledgeBatch && (_rewardKind.SelectedIndex != 0 || expected.LootMarkBatch.Length == 0) ||
                 action == LeagueLootAction.Recipes && (_rewardKind.SelectedIndex != 0 || !expected.CanInspectRecipe(selected)) ||
                 action == LeagueLootAction.Redeem && (_rewardKind.SelectedIndex != 0 || !expected.CanRedeem(selected)) ||
                 action == LeagueLootAction.Craft && (_rewardKind.SelectedIndex != 2 || !expected.CanCraft(recipeIndex, repeat)) ||

@@ -240,7 +240,23 @@ namespace FACM.League
             !MilestoneDetailsLimited && Milestones != null && row != null && Milestones.Contains(row) &&
             row.MilestoneReady && row.MilestoneClaimCount > 0 && row.MilestoneClaimKey != null; }
         internal bool CanRefresh { get { return Owner != null && LeagueDynamicMessageService.SafePuuid(Account) && (Phase == "Lobby" || Phase == "None"); } }
-        internal bool CanAcknowledge(LeagueRewardDetail row) { return CanInspectRecipe(row) && row.IsNew == true; }
+        internal HashSet<string> LootMarkPending;
+        internal int LootMarkCapacity = 128;
+        internal bool CanAcknowledge(LeagueRewardDetail row) { return CanInspectRecipe(row) && row.IsNew == true &&
+            LootMarkCapacity > 0 && (LootMarkPending == null || !LootMarkPending.Contains(row.LootId)); }
+        internal LeagueRewardDetail[] LootMarkBatch
+        {
+            get
+            {
+                if (!CanRefresh || LootCounts == null || LootRows == null || LootMarkCapacity <= 0)
+                    return Array.Empty<LeagueRewardDetail>();
+                return LootRows.Values.Where(x => x.IsNew == true && x.Count > 0 &&
+                    LeagueLobbyRoomService.SafeSegment(x.LootId) &&
+                    (LootMarkPending == null || !LootMarkPending.Contains(x.LootId)))
+                    .OrderBy(x => x.LootId, StringComparer.Ordinal)
+                    .Take(Math.Min(LootMarkCapacity, LeagueRewardsOverviewService.MaxLootMarkBatch)).ToArray();
+            }
+        }
         internal bool CanInspectRecipe(LeagueRewardDetail row) { return CanRefresh && LootCounts != null && LootRows != null &&
             row != null && Loot != null && Loot.Contains(row) && row.Count > 0 && LeagueLobbyRoomService.SafeSegment(row.LootId) &&
             LootRows.TryGetValue(row.LootId, out var actual) && ReferenceEquals(row, actual); }
@@ -303,7 +319,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch }
 
     internal interface ILeagueLootWriteApi
     {
@@ -412,6 +428,8 @@ namespace FACM.League
                     case "progress-claim-unverified": return "进度奖励领取结果待核对" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
                     case "mission-unverified": return "任务操作结果未确认，请刷新核对";
                     case "confirmed": return "已清除新增标记";
+                    case "marks-batch-confirmed": return "已清除新增标记 · " + Detail;
+                    case "marks-batch-unverified": return "批量清除已停止，请核对库存 · " + Detail;
                     case "already": return "新增标记已清除";
                     case "recipes": return "已读取配方";
                     case "mass-preview": return "已生成分解清单";
@@ -513,6 +531,83 @@ namespace FACM.League
             }
         }
 
+        private void MarkLootState(LeagueRewardsOverview snapshot)
+        {
+            if (snapshot == null) return;
+            var same = PendingAccount(snapshot);
+            snapshot.LootMarkPending = same ? new HashSet<string>(_pendingMarks.Keys, StringComparer.Ordinal) : null;
+            snapshot.LootMarkCapacity = same ? Math.Max(0, PendingMarkLimit - _pendingMarks.Count) : PendingMarkLimit;
+        }
+
+        private static bool SameLootMark(LeagueRewardDetail row, LeagueRewardDetail choice)
+        {
+            return row != null && choice != null && row.LootId == choice.LootId &&
+                row.Count == choice.Count && row.LootName == choice.LootName && row.LootType == choice.LootType;
+        }
+
+        private async Task<LeagueRewardsOverview> ReadLootMarkSnapshotAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            var bytes = await _overview.ReadLootBytesAsync(token).ConfigureAwait(false);
+            if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            var fresh = LeagueRewardsOverviewService.Parse(bytes, null);
+            fresh.Owner = expected.Owner; fresh.Account = expected.Account; fresh.Phase = expected.Phase;
+            ReconcilePending(expected, fresh);
+            MarkLootState(fresh);
+            return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> AcknowledgeBatchAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            var choices = expected.LootMarkBatch;
+            if (choices.Length == 0) return Result("stale");
+            var confirmed = 0;
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(60));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadLootMarkSnapshotAsync(expected, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    var rows = fresh.LootMarkBatch;
+                    if (rows.Length != choices.Length || rows.Where((row, i) => !SameLootMark(row, choices[i])).Any())
+                        return Result("stale", await ReadBack(expected, ct).ConfigureAwait(false));
+                    foreach (var choice in choices)
+                    {
+                        var row = Find(fresh, choice.LootId);
+                        if (!SameLootMark(row, choice) || !row.IsNew.HasValue) break;
+                        if (row.IsNew == false) { confirmed++; continue; }
+                        if (_pendingMarks.ContainsKey(row.LootId) || _pendingMarks.Count >= PendingMarkLimit ||
+                            !await ContextAsync(expected, ct).ConfigureAwait(false)) break;
+                        ct.ThrowIfCancellationRequested();
+                        _pendingMarks.Add(row.LootId, row.Count.Value);
+                        var response = await _writer.TryApplyLootAsync(LeagueLootAction.Acknowledge, row.LootId, expected.Owner, ct).ConfigureAwait(false);
+                        fresh = await ReadLootMarkSnapshotAsync(expected, ct).ConfigureAwait(false);
+                        if (fresh == null) break;
+                        var after = Find(fresh, row.LootId);
+                        if (SameLootMark(after, row) && after.IsNew == false) { confirmed++; continue; }
+                        if (SameLootMark(after, row) && after.IsNew == true && response != null &&
+                            new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
+                            _pendingMarks.Remove(row.LootId);
+                        break;
+                    }
+                    var observed = fresh == null ? null : await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (observed != null)
+                    {
+                        ReconcilePending(expected, observed);
+                        MarkLootState(observed);
+                        observed.SpendingBlocked = !ReconcileSpending(expected, observed);
+                    }
+                    return new LeagueLootActionResult { State = observed?.LootCounts != null && confirmed == choices.Length ?
+                        "marks-batch-confirmed" : "marks-batch-unverified", Rewards = observed, Detail = confirmed + "/" + choices.Length };
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { return new LeagueLootActionResult { State = "marks-batch-unverified", Detail = confirmed + "/" + choices.Length }; }
+            }
+        }
+
         private async Task<bool> ContextAsync(LeagueRewardsOverview expected, CancellationToken token)
         {
             if (!Current(expected)) return false;
@@ -560,6 +655,9 @@ namespace FACM.League
                     return recipeIndex == 0 && repeat == 0 ? await SeriesDetailsAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesOpt)
                     return recipeIndex == 0 && repeat == 0 ? await SeriesOptAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.AcknowledgeBatch)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ?
+                        await AcknowledgeBatchAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MissionClaimBatch)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await ClaimMissionBatchAsync(expected, token).ConfigureAwait(false) : Result("stale");
@@ -617,6 +715,7 @@ namespace FACM.League
                         var observed = await ReadBack(expected, ct).ConfigureAwait(false);
                         if (observed == null || id != null && !observed.LootAvailable) return Result("unverified", observed);
                         ReconcilePending(expected, observed);
+                        MarkLootState(observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                         if (id == null)
                         {
@@ -1794,10 +1893,11 @@ namespace FACM.League
             if (snapshot == null || !snapshot.CanRefresh) return;
             // Ordinary insight reads must not reconcile a transaction from a potentially older snapshot.
             // Do not wait behind a write on the ordinary read path.
-            if (!_gate.Wait(0)) { snapshot.SpendingBlocked = true; return; }
+            if (!_gate.Wait(0)) { snapshot.SpendingBlocked = true; snapshot.LootMarkCapacity = 0; return; }
             try
             {
                 snapshot.SpendingBlocked = HasPendingSpending(snapshot);
+                MarkLootState(snapshot);
             }
             finally { _gate.Release(); }
         }
@@ -2102,6 +2202,7 @@ namespace FACM.League
             }
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             result.Owner = expected.Owner; result.Account = expected.Account; result.Phase = expected.Phase;
+            MarkLootState(result);
             return result;
         }
     }
@@ -2116,6 +2217,7 @@ namespace FACM.League
         internal const string RefreshPath = "/lol-loot/v1/refresh";
         internal const string RecipePath = "/lol-loot/v1/recipes/initial-item/";
         internal const int MaxCraftRepeat = 20;
+        internal const int MaxLootMarkBatch = 8;
         internal const string MassSource = "mass-disenchant";
         internal const string MassConfigPath = "/lol-loot/v1/mass-disenchant/configuration";
         internal const string MassRecipesPath = "/lol-loot/v1/mass-disenchant-recipes";

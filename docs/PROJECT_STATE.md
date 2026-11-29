@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 counted loot mark clearing (PR #370)
+
+Head 33288e79 passed Windows 46259257574, Glass 46259257653, UI Text 46259257561, Mayhem 46259257618 and HLMD Index 46259257562. Candidate adds explicit counted batch of up to eight positive known new loot marks, stable inventory-map IDs (including rows beyond presentation cap), exact fresh batch verification, per-item bodyless DELETE with scoped readback and pending fence, partial count feedback and one final full presentation read. Native and Glass share the same authoritative snapshot; ordinary insight reads project pending state without reconciling stale data. New service/command/browser fixtures; CI and live acceptance pending. No automatic writes or asset consumption.
+
 ## 2026-11-29 — WP6 grant follow-up and terminal replay review (PR #370)
 
 Event reward candidate 11597455 committed; UI Text, Mayhem and HLMD Index passed while Windows/Glass were running. Second-pass audit found generic submitted rows vanished when no longer PENDING_SELECTION and terminal grant IDs could become actionable on stale regression. Candidate retains bounded current-account generic result rows, selected reward labels and exact terminal/missing readback, with session-scoped terminal identity tombstones shared by Kiwi and generic claims. Unrelated tracks remain actionable; no new poller. Exact-head CI and live validation pending.

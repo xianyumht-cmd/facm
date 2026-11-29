@@ -739,7 +739,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionClaimBatch" hidden disabled>批量领取单选任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="eventRead" disabled>查看活动奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootAckBatch" hidden disabled>批量清除新增标记</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="missionClaimBatch" hidden disabled>批量领取单选任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="eventRead" disabled>查看活动奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -1511,7 +1511,8 @@ function renderRewardDetails(data){
   get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("eventRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
   kind.disabled=filter.disabled=!rewardDetails;
-  var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch");
+  var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch"),markBatch=get("lootAckBatch");
+  markBatch.hidden=markBatch.disabled=true;
   viewedAll.hidden=claimBatch.hidden=true;viewedAll.disabled=claimBatch.disabled=true;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
@@ -1525,6 +1526,9 @@ function renderRewardDetails(data){
   var massSelections=new Map(),slotSelections=new Map(),grantSelections=new Map(),activeGrant=-1,storePage=0;
   function draw(){
     list.replaceChildren();
+    var marks=Number(rewardDetails&&rewardDetails.lootMarkBatchCount||0);
+    markBatch.hidden=kind.value!=="loot";markBatch.disabled=!rewardDetails||!rewardDetails.canRefresh||!Number.isInteger(marks)||marks<1||marks>8;
+    markBatch.textContent="批量清除新增标记"+(markBatch.disabled?"":"（"+marks+"）");
     var n=Number(rewardDetails&&rewardDetails.missionViewBatchCount||0);
     viewedAll.hidden=kind.value!=="missions";viewedAll.disabled=!rewardDetails||!rewardDetails.canRefresh||!Number.isInteger(n)||n<1||n>128;
     viewedAll.textContent="全部标记已查看"+(viewedAll.disabled?"":"（"+n+"）");
@@ -1722,6 +1726,7 @@ function renderRewardDetails(data){
     }
   }
   get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
+  markBatch.onclick=function(){applyLoot("ack-batch",0);};
   get("assetRead").onclick=function(){applyLoot("asset-overview",0);};
   get("lootMilestones").onclick=function(){applyLoot("milestones",0);};
   get("massPreview").onclick=function(){applyLoot("mass-preview",0);};
@@ -1805,6 +1810,9 @@ function applyLoot(action,index,repeat){
     if(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
        !(rewardDetails[action==="mission-claim"?"missionClaimIndices":"missionViewedIndices"]||[]).includes(index))return;
   }
+  if(action==="ack-batch"&&(index!==0||get("rewardKind").value!=="loot"||
+      !Number.isInteger(Number(rewardDetails.lootMarkBatchCount))||Number(rewardDetails.lootMarkBatchCount)<1||
+      Number(rewardDetails.lootMarkBatchCount)>8))return;
   if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
   if(action==="recipes"&&(get("rewardKind").value!=="loot"||!(rewardDetails.recipeIndices||[]).includes(index)))return;
   if(action==="redeem"&&(get("rewardKind").value!=="loot"||!(rewardDetails.redeemIndices||[]).includes(index)))return;
@@ -1820,7 +1828,7 @@ function applyLoot(action,index,repeat){
 }
 function lootLoading(){
   rewardDetails=null;
-  get("assetRead").disabled=get("lootRefresh").disabled=true;
+  get("assetRead").disabled=get("lootAckBatch").disabled=get("lootRefresh").disabled=true;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("massPreview").disabled=get("missionViewedAll").disabled=get("missionClaimBatch").disabled=get("eventRead").disabled=get("progressRead").disabled=get("storeRead").disabled=true;
   get("rewardKind").disabled=get("rewardFilter").disabled=true;
   get("rewardDetailList").replaceChildren();

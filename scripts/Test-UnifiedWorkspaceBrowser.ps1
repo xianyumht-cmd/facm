@@ -315,6 +315,14 @@ rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==
 sendFixture({type:'quick-insights',lootStatus:'Confirmed',rewardDetails:{summary:'Inventory',revision:8,canRefresh:true,loot:['Old item','New chest'],newIndices:[],missions:[]}});
 rewardPass=rewardPass&&!rewardList.querySelector('button')&&rewardPanel.open&&rewardFilter.value==='new'&&!lootRefresh.disabled;
 lootRefresh.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:refresh:8:0'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:50,canRefresh:true,loot:['New A','New B'],newIndices:[1,2],lootMarkBatchCount:2,missions:[]}});
+var markBatch=document.querySelector('#lootAckBatch');
+rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&markBatch.hidden;
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!markBatch.hidden&&!markBatch.disabled&&markBatch.textContent.includes('2');
+markBatch.click();rewardPass=rewardPass&&markBatch.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:ack-batch:50:0';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:51,canRefresh:true,loot:['A','B'],newIndices:[],lootMarkBatchCount:0,missions:[]}});
+rewardPass=rewardPass&&markBatch.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:9,canRefresh:true,loot:['Old item','Forge material'],newIndices:[],recipeIndices:[2],missions:[]}});
 rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardFilter.value='forge';rewardFilter.dispatchEvent(new Event('input'));
 var recipeInspect=rewardList.querySelector('button');

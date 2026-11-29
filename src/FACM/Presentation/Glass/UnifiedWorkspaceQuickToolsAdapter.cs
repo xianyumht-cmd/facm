@@ -261,6 +261,7 @@ namespace FACM.Presentation.Glass
                 summary = rewards.DetailSummary, revision = _rewardRevision, canRefresh = rewards.CanRefresh,
                 assetViewRequested = rewards.AssetViewRequested, assets = rewards.AssetRows,
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
+                lootMarkBatchCount = rewards.LootMarkBatch.Length,
                 newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
                 redeemIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
@@ -330,6 +331,7 @@ namespace FACM.Presentation.Glass
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
+            if (parts[2] == "ack-batch") { action = LeagueLootAction.AcknowledgeBatch; return index == 0; }
             if (parts[2] == "asset-overview") { action = LeagueLootAction.AssetOverview; return index == 0; }
             if (parts[2] == "series-details") { action = LeagueLootAction.SeriesDetails; return index > 0 && index <= 500; }
             if (parts[2] == "mass-preview") { action = LeagueLootAction.MassPreview; return index == 0; }
@@ -479,6 +481,7 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
                 action == LeagueLootAction.MissionClaimBatch && expected.MissionClaimBatch.Length == 0 ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
+                action == LeagueLootAction.AcknowledgeBatch && expected.LootMarkBatch.Length == 0 ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
                 action == LeagueLootAction.Craft && (!expected.CanCraft(index, repeat) ||
@@ -843,6 +846,9 @@ namespace FACM.Presentation.Glass
             if (!TryParseLootCommand("room:loot:ack:3:500", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:refresh:3:0") ||
+                !TryParseLootCommand("room:loot:ack-batch:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.AcknowledgeBatch || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:ack-batch:3:1") || RecognizesLootCommand("room:loot:ack-batch:3:0:1") ||
                 !TryParseLootCommand("room:loot:asset-overview:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.AssetOverview || lootIndex != 0 || RecognizesLootCommand("room:loot:asset-overview:3:1") ||
                 !TryParseLootCommand("room:loot:series-details:3:500", out revision, out lootAction, out lootIndex) ||

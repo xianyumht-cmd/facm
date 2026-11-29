@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateLootActions();
             ValidateAssetOverview();
             ValidateLootMapAcknowledgement();
+            ValidateLootMarkBatch();
             ValidateLootRecipes();
             ValidateForcedMaximumForge();
             ValidateCraftReceiptsAndMap();
@@ -2095,6 +2096,51 @@ namespace FACM.League
                 "The map's cleared mark takes precedence over a legacy list that still reports it as new.");
         }
 
+        private static void ValidateLootMarkBatch()
+        {
+            const string inventory = "[{\"lootId\":\"A\",\"count\":2,\"isNew\":true},{\"lootId\":\"B\",\"count\":1,\"isNew\":true},{\"lootId\":\"C\",\"count\":1,\"isNew\":false}]";
+            var api = new LootFixture { UseLootMap = true, LegacyLootUnavailable = true, InventoryOverride = inventory };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            Require(expected.LootMarkBatch.Select(x => x.LootId).SequenceEqual(new[] { "A", "B" }), "Only known positive new marks enter the batch.");
+            api.InventoryOverride = inventory.Replace("\"count\":2", "\"count\":3");
+            var result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed inventory invalidates the counted batch.");
+            api.InventoryOverride = inventory;
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-confirmed" && result.Detail == "2/2" && api.Writes == 2 &&
+                result.Rewards.LootMarkBatch.Length == 0 && result.Rewards.LootUnits == 4 && api.LegacyLootReads == 0,
+                "Two scoped DELETE requests clear exactly the two selected marks, not inventory quantities.");
+            api = new LootFixture { InventoryOverride = inventory, MarkApplyLimit = 1 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-unverified" && result.Detail == "1/2" && api.Writes == 2 &&
+                result.Rewards.LootMarkBatch.Length == 0 && !result.Rewards.CanAcknowledge(result.Rewards.Loot.Single(x => x.LootId == "B")),
+                "Partial completion keeps the unresolved mark unavailable for replay.");
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 2, "An old batch cannot repeat an unresolved write.");
+            api = new LootFixture { InventoryOverride = inventory, Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-unverified" && result.Detail == "0/2" && api.Writes == 1 &&
+                result.Rewards.LootMarkBatch.Length == 2, "An explicit rejection and unchanged identity restores intent, without replay.");
+            api = new LootFixture { InventoryOverride = inventory, ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-unverified" && result.Rewards == null && api.Writes == 1, "Account change stops the batch.");
+            api = new LootFixture { InventoryOverride = "[" + string.Join(",", Enumerable.Range(1, 9).Select(i =>
+                "{\"lootId\":\"mark_" + i + "\",\"count\":1,\"isNew\":true}")) + "]" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            Require(expected.LootMarkBatch.Length == 8, "The explicit batch is bounded.");
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-confirmed" && api.Writes == 8 && result.Rewards.LootMarkBatch.Length == 1, "Remaining mark is available for another click.");
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-confirmed" && api.Writes == 9 && result.Rewards.LootMarkBatch.Length == 0, "Continuation clears the remaining mark.");
+        }
+
         private static string RecipeFixture(int cost = 2, string type = "FORGE", string output = "MATERIAL_1",
             string materials = "\"CHEST_1\"", string requirement = "")
         {
@@ -2618,6 +2664,7 @@ namespace FACM.League
             internal int LootMapReads, LegacyLootReads;
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
+            internal int MarkApplyLimit = int.MaxValue;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
@@ -2936,7 +2983,18 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Loot transport owner changed.");
                 Writes++;
-                if (Apply && action == LeagueLootAction.Acknowledge && id == "CHEST_1") New = false;
+                if (Apply && action == LeagueLootAction.Acknowledge && Writes <= MarkApplyLimit)
+                {
+                    if (id == "CHEST_1") New = false;
+                    if (InventoryOverride != null)
+                    {
+                        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                        var rows = (object[])serializer.DeserializeObject(InventoryOverride);
+                        var row = rows.Cast<Dictionary<string, object>>().Single(x => (string)x["lootId"] == id);
+                        row["isNew"] = false;
+                        InventoryOverride = serializer.Serialize(rows);
+                    }
+                }
                 if (Apply && action == LeagueLootAction.MilestoneClaim && id == "group1")
                 {
                     MilestoneCounter = "{\"lootMilestonesId\":\"group1\",\"counterValue\":20,\"readyToClaimMilestones\":[]}";
