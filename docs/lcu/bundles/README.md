@@ -53,4 +53,4 @@ python -m zipfile -e docs/lcu/bundles/plugin-bundles-16.23-tencent.zip artifacts
 
 ## 长期文本入口（2026-11-29）
 
-[HLMD source-index](../source-index/README.md) 是后续开发的固定文本入口，[contracts](../contracts/README.md) 汇总已审查语义。使用 `python docs/lcu/tools-hlmd-index.py --verify-archive` 核对原始 ZIP；`--scan` 生成元数据，`--private-chunks` 仅在忽略目录生成完整原始文本分片。已验证的文档与定位数据可跨会话直接读取；未审查逻辑仍需真实源码。所有者已明确要求既有 ZIP 的无损文本表示存放于同一个 FACM 仓库，入口为 `../source-text/16.23-tencent/manifest.json`（初次生成待 CI）。不得在 CI 日志、发布制品中打印或打包源码。保留原始文件，不要求重复上传。
+[HLMD source-index](../source-index/README.md) 是后续开发的固定文本入口，[contracts](../contracts/README.md) 汇总已审查语义。使用 `python docs/lcu/tools-hlmd-index.py --verify-archive` 核对原始 ZIP；`--scan` 生成元数据，`--private-chunks` 仅在忽略目录生成完整原始文本分片。已验证的文档与定位数据可跨会话直接读取；未审查逻辑仍需真实源码。所有者已明确要求既有 ZIP 的无损文本表示存放于同一个 FACM 仓库，入口为 [完整源码文本清单](../source-text/16.23-tencent/manifest.json)（43 个成员、293 个 JSONL 分片，首次生成及逐字节还原校验已通过）。不得在 CI 日志、发布制品中打印或打包源码。保留原始文件，不要求重复上传。

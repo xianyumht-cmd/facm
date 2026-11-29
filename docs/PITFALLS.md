@@ -1,6 +1,6 @@
 ## 2026-11-29 — Binary connector limits are not missing HLMD assets
 
-Library metadata and Git blob identity can prove a ZIP is present even when a text-only connector or raw materialization cannot read its bytes. Use committed text contracts/catalog and source-locator metadata first; for genuinely new semantics use a source-capable worktree. Do not infer fields from a route occurrence or repeatedly request the owner's upload. Do not solve text access by publishing a full client source mirror.
+Library metadata and Git blob identity can prove a ZIP is present even when a text-only connector or raw materialization cannot read its bytes. Use committed text contracts/catalog and source-locator metadata first; for genuinely new semantics read the exact source-text JSONL parts in the same FACM repository or use an auxiliary worktree. Do not infer fields from a route occurrence, request repeated uploads or introduce a second repository. Do not include research source in runtime, release assets or CI logs.
 
 ## 2026-11-29 — Do not mix map and legacy inventory authority
 

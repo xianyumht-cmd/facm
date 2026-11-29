@@ -6,6 +6,8 @@ on:
     paths:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
+      - 'docs/lcu/source-text/**'
+      - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
@@ -15,6 +17,8 @@ on:
     paths:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
+      - 'docs/lcu/source-text/**'
+      - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
@@ -43,3 +47,7 @@ jobs:
       - name: Emit refreshed metadata for review if locator verification fails
         if: steps.locations.outcome == 'failure'
         run: python3 docs/lcu/tools-hlmd-index.py --scan --emit
+      - name: Verify complete source text against pinned archive
+        run: |
+          python3 docs/lcu/tools-hlmd-source-text.py --self-test
+          python3 docs/lcu/tools-hlmd-source-text.py --check

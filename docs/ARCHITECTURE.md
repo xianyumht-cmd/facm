@@ -1,6 +1,6 @@
 ## 2026-11-29 — HLMD research asset text layer
 
-The pinned archive remains the sole original-source artifact. A repository text catalog and reviewed contracts provide a stable research entry independent of attachment lifetime. Generated per-member locator metadata is lexical, not executable code or confirmed API semantics; a worktree can generate private exact-source chunks under ignored artifacts. The index tooling and read-only CI do not enter GGman runtime, build inputs or release payloads.
+The pinned ZIP remains canonical. The owner-approved lossless research-only text representation in the same FACM repository provides exact source access independent of attachment lifetime or connector binary support. Each JSONL line maps to 24,000 original Unicode code points; a manifest records part/member hashes and offsets. Generated locator metadata is lexical, not executable code or confirmed API semantics. A worktree remains auxiliary. The research assets, index tooling and read-only CI do not enter GGman runtime, build inputs or release payloads.
 
 ## 2026-11-29 — Shared inventory authority for acknowledgement
 
