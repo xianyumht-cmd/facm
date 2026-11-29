@@ -30,6 +30,7 @@ namespace FACM.League
         internal int MilestoneClaimCount;
         internal string ProgressTrackId, ProgressClaimKey;
         internal LeagueProgressSelection[] ProgressSelections;
+        internal LeagueGenericGrantChoice GenericChoice;
         internal LeagueStoreOffer StoreOffer;
         internal LeagueStorePurchasePlan StorePlan;
         internal long? StoreItemId, UpgradeCost, DisenchantValue, RentalGames, RentalSeconds;
@@ -205,6 +206,10 @@ namespace FACM.League
         internal int GrantCatalogCount;
         internal LeagueRewardDetail[] ProgressRewards;
         internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
+        internal bool CanChooseGeneric(LeagueRewardDetail row) { return CanRefresh && ProgressRewardsLoaded && ProgressRewards != null &&
+            row != null && ProgressRewards.Contains(row) && row.GenericChoice != null; }
+        internal bool CanClaimGeneric(LeagueRewardDetail row, IReadOnlyDictionary<int, int> choices)
+        { return CanChooseGeneric(row) && row.GenericChoice.Select(choices) != null; }
         internal bool CanClaimProgress(LeagueRewardDetail row)
         {
             return CanRefresh && ProgressRewardsLoaded && ProgressRewards != null && row != null &&
@@ -279,7 +284,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim }
 
     internal interface ILeagueLootWriteApi
     {
@@ -315,6 +320,11 @@ namespace FACM.League
             LeagueClientSession expected, CancellationToken token);
     }
 
+    internal interface ILeagueGenericGrantWriteApi
+    {
+        Task<LeagueClientWriteResponse> TrySelectGrantAsync(LeagueProgressSelection selected, LeagueClientSession expected, CancellationToken token);
+    }
+
     internal interface ILeagueMassDisenchantWriteApi
     {
         Task<LeagueClientWriteResponse> TryMassDisenchantAsync(LeagueLootRecipe plan, LeagueClientSession expected, CancellationToken token);
@@ -337,6 +347,10 @@ namespace FACM.League
                 switch (State)
                 {
                     case "refreshed": return "刷新请求成功，已重新读取库存";
+                    case "grant-fulfilled": return "奖励已发放（服务端状态）";
+                    case "grant-submitted": return "奖励选择已提交，等待发放";
+                    case "grant-failed": return "奖励发放失败，请查看游戏大厅";
+                    case "grant-unverified": return "奖励选择结果待核对，请勿重复提交";
                     case "asset-overview": return "已读取资产总览";
                     case "asset-partial": return "部分资产数据不可用";
                     case "series-details": return "已读取所选系列任务";
@@ -428,6 +442,7 @@ namespace FACM.League
         private LeagueClientSession _progressOwner;
         private string _progressAccount;
         private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LeagueProgressSelection> _pendingGenericSelections = new Dictionary<string, LeagueProgressSelection>(StringComparer.Ordinal);
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
         {
@@ -485,12 +500,14 @@ namespace FACM.League
             IReadOnlyDictionary<int, int> materialSelection = null)
         {
             // Snapshot bounded caller input before crossing an async gate.
-            if (materialSelection != null && materialSelection.Count > MaxSelectionEntries) return Result("stale");
+            if (materialSelection != null && materialSelection.Count > (action == LeagueLootAction.GenericGrantClaim ? 128 : MaxSelectionEntries)) return Result("stale");
             var selection = materialSelection == null ? null : materialSelection.ToDictionary(x => x.Key, x => x.Value);
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (selection != null && action != LeagueLootAction.Craft) return Result("stale");
+                if (selection != null && action != LeagueLootAction.Craft && action != LeagueLootAction.GenericGrantClaim) return Result("stale");
+                if (action == LeagueLootAction.GenericGrantClaim)
+                    return recipeIndex == 0 && repeat == 0 ? await GenericGrantActionAsync(expected, selected, selection, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase)
                     return recipeIndex == 0 && repeat == 0 ?
                         await StoreOfferActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
@@ -747,7 +764,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var fresh = (await SeriesDetailsAsync(expected, selected, ct).ConfigureAwait(false)).Rewards;
                     var row = fresh?.Missions?.SingleOrDefault(x => x.SeriesId == selected.SeriesId);
                     if (fresh == null || !fresh.CanOptSeries(row) || row.SeriesName != selected.SeriesName ||
                         row.SeriesNumericId != selected.SeriesNumericId || !await ContextAsync(expected, ct).ConfigureAwait(false))
@@ -765,7 +782,7 @@ namespace FACM.League
                     }
                     var accepted = response != null && response.StatusCode >= 200 && response.StatusCode < 300;
                     _seriesOptRequests[row.SeriesId] = accepted;
-                    var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var observed = (await SeriesDetailsAsync(expected, selected, ct).ConfigureAwait(false)).Rewards;
                     return Result(accepted && observed != null ? "series-submitted" : "series-unverified", observed);
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("series-unverified"); }
@@ -1255,7 +1272,7 @@ namespace FACM.League
         private void EnsureProgressScope(LeagueRewardsOverview expected)
         {
             if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account) return;
-            _pendingProgressClaims.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
+            _pendingProgressClaims.Clear(); _pendingGenericSelections.Clear(); _progressOwner = expected.Owner; _progressAccount = expected.Account;
         }
 
         private async Task<LeagueRewardsOverview> ReadProgressRewardsAsync(LeagueRewardsOverview expected, bool register, CancellationToken token)
@@ -1292,8 +1309,12 @@ namespace FACM.League
             fresh.ProgressGrantStates = grants;
             if (grants != null)
                 foreach (var entry in _pendingProgressClaims.ToArray())
-                    if (grants.TryGetValue(entry.Key, out var grant) && grant.GroupId == entry.Value &&
-                        grant.Status != LeagueProgressRewardSource.Pending) _pendingProgressClaims.Remove(entry.Key);
+                    if (grants.TryGetValue(entry.Key, out var grant) && grant.GroupId == entry.Value && grant.Status != LeagueProgressRewardSource.Pending)
+                    {
+                        if (_pendingGenericSelections.TryGetValue(entry.Key, out var selection) &&
+                            LeagueProgressRewardSource.GenericGrantState(grant, selection) == null) continue;
+                        _pendingProgressClaims.Remove(entry.Key); _pendingGenericSelections.Remove(entry.Key);
+                    }
             fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,
                 new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal),
                 Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
@@ -1303,7 +1324,9 @@ namespace FACM.League
                     .SelectMany(x => x.Milestones.Select(m => m.GroupId)), StringComparer.Ordinal);
                 var tracks = fresh.ProgressRewards ?? Array.Empty<LeagueRewardDetail>();
                 var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups,
-                    new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal), 500 - tracks.Length, out var total);
+                    new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal), 500 - tracks.Length, out var total,
+                    LeagueProgressRewardSource.ParseGenericGroups(resources[1]), definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null),
+                    Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
                 fresh.GrantCatalogLoaded = true;
                 fresh.GrantCatalogCount = total;
                 fresh.GrantCatalogLimited = catalog.Length != total;
@@ -1311,6 +1334,44 @@ namespace FACM.League
             }
             fresh.Available = fresh.Available || fresh.ProgressRewards != null;
             return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> GenericGrantActionAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected,
+            IReadOnlyDictionary<int, int> choices, CancellationToken token)
+        {
+            if (!Current(expected) || !expected.CanClaimGeneric(selected, choices)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(45));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
+                    var row = fresh?.ProgressRewards?.SingleOrDefault(x => x.GenericChoice?.GrantId == selected.GenericChoice.GrantId);
+                    if (fresh == null || !fresh.CanClaimGeneric(row, choices) || row.GenericChoice.ChoiceKey != selected.GenericChoice.ChoiceKey)
+                        return Result("stale", fresh);
+                    var writer = _writer as ILeagueGenericGrantWriteApi;
+                    if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
+                    var selection = row.GenericChoice.Select(choices);
+                    ct.ThrowIfCancellationRequested();
+                    _pendingProgressClaims.Add(selection.GrantId, selection.GroupId);
+                    _pendingGenericSelections.Add(selection.GrantId, selection);
+                    var response = await writer.TrySelectGrantAsync(selection, expected.Owner, ct).ConfigureAwait(false);
+                    var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
+                    LeagueProgressGrant grant = null;
+                    observed?.ProgressGrantStates?.TryGetValue(selection.GrantId, out grant);
+                    var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
+                    if (state != null) return Result(state, observed);
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
+                        grant != null && grant.GroupId == selection.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0)
+                    {
+                        _pendingProgressClaims.Remove(selection.GrantId); _pendingGenericSelections.Remove(selection.GrantId);
+                        return Result("rejected", observed);
+                    }
+                    return Result("grant-unverified", observed);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("grant-unverified"); }
+            }
         }
 
         private async Task<LeagueLootActionResult> ProgressRewardActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,

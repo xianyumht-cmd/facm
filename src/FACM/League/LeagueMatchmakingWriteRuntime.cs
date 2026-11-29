@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -212,6 +212,21 @@ namespace FACM.League
         {
             if (expected == null || !TryBuildSeriesOptRequest(id, numeric, out var body)) return Task.FromResult<LeagueClientWriteResponse>(null);
             return SendAllowedAsync("PUT", LeagueRewardsOverviewService.SeriesOptPath, body, token, expected);
+        }
+
+        internal static bool TryBuildGenericGrantRequest(LeagueProgressSelection selection, out string path, out string body)
+        {
+            path = body = null;
+            if (!LeagueProgressRewardSource.ValidSelections(new[] { selection })) return false;
+            path = LeagueProgressRewardSource.SingleSelectPath(selection.GrantId);
+            body = new JavaScriptSerializer().Serialize(new { grantId = selection.GrantId, rewardGroupId = selection.GroupId, selections = selection.RewardIds });
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TrySelectGrantAsync(LeagueProgressSelection selected, LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !TryBuildGenericGrantRequest(selected, out var path, out var body)) return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", path, body, token, expected);
         }
 
         internal static bool TryBuildProgressRewardRequest(LeagueProgressSelection[] selections, out string body)

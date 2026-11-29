@@ -295,10 +295,12 @@ namespace FACM.Presentation.Glass
                 storePurchaseLabels = rewards.StoreCatalog?.Select(x => rewards.CanBuyStore(x) ? x.StorePlan.Label : null).ToArray(),
                 progressRewardsLoaded = rewards.ProgressRewardsLoaded,
                 progressRewards = rewards.ProgressRewards?.Select(x => x.ToString()).ToArray(),
-                progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray()
+                progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray(),
+                genericChoices = rewards.ProgressRewards?.Select(x => rewards.CanChooseGeneric(x) ? new
+                    { minimum = x.GenericChoice.Minimum, maximum = x.GenericChoice.Maximum, labels = x.GenericChoice.Labels } : null).ToArray()
             });
             // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
-            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null || rewards?.StoreCatalog != null ?
+            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null || rewards?.StoreCatalog != null || rewards?.ProgressRewards != null ?
                 16 * 1024 * 1024 : 2 * 1024 * 1024 }.Serialize(values));
         }
 
@@ -401,12 +403,32 @@ namespace FACM.Presentation.Glass
             return true;
         }
 
+        internal static bool TryParseGrantClaimCommand(string message, out int revision, out int index, out Dictionary<int, int> selection)
+        {
+            revision = index = 0; selection = null;
+            if (string.IsNullOrEmpty(message) || message.Length > 1024) return false;
+            var parts = message.Split(':');
+            if (parts.Length != 6 || parts[0] != "room" || parts[1] != "loot" || parts[2] != "grant-claim" ||
+                !TryParseLootCommand("room:loot:mission-claim:" + parts[3] + ":" + parts[4], out revision, out _, out index)) return false;
+            var choices = parts[5].Split(',');
+            if (choices.Length < 1 || choices.Length > 128) return false;
+            var result = new Dictionary<int, int>();
+            foreach (var choice in choices)
+            {
+                if (!int.TryParse(choice, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ordinal) ||
+                    ordinal < 1 || ordinal > 128 || result.ContainsKey(ordinal)) return false;
+                result.Add(ordinal, 1);
+            }
+            selection = result; return true;
+        }
+
         internal static bool RecognizesLootCommand(string message)
         {
             int revision, index; LeagueLootAction action;
             return TryParseLootCommand(message, out revision, out action, out index) ||
                 TryParseMassCraftCommand(message, out revision, out index, out _) ||
-                TryParseSlotCraftCommand(message, out revision, out index, out _, out _);
+                TryParseSlotCraftCommand(message, out revision, out index, out _, out _) ||
+                TryParseGrantClaimCommand(message, out revision, out index, out _);
         }
 
         private async void HandleLoot(string message)
@@ -419,6 +441,8 @@ namespace FACM.Presentation.Glass
             if (massCommand) { action = LeagueLootAction.Craft; repeat = 1; }
             else if (TryParseSlotCraftCommand(message, out revision, out index, out repeat, out materialSelection))
             { action = LeagueLootAction.Craft; slotCommand = true; }
+            else if (TryParseGrantClaimCommand(message, out revision, out index, out materialSelection))
+            { action = LeagueLootAction.GenericGrantClaim; repeat = 0; }
             else if (!TryParseLootCommand(message, out revision, out action, out index, out repeat)) return;
             var module = _owner(); var snapshot = _insightSnapshot; var expected = snapshot?.Rewards;
             if (revision != _rewardRevision || module == null || expected == null ||
@@ -433,13 +457,14 @@ namespace FACM.Presentation.Glass
                 selected = index > 0 && expected.Milestones != null && index <= expected.Milestones.Length ? expected.Milestones[index - 1] : null;
             if (action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase)
                 selected = index > 0 && expected.StoreCatalog != null && index <= expected.StoreCatalog.Length ? expected.StoreCatalog[index - 1] : null;
-            if (action == LeagueLootAction.ProgressClaim)
+            if (action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim)
                 selected = index > 0 && expected.ProgressRewards != null && index <= expected.ProgressRewards.Length ? expected.ProgressRewards[index - 1] : null;
             if (action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails)
                 selected = index > 0 && expected.Missions != null && index <= expected.Missions.Length ? expected.Missions[index - 1] : null;
             if (action == LeagueLootAction.StorePreview && !expected.CanPreviewStore(selected) ||
                 action == LeagueLootAction.StorePurchase && !expected.CanBuyStore(selected) ||
                 action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
+                action == LeagueLootAction.GenericGrantClaim && !expected.CanClaimGeneric(selected, materialSelection) ||
                 action == LeagueLootAction.MilestoneClaim && !expected.CanClaimMilestone(selected) ||
                 action == LeagueLootAction.MissionClaim && !expected.CanClaimMission(selected) ||
                 action == LeagueLootAction.MissionViewed && !expected.CanMarkMission(selected) ||
@@ -842,6 +867,11 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:store-catalog:3:1") ||
                 !TryParseLootCommand("room:loot:progress-rewards:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.ProgressRewards || lootIndex != 0 ||
+                !TryParseGrantClaimCommand("room:loot:grant-claim:3:500:1,128", out revision, out lootIndex, out var grantSelection) ||
+                revision != 3 || lootIndex != 500 || grantSelection.Count != 2 || grantSelection[128] != 1 ||
+                RecognizesLootCommand("room:loot:grant-claim:3:1:1,1") || RecognizesLootCommand("room:loot:grant-claim:3:1:0") ||
+                RecognizesLootCommand("room:loot:grant-claim:3:501:1") || RecognizesLootCommand("room:loot:grant-claim:3:1:129") ||
+                RecognizesLootCommand("room:loot:grant-claim:3:1") ||
                 !TryParseLootCommand("room:loot:progress-claim:3:16", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.ProgressClaim || lootIndex != 16 ||
                 RecognizesLootCommand("room:loot:progress-claim:3:0") || RecognizesLootCommand("room:loot:progress-claim:3:17") ||

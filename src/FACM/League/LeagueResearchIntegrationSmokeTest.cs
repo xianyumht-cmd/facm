@@ -38,6 +38,7 @@ namespace FACM.League
             ValidateReadOnlyAssetOverview();
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
+            ValidateGenericGrantChoice();
             ValidateStoreCatalog();
             ValidateStorePurchase();
             ValidateStorePrerequisites();
@@ -1403,6 +1404,64 @@ namespace FACM.League
             Require(total == 6 && limited.Length == 1, "Bound the displayed grant rows without losing the actual count.");
         }
 
+        private static LootFixture GenericChoiceFixture()
+        {
+            var api = ProgressFixture();
+            const string group = @"{""id"":""generic_group"",""active"":true,""rewardStrategy"":""SELECTION"",""childRewardGroupIds"":[],""selectionStrategyConfig"":{""minSelectionsAllowed"":2,""maxSelectionsAllowed"":2},""localizations"":{""title"":""Event choice""},""rewards"":[{""id"":""reward_x"",""quantity"":1,""localizations"":{""title"":""First""}},{""id"":""reward_y"",""quantity"":2,""localizations"":{""title"":""Second""}},{""id"":""reward_z"",""quantity"":3,""localizations"":{""title"":""Third""}}]}";
+            api.ProgressGroups = api.ProgressGroups.TrimEnd(']') + "," + group + "]";
+            api.ProgressGrants = api.ProgressGrants.TrimEnd(']') + @",{""info"":{""id"":""generic_grant"",""rewardGroupId"":""generic_group"",""status"":""PENDING_SELECTION"",""selectedIds"":[]},""rewardGroup"":" + group + "}]";
+            return api;
+        }
+
+        private static void ValidateGenericGrantChoice()
+        {
+            Require(typeof(ILeagueGenericGrantWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)), "Production transport must implement scoped generic reward selection.");
+            var api = GenericChoiceFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = expected.ProgressRewards.Single(x => x.GenericChoice != null);
+            var choices = new Dictionary<int, int> { { 1, 1 }, { 3, 1 } };
+            Require(expected.CanChooseGeneric(row) && expected.CanClaimGeneric(row, choices) && !expected.CanClaimGeneric(row, new Dictionary<int, int> { { 1, 1 } }) &&
+                !expected.CanClaimGeneric(row, new Dictionary<int, int> { { 1, 1 }, { 4, 1 } }) && !expected.CanClaimProgress(row) && api.Writes == 0,
+                "Only explicit valid selection ordinals and configured quantity can authorize the separate single grant operation.");
+            var selection = row.GenericChoice.Select(choices);
+            Require(LeagueMatchmakingWriteApiClient.TryBuildGenericGrantRequest(selection, out var path, out var body) && path == "/lol-rewards/v1/grants/generic_grant/select" &&
+                body == @"{""grantId"":""generic_grant"",""rewardGroupId"":""generic_group"",""selections"":[""reward_x"",""reward_z""]}" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildGenericGrantRequest(new LeagueProgressSelection { GrantId = "../bad", GroupId = "generic_group", RewardIds = new[] { "reward_x" } }, out path, out body),
+                "Single grant uses exact typed path and SelectionRequestDTO, not bulk.");
+            var group = api.ProgressGroups; api.ProgressGroups = group.Replace("maxSelectionsAllowed\":2", "maxSelectionsAllowed\":3");
+            var result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed group strategy invalidates stale selection.");
+            api.ProgressGroups = group; api.GenericStatus = "PENDING_FULFILLMENT";
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-submitted" && api.Writes == 1 && api.LastGenericChoices.SequenceEqual(new[] { "reward_x", "reward_z" }) && api.ProgressRegistrations == 4,
+                "Observe exact selected IDs and pending fulfillment; do not register again or claim ownership.");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Do not replay consumed selection.");
+            api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 409;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            row = expected.ProgressRewards.Single(x => x.GenericChoice != null);
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && api.Writes == 1 && result.Rewards.ProgressRewards.All(x => x.GenericChoice == null), "Uncertain grant shares the pending fence.");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Do not replay an ambiguous grant.");
+            api = GenericChoiceFixture(); api.GenericWrongSelection = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null), CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && api.Writes == 1, "A fulfilled status for different reward IDs is not proof of selected fulfillment.");
+            api = GenericChoiceFixture(); api.ProgressConfig = "{}";
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.ProgressRewards.All(x => x.GenericChoice == null) && api.Writes == 0, "Without track discovery, generic selection cannot bypass track eligibility.");
+            api = GenericChoiceFixture(); api.ChangeAccountOnWrite = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null), CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && result.Rewards == null && api.Writes == 1, "Generic reward readback cannot publish another account.");
+        }
+
         private static void ValidateProgressRewards()
         {
             Require(typeof(ILeagueProgressRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
@@ -2309,7 +2368,7 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
         {
             internal readonly Dictionary<string, string> StoreBodies = new Dictionary<string, string>(StringComparer.Ordinal);
             internal int StoreRefreshes, StorePurchaseWrites;
@@ -2333,7 +2392,9 @@ namespace FACM.League
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
             internal string[] LastProgressGroups;
-            internal bool PartialProgressClaim;
+            internal bool PartialProgressClaim, GenericWrongSelection;
+            internal string GenericStatus = "FULFILLED";
+            internal string[] LastGenericChoices;
             internal int ProgressRegistrations;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
             internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
@@ -2501,6 +2562,28 @@ namespace FACM.League
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }
 
+            public Task<LeagueClientWriteResponse> TrySelectGrantAsync(LeagueProgressSelection selected, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && selected.GrantId == "generic_grant" && selected.GroupId == "generic_group" &&
+                    selected.RewardIds.SequenceEqual(new[] { "reward_x", "reward_z" }), "Generic writer receives exactly the chosen IDs.");
+                Writes++; LastGenericChoices = selected.RewardIds;
+                if (Apply)
+                {
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var rows = (object[])serializer.DeserializeObject(ProgressGrants);
+                    foreach (Dictionary<string, object> row in rows)
+                    {
+                        var info = (Dictionary<string, object>)row["info"];
+                        if ((string)info["id"] != selected.GrantId) continue;
+                        info["status"] = GenericStatus;
+                        info["selectedIds"] = GenericWrongSelection ? new[] { "reward_y" } : selected.RewardIds;
+                    }
+                    ProgressGrants = serializer.Serialize(rows);
+                }
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
+            }
             public Task<LeagueClientWriteResponse> TryClaimProgressRewardsAsync(LeagueProgressSelection[] selections,
                 LeagueClientSession expected, CancellationToken token)
             {

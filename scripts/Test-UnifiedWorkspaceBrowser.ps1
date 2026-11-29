@@ -417,6 +417,11 @@ rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&rewardFilter.value=
  progressClaim.textContent==='领取 2 组奖励'&&!rewardList.querySelector('[data-progress-claim="2"]');
 if(progressClaim)progressClaim.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-claim:28:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:44,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Reward choice'],progressClaimCounts:[0,0],genericChoices:[null,{minimum:2,maximum:2,labels:['One ×1','Two ×1','Three ×1']}]}});
+var grantClaim=rewardList.querySelector('[data-grant-claim="2"]'),grantOptions=rewardList.querySelectorAll('[data-grant-option]');
+rewardPass=rewardPass&&!!grantClaim&&grantClaim.disabled&&grantOptions.length===3&&!rewardList.querySelector('[data-grant-claim="1"]');
+if(grantOptions.length===3){grantOptions[0].click();rewardPass=rewardPass&&grantClaim.disabled;grantOptions[2].click();rewardPass=rewardPass&&!grantClaim.disabled;grantOptions[1].click();rewardPass=rewardPass&&!grantOptions[1].checked;grantClaim.click();}
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-claim:44:2:1,3';
 sendFixture({type:'quick-insights',rewardDetails:{revision:29,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track'],progressClaimCounts:[0]}});
 rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&!rewardList.querySelector('[data-progress-claim]')&&!progressRead.disabled;
 var storeRead=document.getElementById('storeRead');

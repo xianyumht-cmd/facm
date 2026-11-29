@@ -71,6 +71,9 @@ namespace FACM.League
         private LeagueRewardsOverview _rewardData;
         private Button _lootRefresh, _assetRead, _seriesDetails, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _storeRead, _storePreview, _storeBuy;
         private NumericUpDown _craftRepeat, _massQuantity;
+        private CheckedListBox _grantChoices;
+        private Button _grantClaim;
+        private LeagueGenericGrantChoice _grantPlan;
         private FlowLayoutPanel _massEditor, _slotEditor;
         private LeagueLootRecipe _slotCatalog;
         private readonly List<ComboBox> _slotInputs = new List<ComboBox>();
@@ -583,7 +586,7 @@ namespace FACM.League
                     row.Controls.Add(value, 0, 1);
                     if (keys[i] == "rewards")
                     {
-                        row.RowCount = 7;
+                        row.RowCount = 8;
                         _rewardSummary = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.TextMuted };
                         var choices = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _rewardKind = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -610,6 +613,8 @@ namespace FACM.League
                         _milestoneClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.MilestoneClaim), 145, FacmButtonTone.Primary);
                         _milestoneClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.MilestoneClaim); };
                         _progressRead = CreateButton(T(LeagueEfficiencyUiTextKeys.ProgressRead), 120, FacmButtonTone.Secondary);
+                        _grantClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.GenericGrantClaim), 120, FacmButtonTone.Primary);
+                        _grantClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.GenericGrantClaim); };
                         _progressClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.ProgressClaim), 130, FacmButtonTone.Primary);
                         _progressRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.ProgressRewards); };
                         _progressClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.ProgressClaim); };
@@ -659,6 +664,7 @@ namespace FACM.League
                         lootActions.Controls.Add(_assetRead);
                         lootActions.Controls.Add(_progressRead);
                         lootActions.Controls.Add(_progressClaim);
+                        lootActions.Controls.Add(_grantClaim);
                         lootActions.Controls.Add(_storeRead);
                         lootActions.Controls.Add(_storePreview);
                         lootActions.Controls.Add(_storeBuy);
@@ -677,7 +683,18 @@ namespace FACM.League
                         _slotEditor = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Visible = false, WrapContents = true };
                         row.Controls.Add(_massEditor, 0, 4);
                         row.Controls.Add(_slotEditor, 0, 5);
-                        row.Controls.Add(lootActions, 0, 6);
+                        _grantChoices = new CheckedListBox { Dock = DockStyle.Top, Height = 110, CheckOnClick = true, HorizontalScrollbar = true,
+                            BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text, Visible = false,
+                            AccessibleName = T(LeagueEfficiencyUiTextKeys.GenericGrantChoices) };
+                        _grantChoices.ItemCheck += delegate(object sender, ItemCheckEventArgs e)
+                        {
+                            if (_grantPlan == null || _grantClaim == null) return;
+                            var count = _grantChoices.CheckedIndices.Count + (e.NewValue == CheckState.Checked ? 1 : 0) - (e.CurrentValue == CheckState.Checked ? 1 : 0);
+                            if (count > _grantPlan.Maximum) { e.NewValue = e.CurrentValue; return; }
+                            _grantClaim.Enabled = _insightRequest == null && count >= _grantPlan.Minimum && count <= _grantPlan.Maximum;
+                        };
+                        row.Controls.Add(_grantChoices, 0, 6);
+                        row.Controls.Add(lootActions, 0, 7);
                         UpdateLootActions();
                     }
                     _insightLabels.Add(keys[i], value);
@@ -766,7 +783,8 @@ namespace FACM.League
             _storeBuy.Text = _storeBuy.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.StoreBuyPrice), storeItem.StorePlan.Label) : T(LeagueEfficiencyUiTextKeys.StoreBuy);
             _storeBuy.Width = Math.Max(160, Math.Min(300, TextRenderer.MeasureText(_storeBuy.Text, _storeBuy.Font).Width + 24));
             var progress = _rewardDetails.SelectedItem as LeagueRewardDetail;
-            _progressClaim.Visible = _rewardKind.SelectedIndex == 4;
+            UpdateGrantChoices(_rewardKind.SelectedIndex == 4 && _rewardData?.CanChooseGeneric(progress) == true ? progress.GenericChoice : null, idle);
+            _progressClaim.Visible = _rewardKind.SelectedIndex == 4 && _grantPlan == null;
             _progressClaim.Enabled = idle && _rewardKind.SelectedIndex == 4 && _rewardData != null && _rewardData.CanClaimProgress(progress);
             _progressClaim.Text = _progressClaim.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.ProgressClaimCount), progress.ProgressSelections.Length) :
                 T(LeagueEfficiencyUiTextKeys.ProgressClaim);
@@ -814,6 +832,22 @@ namespace FACM.League
             _craftCost.Text = plan != null && plan.AcceptsRepeat((int)_craftRepeat.Value) ?
                 string.Join(" · ", plan.Inputs.Select(x => string.Format(T(LeagueEfficiencyUiTextKeys.LootCraftCost),
                     plan.MaterialNames[x.Key], x.Value * (int)_craftRepeat.Value))) : string.Empty;
+        }
+
+        private void UpdateGrantChoices(LeagueGenericGrantChoice plan, bool idle)
+        {
+            if (_grantChoices == null || _grantClaim == null) return;
+            if (!ReferenceEquals(_grantPlan, plan))
+            {
+                _grantPlan = null;
+                _grantChoices.Items.Clear();
+                if (plan != null) _grantChoices.Items.AddRange(plan.Labels.Cast<object>().ToArray());
+                _grantPlan = plan;
+            }
+            _grantChoices.Visible = _grantClaim.Visible = plan != null;
+            _grantChoices.Enabled = idle && plan != null;
+            var count = _grantChoices.CheckedIndices.Count;
+            _grantClaim.Enabled = idle && plan != null && count >= plan.Minimum && count <= plan.Maximum;
         }
 
         private void UpdateSlotEditor(LeagueLootRecipe catalog, bool idle)
@@ -958,7 +992,7 @@ namespace FACM.League
             var expected = _rewardData;
             var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ||
                 action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails ||
-                action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.ProgressClaim ||
+                action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim ||
                 action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
@@ -966,6 +1000,8 @@ namespace FACM.League
                 Array.IndexOf(expected.Recipes, recipe) + 1 : 0;
             var repeat = action == LeagueLootAction.Craft ? (int)_craftRepeat.Value : 0;
             Dictionary<int, int> materialSelection = null;
+            if (action == LeagueLootAction.GenericGrantClaim)
+                materialSelection = _grantChoices.CheckedIndices.Cast<int>().ToDictionary(i => i + 1, i => 1);
             if (action == LeagueLootAction.Craft && recipe?.MassOptions != null)
             {
                 materialSelection = new Dictionary<int, int>(_massSelection);
@@ -989,6 +1025,7 @@ namespace FACM.League
                 action == LeagueLootAction.MissionViewedAll && (_rewardKind.SelectedIndex != 1 || expected.MissionViewBatch.Length == 0) ||
                 action == LeagueLootAction.MilestoneClaim && (_rewardKind.SelectedIndex != 3 || !expected.CanClaimMilestone(selected)) ||
                 action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected)) ||
+                action == LeagueLootAction.GenericGrantClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimGeneric(selected, materialSelection)) ||
                 action == LeagueLootAction.StorePreview && (_rewardKind.SelectedIndex != 5 || !expected.CanPreviewStore(selected)) ||
                 action == LeagueLootAction.StorePurchase && (_rewardKind.SelectedIndex != 5 || !expected.CanBuyStore(selected))) return;
             var source = new CancellationTokenSource();
@@ -1021,7 +1058,7 @@ namespace FACM.League
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 3;
                 }
-                if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
+                if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim)
                 {
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 4;

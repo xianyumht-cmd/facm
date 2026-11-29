@@ -1521,7 +1521,7 @@ function renderRewardDetails(data){
   else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
   else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"||kind.value==="storeCatalog"||kind.value==="assets"&&!Array.isArray(rewardDetails.assets)){kind.value="loot";filter.value="";}
-  var massSelections=new Map(),slotSelections=new Map(),storePage=0;
+  var massSelections=new Map(),slotSelections=new Map(),grantSelections=new Map(),storePage=0;
   function draw(){
     list.replaceChildren();
     var n=Number(rewardDetails&&rewardDetails.missionViewBatchCount||0);
@@ -1550,6 +1550,22 @@ function renderRewardDetails(data){
         }
       }
       if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded){
+        var choice=(rewardDetails.genericChoices||[])[index];
+        if(choice&&Array.isArray(choice.labels)&&Number.isInteger(choice.minimum)&&Number.isInteger(choice.maximum)&&
+           choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128){
+          var chosen=grantSelections.get(index);if(!chosen){chosen=new Set();grantSelections.set(index,chosen);}
+          var options=document.createElement("div"),claimGrant=document.createElement("button");
+          claimGrant.dataset.grantClaim=String(index+1);claimGrant.textContent="领取所选奖励";
+          choice.labels.forEach(function(label,i){
+            var line=document.createElement("label"),check=document.createElement("input");
+            check.type="checkbox";check.dataset.grantOption=String(i+1);check.checked=chosen.has(i+1);
+            check.onchange=function(){if(check.checked){if(chosen.size>=choice.maximum){check.checked=false;return;}chosen.add(i+1);}else chosen.delete(i+1);
+              claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;};
+            line.append(check,document.createTextNode(String(label)));options.appendChild(line);options.appendChild(document.createElement("div"));
+          });
+          claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;
+          claimGrant.onclick=function(){applyGrantChoice(index+1,chosen);};item.append(options,claimGrant);
+        }
         var groups=Number((rewardDetails.progressClaimCounts||[])[index]||0);
         if(Number.isInteger(groups)&&groups>0&&groups<=128){
           var claimProgress=document.createElement("button");claimProgress.dataset.progressClaim=String(index+1);
@@ -1728,6 +1744,16 @@ function applyMassSelection(index,selection){
     total+=n;parts.push(i+"="+n);});
   if(!valid||total<1||total>Number(row.massCap)||total>20)return;
   var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:mass-craft:"+revision+":"+index+":"+parts.join(","));
+}
+function applyGrantChoice(index,chosen){
+  if(!rewardDetails||!rewardDetails.canRefresh||!rewardDetails.progressRewardsLoaded||get("rewardKind").value!=="progressRewards"||
+     !Number.isInteger(index)||index<1||index>500||Number(rewardDetails.revision)<=0)return;
+  var plan=(rewardDetails.genericChoices||[])[index-1];
+  if(!plan||!Array.isArray(plan.labels)||!Number.isInteger(plan.minimum)||!Number.isInteger(plan.maximum)||
+     plan.minimum<1||plan.maximum<plan.minimum||plan.maximum>plan.labels.length||plan.labels.length>128||chosen.size<plan.minimum||chosen.size>plan.maximum)return;
+  var ids=Array.from(chosen).sort(function(a,b){return a-b;});
+  if(ids.some(function(i){return !Number.isInteger(i)||i<1||i>plan.labels.length;}))return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:grant-claim:"+revision+":"+index+":"+ids.join(","));
 }
 function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;

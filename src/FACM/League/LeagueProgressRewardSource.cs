@@ -36,6 +36,24 @@ namespace FACM.League
     {
         internal string Id, GroupId, Status, Title;
         internal LeagueProgressSelection Selection;
+        internal LeagueGenericGrantChoice Choice;
+        internal string[] SelectedIds;
+    }
+
+    internal sealed class LeagueGenericGrantChoice
+    {
+        internal string GrantId, GroupId, GroupKey, ChoiceKey;
+        internal int Minimum, Maximum;
+        internal string[] RewardIds, Labels;
+
+        internal LeagueProgressSelection Select(IReadOnlyDictionary<int, int> choices)
+        {
+            if (choices == null || RewardIds == null || choices.Count < Minimum || choices.Count > Maximum ||
+                choices.Any(x => x.Key < 1 || x.Key > RewardIds.Length || x.Value != 1)) return null;
+            var selection = new LeagueProgressSelection { GrantId = GrantId, GroupId = GroupId, Fingerprint = ChoiceKey,
+                RewardIds = choices.Keys.OrderBy(x => x).Select(x => RewardIds[x - 1]).ToArray() };
+            return LeagueProgressRewardSource.ValidSelections(new[] { selection }) ? selection : null;
+        }
     }
 
     // Kiwi Hub 16.23: static track definitions, counters, reward options and actual pending grants.
@@ -45,6 +63,7 @@ namespace FACM.League
         internal const string GroupsPath = "/lol-rewards/v1/groups";
         internal const string GrantsPath = "/lol-rewards/v1/grants";
         internal const string SelectPath = "/lol-rewards/v1/select-bulk";
+        internal static string SingleSelectPath(string id) { return GrantsPath + "/" + id + "/select"; }
         internal const string Pending = "PENDING_SELECTION";
         internal const int MaxTracks = 16, MaxGroups = 128, MaxRewardIds = 1024;
         private const int MaxJsonBytes = 4 * 1024 * 1024;
@@ -144,6 +163,67 @@ namespace FACM.League
             return ids.All(x => x != null) && ids.Distinct(StringComparer.Ordinal).Count() == ids.Length ? ids : null;
         }
 
+        private static string[] SelectedRewardIds(Dictionary<string, object> info)
+        {
+            var raw = Field(info, "selectedIds") as object[];
+            if (raw == null || raw.Length > 128 || raw.Any(x => !(x is string) || !LeagueLobbyRoomService.SafeSegment((string)x))) return null;
+            var ids = raw.Cast<string>().ToArray();
+            return ids.Distinct(StringComparer.Ordinal).Count() == ids.Length ? ids : null;
+        }
+
+        // The shared-components bridge forwards a SelectionRequestDTO. The supplemental API schema
+        // defines the SELECTION strategy and explicit min/max bounds; never guess them from row count.
+        private static LeagueGenericGrantChoice ParseGenericGroup(Dictionary<string, object> group)
+        {
+            var id = Id(group, "id");
+            var children = Field(group, "childRewardGroupIds") as object[];
+            var strategy = Object(group, "selectionStrategyConfig");
+            var minimum = Count(strategy, "minSelectionsAllowed"); var maximum = Count(strategy, "maxSelectionsAllowed");
+            var rewards = Rows(Field(group, "rewards"), 128);
+            var ids = RewardIds(rewards);
+            if (id == null || !Equals(Field(group, "active"), true) || Text(group, "rewardStrategy") != "SELECTION" ||
+                children == null || children.Length != 0 || ids == null || !minimum.HasValue || !maximum.HasValue ||
+                minimum < 1 || maximum < minimum || maximum > ids.Length) return null;
+            var labels = new List<string>();
+            var signatures = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var reward in rewards)
+            {
+                var rewardId = Id(reward, "id"); var quantity = Count(reward, "quantity");
+                var item = Text(reward, "itemId"); var type = Text(reward, "itemType", 64);
+                var label = Text(Object(reward, "localizations"), "title", 160) ?? (item != null && type != null ? type + " " + item : null);
+                if (!quantity.HasValue || quantity <= 0 || label == null) return null;
+                labels.Add(label + " ×" + quantity.Value);
+                signatures.Add(rewardId, Serializer().Serialize(new { rewardId, item, type, quantity, label, source = Text(reward, "fulfillmentSource") }));
+            }
+            var key = Serializer().Serialize(new { id, minimum, maximum, rewards = signatures.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToArray() });
+            return new LeagueGenericGrantChoice { GroupId = id, GroupKey = key, Minimum = (int)minimum.Value, Maximum = (int)maximum.Value,
+                RewardIds = ids, Labels = labels.ToArray() };
+        }
+
+        internal static Dictionary<string, LeagueGenericGrantChoice> ParseGenericGroups(byte[] bytes)
+        {
+            var rows = Rows(Json(bytes), 10000);
+            if (rows == null) return null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var result = new Dictionary<string, LeagueGenericGrantChoice>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                var id = Id(row, "id");
+                if (id == null || !seen.Add(id)) return null;
+                var choice = ParseGenericGroup(row);
+                if (choice != null) result.Add(id, choice);
+            }
+            return result;
+        }
+
+        internal static string GenericGrantState(LeagueProgressGrant grant, LeagueProgressSelection selected)
+        {
+            if (grant == null || selected == null || grant.Id != selected.GrantId || grant.GroupId != selected.GroupId) return null;
+            if (grant.Status == "FAILED") return "grant-failed";
+            if (grant.SelectedIds == null || !new HashSet<string>(grant.SelectedIds, StringComparer.Ordinal).SetEquals(selected.RewardIds)) return null;
+            return grant.Status == "FULFILLED" ? "grant-fulfilled" : grant.Status == "PENDING_FULFILLMENT" ? "grant-submitted" : null;
+        }
+
         internal static Dictionary<string, LeagueProgressGrant> ParseGrants(byte[] bytes)
         {
             var rows = Rows(Json(bytes), 10000);
@@ -165,8 +245,16 @@ namespace FACM.League
                     Label = string.Join(" · ", rewards.Select(x => Text(Object(x, "localizations"), "title", 160) ??
                         Text(x, "itemType", 64) ?? Id(x, "id")).Take(8))
                 };
+                var selectedIds = SelectedRewardIds(info);
+                var choice = status == Pending && selectedIds != null && selectedIds.Length == 0 ? ParseGenericGroup(Object(row, "rewardGroup")) : null;
+                if (choice != null && choice.GroupId == group)
+                {
+                    choice.GrantId = id;
+                    choice.ChoiceKey = Serializer().Serialize(new { id, choice.GroupKey, choice.RewardIds });
+                }
+                else choice = null;
                 grants.Add(id, new LeagueProgressGrant { Id = id, GroupId = group, Status = status, Selection = selection,
-                    Title = Text(Object(Object(row, "rewardGroup"), "localizations"), "title", 160) });
+                    Title = Text(Object(Object(row, "rewardGroup"), "localizations"), "title", 160), SelectedIds = selectedIds, Choice = choice });
             }
             return grants;
         }
@@ -198,19 +286,26 @@ namespace FACM.League
         }
 
         internal static LeagueRewardDetail[] BuildGrantCatalog(Dictionary<string, LeagueProgressGrant> grants,
-            HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total)
+            HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total,
+            Dictionary<string, LeagueGenericGrantChoice> confirmedGroups = null, bool completeTrackDiscovery = false, int remaining = 0)
         {
             total = 0;
             if (grants == null) return null;
             var matches = grants.Values.Where(x => x.Status == Pending && !trackGroups.Contains(x.GroupId))
                 .OrderBy(x => x.Title ?? x.GroupId, StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
             total = matches.Length;
-            return matches.Take(Math.Max(0, capacity)).Select(x => new LeagueRewardDetail
+            return matches.Take(Math.Max(0, capacity)).Select(x =>
             {
-                Name = x.Title ?? "奖励组 " + x.GroupId, Category = "待选奖励",
-                Status = pending.Contains(x.Id) ? "领取结果待核对" : x.Selection == null ? "奖励明细待核对" : "待选择 · 请在游戏大厅领取",
-                Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
-                Reward = x.Selection?.Label
+                var choice = !pending.Contains(x.Id) && remaining > 0 && completeTrackDiscovery && x.Choice != null &&
+                    confirmedGroups != null && confirmedGroups.TryGetValue(x.GroupId, out var group) && group.GroupKey == x.Choice.GroupKey ? x.Choice : null;
+                return new LeagueRewardDetail
+                {
+                    Name = x.Title ?? "奖励组 " + x.GroupId, Category = "待选奖励",
+                    Status = pending.Contains(x.Id) ? "领取结果待核对" : choice != null ? "可选 " + choice.Minimum + "–" + choice.Maximum + " 项" :
+                        x.Selection == null ? "奖励明细待核对" : "待选择 · 请在游戏大厅领取",
+                    Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
+                    Reward = x.Selection?.Label, GenericChoice = choice
+                };
             }).ToArray();
         }
 
