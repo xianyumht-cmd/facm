@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -131,6 +131,25 @@ namespace FACM.League
             if (expected == null || !TryBuildRoomRequest(action, value, out method, out path, out body))
                 return Task.FromResult<LeagueClientWriteResponse>(null);
             return SendAllowedAsync(method, path, body, token, expected);
+        }
+
+        internal static bool TryBuildLootRequest(LeagueLootAction action, string id, out string method, out string path)
+        {
+            method = path = null;
+            if (action == LeagueLootAction.Refresh && id == null)
+            { method = "POST"; path = LeagueRewardsOverviewService.RefreshPath; return true; }
+            if (action == LeagueLootAction.Acknowledge && LeagueLobbyRoomService.SafeSegment(id))
+            { method = "DELETE"; path = LeagueRewardsOverviewService.PlayerLootPath + "/" + id + "/new-notification"; return true; }
+            return false;
+        }
+
+        public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
+            LeagueClientSession expected, CancellationToken token)
+        {
+            string method, path;
+            if (expected == null || !TryBuildLootRequest(action, id, out method, out path))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync(method, path, null, token, expected);
         }
 
         public Task<LeagueClientWriteResponse> TryCreateCustomAsync(LeagueLobbyRoomAction action, long value,

@@ -16,6 +16,7 @@ namespace FACM.League
             ValidateSocialTransactions();
             ValidateConversationManagement();
             ValidateRewardDetails();
+            ValidateLootActions();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -435,6 +436,95 @@ namespace FACM.League
                 .Select(i => "{\"lootId\":\"item_" + i + "\",\"count\":1}")) + "]"), null);
             Require(result.LootUnits == 501 && result.LootKinds == 501 && result.Loot.Length == 500 &&
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
+        }
+
+        private static void ValidateLootActions()
+        {
+            string method, path;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Refresh, null, out method, out path) &&
+                method == "POST" && path == LeagueRewardsOverviewService.RefreshPath &&
+                LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Acknowledge, "CHEST_1", out method, out path) &&
+                method == "DELETE" && path == "/lol-loot/v1/player-loot/CHEST_1/new-notification" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Acknowledge, "../CHEST_1", out method, out path) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Refresh, "CHEST_1", out method, out path),
+                "Loot writes must be limited to the two explicit non-spending operations.");
+            Require(typeof(ILeagueLootWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
+                "The production scoped transport must implement the loot writer.");
+            var api = new LootFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            Require(expected.CanRefresh && expected.CanAcknowledge(expected.Loot[0]) &&
+                expected.Loot[0].Category == "宝箱", "A known new loot row must use the actual selected identity and category.");
+            var result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Rewards.Loot[0].IsNew == false &&
+                result.Rewards.LootUnits == 2 && api.Writes == 1, "Acknowledgement must confirm the same quantity and cleared mark.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "already" && api.Writes == 1, "Do not re-acknowledge an already cleared mark.");
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "refreshed" && api.Writes == 2 && result.Rewards.LootUnits == 2,
+                "Refresh confirms the response and inventory read, not a fabricated inventory change.");
+            api.New = true; expected = api.Snapshot(); api.Count = 3;
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 2, "Changed inventory quantity must invalidate the visible selection.");
+            api.Count = 2; expected = api.Snapshot(); api.Apply = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 3, "Unchanged mark must not be confirmed by HTTP success.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 3, "Unresolved unchanged mark must not be written again.");
+            api.Account = "other-account";
+            result = service.ApplyAsync(expected, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 3, "Account changes invalidate even a refresh.");
+            api.Account = "fixture-account"; api.Phase = "ChampSelect";
+            result = service.ApplyAsync(expected, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 3, "Loot mutations must not execute during champion selection.");
+            api.Phase = "Lobby"; api.Duplicate = true; expected = api.Snapshot();
+            Require(!expected.CanAcknowledge(expected.Loot[0]), "Ambiguous inventory identities must not be actionable.");
+            api = new LootFixture { ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && result.Rewards == null && api.Writes == 1,
+                "A changed account after mutation must not publish another account's inventory.");
+        }
+
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi
+        {
+            internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
+                "https", "smoke", "HN1", "TENCENT");
+            internal string Account = "fixture-account", Phase = "Lobby";
+            internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite;
+            internal int Count = 2, Writes;
+            private string Inventory()
+            {
+                var row = "{\"lootId\":\"CHEST_1\",\"localizedName\":\"Chest\",\"type\":\"Chest\",\"count\":" + Count +
+                    ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":" + (New ? "true" : "false") + "}";
+                return "[" + row + (Duplicate ? "," + row : "") + "]";
+            }
+            internal LeagueRewardsOverview Snapshot()
+            {
+                var result = LeagueRewardsOverviewService.Parse(Bytes(Inventory()), Bytes("[]"));
+                result.Owner = Owner; result.Account = Account; result.Phase = Phase;
+                return result;
+            }
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
+                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"" + Phase + "\""));
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
+                return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
+                LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Loot transport owner changed.");
+                Writes++;
+                if (Apply && action == LeagueLootAction.Acknowledge) New = false;
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
         }
 
         private static void ValidateLobbyRoom()

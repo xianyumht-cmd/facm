@@ -305,6 +305,16 @@ rewardPass=rewardPass&&rewardList.children.length===1&&rewardList.textContent.in
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Partial',loot:null,missions:[]}});
 rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='数据不可用';
 rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='无匹配记录';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:7,canRefresh:true,loot:['Old item','New chest'],newIndices:[2],missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardPanel.open=true;rewardFilter.value='new';rewardFilter.dispatchEvent(new Event('input'));
+var lootAck=rewardList.querySelector('button'),lootRefresh=document.querySelector('#lootRefresh');
+rewardPass=rewardPass&&!!lootAck&&!lootRefresh.disabled;
+if(lootAck)lootAck.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:ack:7:2'&&lootRefresh.disabled&&rewardPanel.open&&rewardFilter.value==='new';
+sendFixture({type:'quick-insights',lootStatus:'Confirmed',rewardDetails:{summary:'Inventory',revision:8,canRefresh:true,loot:['Old item','New chest'],newIndices:[],missions:[]}});
+rewardPass=rewardPass&&!rewardList.querySelector('button')&&rewardPanel.open&&rewardFilter.value==='new'&&!lootRefresh.disabled;
+lootRefresh.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:refresh:8:0'&&lootRefresh.disabled;
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
 sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});

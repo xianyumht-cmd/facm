@@ -69,6 +69,8 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
+        private Button _lootRefresh, _lootAcknowledge;
+        private Label _lootStatus;
         private readonly Dictionary<string, Label> _insightLabels = new Dictionary<string, Label>();
         private CancellationTokenSource _insightRequest;
         private string _shownInsightPhase;
@@ -569,13 +571,13 @@ namespace FACM.League
                     row.Controls.Add(value, 0, 1);
                     if (keys[i] == "rewards")
                     {
-                        row.RowCount = 4;
+                        row.RowCount = 5;
                         _rewardSummary = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.TextMuted };
                         var choices = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _rewardKind = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
-                        _rewardKind.Items.AddRange(new object[] { "战利品", "任务" });
+                        _rewardKind.Items.AddRange(new object[] { T(LeagueEfficiencyUiTextKeys.RewardLoot), T(LeagueEfficiencyUiTextKeys.RewardMissions) });
                         _rewardKind.SelectedIndex = 0;
-                        _rewardFilter = new TextBox { Width = 150, MaxLength = 80, AccessibleName = "搜索奖励明细" };
+                        _rewardFilter = new TextBox { Width = 150, MaxLength = 80, AccessibleName = T(LeagueEfficiencyUiTextKeys.RewardSearch) };
                         choices.Controls.Add(_rewardKind); choices.Controls.Add(_rewardFilter); choices.Controls.Add(_rewardSummary);
                         _rewardDetails = new ListBox { Dock = DockStyle.Top, Height = 140, HorizontalScrollbar = true,
                             BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
@@ -583,6 +585,16 @@ namespace FACM.League
                         _rewardFilter.TextChanged += delegate { RenderRewardDetails(); };
                         row.Controls.Add(choices, 0, 2);
                         row.Controls.Add(_rewardDetails, 0, 3);
+                        var lootActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+                        _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
+                        _lootAcknowledge = CreateButton(T(LeagueEfficiencyUiTextKeys.LootAcknowledge), 126, FacmButtonTone.Secondary);
+                        _lootStatus = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+                        _lootRefresh.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Refresh); };
+                        _lootAcknowledge.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Acknowledge); };
+                        _rewardDetails.SelectedIndexChanged += delegate { UpdateLootActions(); };
+                        lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootStatus);
+                        row.Controls.Add(lootActions, 0, 4);
+                        UpdateLootActions();
                     }
                     _insightLabels.Add(keys[i], value);
                     _insightsRoot.Controls.Add(row, 0, i + 4);
@@ -641,6 +653,55 @@ namespace FACM.League
                 }
             }
             finally { _rewardDetails.EndUpdate(); }
+            UpdateLootActions();
+        }
+
+        private void UpdateLootActions()
+        {
+            if (_lootRefresh == null || _lootRefresh.IsDisposed) return;
+            var idle = _insightRequest == null;
+            _lootRefresh.Enabled = idle && _rewardData != null && _rewardData.CanRefresh;
+            _lootAcknowledge.Enabled = idle && _rewardKind.SelectedIndex == 0 && _rewardData != null &&
+                _rewardData.CanAcknowledge(_rewardDetails.SelectedItem as LeagueRewardDetail);
+        }
+
+        private async Task ExecuteLootAsync(LeagueLootAction action)
+        {
+            if (IsDisposed || !Visible || !_insightsOpen || _insightRequest != null || _rewardData == null) return;
+            var expected = _rewardData;
+            var selected = action == LeagueLootAction.Acknowledge ? _rewardDetails.SelectedItem as LeagueRewardDetail : null;
+            if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
+                (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected))) return;
+            var source = new CancellationTokenSource();
+            _insightRequest = source;
+            _lootStatus.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
+            UpdateLootActions();
+            try
+            {
+                var result = await _module.ApplyLootActionAsync(expected, action, selected, source.Token);
+                if (IsDisposed || Disposing || !Visible || !_insightsOpen || source.IsCancellationRequested ||
+                    !ReferenceEquals(_insightRequest, source) || expected.Phase != _module.InsightPhase) return;
+                _rewardData = result.Rewards;
+                _insightLabels["rewards"].Text = _rewardData?.Summary ?? LeagueRewardsOverview.Unavailable.Summary;
+                _lootStatus.Text = result.Message;
+                RenderRewardDetails();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Loot action unavailable: " + error.GetType().Name);
+                if (!IsDisposed && !Disposing && ReferenceEquals(_insightRequest, source))
+                {
+                    _rewardData = null;
+                    _lootStatus.Text = new LeagueLootActionResult { State = "unverified" }.Message;
+                    RenderRewardDetails();
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_insightRequest, source)) { _insightRequest = null; UpdateLootActions(); }
+                source.Dispose();
+            }
         }
 
         private void CancelInsightRead()
@@ -650,6 +711,7 @@ namespace FACM.League
             if (previous != null) previous.Cancel();
             _shownInsightPhase = null;
             _rewardData = null;
+            if (_lootStatus != null && !_lootStatus.IsDisposed) _lootStatus.Text = string.Empty;
             if (_rewardFilter != null && !_rewardFilter.IsDisposed) _rewardFilter.Clear();
             RenderRewardDetails();
             foreach (var label in _insightLabels.Values)
@@ -679,7 +741,7 @@ namespace FACM.League
             }
             finally
             {
-                if (ReferenceEquals(_insightRequest, source)) _insightRequest = null;
+                if (ReferenceEquals(_insightRequest, source)) { _insightRequest = null; UpdateLootActions(); }
                 source.Dispose();
             }
         }

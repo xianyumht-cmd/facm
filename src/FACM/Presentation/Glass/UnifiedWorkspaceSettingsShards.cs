@@ -82,6 +82,7 @@ namespace FACM.Presentation.Glass
             return UnifiedWorkspaceConversationAdapter.Recognizes(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesSocialCommand(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesCustomRoomCommand(message) ||
+                UnifiedWorkspaceQuickToolsAdapter.RecognizesLootCommand(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.TryParseRoomCommand(message, out revision, out action, out value);
         }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)

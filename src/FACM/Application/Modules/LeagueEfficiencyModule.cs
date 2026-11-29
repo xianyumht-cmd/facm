@@ -316,6 +316,15 @@ namespace FACM.AppHost.Modules
             return _lobbyRoom.ApplyAsync(expected, action, value, token, options);
         }
 
+        internal async Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (expected == null || expected.Phase != InsightPhase) return new LeagueLootActionResult { State = "stale" };
+            var result = await _leagueClient.ApplyLootActionAsync(expected, action, selected, token).ConfigureAwait(false);
+            return !_disposed && expected.Phase == InsightPhase ? result : new LeagueLootActionResult { State = "stale" };
+        }
+
         internal async Task<LeagueInsightSnapshot> ReadInsightsAsync(string phase, CancellationToken token)
         {
             ThrowIfDisposed();

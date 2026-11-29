@@ -25,6 +25,7 @@ namespace FACM.AppHost.Modules
         private LeagueChampSelectQuitWriteApiClient _champSelectQuitWriter;
         private LeagueChampSelectMuteWriteApiClient _champSelectMuteWriter;
         private LeagueInsightService _insights;
+        private LeagueLootActionService _lootActions;
         private LeaguePresenceWriteApiClient _presenceWriter;
         private LeagueProfileWriteApiClient _profileWriter;
         private LeagueRegaliaWriteApiClient _regaliaWriter;
@@ -59,6 +60,7 @@ namespace FACM.AppHost.Modules
             _champSelectQuitWriter = new LeagueChampSelectQuitWriteApiClient(_sessions);
             _champSelectMuteWriter = new LeagueChampSelectMuteWriteApiClient(_sessions);
             _insights = new LeagueInsightService(_api);
+            _lootActions = new LeagueLootActionService(_api, _matchmakingWriter, () => CurrentSession);
             _presenceWriter = new LeaguePresenceWriteApiClient(_sessions);
             _profileWriter = new LeagueProfileWriteApiClient(_sessions);
             _regaliaWriter = new LeagueRegaliaWriteApiClient(_sessions);
@@ -78,8 +80,21 @@ namespace FACM.AppHost.Modules
             if (!LeagueDynamicMessageService.SafePuuid(before) || !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
             var snapshot = await owner.ReadAsync(phase, token).ConfigureAwait(false);
             var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
-            return ReferenceEquals(owner, _insights) && string.Equals(before, after, StringComparison.Ordinal) &&
-                LeagueEncounterReplayService.SessionMatches(session, CurrentSession) ? snapshot : null;
+            if (!ReferenceEquals(owner, _insights) || !string.Equals(before, after, StringComparison.Ordinal) ||
+                !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
+            if (snapshot?.Rewards != null)
+            {
+                snapshot.Rewards.Owner = session; snapshot.Rewards.Account = before; snapshot.Rewards.Phase = phase;
+            }
+            return snapshot;
+        }
+
+        internal Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, CancellationToken token)
+        {
+            var owner = _lootActions;
+            return owner == null ? Task.FromResult(new LeagueLootActionResult { State = "stale" }) :
+                owner.ApplyAsync(expected, action, selected, token);
         }
 
         private async Task<string> ReadInsightAccountAsync(CancellationToken token)
@@ -520,6 +535,7 @@ namespace FACM.AppHost.Modules
             _champSelectQuitWriter = null;
             _champSelectMuteWriter = null;
             _insights = null;
+            _lootActions = null;
             _matchmakingWriter = null;
             _champSelectActionWriter = null;
             _postGameWriter = null;

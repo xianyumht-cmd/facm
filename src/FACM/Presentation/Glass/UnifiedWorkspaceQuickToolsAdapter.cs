@@ -18,6 +18,8 @@ namespace FACM.Presentation.Glass
         private bool _insightsOpen;
         private string _insightPhase;
         private CancellationTokenSource _insightCancellation;
+        private LeagueInsightSnapshot _insightSnapshot;
+        private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
         private LeagueLobbyRoomSnapshot _roomSnapshot;
         private int _roomRevision;
@@ -201,6 +203,7 @@ namespace FACM.Presentation.Glass
         {
             var previous = _insightCancellation;
             _insightCancellation = null;
+            _insightSnapshot = null; _rewardRevision++;
             if (previous != null) previous.Cancel();
         }
 
@@ -245,19 +248,91 @@ namespace FACM.Presentation.Glass
                 string.Equals(phase, module.InsightPhase, StringComparison.Ordinal);
         }
 
-        private void PublishInsights(LeagueInsightSnapshot data, string phase)
+        private void PublishInsights(LeagueInsightSnapshot data, string phase, string lootStatus = null)
         {
             if (!_canPublish() || !_insightsOpen) return;
+            _insightSnapshot = data; _rewardRevision++;
             var values = LeagueInsightPresentation.Project(data, phase).ToDictionary(x => x.Key, x => (object)x.Value, StringComparer.Ordinal);
+            values.Add("lootStatus", lootStatus);
             values.Add("type", "quick-insights");
             var rewards = phase == "None" || phase == "Lobby" ? data?.Rewards : null;
-            values.Add("rewardDetails", rewards == null || !rewards.Available ? null : new
+            values.Add("rewardDetails", rewards == null || !rewards.Available && !rewards.CanRefresh ? null : new
             {
-                summary = rewards.DetailSummary,
+                summary = rewards.DetailSummary, revision = _rewardRevision, canRefresh = rewards.CanRefresh,
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
+                newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray()
             });
             _publish(new JavaScriptSerializer().Serialize(values));
+        }
+
+        internal static bool TryParseLootCommand(string message, out int revision, out LeagueLootAction action, out int index)
+        {
+            revision = index = 0; action = LeagueLootAction.Refresh;
+            if (string.IsNullOrEmpty(message) || message.Length > 64) return false;
+            var parts = message.Split(':');
+            if (parts.Length != 5 || parts[0] != "room" || parts[1] != "loot" ||
+                !int.TryParse(parts[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out revision) ||
+                revision <= 0 || !int.TryParse(parts[4], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out index)) return false;
+            if (parts[2] == "refresh") return index == 0;
+            action = LeagueLootAction.Acknowledge;
+            return parts[2] == "ack" && index > 0 && index <= 500;
+        }
+
+        internal static bool RecognizesLootCommand(string message)
+        {
+            int revision, index; LeagueLootAction action;
+            return TryParseLootCommand(message, out revision, out action, out index);
+        }
+
+        private async void HandleLoot(string message)
+        {
+            int revision, index; LeagueLootAction action;
+            if (!_insightsOpen || !_canPublish() || _insightCancellation != null ||
+                !TryParseLootCommand(message, out revision, out action, out index)) return;
+            var module = _owner(); var snapshot = _insightSnapshot; var expected = snapshot?.Rewards;
+            if (revision != _rewardRevision || module == null || expected == null ||
+                !expected.CanRefresh || expected.Phase != module.InsightPhase)
+            {
+                PublishInsights(null, module?.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
+                return;
+            }
+            var selected = index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
+            if (action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected))
+            {
+                PublishInsights(null, module.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
+                return;
+            }
+            var source = new CancellationTokenSource();
+            _insightCancellation = source;
+            _insightSnapshot = null; _rewardRevision++;
+            _publish("{\"type\":\"loot-loading\"}");
+            try
+            {
+                var result = await module.ApplyLootActionAsync(expected, action, selected, source.Token);
+                if (InsightCurrent(module, source, expected.Phase))
+                {
+                    snapshot.Rewards = result.Rewards;
+                    PublishInsights(snapshot, expected.Phase, result.Message);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Loot action unavailable: " + error.GetType().Name);
+                if (InsightCurrent(module, source, expected.Phase))
+                {
+                    snapshot.Rewards = null;
+                    PublishInsights(snapshot, expected.Phase, new LeagueLootActionResult { State = "unverified" }.Message);
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_insightCancellation, source)) _insightCancellation = null;
+                source.Dispose();
+            }
         }
 
         internal static bool TryParseRoomCommand(string message, out int revision, out LeagueLobbyRoomAction action, out long value)
@@ -314,6 +389,7 @@ namespace FACM.Presentation.Glass
 
         internal async void HandleRoom(string request)
         {
+            if (RecognizesLootCommand(request)) { HandleLoot(request); return; }
             if (UnifiedWorkspaceConversationAdapter.Recognizes(request))
             { _conversation.Handle(request); return; }
             if (request != null && request.StartsWith("room:social:", StringComparison.Ordinal))
@@ -576,6 +652,13 @@ namespace FACM.Presentation.Glass
                 TryParseRoomCommand("room:apply:3:99:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:0:Leave:0", out revision, out action, out value))
                 throw new InvalidOperationException("Room commands escaped their revision, action or value contract.");
+            int lootIndex; LeagueLootAction lootAction;
+            if (!TryParseLootCommand("room:loot:ack:3:500", out revision, out lootAction, out lootIndex) ||
+                revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
+                !RecognizesLootCommand("room:loot:refresh:3:0") ||
+                RecognizesLootCommand("room:loot:ack:0:1") || RecognizesLootCommand("room:loot:ack:3:501") ||
+                RecognizesLootCommand("room:loot:refresh:3:1") || RecognizesLootCommand("room:loot:redeem:3:1"))
+                throw new InvalidOperationException("Loot commands escaped their typed revision and index contract.");
             const string custom = "room:custom:{\"Revision\":3,\"Action\":\"CustomQueue\",\"Value\":123453,\"Name\":\"room: name\",\"Password\":\"fixture:pw\"}";
             LeagueLobbyCustomOptions options;
             if (!RecognizesCustomRoomCommand(custom) ||

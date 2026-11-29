@@ -22,6 +22,11 @@ namespace FACM.League
         public const string InsightQueue = "LeagueEfficiencyInsightQueue";
         public const string InsightFriends = "LeagueEfficiencyInsightFriends";
         public const string InsightRewards = "LeagueEfficiencyInsightRewards";
+        public const string RewardLoot = "LeagueEfficiencyRewardLoot";
+        public const string RewardMissions = "LeagueEfficiencyRewardMissions";
+        public const string RewardSearch = "LeagueEfficiencyRewardSearch";
+        public const string LootRefresh = "LeagueEfficiencyLootRefresh";
+        public const string LootAcknowledge = "LeagueEfficiencyLootAcknowledge";
         public const string InsightRanked = "LeagueEfficiencyInsightRanked";
         public const string InsightPostgame = "LeagueEfficiencyInsightPostgame";
         public const string WindowTitle = "LeagueEfficiencyWindowTitle";
@@ -556,6 +561,11 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.InsightQueue, "排队时间" },
             { LeagueEfficiencyUiTextKeys.InsightFriends, "好友动态" },
             { LeagueEfficiencyUiTextKeys.InsightRewards, "奖励" },
+            { LeagueEfficiencyUiTextKeys.RewardLoot, "战利品" },
+            { LeagueEfficiencyUiTextKeys.RewardMissions, "任务" },
+            { LeagueEfficiencyUiTextKeys.RewardSearch, "搜索奖励明细" },
+            { LeagueEfficiencyUiTextKeys.LootRefresh, "刷新库存" },
+            { LeagueEfficiencyUiTextKeys.LootAcknowledge, "清除新增标记" },
             { LeagueEfficiencyUiTextKeys.InsightRanked, "段位" },
             { LeagueEfficiencyUiTextKeys.InsightPostgame, "赛后统计" },
             { LeagueEfficiencyUiTextKeys.WindowTitle, "GGman · 快捷工具" },

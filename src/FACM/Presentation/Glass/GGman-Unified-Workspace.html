@@ -739,7 +739,8 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+      <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
   <section id="advancedDashboardPage">
@@ -1507,6 +1508,8 @@ function renderRewardDetails(data){
   rewardDetails=data||null;
   var panel=get("rewardDetailPanel"),list=get("rewardDetailList"),filter=get("rewardFilter"),kind=get("rewardKind");
   panel.hidden=!rewardDetails;
+  get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
+  kind.disabled=filter.disabled=!rewardDetails;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
   function draw(){
@@ -1514,16 +1517,38 @@ function renderRewardDetails(data){
     var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
     if(!Array.isArray(rows)){list.textContent="数据不可用";return;}
     var fragment=document.createDocumentFragment();
-    rows.slice(0,500).filter(function(row){return String(row).toLowerCase().includes(query);}).forEach(function(row){
-      var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=String(row);fragment.appendChild(item);
+    rows.slice(0,500).forEach(function(row,index){
+      if(!String(row).toLowerCase().includes(query))return;
+      var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=String(row);
+      if(kind.value==="loot"&&rewardDetails&&rewardDetails.canRefresh&&(rewardDetails.newIndices||[]).includes(index+1)){
+        var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
+      }
+      fragment.appendChild(item);
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
   }
+  get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
   filter.oninput=kind.onchange=draw;
   draw();
 }
+function applyLoot(action,index){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
+  if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
+  var revision=Number(rewardDetails.revision);
+  lootLoading();
+  post("room:loot:"+action+":"+revision+":"+index);
+}
+function lootLoading(){
+  rewardDetails=null;
+  get("lootRefresh").disabled=true;
+  get("rewardKind").disabled=get("rewardFilter").disabled=true;
+  get("rewardDetailList").replaceChildren();
+  get("rewardDetailSummary").textContent="";
+  get("lootActionStatus").textContent="读取中…";
+}
 function resetQuickInsights(open){
+  get("lootActionStatus").textContent="";
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
   get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
@@ -2198,12 +2223,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       if(e.data.type==="room-loading")roomLoading();else renderRoom(e.data);
     }return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="loot-loading"){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      lootLoading();
+    }return;
+  }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="quick-insights"||e.data.type==="quick-insights-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
       ["Penalty","Queue","Friends","Rewards","Ranked","Postgame"].forEach(function(key){
         get("insight"+key).textContent=e.data.type==="quick-insights-loading"?"读取中…":String(e.data[key.toLowerCase()]||"未知");
       });
       renderRewardDetails(e.data.type==="quick-insights"?e.data.rewardDetails:null);
+      get("lootActionStatus").textContent=e.data.type==="quick-insights"?String(e.data.lootStatus||""):"";
     }return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-tools"){
