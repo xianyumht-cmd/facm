@@ -499,7 +499,7 @@ namespace FACM.League
         private const int PendingMarkLimit = 128;
         private LeagueClientSession _pendingOwner;
         private string _pendingAccount;
-        private readonly Dictionary<string, long> _pendingMarks = new Dictionary<string, long>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LeagueRewardDetail> _pendingMarks = new Dictionary<string, LeagueRewardDetail>(StringComparer.Ordinal);
         private LeagueClientSession _craftOwner;
         private string _craftAccount;
         private Dictionary<string, long> _craftExpected;
@@ -559,8 +559,9 @@ namespace FACM.League
             foreach (var pair in _pendingMarks.ToArray())
             {
                 var row = Find(observed, pair.Key);
-                // Missing rows do not establish whether an earlier request cleared a mark.
-                if (row != null && (row.IsNew == false || row.Count.HasValue && row.Count != pair.Value))
+                // Missing or changed identities do not establish whether the earlier request cleared a mark.
+                if (row != null && row.LootName == pair.Value.LootName && row.LootType == pair.Value.LootType &&
+                    (row.IsNew == false || row.Count.HasValue && row.Count != pair.Value.Count))
                     _pendingMarks.Remove(pair.Key);
             }
         }
@@ -616,7 +617,7 @@ namespace FACM.League
                         if (_pendingMarks.ContainsKey(row.LootId) || _pendingMarks.Count >= PendingMarkLimit ||
                             !await ContextAsync(expected, ct).ConfigureAwait(false)) break;
                         ct.ThrowIfCancellationRequested();
-                        _pendingMarks.Add(row.LootId, row.Count.Value);
+                        _pendingMarks.Add(row.LootId, row);
                         var response = await _writer.TryApplyLootAsync(LeagueLootAction.Acknowledge, row.LootId, expected.Owner, ct).ConfigureAwait(false);
                         fresh = await ReadLootMarkSnapshotAsync(expected, ct).ConfigureAwait(false);
                         if (fresh == null) break;
@@ -638,7 +639,7 @@ namespace FACM.League
                             if (!SameLootMark(after, choice)) continue;
                             if (after.IsNew == false) verified++;
                             else if (after.IsNew == true && !_pendingMarks.ContainsKey(choice.LootId) && _pendingMarks.Count < PendingMarkLimit)
-                                _pendingMarks.Add(choice.LootId, choice.Count.Value);
+                                _pendingMarks.Add(choice.LootId, choice);
                         }
                         MarkLootState(observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
@@ -760,7 +761,7 @@ namespace FACM.League
                             }
                             if (_pendingMarks.ContainsKey(id) || _pendingMarks.Count >= PendingMarkLimit)
                                 return Result("unverified");
-                            _pendingMarks.Add(id, row.Count.Value);
+                            _pendingMarks.Add(id, row);
                         }
                         ct.ThrowIfCancellationRequested();
                         var response = await _writer.TryApplyLootAsync(action, id, expected.Owner, ct).ConfigureAwait(false);
@@ -2101,6 +2102,17 @@ namespace FACM.League
             return craft && _redeemPending == null && !StorePending(expected);
         }
         private void ClearRedeem() { _redeemPending = null; _redeemOwner = null; _redeemAccount = null; }
+        private static bool ExplicitLootRejection(LeagueClientWriteResponse response)
+        { return response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode); }
+
+        private static bool SameRedeemBefore(LeagueRewardDetail before, LeagueRewardsOverview observed)
+        {
+            var row = Find(observed, before.LootId);
+            return row != null && SameLootMark(row, before) && before.SameRedeemItem(row) &&
+                before.Ownership == row.Ownership && before.RedeemStatus == row.RedeemStatus && before.IsRental == row.IsRental &&
+                before.UpgradeCost == row.UpgradeCost && observed.AmbiguousLootNames != null && !observed.AmbiguousLootNames.Contains(row.LootName);
+        }
+
         private static bool RedeemObserved(LeagueRewardDetail before, LeagueRewardsOverview observed)
         {
             LeagueRewardDetail row;
@@ -2159,9 +2171,13 @@ namespace FACM.League
                     ct.ThrowIfCancellationRequested();
                     _redeemOwner = expected.Owner; _redeemAccount = expected.Account; _redeemPending = row;
                     var response = await _writer.TryApplyLootAsync(LeagueLootAction.Redeem, row.LootName, expected.Owner, ct).ConfigureAwait(false);
-                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                    { ClearRedeem(); return Result("rejected"); }
                     var observed = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (ExplicitLootRejection(response) && SameRedeemBefore(row, observed))
+                    {
+                        ClearRedeem();
+                        observed.SpendingBlocked = !ReconcileSpending(expected, observed);
+                        return Result("rejected", observed);
+                    }
                     if (!RedeemObserved(row, observed))
                     {
                         if (observed != null) observed.SpendingBlocked = true;
@@ -2203,6 +2219,18 @@ namespace FACM.League
         {
             return data != null && data.LootCounts != null && expected != null &&
                 expected.All(x => Count(data, x.Key) == x.Value);
+        }
+
+        private static bool UnchangedCraftInventory(LeagueRewardsOverview before, LeagueRewardsOverview after)
+        {
+            if (before?.LootCounts == null || after?.LootCounts == null || before.LootRows == null || after.LootRows == null ||
+                before.BlueWalletMode != after.BlueWalletMode) return false;
+            // A rejected random craft may have produced an unexpected item; compare the entire positive inventory.
+            var ids = before.LootCounts.Where(x => x.Value > 0).Select(x => x.Key)
+                .Union(after.LootCounts.Where(x => x.Value > 0).Select(x => x.Key), StringComparer.Ordinal);
+            return ids.All(id => SameLootMark(Find(before, id), Find(after, id)) &&
+                before.LootRows[id].Ownership == after.LootRows[id].Ownership && before.LootRows[id].RedeemStatus == after.LootRows[id].RedeemStatus &&
+                before.LootRows[id].StoreItemId == after.LootRows[id].StoreItemId && before.LootRows[id].IsRental == after.LootRows[id].IsRental);
         }
 
         private async Task<LeagueLootActionResult> MassDisenchantAsync(LeagueRewardsOverview expected, LeagueLootAction action,
@@ -2252,9 +2280,13 @@ namespace FACM.League
                     _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = after; _craftWalletMode = fresh.BlueWalletMode;
                     var response = await writer.TryMassDisenchantAsync(current, expected.Owner, ct).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("craft-unverified");
-                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                    { ClearCraft(); return Result("rejected"); }
                     var observed = await ReadBack(expected, ct, true).ConfigureAwait(false);
+                    if (ExplicitLootRejection(response) && UnchangedCraftInventory(fresh, observed))
+                    {
+                        ClearCraft();
+                        observed.SpendingBlocked = !ReconcileSpending(expected, observed);
+                        return Result("rejected", observed);
+                    }
                     if (!MatchesCraftCounts(observed))
                     {
                         if (observed != null) observed.SpendingBlocked = true;
@@ -2326,8 +2358,23 @@ namespace FACM.League
                     _craftNeedsReceipt = current.ReceiptDriven;
                     var response = await writer.TryCraftLootAsync(current, repeat, expected.Owner, ct).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("craft-unverified");
-                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                    { ClearCraft(); return Result("rejected"); }
+                    if (ExplicitLootRejection(response))
+                    {
+                        var rejectedReadback = await ReadBack(expected, ct, true).ConfigureAwait(false);
+                        if (UnchangedCraftInventory(fresh, rejectedReadback))
+                        {
+                            ClearCraft();
+                            rejectedReadback.SpendingBlocked = !ReconcileSpending(expected, rejectedReadback);
+                            return Result("rejected", rejectedReadback);
+                        }
+                        if (!current.ReceiptDriven && MatchesCraftCounts(rejectedReadback))
+                        {
+                            ClearCraft();
+                            return Result("craft-observed", rejectedReadback);
+                        }
+                        if (rejectedReadback != null) rejectedReadback.SpendingBlocked = true;
+                        return Result(current.ReceiptDriven ? "craft-receipt-unverified" : "craft-unverified", rejectedReadback);
+                    }
                     if (current.ReceiptDriven)
                     {
                         // A successful input decrement is not enough for random or auto-redeemed results.

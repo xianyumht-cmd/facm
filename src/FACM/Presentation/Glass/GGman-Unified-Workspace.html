@@ -1633,7 +1633,7 @@ function renderRewardDetails(data){
         var redeem=document.createElement("button");redeem.dataset.lootRedeem=String(index+1);redeem.textContent=(rewardDetails.rentalIndices||[]).includes(index+1)?"租用 1 件":"兑换 1 件";redeem.onclick=function(){applyLoot("redeem",index+1);};item.appendChild(redeem);
       }
       if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
-        var inspect=document.createElement("button");inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
+        var inspect=document.createElement("button");inspect.dataset.lootRecipes=String(index+1);inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
       }
       if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&row.mass&&Array.isArray(row.massOptions)){
         var selection=massSelections.get(index);

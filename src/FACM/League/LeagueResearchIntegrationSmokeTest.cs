@@ -18,6 +18,7 @@ namespace FACM.League
             ValidateRewardDetails();
             ValidateLootActions();
             ValidateLootPaging();
+            ValidateLootRejectionReadback();
             ValidateAssetOverview();
             ValidateLootMapAcknowledgement();
             ValidateLootMarkBatch();
@@ -2218,6 +2219,14 @@ namespace FACM.League
             Require(result.State == "craft-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1, "Unresolved batch shares spending fence.");
             result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
             Require(result.State == "craft-unverified" && api.Writes == 1, "No repeat of unresolved batch.");
+            api = new LootFixture { InventoryOverride = inventory, MassConfig = config, MassRecipes = recipes, MassCategories = categories, Apply = false, MassStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.MassPreview, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && !result.Rewards.SpendingBlocked && api.Writes == 1, "Batch rejection requires fresh unchanged inventory.");
+            api.Apply = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "mass-observed" && !result.Rewards.SpendingBlocked && api.Writes == 2, "Exact mass deltas contradict an HTTP rejection.");
         }
 
         private static void ValidateMilestoneClaims()
@@ -2345,6 +2354,54 @@ namespace FACM.League
             api.ChangeAccountOnAssets = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "unverified" && result.Rewards == null, "Do not publish an asset overview after account transition.");
+        }
+
+        private static void ValidateLootRejectionReadback()
+        {
+            var api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture() + "]", Apply = false, CraftStatus = 403 };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = api.Snapshot();
+            var preview = service.ApplyAsync(data, LeagueLootAction.Recipes, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var result = service.ApplyAsync(preview, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards != null && !result.Rewards.SpendingBlocked && result.Rewards.LootUnits == 5 && api.Writes == 1,
+                "A definitive rejection only clears a spend after a fresh unchanged inventory.");
+            api.Apply = true;
+            result = service.ApplyAsync(preview, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-observed" && result.Rewards.LootCounts["CHEST_1"] == 3 && api.Writes == 2,
+                "A contradictory rejection with exact deterministic deltas is observed, not a safe failed write.");
+            api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture(1, "OPEN", "LOOTTABLE_random") + "]",
+                CraftStatus = 403, CraftOutputUnits = 2 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = api.Snapshot();
+            preview = service.ApplyAsync(data, LeagueLootAction.Recipes, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(preview, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1,
+                "A rejected random craft with observed consumption cannot reopen without a valid receipt.");
+            data = api.Snapshot(); service.MarkSpendingState(data);
+            Require(data.SpendingBlocked, "Reopening the view preserves the unresolved receipt fence.");
+            api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture() + "]", Apply = false, CraftStatus = 403, ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = api.Snapshot();
+            preview = service.ApplyAsync(data, LeagueLootAction.Recipes, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(preview, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && result.Rewards == null && api.Writes == 1, "Rejected craft cannot publish another account.");
+
+            var redeem = new RedeemFixture { Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(redeem, redeem, () => redeem.Owner);
+            data = redeem.Snapshot();
+            result = service.ApplyAsync(data, LeagueLootAction.Redeem, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards.CanRedeem(result.Rewards.Loot[0]) && redeem.Writes == 1,
+                "Unchanged matching redemption readback restores a fresh action.");
+            redeem.Apply = true;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.Redeem, result.Rewards.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-observed" && result.Rewards.LootUnits == 0 && redeem.Writes == 2,
+                "A rejection with actual ownership and consumption is not a failed redemption.");
+            redeem = new RedeemFixture { Apply = true, WriteStatus = 403, HideDetail = true };
+            service = new LeagueLootActionService(redeem, redeem, () => redeem.Owner);
+            data = redeem.Snapshot();
+            result = service.ApplyAsync(data, LeagueLootAction.Redeem, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && result.Rewards.SpendingBlocked && redeem.Writes == 1,
+                "A rejection with an unavailable consumed-item detail retains the spend fence.");
         }
 
         private static void ValidateLootPaging()
@@ -3086,7 +3143,7 @@ namespace FACM.League
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Ownership = "NONE", LastName;
-            internal int Count = 1, UpgradeCost, Writes, DetailReads, MenuReads, MenuEssenceQuantity, RentalGames = -1, RentalSeconds = -1;
+            internal int Count = 1, UpgradeCost, Writes, DetailReads, MenuReads, MenuEssenceQuantity, RentalGames = -1, RentalSeconds = -1, WriteStatus = 200;
             internal bool Rental, RentalEligible, Rented, MenuEnabled = true, IncludeZero, WrongDelta, DuplicateName, HideDetail, ChangeAccount, Apply = true;
             private string Item()
             {
@@ -3138,7 +3195,7 @@ namespace FACM.League
                 if (Apply) { Count--; if (RentalEligible) Rented = true; else Ownership = "OWNED"; }
                 if (ChangeAccount) Account = "other-account";
                 var item = WrongDelta ? Item().Replace("\"SKIN_ID\"", "\"WRONG_ID\"") : Item();
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus,
                     Body = Bytes("{\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":" + item + "}]}") });
             }
         }
@@ -3155,7 +3212,7 @@ namespace FACM.League
             internal bool UseLootMap, LegacyLootUnavailable;
             internal int LootMapReads, LegacyLootReads;
             internal string LootMapOverride;
-            internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
+            internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204, CraftStatus, MassStatus = 200;
             internal int MarkApplyLimit = int.MaxValue, MarkRegressionRead;
             internal bool ChangeSecondMarkOnFirstWrite;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
@@ -3302,7 +3359,7 @@ namespace FACM.League
                     }
                     InventoryOverride = serializer.Serialize(rows);
                 }
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = MassStatus,
                     Body = Bytes("{\"added\":[{\"deltaCount\":" + gain + ",\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}") });
             }
             public Task<LeagueClientWriteResponse> TryOptSeriesAsync(string id, bool numeric, LeagueClientSession expected, CancellationToken token)
@@ -3484,7 +3541,7 @@ namespace FACM.League
                     else OutputCount += (recipe.ReceiptDriven ? CraftOutputUnits : (int)recipe.Outputs["MATERIAL_1"]) * repeat;
                 }
                 if (ChangeAccountOnWrite) Account = "other-account";
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = recipe.ReceiptDriven ? 200 : 204, Body = Bytes(CraftReceiptBody) });
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = CraftStatus != 0 ? CraftStatus : recipe.ReceiptDriven ? 200 : 204, Body = Bytes(CraftReceiptBody) });
             }
             public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
                 LeagueClientSession expected, CancellationToken token)
