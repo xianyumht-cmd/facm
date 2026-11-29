@@ -410,6 +410,16 @@ seriesPrev=rewardList.querySelector('[data-series-page="previous"]');seriesNext=
 rewardPass=rewardPass&&!!seriesPrev&&!seriesPrev.disabled&&!!seriesNext&&seriesNext.disabled;
 if(seriesPrev)seriesPrev.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-previous:56:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:61,canRefresh:true,objectivesLoaded:true,missions:['Task page one'],missionPage:1,missionPages:2,missionPrevious:false,missionNext:true,missionViewBatchCount:128,missionViewBatchTotal:501}});
+var missionPrev=rewardList.querySelector('[data-mission-page="previous"]'),missionNext=rewardList.querySelector('[data-mission-page="next"]');
+rewardPass=rewardPass&&!!missionPrev&&missionPrev.disabled&&!!missionNext&&!missionNext.disabled&&document.querySelector('#missionViewedAll').textContent==='批量标记已查看（128/501）';
+if(missionNext)missionNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-next:61:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:62,canRefresh:true,objectivesLoaded:true,missions:['Task page two'],missionPage:2,missionPages:2,missionPrevious:true,missionNext:false,missionClaimIndices:[1]}});
+missionPrev=rewardList.querySelector('[data-mission-page="previous"]');missionNext=rewardList.querySelector('[data-mission-page="next"]');
+rewardPass=rewardPass&&!!missionPrev&&!missionPrev.disabled&&!!missionNext&&missionNext.disabled&&!!rewardList.querySelector('[data-mission-claim="1"]');
+if(missionPrev)missionPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-previous:62:0';
 sendFixture({type:'quick-insights',rewardDetails:{revision:43,canRefresh:true,objectivesLoaded:true,missions:['Daily series','Scoped child'],seriesDetailIndices:[1]}});
 var seriesDetails=rewardList.querySelector('[data-series-details="1"]');
 rewardPass=rewardPass&&!!seriesDetails&&!rewardList.querySelector('[data-series-details="2"]');

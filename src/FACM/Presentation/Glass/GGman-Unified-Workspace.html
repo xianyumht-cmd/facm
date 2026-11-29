@@ -1532,7 +1532,9 @@ function renderRewardDetails(data){
     markBatch.textContent="批量清除新增标记"+(markBatch.disabled?"":"（"+marks+"）");
     var n=Number(rewardDetails&&rewardDetails.missionViewBatchCount||0);
     viewedAll.hidden=kind.value!=="missions";viewedAll.disabled=!rewardDetails||!rewardDetails.canRefresh||!Number.isInteger(n)||n<1||n>128;
-    viewedAll.textContent="全部标记已查看"+(viewedAll.disabled?"":"（"+n+"）");
+    var viewTotal=Number(rewardDetails&&rewardDetails.missionViewBatchTotal||n);
+    viewedAll.textContent=!viewedAll.disabled&&Number.isInteger(viewTotal)&&viewTotal>n?"批量标记已查看（"+n+"/"+viewTotal+"）":
+      "全部标记已查看"+(viewedAll.disabled?"":"（"+n+"）");
     var claims=Number(rewardDetails&&rewardDetails.missionClaimBatchCount||0);
     claimBatch.hidden=kind.value!=="missions";claimBatch.disabled=!rewardDetails||!rewardDetails.canRefresh||!rewardDetails.objectivesLoaded||!Number.isInteger(claims)||claims<1||claims>8;
     claimBatch.textContent="批量领取单选任务"+(claimBatch.disabled?"":"（"+claims+"）");
@@ -1722,6 +1724,16 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.missionPage)&&
+       Number.isInteger(rewardDetails.missionPages)&&rewardDetails.missionPage>=1&&rewardDetails.missionPage<=rewardDetails.missionPages&&rewardDetails.missionPages>1){
+      var missionNav=document.createElement("div"),missionPrev=document.createElement("button"),missionNext=document.createElement("button"),missionPage=document.createElement("span");
+      missionPrev.dataset.missionPage="previous";missionNext.dataset.missionPage="next";
+      missionPrev.textContent="上一页";missionNext.textContent="下一页";missionPage.textContent=rewardDetails.missionPage+"/"+rewardDetails.missionPages;
+      missionPrev.disabled=rewardDetails.missionPrevious!==true||rewardDetails.missionPage<=1;
+      missionNext.disabled=rewardDetails.missionNext!==true||rewardDetails.missionPage>=rewardDetails.missionPages;
+      missionPrev.onclick=function(){applyLoot("mission-previous",0);};missionNext.onclick=function(){applyLoot("mission-next",0);};
+      missionNav.append(missionPrev,missionPage,missionNext);list.prepend(missionNav);
+    }
     if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.seriesPage)&&
        Number.isInteger(rewardDetails.seriesPages)&&rewardDetails.seriesPage>=1&&rewardDetails.seriesPage<=rewardDetails.seriesPages&&rewardDetails.seriesPages>1){
       var seriesNav=document.createElement("div"),seriesPrev=document.createElement("button"),seriesNext=document.createElement("button"),seriesPage=document.createElement("span");
@@ -1837,6 +1849,11 @@ function applyLoot(action,index,repeat){
     var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
     if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||
        !Number.isInteger(grantPages)||grantPage<1||grantPage>grantPages||(action==="grant-previous"?rewardDetails.grantPrevious!==true||grantPage<=1:rewardDetails.grantNext!==true||grantPage>=grantPages))return;
+  }
+  if(action==="mission-previous"||action==="mission-next"){
+    var missionPage=rewardDetails.missionPage,missionPages=rewardDetails.missionPages;
+    if(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||!Number.isInteger(missionPage)||
+       !Number.isInteger(missionPages)||missionPage<1||missionPage>missionPages||(action==="mission-previous"?rewardDetails.missionPrevious!==true||missionPage<=1:rewardDetails.missionNext!==true||missionPage>=missionPages))return;
   }
   if(action==="series-previous"||action==="series-next"){
     var page=rewardDetails.seriesPage,pages=rewardDetails.seriesPages;

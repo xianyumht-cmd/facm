@@ -178,22 +178,26 @@ namespace FACM.League
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
         internal bool MilestonesLoaded, MilestoneDetailsLimited, ObjectivesLoaded;
-        internal bool CanClaimMission(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded &&
-            Missions != null && row != null && Missions.Contains(row) && row.MissionState == "SELECT_REWARDS" &&
-            row.MissionGroup != null && row.MissionFingerprint != null && !row.MissionClaimBlocked; }
-        internal bool CanMarkMission(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded &&
-            Missions != null && row != null && Missions.Contains(row) && row.MissionId != null && row.IsNew == true &&
-            !row.MissionViewedBlocked; }
+        internal LeagueRewardDetail[] GroupedMissionRows;
+        internal int MissionPage, MissionPageCount;
+        internal bool CanPageMissions(int direction) { return CanRefresh && ObjectivesLoaded && GroupedMissionRows != null &&
+            MissionPage > 0 && MissionPage <= MissionPageCount && (direction == -1 && MissionPage > 1 || direction == 1 && MissionPage < MissionPageCount); }
+        internal bool MissionClaimEligible(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && row != null &&
+            row.MissionState == "SELECT_REWARDS" && row.MissionGroup != null && row.MissionFingerprint != null && !row.MissionClaimBlocked; }
+        internal bool CanClaimMission(LeagueRewardDetail row) { return Missions != null && Missions.Contains(row) && MissionClaimEligible(row); }
+        internal bool MissionViewEligible(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && row != null &&
+            row.MissionId != null && row.IsNew == true && !row.MissionViewedBlocked; }
+        internal bool CanMarkMission(LeagueRewardDetail row) { return Missions != null && Missions.Contains(row) && MissionViewEligible(row); }
         internal int MissionViewCapacity, MissionClaimCapacity;
         internal LeagueRewardDetail[] MissionClaimBatch
         {
             get
             {
-                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || Missions == null || MissionClaimCapacity <= 0)
+                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || GroupedMissionRows == null || MissionClaimCapacity <= 0)
                     return Array.Empty<LeagueRewardDetail>();
-                return Missions.Where(x => x.MissionId != null && x.MissionState == "SELECT_REWARDS")
+                return GroupedMissionRows.Where(x => x.MissionId != null && x.MissionState == "SELECT_REWARDS")
                     .GroupBy(x => x.MissionId, StringComparer.Ordinal).Where(x => x.Count() == 1)
-                    .Select(x => x.First()).Where(CanClaimMission).OrderBy(x => x.MissionEnd)
+                    .Select(x => x.First()).Where(MissionClaimEligible).OrderBy(x => x.MissionEnd)
                     .ThenBy(x => x.MissionId, StringComparer.Ordinal)
                     .Take(Math.Min(MissionClaimCapacity, LeagueRewardsOverviewService.MaxMissionClaimBatch)).ToArray();
             }
@@ -208,18 +212,19 @@ namespace FACM.League
             LeagueLobbyRoomService.SafeSegment(row.SeriesName); }
         internal bool CanOptSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
             row != null && Missions != null && Missions.Contains(row) && row.SeriesId != null && row.SeriesOptAvailable; }
-        internal LeagueRewardDetail[] MissionViewBatch
+        private LeagueRewardDetail[] MissionViewCandidates
         {
             get
             {
-                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || Missions == null || MissionViewCapacity <= 0)
+                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || GroupedMissionRows == null || MissionViewCapacity <= 0)
                     return Array.Empty<LeagueRewardDetail>();
-                var rows = Missions.Where(CanMarkMission).GroupBy(x => x.MissionId, StringComparer.Ordinal)
+                return GroupedMissionRows.Where(MissionViewEligible).GroupBy(x => x.MissionId, StringComparer.Ordinal)
                     .Select(x => x.First()).OrderBy(x => x.MissionId, StringComparer.Ordinal).ToArray();
-                return rows.Length <= MissionViewCapacity && rows.Length <= LeagueRewardsOverviewService.MaxMissionBatch ?
-                    rows : Array.Empty<LeagueRewardDetail>();
             }
         }
+        internal int MissionViewBatchTotal { get { return MissionViewCandidates.Length; } }
+        internal LeagueRewardDetail[] MissionViewBatch { get { return MissionViewCandidates
+            .Take(Math.Min(MissionViewCapacity, LeagueRewardsOverviewService.MaxMissionBatch)).ToArray(); } }
         internal bool StoreCatalogLoaded;
         internal LeagueRewardDetail[] StoreCatalog;
         internal bool CanPreviewStore(LeagueRewardDetail row) { return CanRefresh && string.Equals(Owner.Region, "TENCENT", StringComparison.OrdinalIgnoreCase) && StoreCatalogLoaded && StoreCatalog != null &&
@@ -311,6 +316,7 @@ namespace FACM.League
                     (LootMarkPending != null && LootMarkPending.Count > 0 ? " · 新增标记待核对 " + LootMarkPending.Count + " 项" : "") +
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
+                    (MissionPageCount > 1 ? " · 任务目录 " + MissionPage + "/" + MissionPageCount + " 页" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
                     (SeriesPageCount > 1 ? (SeriesDetailPaged ? " · 系列明细 " : " · 系列目录 ") + SeriesPage + "/" + SeriesPageCount + " 页" : "") +
                     (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" : GrantCatalogLimited ? " · 奖励目录不可用" : "") +
@@ -337,7 +343,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails, MissionPagePrevious, MissionPageNext }
 
     internal interface ILeagueLootWriteApi
     {
@@ -708,7 +714,8 @@ namespace FACM.League
                 if (action == LeagueLootAction.MissionViewedAll)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await MarkAllMissionsViewedAsync(expected, token).ConfigureAwait(false) : Result("stale");
-                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed)
+                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed ||
+                    action == LeagueLootAction.MissionPagePrevious || action == LeagueLootAction.MissionPageNext)
                     return recipeIndex == 0 && repeat == 0 ?
                         await MissionActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.Milestones || action == LeagueLootAction.MilestoneClaim)
@@ -787,8 +794,9 @@ namespace FACM.League
                 _pendingMissionClaims.Clear(); _pendingMissionViews.Clear(); _seriesOptRequests.Clear();
                 _missionOwner = snapshot.Owner; _missionAccount = snapshot.Account;
             }
-            if (snapshot.Missions == null) return;
-            foreach (var row in snapshot.Missions)
+            var rows = snapshot.GroupedMissionRows ?? snapshot.Missions;
+            if (rows == null) return;
+            foreach (var row in rows)
             {
                 if (row.MissionId == null) continue;
                 if (row.MissionState == "COMPLETED")
@@ -797,7 +805,7 @@ namespace FACM.League
             }
             snapshot.MissionViewCapacity = Math.Max(0, LeagueRewardsOverviewService.MaxMissionBatch - _pendingMissionViews.Count);
             snapshot.MissionClaimCapacity = Math.Max(0, 128 - _pendingMissionClaims.Count);
-            foreach (var row in snapshot.Missions)
+            foreach (var row in rows)
             {
                 if (row.MissionId == null) continue;
                 row.MissionClaimBlocked = _pendingMissionClaims.ContainsKey(row.MissionId) || _pendingMissionClaims.Count >= 128;
@@ -923,7 +931,7 @@ namespace FACM.League
         }
 
         private async Task<LeagueRewardsOverview> ReadObjectivesAsync(LeagueRewardsOverview expected, CancellationToken token,
-            bool includeSeries = true, bool missionOnly = false)
+            bool includeSeries = true, bool missionOnly = false, int page = 0)
         {
             LeagueRewardsOverview fresh;
             if (missionOnly)
@@ -937,16 +945,24 @@ namespace FACM.League
                 LeagueRewardsOverviewService.ObjectivesPath, t), token).ConfigureAwait(false);
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             fresh.ObjectivesLoaded = true;
-            fresh.Missions = LeagueRewardsOverviewService.ParseObjectives(bytes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), out var limited);
+            fresh.GroupedMissionRows = LeagueRewardsOverviewService.ParseObjectives(bytes, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), out var limited);
+            fresh.Missions = fresh.GroupedMissionRows;
             fresh.MissionDetailsLimited = limited;
-            fresh.MissionsAvailable = fresh.Missions != null;
-            fresh.MissionStatusKnown = fresh.Missions != null && !limited;
-            if (fresh.Missions != null)
+            fresh.MissionsAvailable = fresh.GroupedMissionRows != null;
+            fresh.MissionStatusKnown = fresh.GroupedMissionRows != null && !limited;
+            if (fresh.GroupedMissionRows != null)
             {
-                var unique = fresh.Missions.GroupBy(x => x.MissionId, StringComparer.Ordinal).Select(x => x.First()).ToArray();
+                var unique = fresh.GroupedMissionRows.GroupBy(x => x.MissionId, StringComparer.Ordinal).Select(x => x.First()).ToArray();
                 fresh.MissionItemCount = unique.Length;
                 fresh.MissionsCompleted = unique.Count(x => x.MissionState == "COMPLETED");
                 fresh.MissionsInProgress = unique.Count(x => x.MissionState == "PENDING" || x.MissionState == "UPCOMING");
+                if (!missionOnly)
+                {
+                    var pages = LeagueRewardsOverviewService.GroupedMissionPages(fresh.GroupedMissionRows);
+                    fresh.MissionPageCount = pages.Length;
+                    fresh.MissionPage = Math.Min(page > 0 ? page : Math.Max(1, expected.MissionPage), pages.Length);
+                    fresh.Missions = pages[fresh.MissionPage - 1];
+                }
             }
             fresh.Available = fresh.LootAvailable || fresh.MissionsAvailable;
             fresh.SpendingBlocked = HasPendingSpending(fresh);
@@ -964,7 +980,7 @@ namespace FACM.League
                     var visible = series.Take(capacity).ToArray();
                     fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
                     var scoped = new List<LeagueRewardDetail>();
-                    var shown = new HashSet<string>(missionRows.Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
+                    var shown = new HashSet<string>((fresh.GroupedMissionRows ?? missionRows).Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
                     // Query the bounded first page even if additional series exist. The count and limited flag
                     // describe the full observed catalog; only grouped objectives can authorize mission writes.
                     var detailRows = visible.Take(LeagueRewardsOverviewService.MaxSeriesDetails).ToArray();
@@ -1093,7 +1109,7 @@ namespace FACM.League
                 try
                 {
                     var fresh = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
-                    if (fresh?.Missions == null) return Result("objectives-unavailable", fresh);
+                    if (fresh?.GroupedMissionRows == null) return Result("objectives-unavailable", fresh);
                     var rows = fresh.MissionViewBatch;
                     if (rows.Length != selected.Length || rows.Where((row, i) =>
                         row.MissionId != selected[i].MissionId || row.MissionStart != selected[i].MissionStart ||
@@ -1107,16 +1123,16 @@ namespace FACM.League
                     foreach (var id in ids) _pendingMissionViews.Add(id);
                     var response = await writer.TryMarkMissionsViewedAsync(ids, expected.Owner, ct).ConfigureAwait(false);
                     var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
-                    if (observed?.Missions == null) return Result("missions-view-unverified", observed);
+                    if (observed?.GroupedMissionRows == null) return Result("missions-view-unverified", observed);
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
-                        rows.All(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
+                        rows.All(row => observed.GroupedMissionRows.Any(x => x.MissionId == row.MissionId &&
                             x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == true)))
                     {
                         foreach (var id in ids) _pendingMissionViews.Remove(id);
                         MarkMissionState(observed);
                         return Result("rejected", observed);
                     }
-                    var count = rows.Count(row => observed.Missions.Any(x => x.MissionId == row.MissionId &&
+                    var count = rows.Count(row => observed.GroupedMissionRows.Any(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd && x.IsNew == false));
                     return new LeagueLootActionResult { State = count == rows.Length ? "missions-viewed" : "missions-view-unverified",
                         Rewards = observed, Detail = count + "/" + rows.Length };
@@ -1128,27 +1144,30 @@ namespace FACM.League
         private async Task<LeagueLootActionResult> MissionActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
             LeagueRewardDetail selected, CancellationToken token, bool requireSingleChoice = false)
         {
-            if (!Current(expected) || (action == LeagueLootAction.Objectives ? selected != null :
-                action == LeagueLootAction.MissionClaim ? !expected.CanClaimMission(selected) : !expected.CanMarkMission(selected)))
-                return Result("stale");
+            var direction = action == LeagueLootAction.MissionPagePrevious ? -1 : action == LeagueLootAction.MissionPageNext ? 1 : 0;
+            var read = action == LeagueLootAction.Objectives || direction != 0;
+            if (!Current(expected) || (read ? selected != null :
+                action == LeagueLootAction.MissionClaim ? !expected.CanClaimMission(selected) : !expected.CanMarkMission(selected)) ||
+                direction != 0 && !expected.CanPageMissions(direction)) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(15));
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct, action == LeagueLootAction.Objectives, requireSingleChoice).ConfigureAwait(false);
+                    var page = direction != 0 ? expected.MissionPage + direction : action == LeagueLootAction.Objectives ? 1 : Math.Max(1, expected.MissionPage);
+                    var fresh = await ReadObjectivesAsync(expected, ct, action == LeagueLootAction.Objectives, requireSingleChoice, page).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
-                    if (action == LeagueLootAction.Objectives) return Result(fresh.Missions == null ? "objectives-unavailable" : "objectives", fresh);
+                    if (read) return Result(fresh.Missions == null ? "objectives-unavailable" : "objectives", fresh);
                     if (!fresh.MissionsAvailable) return Result("objectives-unavailable", fresh);
                     var claim = action == LeagueLootAction.MissionClaim;
-                    var row = fresh.Missions.FirstOrDefault(x => x.MissionId == selected.MissionId &&
+                    var row = fresh.GroupedMissionRows.FirstOrDefault(x => x.MissionId == selected.MissionId &&
                         (!claim || x.MissionGroup == selected.MissionGroup));
                     if (row == null || row.MissionStart != selected.MissionStart || row.MissionEnd != selected.MissionEnd ||
-                        requireSingleChoice && (fresh.MissionDetailsLimited || fresh.Missions.Count(x => x.MissionId == selected.MissionId) != 1))
+                        requireSingleChoice && (fresh.MissionDetailsLimited || fresh.GroupedMissionRows.Count(x => x.MissionId == selected.MissionId) != 1))
                         return Result("stale", fresh);
                     if (claim && (row.MissionGroup != selected.MissionGroup || row.MissionFingerprint != selected.MissionFingerprint ||
-                        !fresh.CanClaimMission(row)) || !claim && !fresh.CanMarkMission(row))
+                        !fresh.MissionClaimEligible(row)) || !claim && !fresh.MissionViewEligible(row))
                         return Result("stale", fresh);
                     var writer = _writer as ILeagueMissionWriteApi;
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
@@ -1160,16 +1179,16 @@ namespace FACM.League
                     var response = await writer.TryApplyMissionAsync(action, row.MissionId, claim ? row.MissionGroup : null,
                         expected.Owner, ct).ConfigureAwait(false);
                     var observed = await ReadObjectivesAsync(expected, ct, false, requireSingleChoice).ConfigureAwait(false);
-                    var after = observed?.Missions?.FirstOrDefault(x => x.MissionId == row.MissionId &&
+                    var after = observed?.GroupedMissionRows?.FirstOrDefault(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd);
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) && after != null &&
-                        (claim ? observed.Missions.Any(x => x.MissionId == row.MissionId && x.MissionStart == row.MissionStart &&
+                        (claim ? observed.GroupedMissionRows.Any(x => x.MissionId == row.MissionId && x.MissionStart == row.MissionStart &&
                             x.MissionEnd == row.MissionEnd && x.MissionState == "SELECT_REWARDS" && x.MissionGroup == row.MissionGroup &&
                             x.MissionFingerprint == row.MissionFingerprint) : after.IsNew == true))
                     {
                         if (claim) _pendingMissionClaims.Remove(row.MissionId); else _pendingMissionViews.Remove(row.MissionId);
                         MarkMissionState(observed);
-                        if (claim) foreach (var item in observed.Missions.Where(x => x.MissionId == row.MissionId && x.MissionState == "SELECT_REWARDS"))
+                        if (claim) foreach (var item in observed.GroupedMissionRows.Where(x => x.MissionId == row.MissionId && x.MissionState == "SELECT_REWARDS"))
                             item.Status = "可领取" + (item.IsNew == true ? " · 新增" : "");
                         return Result("rejected", observed);
                     }
@@ -2375,6 +2394,7 @@ namespace FACM.League
         internal const int SeriesChildPageSize = SeriesPageSize - 1;
         internal const int MaxMissionBatch = 128;
         internal const int MaxMissionClaimBatch = 8;
+        internal const int MaxObjectiveRows = 10000;
         internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";
         internal const string MilestoneGroupPath = "/lol-loot/v1/milestones/";
         internal const string MilestoneItemsPath = "/lol-loot/v1/milestones/items";
@@ -2620,6 +2640,21 @@ namespace FACM.League
             return result.ToArray();
         }
 
+        internal static LeagueRewardDetail[][] GroupedMissionPages(LeagueRewardDetail[] rows)
+        {
+            var pages = new List<LeagueRewardDetail[]>();
+            var page = new List<LeagueRewardDetail>();
+            foreach (var group in rows.GroupBy(x => x.MissionId, StringComparer.Ordinal))
+            {
+                var choices = group.ToArray();
+                if (page.Count > 0 && page.Count + choices.Length > DetailLimit)
+                { pages.Add(page.ToArray()); page.Clear(); }
+                page.AddRange(choices);
+            }
+            pages.Add(page.ToArray());
+            return pages.ToArray();
+        }
+
         // The official objectives controller filters time windows before exposing mission cards.
         internal static LeagueRewardDetail[] ParseObjectives(byte[] bytes, long now, out bool limited)
         {
@@ -2654,7 +2689,7 @@ namespace FACM.League
                             var choices = OfficialRewardGroups(rewards, out var fingerprint, out var label);
                             var selectable = state == "SELECT_REWARDS" && choices != null && choices.Length > 0;
                             var count = selectable ? choices.Length : 1;
-                            if (result.Count + count > DetailLimit) { limited = true; continue; }
+                            if (result.Count + count > MaxObjectiveRows) { limited = true; continue; }
                             var isNew = ReadBool(row, "isNew");
                             var status = state == "SELECT_REWARDS" ? "可领取" : state == "REWARDS_PENDING" ? "发放中" :
                                 state == "COMPLETED" ? "已完成" : state == "UPCOMING" ? "即将开始" : "进行中";
@@ -2718,9 +2753,11 @@ namespace FACM.League
                 var name = ReadString(reward, "description", 160);
                 var quantity = ReadCount(reward, "quantity");
                 if (type == null || name == null || !quantity.HasValue || quantity <= 0) return null;
+                reward.TryGetValue("itemId", out var rawItem);
                 var itemId = ReadString(reward, "itemId", 128) ?? ReadCount(reward, "itemId")?.ToString(CultureInfo.InvariantCulture);
+                if (rawItem != null && itemId == null) return null;
                 labels.Add(new KeyValuePair<string, string>(g, name + " ×" + quantity.Value.ToString(CultureInfo.InvariantCulture)));
-                keys.Add(new { sequence = ReadCount(reward, "sequence"), group = g, type, name, quantity, itemId });
+                keys.Add(new { sequence = ReadCount(reward, "sequence"), group = g, type, name, quantity, itemId = rawItem });
             }
             var groups = labels.Select(x => x.Key).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
             var choices = groups.Select(g => new KeyValuePair<string, string>(g,

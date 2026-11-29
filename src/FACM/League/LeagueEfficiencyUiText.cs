@@ -61,6 +61,7 @@ namespace FACM.League
         public const string SeriesOpt = "LeagueEfficiencySeriesOpt";
         public const string MissionViewedAll = "LeagueEfficiencyMissionViewedAll";
         public const string MissionViewedAllCount = "LeagueEfficiencyMissionViewedAllCount";
+        public const string MissionViewedPartialCount = "LeagueEfficiencyMissionViewedPartialCount";
         public const string StoreCatalog = "LeagueEfficiencyStoreCatalog";
         public const string StoreRead = "LeagueEfficiencyStoreRead";
         public const string StorePreview = "LeagueEfficiencyStorePreview";
@@ -655,6 +656,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.SeriesOpt, "参与活动任务" },
             { LeagueEfficiencyUiTextKeys.MissionViewedAll, "全部标记已查看" },
             { LeagueEfficiencyUiTextKeys.MissionViewedAllCount, "全部标记已查看（{0}）" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedPartialCount, "批量标记已查看（{0}/{1}）" },
             { LeagueEfficiencyUiTextKeys.StoreCatalog, "商城" },
             { LeagueEfficiencyUiTextKeys.StoreRead, "查看商城" },
             { LeagueEfficiencyUiTextKeys.StorePreview, "查看支付方式" },

@@ -606,9 +606,11 @@ namespace FACM.League
                         _seriesRead = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesCatalog), 100, FacmButtonTone.Secondary);
                         _seriesRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesCatalog); };
                         _rewardPrevious = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesPrevious), 80, FacmButtonTone.Secondary);
-                        _rewardPrevious.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPagePrevious : LeagueLootAction.SeriesPagePrevious); };
+                        _rewardPrevious.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPagePrevious :
+                            (_rewardData?.MissionPageCount ?? 0) > 1 ? LeagueLootAction.MissionPagePrevious : LeagueLootAction.SeriesPagePrevious); };
                         _rewardNext = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesNext), 80, FacmButtonTone.Secondary);
-                        _rewardNext.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPageNext : LeagueLootAction.SeriesPageNext); };
+                        _rewardNext.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPageNext :
+                            (_rewardData?.MissionPageCount ?? 0) > 1 ? LeagueLootAction.MissionPageNext : LeagueLootAction.SeriesPageNext); };
                         _seriesDetails = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesDetails), 100, FacmButtonTone.Secondary);
                         _seriesDetails.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesDetails); };
                         _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
@@ -821,10 +823,13 @@ namespace FACM.League
                 T(LeagueEfficiencyUiTextKeys.ProgressClaim);
             _objectivesRead.Enabled = _seriesRead.Enabled = _lootRefresh.Enabled;
             var grantPage = _rewardKind.SelectedIndex == 4;
+            var missionPage = _rewardKind.SelectedIndex == 1 && (_rewardData?.MissionPageCount ?? 0) > 1;
             _rewardPrevious.Visible = _rewardNext.Visible = grantPage ? (_rewardData?.GrantPageCount ?? 0) > 1 :
-                _rewardKind.SelectedIndex == 1 && (_rewardData?.SeriesPageCount ?? 0) > 1;
-            _rewardPrevious.Enabled = idle && _rewardPrevious.Visible && (grantPage ? _rewardData?.CanPageGrants(-1) : _rewardData?.CanPageSeries(-1)) == true;
-            _rewardNext.Enabled = idle && _rewardNext.Visible && (grantPage ? _rewardData?.CanPageGrants(1) : _rewardData?.CanPageSeries(1)) == true;
+                missionPage || _rewardKind.SelectedIndex == 1 && (_rewardData?.SeriesPageCount ?? 0) > 1;
+            _rewardPrevious.Enabled = idle && _rewardPrevious.Visible && (grantPage ? _rewardData?.CanPageGrants(-1) :
+                missionPage ? _rewardData?.CanPageMissions(-1) : _rewardData?.CanPageSeries(-1)) == true;
+            _rewardNext.Enabled = idle && _rewardNext.Visible && (grantPage ? _rewardData?.CanPageGrants(1) :
+                missionPage ? _rewardData?.CanPageMissions(1) : _rewardData?.CanPageSeries(1)) == true;
             _missionClaim.Visible = _missionClaimBatch.Visible = _missionViewed.Visible = _missionViewedAll.Visible = _rewardKind.SelectedIndex == 1;
             var claimCount = _rewardData?.MissionClaimBatch.Length ?? 0;
             _missionClaimBatch.Enabled = idle && _missionClaimBatch.Visible && claimCount > 0;
@@ -836,8 +841,10 @@ namespace FACM.League
             _seriesOpt.Enabled = idle && _seriesOpt.Visible && _rewardData != null && _rewardData.CanOptSeries(_rewardDetails.SelectedItem as LeagueRewardDetail);
             var viewCount = _rewardData?.MissionViewBatch.Length ?? 0;
             _missionViewedAll.Enabled = idle && _rewardKind.SelectedIndex == 1 && viewCount > 0;
-            _missionViewedAll.Text = viewCount > 0 ? string.Format(T(LeagueEfficiencyUiTextKeys.MissionViewedAllCount), viewCount) :
-                T(LeagueEfficiencyUiTextKeys.MissionViewedAll);
+            var viewTotal = _rewardData?.MissionViewBatchTotal ?? 0;
+            _missionViewedAll.Text = viewCount > 0 ? viewTotal > viewCount ?
+                string.Format(T(LeagueEfficiencyUiTextKeys.MissionViewedPartialCount), viewCount, viewTotal) :
+                string.Format(T(LeagueEfficiencyUiTextKeys.MissionViewedAllCount), viewCount) : T(LeagueEfficiencyUiTextKeys.MissionViewedAll);
             _missionClaim.Enabled = idle && _rewardKind.SelectedIndex == 1 && _rewardData != null &&
                 _rewardData.CanClaimMission(_rewardDetails.SelectedItem as LeagueRewardDetail);
             _missionViewed.Enabled = idle && _rewardKind.SelectedIndex == 1 && _rewardData != null &&
@@ -1074,6 +1081,8 @@ namespace FACM.League
                 action == LeagueLootAction.MissionViewed && (_rewardKind.SelectedIndex != 1 || !expected.CanMarkMission(selected)) ||
                 action == LeagueLootAction.SeriesOpt && (_rewardKind.SelectedIndex != 1 || !expected.CanOptSeries(selected)) ||
                 action == LeagueLootAction.SeriesDetails && (_rewardKind.SelectedIndex != 1 || !expected.CanInspectSeries(selected)) ||
+                action == LeagueLootAction.MissionPagePrevious && (_rewardKind.SelectedIndex != 1 || !expected.CanPageMissions(-1)) ||
+                action == LeagueLootAction.MissionPageNext && (_rewardKind.SelectedIndex != 1 || !expected.CanPageMissions(1)) ||
                 action == LeagueLootAction.SeriesPagePrevious && (_rewardKind.SelectedIndex != 1 || !expected.CanPageSeries(-1)) ||
                 action == LeagueLootAction.SeriesPageNext && (_rewardKind.SelectedIndex != 1 || !expected.CanPageSeries(1)) ||
                 action == LeagueLootAction.MissionViewedAll && (_rewardKind.SelectedIndex != 1 || expected.MissionViewBatch.Length == 0) ||
@@ -1106,7 +1115,8 @@ namespace FACM.League
                     _rewardKind.SelectedIndex = _rewardData?.Recipes != null ? 2 : 0;
                     _craftRepeat.Value = 1;
                 }
-                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.SeriesCatalog || action == LeagueLootAction.SeriesPagePrevious ||
+                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionPagePrevious || action == LeagueLootAction.MissionPageNext ||
+                    action == LeagueLootAction.SeriesCatalog || action == LeagueLootAction.SeriesPagePrevious ||
                     action == LeagueLootAction.SeriesPageNext || action == LeagueLootAction.MissionClaim ||
                     action == LeagueLootAction.MissionViewed || action == LeagueLootAction.MissionViewedAll || action == LeagueLootAction.MissionClaimBatch ||
                     action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails)

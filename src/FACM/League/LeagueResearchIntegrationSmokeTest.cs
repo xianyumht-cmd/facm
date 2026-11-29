@@ -33,6 +33,7 @@ namespace FACM.League
             ValidateOfficialMissions();
             ValidateMissionChoices();
             ValidateMissionClaimBatch();
+            ValidateGroupedMissionPaging();
             ValidateMissionViewedBatch();
             ValidateMissionSeriesCatalog();
             ValidateSeriesOpt();
@@ -676,6 +677,64 @@ namespace FACM.League
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "missions-claim-unverified" && result.Rewards == null && api.Writes == 1, "Account transition stops all remaining writes.");
+        }
+
+        private static void ValidateGroupedMissionPaging()
+        {
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(extraCount: 500) };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MissionItemCount == 501 && data.GroupedMissionRows.Length == 501 && data.MissionPage == 1 &&
+                data.MissionPageCount == 2 && data.Missions.Length == 500 && !data.MissionDetailsLimited && data.MissionStatusKnown &&
+                data.MissionClaimBatch.Length == 8 && data.MissionViewBatch.Length == 128 && data.MissionViewBatchTotal == 501,
+                "Full grouped authority is separate from bounded presentation; counted operations use the complete observed collection.");
+            var result = service.ApplyAsync(data, LeagueLootAction.MissionPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale", "Cannot page before the first objective page.");
+            var lateId = data.GroupedMissionRows.Last().MissionId;
+            data = service.ApplyAsync(data, LeagueLootAction.MissionPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = data.Missions.Single();
+            Require(data.MissionPage == 2 && row.MissionId == lateId && data.CanClaimMission(row) && !data.CanPageMissions(1) &&
+                data.MissionClaimBatch.Length == 8, "Late page retains exact individual and global counted actions.");
+            api.ExpectedClaimMissionIds = new[] { lateId };
+            result = service.ApplyAsync(data, LeagueLootAction.MissionClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mission-pending" && api.Writes == 1 &&
+                result.Rewards.GroupedMissionRows.Single(x => x.MissionId == lateId).MissionState == "REWARDS_PENDING",
+                "Claim a late-page exact identity using full fresh readback, not the first page.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(choices: true, extraCount: 250) };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MissionItemCount == 251 && data.Missions.Length == 500 && data.MissionClaimBatch.Length == 0 &&
+                data.MissionViewBatchTotal == 251, "Count mission identities, not reward choice rows.");
+            data = service.ApplyAsync(data, LeagueLootAction.MissionPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.Missions.Length == 2 && data.Missions[0].MissionId == data.Missions[1].MissionId &&
+                data.Missions.All(data.CanClaimMission), "All reward choices of a mission stay together on a page.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(extraCount: 500) };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var first = data.MissionViewBatch.Select(x => x.MissionId).ToArray();
+            api.ExpectedViewedMissionIds = first;
+            result = service.ApplyAsync(data, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-viewed" && result.Detail == "128/128" && result.Rewards.MissionViewBatchTotal == 373 &&
+                result.Rewards.MissionViewBatch.Length == 128 && !result.Rewards.MissionViewBatch.Any(x => first.Contains(x.MissionId)),
+                "Large viewed collections use an exact counted chunk, not a silently disabled all-or-nothing operation.");
+            api.ExpectedViewedMissionIds = result.Rewards.MissionViewBatch.Select(x => x.MissionId).ToArray();
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.MissionViewedAll, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-viewed" && result.Rewards.MissionViewBatchTotal == 245 && api.Writes == 2,
+                "The next explicit click processes the next bounded set without replay.");
+            data = service.ApplyAsync(result.Rewards, LeagueLootAction.MissionPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.ObjectivesBody = ObjectivesFixture();
+            data = service.ApplyAsync(data, LeagueLootAction.MissionPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MissionPage == 1 && data.MissionPageCount == 1 && data.Missions.Length == 1, "A shrinking objective catalog clamps page navigation.");
+
+            var typed = ObjectivesFixture().Replace("\"quantity\":3", "\"quantity\":3,\"itemId\":123");
+            api = new LootFixture { ObjectivesBody = typed };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.ObjectivesBody = typed.Replace("\"itemId\":123", "\"itemId\":\"123\"");
+            result = service.ApplyAsync(data, LeagueLootAction.MissionClaim, data.Missions[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A typed reward identity change invalidates a visually identical selection.");
         }
 
         private static void ValidateMissionSeriesCatalog()
@@ -3326,13 +3385,15 @@ namespace FACM.League
                 Writes++; LastViewedMissionIds = ids.ToArray();
                 if (Apply)
                 {
-                    if (PartialMissionView)
-                    {
-                        var at = ObjectivesBody.IndexOf("\"isNew\":true", StringComparison.Ordinal);
-                        ObjectivesBody = ObjectivesBody.Substring(0, at) + "\"isNew\":false" +
-                            ObjectivesBody.Substring(at + "\"isNew\":true".Length);
-                    }
-                    else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var selectedIds = new HashSet<string>(ids.Take(PartialMissionView ? 1 : ids.Length), StringComparer.Ordinal);
+                    var roots = (object[])serializer.DeserializeObject(ObjectivesBody);
+                    foreach (Dictionary<string, object> root in roots)
+                        foreach (Dictionary<string, object> category in (object[])root["objectivesCategories"])
+                            foreach (Dictionary<string, object> group in (object[])category["objectives"])
+                                foreach (Dictionary<string, object> row in (object[])group["missions"])
+                                    if (selectedIds.Contains((string)row["id"])) row["isNew"] = false;
+                    ObjectivesBody = serializer.Serialize(roots);
                 }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
