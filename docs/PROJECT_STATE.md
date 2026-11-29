@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 independent task and grant catalogs (PR #370)
+
+Head 04a71884 passed Windows 46246569975, Glass 46246569978, UI Text 46246569984, Mayhem 46246569981, HLMD Index 46246571859. Candidate uses shared-components 832832–833226 pending grant projection to expose independent pending grants in existing Native/Glass progress-reward views, excluding known track groups and preserving exact track write guards. Missing track config and grouped objectives no longer suppress separately available grant/series data. New regression fixtures cover isolation, catalog cap, missing config and write refusal. Generic select and series opt-in remain open; no change to storefront exclusions. New CI/live verification pending; main and release unchanged.
+
 ## 2026-11-29 — WP6 series catalog and scoped mission counts (PR #370)
 
 Head 5ef0bf56 passed Windows 46244538143, Glass 46244538139, UI Text 46244538134, Mayhem 46244538175 and HLMD Index 46244538141. Reopened exact shared-components and TFT source for series list and mission-by-series internalName route. Candidate adds account-fenced on-demand series catalog and scoped mission counts, existing Native/Glass mission presentation, independent mission counts and viewed identity, 16-series detail limit and four concurrent reads, malformed/duplicate/changed-account fixtures. No opt-in writes or generic grant selections; remaining eligibility/readback work stays open. New candidate CI pending; main and release unchanged.

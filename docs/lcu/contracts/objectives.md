@@ -32,3 +32,7 @@ Candidate uses only source-discovered track IDs and matching group/grant reward 
 ### Series catalog and series-scoped mission counts
 
 Shared-components 825800–827000 and 830537–830700 observes the series list and mission list by internal series name. TFT 605389–605620 resolves internalName to id. The candidate reads the catalog and on-demand scoped mission lists, validates distinct safe identities, shows observed title or internalName and total/completed counts in the existing mission presentation. No automatic opt-in, and these rows cannot authorize mission claim/viewed actions. The 16-series detail budget and four concurrent reads are product limits; larger catalogs are displayed without fan-out and marked limited. Participation eligibility/status and generic grant-selection strategy remain open.
+
+### Independent pending grant catalog
+
+Shared-components 832832–833226 observes `/lol-rewards/v1/grants`, filters `PENDING_SELECTION`, and projects group localizations and rewards. The candidate exposes pending grants outside known Kiwi track groups in the existing progress reward view; when track configuration is unavailable, observed grants remain visible without write authority. Track-bound selection rules are unchanged. Group title and reward names are taken from observed localizations, with bounded rows and explicit partial counts. No generic grant write is authorized until the caller's selection strategy is established. Series catalog reads also remain independent of the grouped objectives response.

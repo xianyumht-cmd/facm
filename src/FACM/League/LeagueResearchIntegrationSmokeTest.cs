@@ -33,6 +33,7 @@ namespace FACM.League
             ValidateMissionViewedBatch();
             ValidateMissionSeriesCatalog();
             ValidateProgressRewards();
+            ValidateGenericGrantCatalog();
             ValidateStoreCatalog();
             ValidateStorePurchase();
             ValidateStorePrerequisites();
@@ -593,6 +594,11 @@ namespace FACM.League
                 LeagueRewardsOverviewService.ParseMissionSeries(Bytes(catalog.Replace("event_one", "../bad"))) == null &&
                 LeagueRewardsOverviewService.ParseMissionSeries(Bytes(catalog.TrimEnd(']') + "," + catalog.TrimStart('['))) == null,
                 "Empty series is valid; unsafe or duplicate identities are not.");
+            api.ObjectivesBody = "{}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "objectives" && result.Rewards.SeriesCatalogLoaded && !result.Rewards.MissionsAvailable &&
+                result.Rewards.MissionViewBatch.Length == 0 && result.Rewards.Missions.All(x => !result.Rewards.CanClaimMission(x)),
+                "Series query remains independent when the objectives resource fails.");
             api.ChangeAccountOnSeries = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
@@ -1275,6 +1281,31 @@ namespace FACM.League
             var skuOffer = LeagueStoreCatalogSource.ParseCatalog(Bytes(tagged), "JADE_SHOP").Single();
             Require(skuOffer.HasSku && LeagueStoreCatalogSource.JadeBundleOffer(skuOffer),
                 "A SKU-tagged bundle may retain the explicit source RP path, not a cash payment.");
+        }
+
+        private static void ValidateGenericGrantCatalog()
+        {
+            var api = ProgressFixture();
+            const string extra = @"{""info"":{""id"":""generic_grant"",""rewardGroupId"":""generic_group"",""status"":""PENDING_SELECTION""},""rewardGroup"":{""localizations"":{""title"":""Event reward""},""rewards"":[{""id"":""reward_generic"",""localizations"":{""title"":""Choice""}}]}}";
+            api.ProgressGrants = api.ProgressGrants.TrimEnd(']') + "," + extra + "]";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            var data = result.Rewards;
+            var row = data.ProgressRewards.Single(x => x.Name == "Event reward");
+            Require(data.GrantCatalogLoaded && data.GrantCatalogCount == 1 && !data.GrantCatalogLimited &&
+                data.ProgressRewards.Length == 5 && data.CanClaimProgress(data.ProgressRewards[0]) &&
+                !data.CanClaimProgress(row) && row.Reward == "Choice" && api.Writes == 0,
+                "A generic pending grant is visible but cannot bypass track selection rules.");
+            result = service.ApplyAsync(data, LeagueLootAction.ProgressClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Do not submit a generic grant through the bulk track writer.");
+            api.ProgressConfig = "{}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "progress-rewards" && result.Rewards.GrantCatalogCount == 6 &&
+                result.Rewards.ProgressRewards.All(x => !result.Rewards.CanClaimProgress(x)) && api.Writes == 0,
+                "Independent generic grant catalog remains visible without static track configuration.");
+            var grants = LeagueProgressRewardSource.ParseGrants(Bytes(api.ProgressGrants));
+            var limited = LeagueProgressRewardSource.BuildGrantCatalog(grants, new HashSet<string>(), new HashSet<string>(), 1, out var total);
+            Require(total == 6 && limited.Length == 1, "Bound the displayed grant rows without losing the actual count.");
         }
 
         private static void ValidateProgressRewards()

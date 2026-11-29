@@ -34,7 +34,7 @@ namespace FACM.League
 
     internal sealed class LeagueProgressGrant
     {
-        internal string Id, GroupId, Status;
+        internal string Id, GroupId, Status, Title;
         internal LeagueProgressSelection Selection;
     }
 
@@ -165,7 +165,8 @@ namespace FACM.League
                     Label = string.Join(" · ", rewards.Select(x => Text(Object(x, "localizations"), "title", 160) ??
                         Text(x, "itemType", 64) ?? Id(x, "id")).Take(8))
                 };
-                grants.Add(id, new LeagueProgressGrant { Id = id, GroupId = group, Status = status, Selection = selection });
+                grants.Add(id, new LeagueProgressGrant { Id = id, GroupId = group, Status = status, Selection = selection,
+                    Title = Text(Object(Object(row, "rewardGroup"), "localizations"), "title", 160) });
             }
             return grants;
         }
@@ -194,6 +195,23 @@ namespace FACM.League
                 rows.Select(x => x.GrantId).Distinct(StringComparer.Ordinal).Count() == rows.Length &&
                 rows.Select(x => x.GroupId).Distinct(StringComparer.Ordinal).Count() == rows.Length &&
                 rows.Sum(x => x.RewardIds.Length) <= MaxRewardIds;
+        }
+
+        internal static LeagueRewardDetail[] BuildGrantCatalog(Dictionary<string, LeagueProgressGrant> grants,
+            HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total)
+        {
+            total = 0;
+            if (grants == null) return null;
+            var matches = grants.Values.Where(x => x.Status == Pending && !trackGroups.Contains(x.GroupId))
+                .OrderBy(x => x.Title ?? x.GroupId, StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
+            total = matches.Length;
+            return matches.Take(Math.Max(0, capacity)).Select(x => new LeagueRewardDetail
+            {
+                Name = x.Title ?? "奖励组 " + x.GroupId, Category = "待选奖励",
+                Status = pending.Contains(x.Id) ? "领取结果待核对" : x.Selection == null ? "奖励明细待核对" : "待选择 · 请在游戏大厅领取",
+                Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
+                Reward = x.Selection?.Label
+            }).ToArray();
         }
 
         internal static LeagueRewardDetail[] BuildRows(LeagueProgressTrackDefinition[] definitions,

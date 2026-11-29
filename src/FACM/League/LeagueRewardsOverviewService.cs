@@ -166,7 +166,8 @@ namespace FACM.League
         internal bool CanPreviewStore(LeagueRewardDetail row) { return CanRefresh && string.Equals(Owner.Region, "TENCENT", StringComparison.OrdinalIgnoreCase) && StoreCatalogLoaded && StoreCatalog != null &&
             row != null && StoreCatalog.Contains(row) && LeagueStoreCatalogSource.CanPreview(row.StoreOffer); }
         internal bool CanBuyStore(LeagueRewardDetail row) { return !SpendingBlocked && CanPreviewStore(row) && row.StorePlan != null; }
-        internal bool ProgressRewardsLoaded;
+        internal bool ProgressRewardsLoaded, GrantCatalogLoaded, GrantCatalogLimited;
+        internal int GrantCatalogCount;
         internal LeagueRewardDetail[] ProgressRewards;
         internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
         internal bool CanClaimProgress(LeagueRewardDetail row)
@@ -220,6 +221,7 @@ namespace FACM.League
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
+                    (GrantCatalogLoaded ? " · 其他待选奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
                     (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
@@ -565,7 +567,6 @@ namespace FACM.League
             fresh.Available = fresh.LootAvailable || fresh.MissionsAvailable;
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             MarkMissionState(fresh);
-            if (fresh.Missions != null)
             {
                 var series = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
                     LeagueRewardsOverviewService.SeriesPath, token).ConfigureAwait(false));
@@ -573,7 +574,8 @@ namespace FACM.League
                 {
                     fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = series.Length;
-                    var capacity = Math.Max(0, 500 - fresh.Missions.Length);
+                    var missionRows = fresh.Missions ?? Array.Empty<LeagueRewardDetail>();
+                    var capacity = Math.Max(0, 500 - missionRows.Length);
                     var visible = series.Take(capacity).ToArray();
                     fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
                     if (series.Length <= LeagueRewardsOverviewService.MaxSeriesDetails)
@@ -587,7 +589,8 @@ namespace FACM.League
                                 if (!LeagueRewardsOverviewService.ApplySeriesMissionCounts(batch[i], details[i])) fresh.SeriesCatalogLimited = true;
                         }
                     }
-                    fresh.Missions = fresh.Missions.Concat(visible).ToArray();
+                    fresh.Missions = missionRows.Concat(visible).ToArray();
+                    fresh.Available = true;
                 }
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             }
@@ -650,8 +653,8 @@ namespace FACM.League
                 {
                     var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
-                    if (fresh.Missions == null) return Result("objectives-unavailable", fresh);
-                    if (action == LeagueLootAction.Objectives) return Result("objectives", fresh);
+                    if (action == LeagueLootAction.Objectives) return Result(fresh.Missions == null ? "objectives-unavailable" : "objectives", fresh);
+                    if (!fresh.MissionsAvailable) return Result("objectives-unavailable", fresh);
                     var claim = action == LeagueLootAction.MissionClaim;
                     var row = fresh.Missions.FirstOrDefault(x => x.MissionId == selected.MissionId &&
                         (!claim || x.MissionGroup == selected.MissionGroup));
@@ -1089,10 +1092,9 @@ namespace FACM.League
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             var config = await ReadMilestoneResource(LeagueProgressRewardSource.ConfigPath, token).ConfigureAwait(false);
             var definitions = LeagueProgressRewardSource.ParseDefinitions(config);
-            if (definitions == null) return await ContextAsync(expected, token).ConfigureAwait(false) ? fresh : null;
             var states = new Dictionary<string, LeagueProgressTrackState>(StringComparer.Ordinal);
             // Bound concurrency and discover track identities exclusively from the official static data.
-            for (var i = 0; i < definitions.Length; i += 4)
+            for (var i = 0; definitions != null && i < definitions.Length; i += 4)
             {
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
                 var batch = definitions.Skip(i).Take(4).ToArray();
@@ -1120,6 +1122,18 @@ namespace FACM.League
             fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,
                 new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal),
                 Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
+            if (grants != null)
+            {
+                var knownGroups = new HashSet<string>(states.Values.Where(x => x != null)
+                    .SelectMany(x => x.Milestones.Select(m => m.GroupId)), StringComparer.Ordinal);
+                var tracks = fresh.ProgressRewards ?? Array.Empty<LeagueRewardDetail>();
+                var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups,
+                    new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal), 500 - tracks.Length, out var total);
+                fresh.GrantCatalogLoaded = true;
+                fresh.GrantCatalogCount = total;
+                fresh.GrantCatalogLimited = catalog.Length != total;
+                fresh.ProgressRewards = tracks.Concat(catalog).ToArray();
+            }
             fresh.Available = fresh.Available || fresh.ProgressRewards != null;
             return fresh;
         }
@@ -1139,7 +1153,7 @@ namespace FACM.League
                     if (fresh == null) return Result("stale");
                     if (fresh.ProgressRewards == null) return Result("progress-unavailable", fresh);
                     if (!claim) return Result("progress-rewards", fresh);
-                    var row = fresh.ProgressRewards.SingleOrDefault(x => x.ProgressTrackId == selected.ProgressTrackId);
+                    var row = fresh.ProgressRewards.SingleOrDefault(x => x.ProgressTrackId != null && x.ProgressTrackId == selected.ProgressTrackId);
                     if (!fresh.CanClaimProgress(row) || row.ProgressClaimKey != selected.ProgressClaimKey) return Result("stale", fresh);
                     var writer = _writer as ILeagueProgressRewardWriteApi;
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
