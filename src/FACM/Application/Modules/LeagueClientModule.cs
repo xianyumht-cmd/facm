@@ -90,11 +90,11 @@ namespace FACM.AppHost.Modules
         }
 
         internal Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
-            LeagueRewardDetail selected, CancellationToken token)
+            LeagueRewardDetail selected, CancellationToken token, int recipeIndex = 0, int repeat = 0)
         {
             var owner = _lootActions;
             return owner == null ? Task.FromResult(new LeagueLootActionResult { State = "stale" }) :
-                owner.ApplyAsync(expected, action, selected, token);
+                owner.ApplyAsync(expected, action, selected, token, recipeIndex, repeat);
         }
 
         private async Task<string> ReadInsightAccountAsync(CancellationToken token)

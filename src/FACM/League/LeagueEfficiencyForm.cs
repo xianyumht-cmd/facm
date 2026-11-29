@@ -69,7 +69,9 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _lootAcknowledge;
+        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft;
+        private NumericUpDown _craftRepeat;
+        private Label _craftCost;
         private Label _lootStatus;
         private readonly Dictionary<string, Label> _insightLabels = new Dictionary<string, Label>();
         private CancellationTokenSource _insightRequest;
@@ -575,7 +577,7 @@ namespace FACM.League
                         _rewardSummary = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.TextMuted };
                         var choices = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _rewardKind = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
-                        _rewardKind.Items.AddRange(new object[] { T(LeagueEfficiencyUiTextKeys.RewardLoot), T(LeagueEfficiencyUiTextKeys.RewardMissions) });
+                        _rewardKind.Items.AddRange(new object[] { T(LeagueEfficiencyUiTextKeys.RewardLoot), T(LeagueEfficiencyUiTextKeys.RewardMissions), T(LeagueEfficiencyUiTextKeys.LootRecipes) });
                         _rewardKind.SelectedIndex = 0;
                         _rewardFilter = new TextBox { Width = 150, MaxLength = 80, AccessibleName = T(LeagueEfficiencyUiTextKeys.RewardSearch) };
                         choices.Controls.Add(_rewardKind); choices.Controls.Add(_rewardFilter); choices.Controls.Add(_rewardSummary);
@@ -588,11 +590,21 @@ namespace FACM.League
                         var lootActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
                         _lootAcknowledge = CreateButton(T(LeagueEfficiencyUiTextKeys.LootAcknowledge), 126, FacmButtonTone.Secondary);
+                        _lootRecipes = CreateButton(T(LeagueEfficiencyUiTextKeys.LootInspectRecipes), 100, FacmButtonTone.Secondary);
+                        _lootCraft = CreateButton(T(LeagueEfficiencyUiTextKeys.LootCraft), 80, FacmButtonTone.Primary);
+                        _craftRepeat = new NumericUpDown { Minimum = 1, Maximum = LeagueRewardsOverviewService.MaxCraftRepeat,
+                            Value = 1, Width = 60, AccessibleName = T(LeagueEfficiencyUiTextKeys.LootCraftRepeat) };
+                        _craftCost = new Label { AutoSize = true, ForeColor = FacmDesignSystem.Text };
                         _lootStatus = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+                        _lootRecipes.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Recipes); };
+                        _lootCraft.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Craft); };
+                        _craftRepeat.ValueChanged += delegate { UpdateLootActions(); };
                         _lootRefresh.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Refresh); };
                         _lootAcknowledge.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Acknowledge); };
-                        _rewardDetails.SelectedIndexChanged += delegate { UpdateLootActions(); };
-                        lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootStatus);
+                        _rewardDetails.SelectedIndexChanged += delegate { _craftRepeat.Value = 1; UpdateLootActions(); };
+                        lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootRecipes);
+                        lootActions.Controls.Add(_craftRepeat); lootActions.Controls.Add(_lootCraft); lootActions.Controls.Add(_craftCost);
+                        lootActions.Controls.Add(_lootStatus);
                         row.Controls.Add(lootActions, 0, 4);
                         UpdateLootActions();
                     }
@@ -634,7 +646,9 @@ namespace FACM.League
             var data = _rewardData;
             _rewardSummary.Text = data == null ? string.Empty : data.DetailSummary;
             _rewardKind.Enabled = _rewardFilter.Enabled = _rewardDetails.Enabled = data != null && data.Available;
-            var rows = data == null ? null : _rewardKind.SelectedIndex == 1 ? data.Missions : data.Loot;
+            IEnumerable<object> rows = data == null ? null :
+                _rewardKind.SelectedIndex == 2 ? (IEnumerable<object>)data.Recipes :
+                _rewardKind.SelectedIndex == 1 ? (IEnumerable<object>)data.Missions : data.Loot;
             var filter = _rewardFilter.Text.Trim();
             _rewardDetails.BeginUpdate();
             try
@@ -663,25 +677,53 @@ namespace FACM.League
             _lootRefresh.Enabled = idle && _rewardData != null && _rewardData.CanRefresh;
             _lootAcknowledge.Enabled = idle && _rewardKind.SelectedIndex == 0 && _rewardData != null &&
                 _rewardData.CanAcknowledge(_rewardDetails.SelectedItem as LeagueRewardDetail);
+            var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
+            var index = _rewardData?.Recipes == null || recipe == null ? 0 : Array.IndexOf(_rewardData.Recipes, recipe) + 1;
+            _lootRecipes.Visible = _lootAcknowledge.Visible = _rewardKind.SelectedIndex == 0;
+            _lootRecipes.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 0 &&
+                _rewardData.CanInspectRecipe(_rewardDetails.SelectedItem as LeagueRewardDetail);
+            _craftRepeat.Visible = _lootCraft.Visible = _craftCost.Visible = _rewardKind.SelectedIndex == 2;
+            _craftRepeat.Enabled = idle && recipe != null && recipe.MaxRepeat > 0;
+            _lootCraft.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 2 &&
+                _rewardData.CanCraft(index, (int)_craftRepeat.Value);
+            _craftCost.Text = recipe != null && recipe.MaxRepeat > 0 && _craftRepeat.Value <= recipe.MaxRepeat ?
+                string.Join(" · ", recipe.Inputs.Select(x => string.Format(T(LeagueEfficiencyUiTextKeys.LootCraftCost),
+                    recipe.MaterialNames[x.Key], x.Value * (int)_craftRepeat.Value))) : string.Empty;
         }
 
         private async Task ExecuteLootAsync(LeagueLootAction action)
         {
             if (IsDisposed || !Visible || !_insightsOpen || _insightRequest != null || _rewardData == null) return;
             var expected = _rewardData;
-            var selected = action == LeagueLootAction.Acknowledge ? _rewardDetails.SelectedItem as LeagueRewardDetail : null;
+            var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes ?
+                _rewardDetails.SelectedItem as LeagueRewardDetail : null;
+            var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
+            var recipeIndex = action == LeagueLootAction.Craft && expected.Recipes != null && recipe != null ?
+                Array.IndexOf(expected.Recipes, recipe) + 1 : 0;
+            var repeat = action == LeagueLootAction.Craft ? (int)_craftRepeat.Value : 0;
             if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
-                (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected))) return;
+                (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected)) ||
+                action == LeagueLootAction.Recipes && (_rewardKind.SelectedIndex != 0 || !expected.CanInspectRecipe(selected)) ||
+                action == LeagueLootAction.Craft && (_rewardKind.SelectedIndex != 2 || !expected.CanCraft(recipeIndex, repeat))) return;
             var source = new CancellationTokenSource();
             _insightRequest = source;
             _lootStatus.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
             UpdateLootActions();
             try
             {
-                var result = await _module.ApplyLootActionAsync(expected, action, selected, source.Token);
+                var result = await _module.ApplyLootActionAsync(expected, action, selected, source.Token, recipeIndex, repeat);
                 if (IsDisposed || Disposing || !Visible || !_insightsOpen || source.IsCancellationRequested ||
                     !ReferenceEquals(_insightRequest, source) || expected.Phase != _module.InsightPhase) return;
                 _rewardData = result.Rewards;
+                if (_rewardData == null)
+                    foreach (var entry in LeagueInsightPresentation.Project(null, expected.Phase))
+                        _insightLabels[entry.Key].Text = entry.Value;
+                if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft)
+                {
+                    _rewardFilter.Clear();
+                    _rewardKind.SelectedIndex = _rewardData?.Recipes != null ? 2 : 0;
+                    _craftRepeat.Value = 1;
+                }
                 _insightLabels["rewards"].Text = _rewardData?.Summary ?? LeagueRewardsOverview.Unavailable.Summary;
                 _lootStatus.Text = result.Message;
                 RenderRewardDetails();
@@ -713,6 +755,7 @@ namespace FACM.League
             _rewardData = null;
             if (_lootStatus != null && !_lootStatus.IsDisposed) _lootStatus.Text = string.Empty;
             if (_rewardFilter != null && !_rewardFilter.IsDisposed) _rewardFilter.Clear();
+            if (_rewardKind != null && !_rewardKind.IsDisposed) _rewardKind.SelectedIndex = 0;
             RenderRewardDetails();
             foreach (var label in _insightLabels.Values)
                 if (!label.IsDisposed) label.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);

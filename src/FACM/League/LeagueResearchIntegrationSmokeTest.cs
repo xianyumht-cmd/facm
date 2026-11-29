@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateConversationManagement();
             ValidateRewardDetails();
             ValidateLootActions();
+            ValidateLootRecipes();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -487,18 +488,120 @@ namespace FACM.League
                 "A changed account after mutation must not publish another account's inventory.");
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi
+        private static string RecipeFixture(int cost = 2, string type = "FORGE", string output = "MATERIAL_1",
+            string materials = "\"CHEST_1\"", string requirement = "")
+        {
+            return "{\"recipeName\":\"FIXTURE_FORGE\",\"contextMenuText\":\"Fixture material\",\"type\":\"" + type +
+                "\",\"requirementText\":\"" + requirement + "\",\"slots\":[{\"slotNumber\":0,\"quantity\":" + cost +
+                ",\"lootIds\":[" + materials + "]}],\"outputs\":[{\"lootName\":\"" + output + "\",\"quantity\":3}]}";
+        }
+
+        private static void ValidateLootRecipes()
+        {
+            var api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture() + "]" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipes" && result.Rewards.Recipes.Length == 1 && result.Rewards.CanCraft(1, 2) &&
+                !result.Rewards.CanCraft(1, 3) && result.Rewards.Recipes[0].CostPer == 2 && api.Writes == 0,
+                "Preview must read the selected item's recipes and calculate a bounded quantity without writing.");
+            expected = result.Rewards;
+            string path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(expected.Recipes[0], 2, out path, out body) &&
+                path == "/lol-loot/v1/recipes/FIXTURE_FORGE/craft?repeat=2" && body == "[\"CHEST_1\"]" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(expected.Recipes[0], 3, out path, out body),
+                "Craft request must preserve the actual fixed input ID and explicit bounded repeat.");
+            Require(typeof(ILeagueLootCraftWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
+                "Production scoped transport must implement the crafting writer.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 2).GetAwaiter().GetResult();
+            Require(result.State == "crafted" && api.Writes == 1 && api.LastCraftRepeat == 2 &&
+                result.Rewards.LootCounts["CHEST_1"] == 1 && result.Rewards.LootCounts["MATERIAL_1"] == 6,
+                "Confirm exact material consumption and outputs after one batch request.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 2).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "A spent preview must not be used again.");
+
+            api = new LootFixture { Count = 8, RecipeBody = "[" + RecipeFixture() + "]" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.RecipeBody = "[" + RecipeFixture(1) + "]";
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A changed recipe cost must invalidate the preview.");
+            api.RecipeBody = "[" + RecipeFixture() + "]";
+            api.OutputCount = 1;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A changed output balance must invalidate the preview.");
+            api.OutputCount = 0; api.Apply = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && api.Writes == 1, "HTTP success without exact observed changes must not confirm.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && api.Writes == 1, "Unresolved spending must not repeat.");
+            var preview = api.Snapshot();
+            result = service.ApplyAsync(preview, LeagueLootAction.Recipes, preview.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && !result.Rewards.CanCraft(1, 1) && api.Writes == 1,
+                "Unresolved craft must disable the visible actions even after refreshing the preview.");
+            api.Count = 6; api.OutputCount = 3;
+            preview = api.Snapshot();
+            result = service.ApplyAsync(preview, LeagueLootAction.Recipes, preview.Loot.Single(x => x.LootId == "CHEST_1"),
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipes" && result.Rewards.CanCraft(1, 1) && api.Writes == 1,
+                "A later exact observed outcome may reconcile the unresolved request.");
+
+            bool limited;
+            var inventory = api.Snapshot();
+            var rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(materials: "\"CHEST_1\",\"MATERIAL_2\"") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(!limited && rows.Length == 1 && rows[0].MaxRepeat == 0, "Alternative material slots must remain preview-only.");
+            var multi = "[{\"recipeName\":\"FIXTURE_MULTI\",\"type\":\"FORGE\",\"requirementText\":\"\",\"slots\":[" +
+                "{\"slotNumber\":1,\"quantity\":1,\"lootIds\":[\"MATERIAL_1\"]}," +
+                "{\"slotNumber\":0,\"quantity\":2,\"lootIds\":[\"CHEST_1\"]}]," +
+                "\"outputs\":[{\"lootName\":\"MATERIAL_2\",\"quantity\":3}]}]";
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(multi), inventory, "CHEST_1", out limited);
+            Require(!limited && rows.Length == 1 && rows[0].MaxRepeat == 3 &&
+                LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(rows[0], 2, out path, out body) &&
+                body == "[\"CHEST_1\",\"MATERIAL_1\"]", "Fixed multi-slot recipes must preserve actual slot order and material constraints.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(multi.Replace("\"slotNumber\":1", "\"slotNumber\":0")),
+                inventory, "CHEST_1", out limited);
+            Require(rows[0].MaxRepeat == 0, "Ambiguous slot numbers must remain preview-only.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(type: "UPGRADE") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Entitlement-changing upgrades need a different readback contract.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(output: "LOOTTABLE_random") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Random outputs must remain preview-only.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(requirement: "Locked") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Explicit recipe requirements must block writing.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture() + "," + RecipeFixture() + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(limited && rows.Length == 1 && rows[0].MaxRepeat == 0, "Duplicate recipe identity must block writing.");
+            api.Count = 1000; inventory = api.Snapshot();
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture() + "]"), inventory, "CHEST_1", out limited);
+            Require(rows[0].MaxRepeat == LeagueRewardsOverviewService.MaxCraftRepeat, "Craft quantity must be bounded independently of inventory.");
+            api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture() + "]", ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && result.Rewards == null && api.Writes == 1,
+                "A changed account after crafting must not publish another account's inventory.");
+        }
+
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
             internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite;
-            internal int Count = 2, Writes;
+            internal int Count = 2, Writes, OutputCount, LastCraftRepeat;
+            internal string RecipeBody;
             private string Inventory()
             {
                 var row = "{\"lootId\":\"CHEST_1\",\"localizedName\":\"Chest\",\"type\":\"Chest\",\"count\":" + Count +
                     ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":" + (New ? "true" : "false") + "}";
-                return "[" + row + (Duplicate ? "," + row : "") + "]";
+                return "[" + row + (Duplicate ? "," + row : "") +
+                    (OutputCount > 0 ? ",{\"lootId\":\"MATERIAL_1\",\"localizedName\":\"Output\",\"type\":\"MATERIAL\",\"count\":" +
+                        OutputCount + ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}" : "") + "]";
             }
             internal LeagueRewardsOverview Snapshot()
             {
@@ -511,9 +614,21 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeagueRewardsOverviewService.RecipePath + "CHEST_1") return Task.FromResult(Bytes(RecipeBody));
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
                 return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryCraftLootAsync(LeagueLootRecipe recipe, int repeat,
+                LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && recipe.Inputs.ContainsKey("CHEST_1"),
+                    "Craft transport owner or material changed.");
+                Writes++; LastCraftRepeat = repeat;
+                if (Apply) { Count -= (int)recipe.Inputs["CHEST_1"] * repeat; OutputCount += (int)recipe.Outputs["MATERIAL_1"] * repeat; }
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }
             public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
                 LeagueClientSession expected, CancellationToken token)

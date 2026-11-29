@@ -262,6 +262,10 @@ namespace FACM.Presentation.Glass
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
                 newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
+                recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
+                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = x.MaxRepeat,
+                    costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray()
             });
             _publish(new JavaScriptSerializer().Serialize(values));
@@ -269,16 +273,30 @@ namespace FACM.Presentation.Glass
 
         internal static bool TryParseLootCommand(string message, out int revision, out LeagueLootAction action, out int index)
         {
-            revision = index = 0; action = LeagueLootAction.Refresh;
+            int repeat;
+            return TryParseLootCommand(message, out revision, out action, out index, out repeat);
+        }
+        internal static bool TryParseLootCommand(string message, out int revision, out LeagueLootAction action, out int index, out int repeat)
+        {
+            revision = index = repeat = 0; action = LeagueLootAction.Refresh;
             if (string.IsNullOrEmpty(message) || message.Length > 64) return false;
             var parts = message.Split(':');
-            if (parts.Length != 5 || parts[0] != "room" || parts[1] != "loot" ||
+            if ((parts.Length != 5 && parts.Length != 6) || parts[0] != "room" || parts[1] != "loot" ||
                 !int.TryParse(parts[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out revision) ||
                 revision <= 0 || !int.TryParse(parts[4], System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out index)) return false;
+            if (parts[2] == "craft")
+            {
+                action = LeagueLootAction.Craft;
+                return parts.Length == 6 && index > 0 && index <= 100 &&
+                    int.TryParse(parts[5], System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out repeat) &&
+                    repeat > 0 && repeat <= LeagueRewardsOverviewService.MaxCraftRepeat;
+            }
+            if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
-            action = LeagueLootAction.Acknowledge;
-            return parts[2] == "ack" && index > 0 && index <= 500;
+            action = parts[2] == "recipes" ? LeagueLootAction.Recipes : LeagueLootAction.Acknowledge;
+            return (parts[2] == "ack" || parts[2] == "recipes") && index > 0 && index <= 500;
         }
 
         internal static bool RecognizesLootCommand(string message)
@@ -289,9 +307,9 @@ namespace FACM.Presentation.Glass
 
         private async void HandleLoot(string message)
         {
-            int revision, index; LeagueLootAction action;
+            int revision, index, repeat; LeagueLootAction action;
             if (!_insightsOpen || !_canPublish() || _insightCancellation != null ||
-                !TryParseLootCommand(message, out revision, out action, out index)) return;
+                !TryParseLootCommand(message, out revision, out action, out index, out repeat)) return;
             var module = _owner(); var snapshot = _insightSnapshot; var expected = snapshot?.Rewards;
             if (revision != _rewardRevision || module == null || expected == null ||
                 !expected.CanRefresh || expected.Phase != module.InsightPhase)
@@ -299,8 +317,11 @@ namespace FACM.Presentation.Glass
                 PublishInsights(null, module?.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
                 return;
             }
-            var selected = index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
-            if (action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected))
+            var selected = (action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes) &&
+                index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
+            if (action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
+                action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
+                action == LeagueLootAction.Craft && !expected.CanCraft(index, repeat))
             {
                 PublishInsights(null, module.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
                 return;
@@ -311,11 +332,12 @@ namespace FACM.Presentation.Glass
             _publish("{\"type\":\"loot-loading\"}");
             try
             {
-                var result = await module.ApplyLootActionAsync(expected, action, selected, source.Token);
+                var result = await module.ApplyLootActionAsync(expected, action, selected, source.Token,
+                    action == LeagueLootAction.Craft ? index : 0, repeat);
                 if (InsightCurrent(module, source, expected.Phase))
                 {
                     snapshot.Rewards = result.Rewards;
-                    PublishInsights(snapshot, expected.Phase, result.Message);
+                    PublishInsights(result.Rewards == null ? null : snapshot, expected.Phase, result.Message);
                 }
             }
             catch (OperationCanceledException) { }
@@ -325,7 +347,7 @@ namespace FACM.Presentation.Glass
                 if (InsightCurrent(module, source, expected.Phase))
                 {
                     snapshot.Rewards = null;
-                    PublishInsights(snapshot, expected.Phase, new LeagueLootActionResult { State = "unverified" }.Message);
+                    PublishInsights(null, expected.Phase, new LeagueLootActionResult { State = "unverified" }.Message);
                 }
             }
             finally
@@ -659,6 +681,14 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:ack:0:1") || RecognizesLootCommand("room:loot:ack:3:501") ||
                 RecognizesLootCommand("room:loot:refresh:3:1") || RecognizesLootCommand("room:loot:redeem:3:1"))
                 throw new InvalidOperationException("Loot commands escaped their typed revision and index contract.");
+            int lootRepeat;
+            if (!TryParseLootCommand("room:loot:craft:3:100:20", out revision, out lootAction, out lootIndex, out lootRepeat) ||
+                revision != 3 || lootAction != LeagueLootAction.Craft || lootIndex != 100 || lootRepeat != 20 ||
+                !RecognizesLootCommand("room:loot:recipes:3:500") || RecognizesLootCommand("room:loot:recipes:3:501") ||
+                RecognizesLootCommand("room:loot:craft:3:101:1") || RecognizesLootCommand("room:loot:craft:3:1:21") ||
+                RecognizesLootCommand("room:loot:craft:3:1:0") || RecognizesLootCommand("room:loot:craft:3:1") ||
+                RecognizesLootCommand("room:loot:ack:3:1:2"))
+                throw new InvalidOperationException("Craft command must retain its bounded revision, index and repeat.");
             const string custom = "room:custom:{\"Revision\":3,\"Action\":\"CustomQueue\",\"Value\":123453,\"Name\":\"room: name\",\"Password\":\"fixture:pw\"}";
             LeagueLobbyCustomOptions options;
             if (!RecognizesCustomRoomCommand(custom) ||

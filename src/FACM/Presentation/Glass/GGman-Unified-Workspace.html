@@ -739,7 +739,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
-        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
@@ -1512,16 +1512,32 @@ function renderRewardDetails(data){
   kind.disabled=filter.disabled=!rewardDetails;
   if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
   get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
+  if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
+  else if(kind.value==="recipes"){kind.value="loot";filter.value="";}
   function draw(){
     list.replaceChildren();
     var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
     if(!Array.isArray(rows)){list.textContent="数据不可用";return;}
     var fragment=document.createDocumentFragment();
     rows.slice(0,500).forEach(function(row,index){
-      if(!String(row).toLowerCase().includes(query))return;
-      var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=String(row);
+      var label=kind.value==="recipes"?String(row.label||""):String(row);
+      if(!label.toLowerCase().includes(query))return;
+      var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
       if(kind.value==="loot"&&rewardDetails&&rewardDetails.canRefresh&&(rewardDetails.newIndices||[]).includes(index+1)){
         var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
+      }
+      if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
+        var inspect=document.createElement("button");inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
+      }
+      if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
+        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(Math.min(20,Number(row.maxRepeat)));repeat.value="1";
+        repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";
+        var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
+        function update(){var n=Number(repeat.value);craft.disabled=!Number.isInteger(n)||n<1||n>Number(repeat.max);
+          var costs=Array.isArray(row.costs)?row.costs:[];
+          craft.textContent=craft.disabled?"合成":"合成 "+n+" 次 · 消耗 "+costs.map(function(c){return String(c.name)+" ×"+(Number(c.quantity)*n);}).join(" · ");}
+        repeat.oninput=update;craft.onclick=function(){if(!craft.disabled)applyLoot("craft",index+1,Number(repeat.value));};update();
+        item.appendChild(repeat);item.appendChild(craft);
       }
       fragment.appendChild(item);
     });
@@ -1532,12 +1548,17 @@ function renderRewardDetails(data){
   filter.oninput=kind.onchange=draw;
   draw();
 }
-function applyLoot(action,index){
+function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
   if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
+  if(action==="recipes"&&(get("rewardKind").value!=="loot"||!(rewardDetails.recipeIndices||[]).includes(index)))return;
+  if(action==="craft"){
+    var recipe=(rewardDetails.recipes||[])[index-1];
+    if(get("rewardKind").value!=="recipes"||!recipe||!Number.isInteger(repeat)||repeat<1||repeat>Number(recipe.maxRepeat)||repeat>20)return;
+  }
   var revision=Number(rewardDetails.revision);
   lootLoading();
-  post("room:loot:"+action+":"+revision+":"+index);
+  post("room:loot:"+action+":"+revision+":"+index+(action==="craft"?":"+repeat:""));
 }
 function lootLoading(){
   rewardDetails=null;

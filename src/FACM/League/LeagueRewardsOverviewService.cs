@@ -26,14 +26,52 @@ namespace FACM.League
         }
     }
 
+    internal sealed class LeagueLootRecipe
+    {
+        internal string Id, Name, Type, Requirement;
+        internal Dictionary<string, long> Inputs, Outputs;
+        internal string[] SlotIds;
+        internal Dictionary<string, string> MaterialNames;
+        internal int MaxRepeat;
+        internal string Description;
+        internal long CostPer { get { return Inputs != null && Inputs.Count == 1 ? Inputs.Values.Single() : 0; } }
+        public override string ToString() { return Name + " · " + Description +
+            (MaxRepeat > 0 ? " · 最多 " + MaxRepeat + " 次" : " · 暂不可操作"); }
+        internal bool SameRecipe(LeagueLootRecipe other)
+        {
+            return other != null && Id == other.Id && Name == other.Name && Type == other.Type &&
+                Requirement == other.Requirement && Description == other.Description &&
+                SlotIds != null && other.SlotIds != null && SlotIds.SequenceEqual(other.SlotIds, StringComparer.Ordinal) &&
+                SameCounts(Inputs, other.Inputs) && SameCounts(Outputs, other.Outputs);
+        }
+        private static bool SameCounts(Dictionary<string, long> a, Dictionary<string, long> b)
+        {
+            return a != null && b != null && a.Count == b.Count &&
+                a.All(x => b.TryGetValue(x.Key, out var count) && count == x.Value);
+        }
+    }
+
     internal sealed class LeagueRewardsOverview
     {
         public static readonly LeagueRewardsOverview Unavailable = new LeagueRewardsOverview { Available = false };
         internal LeagueClientSession Owner;
         internal string Account, Phase;
+        internal Dictionary<string, long> LootCounts;
+        internal Dictionary<string, string> LootNames;
+        internal string RecipeSource;
+        internal LeagueLootRecipe[] Recipes;
+        internal bool RecipeDetailsLimited;
         internal bool CanRefresh { get { return Owner != null && LeagueDynamicMessageService.SafePuuid(Account) && (Phase == "Lobby" || Phase == "None"); } }
         internal bool CanAcknowledge(LeagueRewardDetail row) { return CanRefresh && !LootDetailsLimited && row != null && Loot != null &&
             Loot.Contains(row) && row.Count > 0 && row.IsNew == true && LeagueLobbyRoomService.SafeSegment(row.LootId); }
+        internal bool CanInspectRecipe(LeagueRewardDetail row) { return CanRefresh && row != null && Loot != null &&
+            Loot.Contains(row) && row.Count > 0 && LeagueLobbyRoomService.SafeSegment(row.LootId); }
+        internal bool CanCraft(int index, int repeat)
+        {
+            return CanRefresh && LootCounts != null && !RecipeDetailsLimited && Recipes != null &&
+                index > 0 && index <= Recipes.Length && repeat > 0 && repeat <= LeagueRewardsOverviewService.MaxCraftRepeat &&
+                repeat <= Recipes[index - 1].MaxRepeat;
+        }
         public bool Available { get; set; }
         public bool LootAvailable { get; set; }
         public bool MissionsAvailable { get; set; }
@@ -58,7 +96,9 @@ namespace FACM.League
                 if (!Available) return "奖励数据不可用";
                 return "可兑换种类 " + (RedeemableKinds.HasValue ? RedeemableKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
-                    (LootDetailsLimited || MissionDetailsLimited ? " · 明细受限" : "");
+                    (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited ? " · 明细受限" : "") +
+                    (Recipes != null && RecipeSource != null ? " · 配方 " +
+                        (LootNames != null && LootNames.TryGetValue(RecipeSource, out var name) ? name : RecipeSource) : "");
             }
         }
 
@@ -75,11 +115,17 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft }
 
     internal interface ILeagueLootWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
+            LeagueClientSession expected, CancellationToken token);
+    }
+
+    internal interface ILeagueLootCraftWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryCraftLootAsync(LeagueLootRecipe recipe, int repeat,
             LeagueClientSession expected, CancellationToken token);
     }
 
@@ -96,6 +142,11 @@ namespace FACM.League
                     case "refreshed": return "刷新请求成功，已重新读取库存";
                     case "confirmed": return "已清除新增标记";
                     case "already": return "新增标记已清除";
+                    case "recipes": return "已读取配方";
+                    case "crafted": return "合成完成，材料和产出数量已确认";
+                    case "craft-observed": return "已观察到预期库存变化，客户端响应未确认";
+                    case "recipe-unavailable": return "配方数据不可用";
+                    case "craft-unverified": return "合成结果未确认，请核对库存后再操作";
                     case "rejected": return "客户端拒绝操作";
                     case "unverified": return "操作结果未确认";
                     default: return "资产状态已变化，请刷新";
@@ -114,6 +165,9 @@ namespace FACM.League
         private LeagueClientSession _pendingOwner;
         private string _pendingAccount, _pendingId;
         private long? _pendingCount;
+        private LeagueClientSession _craftOwner;
+        private string _craftAccount;
+        private Dictionary<string, long> _craftExpected;
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
         {
@@ -158,12 +212,14 @@ namespace FACM.League
         }
 
         internal async Task<LeagueLootActionResult> ApplyAsync(LeagueRewardsOverview expected, LeagueLootAction action,
-            LeagueRewardDetail selected, CancellationToken token)
+            LeagueRewardDetail selected, CancellationToken token, int recipeIndex = 0, int repeat = 0)
         {
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (!Current(expected) || action != LeagueLootAction.Refresh && action != LeagueLootAction.Acknowledge ||
+                if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft)
+                    return await RecipeActionAsync(expected, action, selected, recipeIndex, repeat, token).ConfigureAwait(false);
+                if (recipeIndex != 0 || repeat != 0 || !Current(expected) || action != LeagueLootAction.Refresh && action != LeagueLootAction.Acknowledge ||
                     action == LeagueLootAction.Refresh && selected != null ||
                     action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected)) return Result("stale");
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -198,6 +254,7 @@ namespace FACM.League
                         var observed = await ReadBack(expected, ct).ConfigureAwait(false);
                         if (observed == null || !observed.LootAvailable) return Result("unverified", observed);
                         ReconcilePending(expected, observed);
+                        ReconcileCraft(expected, observed);
                         if (id == null)
                             return Result(response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
                                 "refreshed" : "unverified", observed);
@@ -210,6 +267,84 @@ namespace FACM.League
                 }
             }
             finally { _gate.Release(); }
+        }
+
+        private bool ReconcileCraft(LeagueRewardsOverview expected, LeagueRewardsOverview observed)
+        {
+            if (_craftExpected == null) return true;
+            if (!LeagueEncounterReplayService.SessionMatches(_craftOwner, expected.Owner) || _craftAccount != expected.Account ||
+                MatchesCounts(observed, _craftExpected))
+            { ClearCraft(); return true; }
+            return false;
+        }
+        private void ClearCraft() { _craftOwner = null; _craftAccount = null; _craftExpected = null; }
+
+        private static long Count(LeagueRewardsOverview data, string id)
+        {
+            long count;
+            return data.LootCounts.TryGetValue(id, out count) ? count : 0;
+        }
+        private static bool MatchesCounts(LeagueRewardsOverview data, Dictionary<string, long> expected)
+        {
+            return data != null && data.LootCounts != null && expected != null &&
+                expected.All(x => Count(data, x.Key) == x.Value);
+        }
+
+        private async Task<LeagueLootActionResult> RecipeActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, int recipeIndex, int repeat, CancellationToken token)
+        {
+            if (!Current(expected) || (action == LeagueLootAction.Recipes ?
+                !expected.CanInspectRecipe(selected) || recipeIndex != 0 || repeat != 0 :
+                selected != null || !expected.CanCraft(recipeIndex, repeat))) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                var ct = deadline.Token;
+                try
+                {
+                    var source = action == LeagueLootAction.Recipes ? selected.LootId : expected.RecipeSource;
+                    if (!LeagueLobbyRoomService.SafeSegment(source)) return Result("stale");
+                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (fresh == null || fresh.LootCounts == null) return Result("recipe-unavailable", fresh);
+                    if (action == LeagueLootAction.Recipes && Count(fresh, source) != selected.Count)
+                        return Result("stale", fresh);
+                    var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
+                        LeagueRewardsOverviewService.RecipePath + source, t), ct).ConfigureAwait(false);
+                    fresh.Recipes = LeagueRewardsOverviewService.ParseRecipes(bytes, fresh, source, out var limited);
+                    fresh.RecipeSource = source; fresh.RecipeDetailsLimited = limited;
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    if (fresh.Recipes == null) return Result("recipe-unavailable", fresh);
+                    if (!ReconcileCraft(expected, fresh))
+                    {
+                        foreach (var item in fresh.Recipes) item.MaxRepeat = 0;
+                        return Result("craft-unverified", fresh);
+                    }
+                    if (action == LeagueLootAction.Recipes) return Result("recipes", fresh);
+                    var recipe = expected.Recipes[recipeIndex - 1];
+                    var current = fresh.Recipes.SingleOrDefault(x => x.Id == recipe.Id);
+                    if (fresh.RecipeDetailsLimited || current == null || !recipe.SameRecipe(current) ||
+                        repeat > current.MaxRepeat) return Result("stale", fresh);
+                    var ids = recipe.Inputs.Keys.Concat(recipe.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
+                    if (ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
+                    var writer = _writer as ILeagueLootCraftWriteApi;
+                    if (writer == null) return Result("stale", fresh);
+                    var afterCounts = ids.ToDictionary(id => id, id => Count(fresh, id), StringComparer.Ordinal);
+                    foreach (var pair in recipe.Inputs) afterCounts[pair.Key] -= pair.Value * repeat;
+                    foreach (var pair in recipe.Outputs) afterCounts[pair.Key] += pair.Value * repeat;
+                    if (afterCounts.Any(x => x.Value < 0 || x.Value > int.MaxValue)) return Result("stale", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = afterCounts;
+                    var response = await writer.TryCraftLootAsync(current, repeat, expected.Owner, ct).ConfigureAwait(false);
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
+                    { ClearCraft(); return Result("rejected"); }
+                    var observed = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (!MatchesCounts(observed, afterCounts)) return Result("craft-unverified", observed);
+                    ClearCraft();
+                    return Result(response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
+                        "crafted" : "craft-observed", observed);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("craft-unverified"); }
+            }
         }
 
         private static LeagueRewardDetail Find(LeagueRewardsOverview data, string id)
@@ -231,6 +366,8 @@ namespace FACM.League
     {
         internal const string PlayerLootPath = "/lol-loot/v1/player-loot";
         internal const string RefreshPath = "/lol-loot/v1/refresh";
+        internal const string RecipePath = "/lol-loot/v1/recipes/initial-item/";
+        internal const int MaxCraftRepeat = 20;
         internal const string MissionsPath = "/lol-missions/v1/missions";
         internal const string DetailUnavailable = "数据不可用";
         internal const string DetailEmpty = "无匹配记录";
@@ -260,6 +397,8 @@ namespace FACM.League
                 overview.LootItemCount = lootItems.Length;
                 var details = new List<LeagueRewardDetail>();
                 var seen = new HashSet<string>(StringComparer.Ordinal);
+                var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+                var names = new Dictionary<string, string>(StringComparer.Ordinal);
                 long units = 0;
                 int redeemable = 0, newItems = 0, kinds = 0;
                 bool countsKnown = true, redeemKnown = true, newKnown = true;
@@ -271,12 +410,14 @@ namespace FACM.League
                         countsKnown = redeemKnown = newKnown = false;
                         continue;
                     }
+                    var name = ReadString(entry, "localizedName", 160) ?? id;
+                    names.Add(id, name);
                     var count = ReadCount(entry, "count");
                     var type = ReadString(entry, "type", 64);
                     var status = ReadString(entry, "redeemableStatus", 64);
                     var isNew = ReadBool(entry, "isNew");
                     if (!count.HasValue) countsKnown = false;
-                    else { units += count.Value; if (count.Value > 0) kinds++; }
+                    else { counts.Add(id, count.Value); units += count.Value; if (count.Value > 0) kinds++; }
                     if (!count.HasValue || status != "REDEEMABLE" && status != "REDEEMABLE_RENTAL" &&
                         status != "NOT_REDEEMABLE" && status != "NOT_REDEEMABLE_RENTAL" &&
                         status != "ALREADY_OWNED" && status != "ALREADY_RENTED" &&
@@ -286,9 +427,11 @@ namespace FACM.League
                     else if (isNew.Value && count.Value > 0) newItems++;
                     // Loot ownership is not an entitlement catalog; do not infer owned skins.
                     if (count == 0) continue;
-                    details.Add(new LeagueRewardDetail { Name = ReadString(entry, "localizedName", 160) ?? id,
+                    details.Add(new LeagueRewardDetail { Name = name,
                         Category = LootCategory(type), Count = count, Status = LootStatus(status, isNew), LootId = id, IsNew = isNew });
                 }
+                overview.LootCounts = countsKnown ? counts : null;
+                overview.LootNames = names;
                 overview.LootUnits = countsKnown ? (long?)units : null;
                 overview.LootKinds = countsKnown ? (int?)kinds : null;
                 overview.RedeemableKinds = redeemKnown ? (int?)redeemable : null;
@@ -328,6 +471,102 @@ namespace FACM.League
             }
             overview.Available = overview.LootAvailable || overview.MissionsAvailable;
             return overview;
+        }
+
+        private static string LootLabel(LeagueRewardsOverview inventory, string id)
+        {
+            string name;
+            return inventory.LootNames != null && inventory.LootNames.TryGetValue(id, out name) ? name : id;
+        }
+
+        internal static LeagueLootRecipe[] ParseRecipes(byte[] bytes, LeagueRewardsOverview inventory, string source, out bool limited)
+        {
+            limited = false;
+            var rows = ParseArray(bytes);
+            if (rows == null || inventory?.LootCounts == null || !LeagueLobbyRoomService.SafeSegment(source)) return null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var recipes = new List<LeagueLootRecipe>();
+            foreach (var row in rows)
+            {
+                var id = ReadString(row, "recipeName", 128);
+                if (!LeagueLobbyRoomService.SafeSegment(id) || !seen.Add(id)) { limited = true; continue; }
+                var name = ReadString(row, "contextMenuText", 160) ?? ReadString(row, "description", 160) ?? id;
+                var type = ReadString(row, "type", 64);
+                object raw;
+                var requirement = row.TryGetValue("requirementText", out raw) ? raw as string : null;
+                if (requirement != null && (requirement.Length > 160 || requirement.Any(char.IsControl))) requirement = null;
+                var slots = row.TryGetValue("slots", out raw) ? raw as object[] : null;
+                var outputRows = row.TryGetValue("outputs", out raw) ? raw as object[] : null;
+                var recipe = new LeagueLootRecipe { Id = id, Name = name, Type = type, Requirement = requirement,
+                    Inputs = new Dictionary<string, long>(StringComparer.Ordinal), Outputs = new Dictionary<string, long>(StringComparer.Ordinal) };
+                var inputLabels = new List<string>();
+                var outputLabels = new List<string>();
+                bool known = slots != null && slots.Length > 0 && slots.Length <= 8 &&
+                    outputRows != null && outputRows.Length > 0 && outputRows.Length <= 8;
+                var slotNumbers = new HashSet<long>();
+                recipe.SlotIds = slots != null && slots.Length <= 8 ? new string[slots.Length] : null;
+                if (slots != null && slots.Length <= 8)
+                foreach (var value in slots)
+                {
+                    var slot = value as Dictionary<string, object>;
+                    var quantity = ReadCount(slot, "quantity");
+                    var number = ReadCount(slot, "slotNumber");
+                    var ids = slot != null && slot.TryGetValue("lootIds", out raw) ? raw as object[] : null;
+                    if (!quantity.HasValue || quantity.Value <= 0 || !number.HasValue || !slotNumbers.Add(number.Value) ||
+                        ids == null || ids.Length == 0 || ids.Length > 16 ||
+                        ids.Any(x => !LeagueLobbyRoomService.SafeSegment(x as string)))
+                    { known = false; continue; }
+                    var names = ids.Cast<string>().ToArray();
+                    inputLabels.Add(string.Join(" / ", names.Take(3).Select(x => LootLabel(inventory, x))) +
+                        (names.Length > 3 ? " …" : "") + " ×" + quantity.Value);
+                    var tags = slot.TryGetValue("tags", out raw) ? raw as string : "";
+                    if (names.Length != 1 || number.Value >= slots.Length || tags != "") { known = false; continue; }
+                    recipe.SlotIds[(int)number.Value] = names[0];
+                    long previous;
+                    recipe.Inputs.TryGetValue(names[0], out previous);
+                    recipe.Inputs[names[0]] = previous + quantity.Value;
+                }
+                if (outputRows != null && outputRows.Length <= 8)
+                foreach (var value in outputRows)
+                {
+                    var output = value as Dictionary<string, object>;
+                    var outputId = ReadString(output, "lootName", 128);
+                    var quantity = ReadCount(output, "quantity");
+                    if (!LeagueLobbyRoomService.SafeSegment(outputId) || !quantity.HasValue || quantity.Value <= 0)
+                    { known = false; continue; }
+                    outputLabels.Add(LootLabel(inventory, outputId) + " ×" + quantity.Value);
+                    if (outputId.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase) ||
+                        recipe.Inputs.ContainsKey(outputId) || recipe.Outputs.ContainsKey(outputId))
+                    { known = false; continue; }
+                    recipe.Outputs.Add(outputId, quantity.Value);
+                }
+                // Only fixed, explicitly enumerated slots and inventory outputs are writable.
+                // Entitlement-changing upgrades and randomized/choice recipes need separate readback contracts.
+                recipe.MaterialNames = recipe.Inputs.Keys.ToDictionary(x => x, x => LootLabel(inventory, x), StringComparer.Ordinal);
+                if (known && recipe.SlotIds.All(x => x != null) && recipe.Inputs.ContainsKey(source) &&
+                    recipe.Outputs.Count > 0 && requirement == "" && (type == "FORGE" || type == "DISENCHANT"))
+                {
+                    long max = MaxCraftRepeat;
+                    foreach (var input in recipe.Inputs)
+                    {
+                        long available; inventory.LootCounts.TryGetValue(input.Key, out available);
+                        max = Math.Min(max, available / input.Value);
+                    }
+                    foreach (var output in recipe.Outputs)
+                    {
+                        long count; inventory.LootCounts.TryGetValue(output.Key, out count);
+                        max = Math.Min(max, (int.MaxValue - count) / output.Value);
+                    }
+                    recipe.MaxRepeat = (int)Math.Max(0, max);
+                }
+                recipe.Description = "每次消耗 " + (inputLabels.Count == 0 ? "未知" : string.Join(" · ", inputLabels)) +
+                    " → 产出 " + (outputLabels.Count == 0 ? "未知" : string.Join(" · ", outputLabels)) +
+                    (!string.IsNullOrEmpty(requirement) ? " · " + requirement : "");
+                recipes.Add(recipe);
+            }
+            if (recipes.Count > 100) limited = true;
+            if (limited) foreach (var recipe in recipes) recipe.MaxRepeat = 0;
+            return recipes.Take(100).ToArray();
         }
 
         private static string RewardDescription(Dictionary<string, object> reward)

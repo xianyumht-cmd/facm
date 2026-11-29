@@ -315,6 +315,21 @@ rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==
 sendFixture({type:'quick-insights',lootStatus:'Confirmed',rewardDetails:{summary:'Inventory',revision:8,canRefresh:true,loot:['Old item','New chest'],newIndices:[],missions:[]}});
 rewardPass=rewardPass&&!rewardList.querySelector('button')&&rewardPanel.open&&rewardFilter.value==='new'&&!lootRefresh.disabled;
 lootRefresh.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:refresh:8:0'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:9,canRefresh:true,loot:['Old item','Forge material'],newIndices:[],recipeIndices:[2],missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardFilter.value='forge';rewardFilter.dispatchEvent(new Event('input'));
+var recipeInspect=rewardList.querySelector('button');
+rewardPass=rewardPass&&!!recipeInspect&&recipeInspect.textContent==='查看配方';if(recipeInspect)recipeInspect.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipes:9:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',lootStatus:'Recipes',rewardDetails:{summary:'Inventory',revision:10,canRefresh:true,loot:['Old item','Forge material'],recipeIndices:[2],newIndices:[],missions:[],recipes:[{label:'Locked',maxRepeat:0},{label:'Forge output',maxRepeat:3,costs:[{name:'Material',quantity:2},{name:'Second material',quantity:1}]}]}});
+var craftButton=rewardList.querySelector('[data-loot-craft="2"]'),craftRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&rewardKind.value==='recipes'&&rewardFilter.value===''&&!!craftButton&&!!craftRepeat&&!rewardList.querySelector('[data-loot-craft="1"]');
+if(craftButton&&craftRepeat){
+ craftRepeat.value='4';craftRepeat.dispatchEvent(new Event('input'));rewardPass=rewardPass&&craftButton.disabled;
+ craftRepeat.value='3';craftRepeat.dispatchEvent(new Event('input'));rewardPass=rewardPass&&!craftButton.disabled&&craftButton.textContent.includes('×6')&&craftButton.textContent.includes('Second material ×3');
+ craftButton.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:10:2:3'&&lootRefresh.disabled;
+}
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:11,canRefresh:true,loot:['Remaining material'],recipeIndices:[1],newIndices:[],missions:[]}});
+rewardPass=rewardPass&&rewardKind.value==='loot'&&!rewardList.querySelector('[data-loot-craft]');
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
 sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});

@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -141,6 +141,33 @@ namespace FACM.League
             if (action == LeagueLootAction.Acknowledge && LeagueLobbyRoomService.SafeSegment(id))
             { method = "DELETE"; path = LeagueRewardsOverviewService.PlayerLootPath + "/" + id + "/new-notification"; return true; }
             return false;
+        }
+
+        internal static bool TryBuildCraftRequest(LeagueLootRecipe recipe, int repeat, out string path, out string body)
+        {
+            path = body = null;
+            if (recipe == null || !LeagueLobbyRoomService.SafeSegment(recipe.Id) ||
+                recipe.Inputs == null || recipe.Inputs.Count == 0 || recipe.Outputs == null || recipe.Outputs.Count == 0 ||
+                recipe.SlotIds == null || recipe.SlotIds.Length == 0 || recipe.SlotIds.Length > 8 ||
+                recipe.Requirement != "" || (recipe.Type != "FORGE" && recipe.Type != "DISENCHANT") ||
+                repeat < 1 || repeat > LeagueRewardsOverviewService.MaxCraftRepeat || repeat > recipe.MaxRepeat) return false;
+            if (recipe.SlotIds.Any(x => !LeagueLobbyRoomService.SafeSegment(x) || !recipe.Inputs.ContainsKey(x)) ||
+                recipe.Inputs.Any(x => !LeagueLobbyRoomService.SafeSegment(x.Key) || x.Value <= 0 ||
+                    !recipe.SlotIds.Contains(x.Key, StringComparer.Ordinal)) ||
+                recipe.Outputs.Any(x => !LeagueLobbyRoomService.SafeSegment(x.Key) || x.Value <= 0 ||
+                    recipe.Inputs.ContainsKey(x.Key) || x.Key.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase))) return false;
+            path = "/lol-loot/v1/recipes/" + recipe.Id + "/craft?repeat=" + repeat.ToString(CultureInfo.InvariantCulture);
+            body = new JavaScriptSerializer().Serialize(recipe.SlotIds);
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryCraftLootAsync(LeagueLootRecipe recipe, int repeat,
+            LeagueClientSession expected, CancellationToken token)
+        {
+            string path, body;
+            if (expected == null || !TryBuildCraftRequest(recipe, repeat, out path, out body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", path, body, token, expected);
         }
 
         public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
