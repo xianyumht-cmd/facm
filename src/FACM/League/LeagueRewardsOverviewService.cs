@@ -91,7 +91,8 @@ namespace FACM.League
         internal Dictionary<string, string> LootNames;
         internal Dictionary<string, LeagueRewardDetail> LootRows;
         internal HashSet<string> AmbiguousLootNames;
-        internal bool SpendingBlocked;
+        internal bool SpendingBlocked, WalletBalanceUnavailable;
+        internal bool? BlueWalletMode;
         internal string RecipeSource;
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
@@ -148,6 +149,7 @@ namespace FACM.League
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
+                    (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
                     (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
                     Recipes != null && RecipeSource != null ? " · 配方 " +
                         (LootNames != null && LootNames.TryGetValue(RecipeSource, out var name) ? name : RecipeSource) : "");
@@ -252,6 +254,7 @@ namespace FACM.League
         private string _craftAccount;
         private Dictionary<string, long> _craftExpected;
         private bool _craftNeedsReceipt;
+        private bool? _craftWalletMode;
         private LeagueClientSession _redeemOwner;
         private string _redeemAccount;
         private LeagueRewardDetail _redeemPending;
@@ -696,11 +699,18 @@ namespace FACM.League
         {
             if (_craftExpected == null) return true;
             if (!LeagueEncounterReplayService.SessionMatches(_craftOwner, expected.Owner) || _craftAccount != expected.Account ||
-                !_craftNeedsReceipt && MatchesCounts(observed, _craftExpected))
+                !_craftNeedsReceipt && MatchesCraftCounts(observed))
             { ClearCraft(); return true; }
             return false;
         }
-        private void ClearCraft() { _craftOwner = null; _craftAccount = null; _craftExpected = null; _craftNeedsReceipt = false; }
+        private void ClearCraft() { _craftOwner = null; _craftAccount = null; _craftExpected = null; _craftNeedsReceipt = false; _craftWalletMode = null; }
+
+        private bool MatchesCraftCounts(LeagueRewardsOverview observed)
+        {
+            return observed != null && _craftExpected != null &&
+                (!_craftExpected.ContainsKey(LeagueRewardsOverviewService.BlueCurrencyId) || observed.BlueWalletMode == _craftWalletMode) &&
+                MatchesCounts(observed, _craftExpected);
+        }
 
         private static long Count(LeagueRewardsOverview data, string id)
         {
@@ -726,7 +736,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    var fresh = await ReadBack(expected, ct, true).ConfigureAwait(false);
                     if (fresh == null || fresh.LootCounts == null) return Result("mass-unavailable", fresh);
                     var config = await ReadMilestoneResource(LeagueRewardsOverviewService.MassConfigPath, ct).ConfigureAwait(false);
                     var recipes = await ReadMilestoneResource(LeagueRewardsOverviewService.MassRecipesPath, ct).ConfigureAwait(false);
@@ -742,7 +752,8 @@ namespace FACM.League
                     var current = fresh.Recipes.SingleOrDefault(x => x.Id == chosen.Id);
                     if (current == null || !chosen.SameRecipe(current) || current.MaxRepeat != 1) return Result("stale", fresh);
                     var ids = current.Inputs.Keys.Concat(current.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
-                    if (expected.LootCounts == null || ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
+                    if (expected.LootCounts == null || expected.BlueWalletMode != fresh.BlueWalletMode ||
+                        ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
                     var writer = _writer as ILeagueMassDisenchantWriteApi;
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
                     var after = ids.ToDictionary(id => id, id => Count(fresh, id), StringComparer.Ordinal);
@@ -750,13 +761,13 @@ namespace FACM.League
                     foreach (var pair in current.Outputs) after[pair.Key] += pair.Value;
                     if (after.Any(x => x.Value < 0 || x.Value > int.MaxValue)) return Result("stale", fresh);
                     ct.ThrowIfCancellationRequested();
-                    _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = after;
+                    _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = after; _craftWalletMode = fresh.BlueWalletMode;
                     var response = await writer.TryMassDisenchantAsync(current, expected.Owner, ct).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("craft-unverified");
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
                     { ClearCraft(); return Result("rejected"); }
-                    var observed = await ReadBack(expected, ct).ConfigureAwait(false);
-                    if (!MatchesCounts(observed, after))
+                    var observed = await ReadBack(expected, ct, true).ConfigureAwait(false);
+                    if (!MatchesCraftCounts(observed))
                     {
                         if (observed != null) observed.SpendingBlocked = true;
                         return Result("craft-unverified", observed);
@@ -784,7 +795,7 @@ namespace FACM.League
                 {
                     var source = action == LeagueLootAction.Recipes ? selected.LootId : expected.RecipeSource;
                     if (!LeagueLobbyRoomService.SafeSegment(source)) return Result("stale");
-                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    var fresh = await ReadBack(expected, ct, true).ConfigureAwait(false);
                     if (fresh == null || fresh.LootCounts == null) return Result("recipe-unavailable", fresh);
                     if (action == LeagueLootAction.Recipes && Count(fresh, source) != selected.Count)
                         return Result("stale", fresh);
@@ -805,7 +816,8 @@ namespace FACM.League
                     var current = fresh.Recipes.SingleOrDefault(x => recipe.SameRecipe(x));
                     if (current == null || repeat > current.MaxRepeat) return Result("stale", fresh);
                     var ids = recipe.Inputs.Keys.Concat(recipe.Outputs.Keys).Distinct(StringComparer.Ordinal).ToArray();
-                    if (ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
+                    if (expected.BlueWalletMode != fresh.BlueWalletMode ||
+                        ids.Any(id => Count(expected, id) != Count(fresh, id))) return Result("stale", fresh);
                     var writer = _writer as ILeagueLootCraftWriteApi;
                     if (writer == null) return Result("stale", fresh);
                     var afterCounts = ids.ToDictionary(id => id, id => Count(fresh, id), StringComparer.Ordinal);
@@ -814,7 +826,7 @@ namespace FACM.League
                     if (afterCounts.Any(x => x.Value < 0 || x.Value > int.MaxValue)) return Result("stale", fresh);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
                     ct.ThrowIfCancellationRequested();
-                    _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = afterCounts;
+                    _craftOwner = expected.Owner; _craftAccount = expected.Account; _craftExpected = afterCounts; _craftWalletMode = fresh.BlueWalletMode;
                     _craftNeedsReceipt = current.ReceiptDriven;
                     var response = await writer.TryCraftLootAsync(current, repeat, expected.Owner, ct).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("craft-unverified");
@@ -838,8 +850,8 @@ namespace FACM.League
                             if (totals.All(x => x.Value >= 0 && x.Value <= int.MaxValue))
                             { _craftExpected = totals; _craftNeedsReceipt = false; }
                         }
-                        var result = await ReadBack(expected, ct).ConfigureAwait(false);
-                        if (!_craftNeedsReceipt && MatchesCounts(result, _craftExpected))
+                        var result = await ReadBack(expected, ct, true).ConfigureAwait(false);
+                        if (!_craftNeedsReceipt && MatchesCraftCounts(result))
                         {
                             ClearCraft();
                             return new LeagueLootActionResult { State = "craft-receipt", Rewards = result, Detail = detail };
@@ -847,8 +859,8 @@ namespace FACM.League
                         if (result != null) result.SpendingBlocked = true;
                         return new LeagueLootActionResult { State = "craft-receipt-unverified", Rewards = result, Detail = detail };
                     }
-                    var observed = await ReadBack(expected, ct).ConfigureAwait(false);
-                    if (!MatchesCounts(observed, afterCounts))
+                    var observed = await ReadBack(expected, ct, true).ConfigureAwait(false);
+                    if (!MatchesCraftCounts(observed))
                     {
                         if (observed != null) observed.SpendingBlocked = true;
                         return Result("craft-unverified", observed);
@@ -867,10 +879,25 @@ namespace FACM.League
             return data?.LootCounts != null && data.LootRows != null && id != null &&
                 data.LootRows.TryGetValue(id, out row) ? row : null;
         }
-        private async Task<LeagueRewardsOverview> ReadBack(LeagueRewardsOverview expected, CancellationToken token)
+        private async Task<LeagueRewardsOverview> ReadBack(LeagueRewardsOverview expected, CancellationToken token, bool readWallet = false)
         {
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             var result = await _overview.ReadAsync(token).ConfigureAwait(false);
+            if (readWallet || _craftExpected != null && _craftExpected.ContainsKey(LeagueRewardsOverviewService.BlueCurrencyId) &&
+                _craftAccount == expected.Account && LeagueEncounterReplayService.SessionMatches(_craftOwner, expected.Owner))
+            {
+                var config = await ReadMilestoneResource(LeagueRewardsOverviewService.CurrencyConfigurationPath, token).ConfigureAwait(false);
+                result.BlueWalletMode = LeagueRewardsOverviewService.ReadBlueWalletMode(config);
+                if (result.BlueWalletMode == true)
+                {
+                    var wallet = await ReadMilestoneResource(LeagueRewardsOverviewService.BlueWalletPath, token).ConfigureAwait(false);
+                    if (!LeagueRewardsOverviewService.ApplyBlueWallet(result, wallet))
+                    {
+                        result.WalletBalanceUnavailable = true;
+                        result.LootCounts = null; result.LootKinds = null; result.LootUnits = null;
+                    }
+                }
+            }
             if (_redeemPending != null && _redeemAccount == expected.Account &&
                 LeagueEncounterReplayService.SessionMatches(_redeemOwner, expected.Owner) &&
                 result.LootCounts != null && result.LootRows != null && !result.LootRows.ContainsKey(_redeemPending.LootId))
@@ -892,6 +919,9 @@ namespace FACM.League
     {
         internal const string PlayerLootPath = "/lol-loot/v1/player-loot";
         internal const string PlayerLootMapPath = "/lol-loot/v1/player-loot-map";
+        internal const string BlueCurrencyId = "CURRENCY_champion";
+        internal const string CurrencyConfigurationPath = "/lol-loot/v1/currency-configuration";
+        internal const string BlueWalletPath = "/lol-inventory/v1/wallet/lol_blue_essence";
         internal const string RefreshPath = "/lol-loot/v1/refresh";
         internal const string RecipePath = "/lol-loot/v1/recipes/initial-item/";
         internal const int MaxCraftRepeat = 20;
@@ -922,6 +952,38 @@ namespace FACM.League
             var missions = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(MissionsPath, t), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return Parse(loot, missions);
+        }
+
+        internal static bool? ReadBlueWalletMode(byte[] bytes)
+        {
+            var config = ReadJson(bytes) as Dictionary<string, object>;
+            if (config == null) return null;
+            object raw;
+            if (!config.TryGetValue("currenciesUsingCapWallets", out raw) || raw == null) return false;
+            var ids = ReadIdentityArray(raw);
+            return ids == null ? (bool?)null : ids.Contains(BlueCurrencyId);
+        }
+
+        internal static bool ApplyBlueWallet(LeagueRewardsOverview snapshot, byte[] wallet)
+        {
+            var value = ReadCount(ReadJson(wallet) as Dictionary<string, object>, "lol_blue_essence");
+            if (snapshot?.LootCounts == null || snapshot.LootRows == null || snapshot.LootNames == null ||
+                snapshot.AmbiguousLootNames == null || !value.HasValue ||
+                snapshot.LootRows.Values.Any(x => x.LootId != BlueCurrencyId && x.LootName == BlueCurrencyId)) return false;
+            var row = new LeagueRewardDetail { Name = "蓝色精萃", Category = "货币", Status = "不可直接兑换",
+                Count = value, LootId = BlueCurrencyId, LootName = BlueCurrencyId, LootType = "CURRENCY",
+                Ownership = "NONE", RedeemStatus = "NOT_REDEEMABLE", IsRental = false, IsNew = false };
+            snapshot.LootCounts[BlueCurrencyId] = value.Value;
+            snapshot.LootNames[BlueCurrencyId] = row.Name;
+            snapshot.LootRows[BlueCurrencyId] = row;
+            snapshot.LootItemCount = snapshot.LootRows.Count;
+            snapshot.LootUnits = snapshot.LootCounts.Values.Sum();
+            snapshot.LootKinds = snapshot.LootCounts.Values.Count(x => x > 0);
+            var holdings = snapshot.LootRows.Values.Where(x => x.Count > 0).OrderBy(x => x.Category, StringComparer.Ordinal)
+                .ThenBy(x => x.Name, StringComparer.Ordinal).ToArray();
+            snapshot.LootDetailsLimited |= holdings.Length > DetailLimit;
+            snapshot.Loot = holdings.Take(DetailLimit).ToArray();
+            return true;
         }
 
         internal static LeagueRewardsOverview Parse(byte[] loot, byte[] missions)

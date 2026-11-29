@@ -272,7 +272,7 @@ Content-Type: application/json
 ```http
 POST   /lol-loot/v1/recipes/{recipeName}/craft?repeat={n}   <craftBody>
 POST   /lol-loot/v1/craft/mass                              <massBody>
-POST   /lol-loot/v1/player-loot/{lootId}/redeem
+POST   /lol-loot/v1/player-loot/{lootName}/redeem
 POST   /lol-loot/v1/milestones/{milestoneId}/claim
 POST   /lol-loot/v1/refresh
 DELETE /lol-loot/v1/player-loot/{lootId}/new-notification
@@ -280,7 +280,9 @@ GET    /lol-loot/v1/player-loot                              // 实测 200
 ```
 
 - `craft` 的 `repeat` 是查询参数，表示一次合成多少次；
-- 原始 loot JS（字符偏移 800300–801200、807400–808500）确认 craftBody 为按 slot 顺序的 lootId 数组，massBody 为 {recipeName,lootNames:[lootName],repeat} 数组；里程碑 claim 是无 body 的整组领取，不是单个阶梯领取。
+- 国服 16.23 原始 loot JS（字符偏移 140900–144400、151033–151600）按配方 slots 数组原顺序选取实际 lootId；不是按 slotNumber 排序。OPEN 的单开例外与最多 10 次多开（5450–6200、643526–644500）；实际随机/自动兑换奖励见 added / redeemed（547877–548300）。
+- massBody 是 {recipeName,lootNames:[库存映射键],repeat} 数组。原始 FE 从 player-loot-map（796000–796400）取得库存，以 Object.entries 的键构造 mass 里的 lootName（805200–808500），转换数组的兼容逻辑也以 lootId 作键（802600–802750）；直接 redeem 则用物品自身 lootName（800901）。不要混淆两种身份。官方稀有度顺序及反向选择见 4917–5330、504655–505650、806761。
+- 官方蓝色精萃钱包配置见 794300–795000、802100–803000：currenciesUsingCapWallets 包含 CURRENCY_champion 时，从 /lol-inventory/v1/wallet/lol_blue_essence 的 lol_blue_essence 读取余额，而非原始战利品数量。里程碑 claim 是无 body 的整组领取。
   实施时要按配方先 `GET /lol-loot/v1/recipes/{recipe}` 拿 `slots`，再填 `lootIds`；
 - 官方等价操作：战利品页面逐个点，批量要开"批量合成"面板。
 

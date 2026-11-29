@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateLootActions();
             ValidateLootRecipes();
             ValidateCraftReceiptsAndMap();
+            ValidateBlueWallet();
             ValidateLootRedeem();
             ValidateLootMilestones();
             ValidateMilestoneClaims();
@@ -839,6 +840,40 @@ namespace FACM.League
                 "A changed account after crafting must not publish another account's inventory.");
         }
 
+        private static void ValidateBlueWallet()
+        {
+            const string config = "{\"currenciesUsingCapWallets\":[\"CURRENCY_champion\"]}";
+            Require(LeagueRewardsOverviewService.ReadBlueWalletMode(Bytes(config)) == true &&
+                LeagueRewardsOverviewService.ReadBlueWalletMode(Bytes("{\"currenciesUsingCapWallets\":[]}")) == false &&
+                LeagueRewardsOverviewService.ReadBlueWalletMode(Bytes("{\"currenciesUsingCapWallets\":false}")) == null,
+                "Use explicit wallet configuration rather than assuming blue essence is a loot balance.");
+            var snapshot = LeagueRewardsOverviewService.Parse(Bytes("[{\"lootId\":\"CURRENCY_champion\",\"lootName\":\"CURRENCY_champion\",\"count\":1,\"type\":\"CURRENCY\"}]"), Bytes("[]"));
+            Require(LeagueRewardsOverviewService.ApplyBlueWallet(snapshot, Bytes("{\"lol_blue_essence\":500}")) &&
+                snapshot.LootCounts["CURRENCY_champion"] == 500 && snapshot.LootUnits == 500 &&
+                snapshot.LootRows["CURRENCY_champion"].LootName == "CURRENCY_champion", "Wallet replaces stale map balance, not adds to it.");
+            Require(!LeagueRewardsOverviewService.ApplyBlueWallet(snapshot, Bytes("{\"lol_blue_essence\":-1}")), "Malformed wallet balance is not zero.");
+            var api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture(1, "FORGE", "CURRENCY_champion") + "]",
+                CurrencyConfig = config, BlueWallet = 10 };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipes" && result.Rewards.BlueWalletMode == true &&
+                result.Rewards.LootCounts["CURRENCY_champion"] == 10 && api.Writes == 0, "Explicit preview reads the current wallet.");
+            expected = result.Rewards;
+            api.BlueWallet = 11;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Wallet drift invalidates selected recipe.");
+            api.BlueWallet = 10;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "crafted" && api.Writes == 1 && result.Rewards.LootCounts["CURRENCY_champion"] == 13 &&
+                result.Rewards.LootCounts["CHEST_1"] == 4, "Read back actual wallet gain independently of loot-map balance.");
+            api.BlueWallet = -1;
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipe-unavailable" && result.Rewards.WalletBalanceUnavailable && result.Rewards.LootCounts == null,
+                "Configured but unavailable wallet must not authorize spending.");
+        }
+
         private static void ValidateCraftReceiptsAndMap()
         {
             const string map = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"lootName\":\"CHEST_NAME\",\"itemDesc\":\"Fixture chest\",\"count\":30,\"type\":\"CHEST\"}," +
@@ -1040,6 +1075,8 @@ namespace FACM.League
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
             internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
             internal int CraftOutputUnits;
+            internal string CurrencyConfig;
+            internal int BlueWallet;
             internal int MilestoneReads;
             internal bool ChangeAccountOnMilestones;
             private string Inventory()
@@ -1065,6 +1102,9 @@ namespace FACM.League
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
                 if (path == LeagueRewardsOverviewService.MassConfigPath) return Task.FromResult(Bytes(MassConfig));
+                if (path == LeagueRewardsOverviewService.CurrencyConfigurationPath) return Task.FromResult(Bytes(CurrencyConfig));
+                if (path == LeagueRewardsOverviewService.BlueWalletPath)
+                    return Task.FromResult(Bytes("{\"lol_blue_essence\":" + BlueWallet + "}"));
                 if (path == LeagueRewardsOverviewService.MassRecipesPath) return Task.FromResult(Bytes(MassRecipes));
                 if (path == LeagueRewardsOverviewService.MassCategoriesPath) return Task.FromResult(Bytes(MassCategories));
                 if (path == LeagueRewardsOverviewService.MilestoneItemsPath) return Task.FromResult(Bytes(MilestoneItems));
@@ -1114,8 +1154,13 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && recipe.Inputs.ContainsKey("CHEST_1"),
                     "Craft transport owner or material changed.");
                 Writes++; LastCraftRepeat = repeat;
-                if (Apply) { Count -= (int)recipe.Inputs["CHEST_1"] * repeat;
-                    OutputCount += (recipe.ReceiptDriven ? CraftOutputUnits : (int)recipe.Outputs["MATERIAL_1"]) * repeat; }
+                if (Apply)
+                {
+                    Count -= (int)recipe.Inputs["CHEST_1"] * repeat;
+                    if (recipe.Outputs.TryGetValue(LeagueRewardsOverviewService.BlueCurrencyId, out var gain))
+                        BlueWallet += (int)gain * repeat;
+                    else OutputCount += (recipe.ReceiptDriven ? CraftOutputUnits : (int)recipe.Outputs["MATERIAL_1"]) * repeat;
+                }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = recipe.ReceiptDriven ? 200 : 204, Body = Bytes(CraftReceiptBody) });
             }

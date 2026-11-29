@@ -1,3 +1,7 @@
+## 2026-11-29 — Source-derived recipe and inventory transaction candidate
+
+The existing reward owner reads the official keyed inventory map (legacy array fallback), derives explicit material variants in wire slot order, presents operation-specific labels, and uses the same transaction gate for deterministic or receipt-driven craft. Actual receipt gains are projected into expected counts; auto-redemption is displayed as receipt rather than ownership. Configured blue essence wallet is read during explicit recipe/mass transactions, with account/phase checks and source-consistent readback. No new ordinary poller or UI engine.
+
 ## 2026-11-29 — Mass disenchant candidate
 
 The reward owner reuses the existing explicit recipe preview and spending gate for category batch plans. Typed mass transport serializes only source-derived entry fields and validates aggregate quantities and output projections. No additional normal polling or runtime dependency; category list and configuration are fetched on demand. Both surfaces distinguish batch action from ordinary crafting.
