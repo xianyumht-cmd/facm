@@ -79,7 +79,7 @@ namespace FACM.League
         internal static string SingleSelectPath(string id) { return GrantsPath + "/" + id + "/select"; }
         internal const string Pending = "PENDING_SELECTION";
         internal const string EventsPath = "/lol-event-hub/v1/events";
-        internal const int MaxEvents = 128;
+        internal const int MaxEvents = 128, MaxEventCatalog = 10000, EventPageSize = 16;
         private static readonly HashSet<string> EventRewardTypes = new HashSet<string>(StringComparer.Ordinal)
         { "kEventShop", "kHallOfLegends", "kSeasonPass", "kActivityCenterMilestones", "kDemaciaPass" };
 
@@ -91,7 +91,7 @@ namespace FACM.League
 
         internal static LeagueRewardDetail[] ParseEvents(byte[] bytes)
         {
-            var rows = Rows(Json(bytes), MaxEvents);
+            var rows = Rows(Json(bytes), MaxEventCatalog);
             if (rows == null) return null;
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var result = new List<LeagueRewardDetail>();

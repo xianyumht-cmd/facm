@@ -1589,7 +1589,7 @@ function renderRewardDetails(data){
           }
         }
         var eventCount=Number((rewardDetails.eventClaimCounts||[])[index]||0);
-        if(Number.isInteger(eventCount)&&eventCount>0&&eventCount<=2147483647&&index<128){
+        if(Number.isInteger(eventCount)&&eventCount>0&&eventCount<=2147483647&&index<16){
           var eventClaim=document.createElement("button");eventClaim.dataset.eventClaim=String(index+1);
           eventClaim.textContent="领取活动 "+eventCount+" 项奖励";
           eventClaim.onclick=function(){applyLoot("event-claim",index+1);};item.appendChild(eventClaim);
@@ -1789,6 +1789,16 @@ function renderRewardDetails(data){
       grantPrev.onclick=function(){applyLoot("grant-previous",0);};grantNext.onclick=function(){applyLoot("grant-next",0);};
       grantNav.append(grantPrev,grantPage,grantNext);list.prepend(grantNav);
     }
+    if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded&&Number.isInteger(rewardDetails.eventPage)&&
+       Number.isInteger(rewardDetails.eventPages)&&rewardDetails.eventPage>=1&&rewardDetails.eventPage<=rewardDetails.eventPages&&rewardDetails.eventPages>1){
+      var eventNav=document.createElement("div"),eventPrev=document.createElement("button"),eventNext=document.createElement("button"),eventPage=document.createElement("span");
+      eventPrev.dataset.eventPage="previous";eventNext.dataset.eventPage="next";
+      eventPrev.textContent="上一页";eventNext.textContent="下一页";eventPage.textContent=rewardDetails.eventPage+"/"+rewardDetails.eventPages;
+      eventPrev.disabled=rewardDetails.eventPrevious!==true||rewardDetails.eventPage<=1;
+      eventNext.disabled=rewardDetails.eventNext!==true||rewardDetails.eventPage>=rewardDetails.eventPages;
+      eventPrev.onclick=function(){applyLoot("event-previous",0);};eventNext.onclick=function(){applyLoot("event-next",0);};
+      eventNav.append(eventPrev,eventPage,eventNext);list.prepend(eventNav);
+    }
     if(store&&indexed.length>pageSize){
       var nav=document.createElement("div"),prev=document.createElement("button"),next=document.createElement("button"),page=document.createElement("span");
       prev.textContent="上一页";next.textContent="下一页";page.textContent=(storePage+1)+"/"+Math.ceil(indexed.length/pageSize);
@@ -1872,7 +1882,7 @@ function applyLoot(action,index,repeat){
       !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
   if(action==="event-rewards"&&index!==0)return;
   if(action==="event-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
-      !Number.isInteger(index)||index<1||index>128||!Number.isInteger(Number((rewardDetails.eventClaimCounts||[])[index-1]))||
+      !Number.isInteger(index)||index<1||index>16||!Number.isInteger(Number((rewardDetails.eventClaimCounts||[])[index-1]))||
       Number((rewardDetails.eventClaimCounts||[])[index-1])<1||Number((rewardDetails.eventClaimCounts||[])[index-1])>2147483647))return;
   if(action==="progress-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
       !Number.isInteger(index)||index<1||index>16||!(Number((rewardDetails.progressClaimCounts||[])[index-1])>0)||
@@ -1891,6 +1901,11 @@ function applyLoot(action,index,repeat){
     var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
     if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||
        !Number.isInteger(grantPages)||grantPage<1||grantPage>grantPages||(action==="grant-previous"?rewardDetails.grantPrevious!==true||grantPage<=1:rewardDetails.grantNext!==true||grantPage>=grantPages))return;
+  }
+  if(action==="event-previous"||action==="event-next"){
+    var eventPage=rewardDetails.eventPage,eventPages=rewardDetails.eventPages;
+    if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(eventPage)||
+       !Number.isInteger(eventPages)||eventPage<1||eventPage>eventPages||(action==="event-previous"?rewardDetails.eventPrevious!==true||eventPage<=1:rewardDetails.eventNext!==true||eventPage>=eventPages))return;
   }
   if(action==="recipe-previous"||action==="recipe-next"){
     var recipePage=rewardDetails.recipePage,recipePages=rewardDetails.recipePages;
@@ -1933,7 +1948,7 @@ function applyLoot(action,index,repeat){
     if(recipe.forceMaximum)action="craft-max";
   }
   var revision=Number(rewardDetails.revision);
-  if(action==="loot-previous"||action==="loot-next"||action==="recipe-previous"||action==="recipe-next")get("rewardFilter").value="";
+  if(action==="loot-previous"||action==="loot-next"||action==="recipe-previous"||action==="recipe-next"||action==="event-previous"||action==="event-next")get("rewardFilter").value="";
   lootLoading();
   post("room:loot:"+action+":"+revision+":"+index+((action==="craft"||action==="craft-max")?":"+repeat:""));
 }

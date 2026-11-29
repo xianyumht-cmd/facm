@@ -501,6 +501,23 @@ sendFixture({type:'quick-insights',rewardDetails:{revision:49,canRefresh:true,pr
 rewardPass=rewardPass&&!eventRead.disabled&&!rewardList.querySelector('[data-event-claim]');
 eventRead.click();
 rewardPass=rewardPass&&eventRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-rewards:49:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:149,canRefresh:true,progressRewardsLoaded:true,progressRewards:['First activity'],eventPage:1,eventPages:2,eventPrevious:false,eventNext:true,eventClaimCounts:[0]}});
+var eventPrev=rewardList.querySelector('[data-event-page="previous"]'),eventNext=rewardList.querySelector('[data-event-page="next"]');
+rewardPass=rewardPass&&!!eventPrev&&eventPrev.disabled&&!!eventNext&&!eventNext.disabled;
+rewardFilter.value='previous page';
+if(eventNext)eventNext.click();
+rewardPass=rewardPass&&rewardFilter.value===''&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-next:149:0'&&!rewardList.querySelector('[data-event-page]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:150,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Late activity','Other activity'],eventPage:2,eventPages:2,eventPrevious:true,eventNext:false,eventClaimCounts:[3,0]}});
+eventPrev=rewardList.querySelector('[data-event-page="previous"]');eventNext=rewardList.querySelector('[data-event-page="next"]');
+eventClaim=rewardList.querySelector('[data-event-claim="1"]');
+rewardPass=rewardPass&&!!eventPrev&&!eventPrev.disabled&&!!eventNext&&eventNext.disabled&&!!eventClaim;
+if(eventClaim)eventClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-claim:150:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:151,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Late activity','Other activity'],eventPage:2,eventPages:2,eventPrevious:true,eventNext:false,eventClaimCounts:[0,0]}});
+eventPrev=rewardList.querySelector('[data-event-page="previous"]');
+rewardPass=rewardPass&&!!eventPrev&&!rewardList.querySelector('[data-event-claim]');
+if(eventPrev)eventPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-previous:151:0';
 sendFixture({type:'quick-insights',rewardDetails:{revision:28,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track','Locked track'],progressClaimCounts:[2,0]}});
 var progressClaim=rewardList.querySelector('[data-progress-claim="1"]');
 rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&rewardFilter.value===''&&!!progressClaim&&

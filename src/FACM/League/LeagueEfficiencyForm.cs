@@ -609,13 +609,13 @@ namespace FACM.League
                         _rewardPrevious.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 3 ? LeagueLootAction.MilestonePagePrevious :
                             _rewardKind.SelectedIndex == 2 ? LeagueLootAction.RecipePagePrevious :
                             _rewardKind.SelectedIndex == 0 ? LeagueLootAction.LootPagePrevious :
-                            _rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPagePrevious :
+                            _rewardKind.SelectedIndex == 4 ? (_rewardData?.EventCatalogLoaded == true ? LeagueLootAction.EventPagePrevious : LeagueLootAction.GrantPagePrevious) :
                             (_rewardData?.MissionPageCount ?? 0) > 1 ? LeagueLootAction.MissionPagePrevious : LeagueLootAction.SeriesPagePrevious); };
                         _rewardNext = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesNext), 80, FacmButtonTone.Secondary);
                         _rewardNext.Click += async delegate { await ExecuteLootAsync(_rewardKind.SelectedIndex == 3 ? LeagueLootAction.MilestonePageNext :
                             _rewardKind.SelectedIndex == 2 ? LeagueLootAction.RecipePageNext :
                             _rewardKind.SelectedIndex == 0 ? LeagueLootAction.LootPageNext :
-                            _rewardKind.SelectedIndex == 4 ? LeagueLootAction.GrantPageNext :
+                            _rewardKind.SelectedIndex == 4 ? (_rewardData?.EventCatalogLoaded == true ? LeagueLootAction.EventPageNext : LeagueLootAction.GrantPageNext) :
                             (_rewardData?.MissionPageCount ?? 0) > 1 ? LeagueLootAction.MissionPageNext : LeagueLootAction.SeriesPageNext); };
                         _seriesDetails = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesDetails), 100, FacmButtonTone.Secondary);
                         _seriesDetails.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesDetails); };
@@ -834,15 +834,16 @@ namespace FACM.League
                 T(LeagueEfficiencyUiTextKeys.ProgressClaim);
             _objectivesRead.Enabled = _seriesRead.Enabled = _lootRefresh.Enabled;
             var grantPage = _rewardKind.SelectedIndex == 4;
+            var eventPage = grantPage && _rewardData?.EventCatalogLoaded == true;
             var missionPage = _rewardKind.SelectedIndex == 1 && (_rewardData?.MissionPageCount ?? 0) > 1;
             var lootPage = _rewardKind.SelectedIndex == 0;
             var recipePage = _rewardKind.SelectedIndex == 2;
             var milestonePage = _rewardKind.SelectedIndex == 3;
-            _rewardPrevious.Visible = _rewardNext.Visible = milestonePage ? (_rewardData?.MilestonePageCount ?? 0) > 1 : recipePage ? (_rewardData?.RecipePageCount ?? 0) > 1 : lootPage ? (_rewardData?.LootPageCount ?? 0) > 1 : grantPage ? (_rewardData?.GrantPageCount ?? 0) > 1 :
+            _rewardPrevious.Visible = _rewardNext.Visible = milestonePage ? (_rewardData?.MilestonePageCount ?? 0) > 1 : recipePage ? (_rewardData?.RecipePageCount ?? 0) > 1 : lootPage ? (_rewardData?.LootPageCount ?? 0) > 1 : grantPage ? (eventPage ? (_rewardData?.EventPageCount ?? 0) > 1 : (_rewardData?.GrantPageCount ?? 0) > 1) :
                 missionPage || _rewardKind.SelectedIndex == 1 && (_rewardData?.SeriesPageCount ?? 0) > 1;
-            _rewardPrevious.Enabled = idle && _rewardPrevious.Visible && (milestonePage ? _rewardData?.CanPageMilestones(-1) : recipePage ? _rewardData?.CanPageRecipes(-1) : lootPage ? _rewardData?.CanPageLoot(-1) : grantPage ? _rewardData?.CanPageGrants(-1) :
+            _rewardPrevious.Enabled = idle && _rewardPrevious.Visible && (milestonePage ? _rewardData?.CanPageMilestones(-1) : recipePage ? _rewardData?.CanPageRecipes(-1) : lootPage ? _rewardData?.CanPageLoot(-1) : grantPage ? (eventPage ? _rewardData?.CanPageEvents(-1) : _rewardData?.CanPageGrants(-1)) :
                 missionPage ? _rewardData?.CanPageMissions(-1) : _rewardData?.CanPageSeries(-1)) == true;
-            _rewardNext.Enabled = idle && _rewardNext.Visible && (milestonePage ? _rewardData?.CanPageMilestones(1) : recipePage ? _rewardData?.CanPageRecipes(1) : lootPage ? _rewardData?.CanPageLoot(1) : grantPage ? _rewardData?.CanPageGrants(1) :
+            _rewardNext.Enabled = idle && _rewardNext.Visible && (milestonePage ? _rewardData?.CanPageMilestones(1) : recipePage ? _rewardData?.CanPageRecipes(1) : lootPage ? _rewardData?.CanPageLoot(1) : grantPage ? (eventPage ? _rewardData?.CanPageEvents(1) : _rewardData?.CanPageGrants(1)) :
                 missionPage ? _rewardData?.CanPageMissions(1) : _rewardData?.CanPageSeries(1)) == true;
             _missionClaim.Visible = _missionClaimBatch.Visible = _missionViewed.Visible = _missionViewedAll.Visible = _rewardKind.SelectedIndex == 1;
             var claimCount = _rewardData?.MissionClaimBatch.Length ?? 0;
@@ -1113,6 +1114,8 @@ namespace FACM.League
                 action == LeagueLootAction.GrantPageNext && (_rewardKind.SelectedIndex != 4 || !expected.CanPageGrants(1)) ||
                 action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected)) ||
                 action == LeagueLootAction.EventClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimEvent(selected)) ||
+                action == LeagueLootAction.EventPagePrevious && (_rewardKind.SelectedIndex != 4 || !expected.CanPageEvents(-1)) ||
+                action == LeagueLootAction.EventPageNext && (_rewardKind.SelectedIndex != 4 || !expected.CanPageEvents(1)) ||
                 action == LeagueLootAction.GenericGrantClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimGeneric(selected, materialSelection)) ||
                 action == LeagueLootAction.GenericGrantDetails && (_rewardKind.SelectedIndex != 4 || !expected.CanInspectGeneric(selected)) ||
                 action == LeagueLootAction.StorePreview && (_rewardKind.SelectedIndex != 5 || !expected.CanPreviewStore(selected)) ||
@@ -1156,7 +1159,8 @@ namespace FACM.League
                 }
                 if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim ||
                     action == LeagueLootAction.GrantPagePrevious || action == LeagueLootAction.GrantPageNext || action == LeagueLootAction.GenericGrantDetails ||
-                    action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim)
+                    action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim ||
+                    action == LeagueLootAction.EventPagePrevious || action == LeagueLootAction.EventPageNext)
                 {
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 4;

@@ -310,6 +310,8 @@ namespace FACM.Presentation.Glass
                 progressRewardsLoaded = rewards.ProgressRewardsLoaded,
                 grantPage = rewards.GrantPage, grantPages = rewards.GrantPageCount,
                 grantPrevious = rewards.CanPageGrants(-1), grantNext = rewards.CanPageGrants(1),
+                eventPage = rewards.EventPage, eventPages = rewards.EventPageCount,
+                eventPrevious = rewards.CanPageEvents(-1), eventNext = rewards.CanPageEvents(1),
                 grantDetailOpen = rewards.GrantDetailReturnPage > 0,
                 grantDetailIndices = rewards.ProgressRewards == null ? new int[0] : rewards.ProgressRewards.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectGeneric(x.row)).Select(x => x.index + 1).ToArray(),
@@ -380,7 +382,9 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "grant-previous" || parts[2] == "grant-next")
             { action = parts[2] == "grant-previous" ? LeagueLootAction.GrantPagePrevious : LeagueLootAction.GrantPageNext; return index == 0; }
             if (parts[2] == "event-rewards") { action = LeagueLootAction.EventRewards; return index == 0; }
-            if (parts[2] == "event-claim") { action = LeagueLootAction.EventClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxEvents; }
+            if (parts[2] == "event-previous" || parts[2] == "event-next")
+            { action = parts[2] == "event-previous" ? LeagueLootAction.EventPagePrevious : LeagueLootAction.EventPageNext; return index == 0; }
+            if (parts[2] == "event-claim") { action = LeagueLootAction.EventClaim; return index > 0 && index <= LeagueProgressRewardSource.EventPageSize; }
             if (parts[2] == "progress-claim") { action = LeagueLootAction.ProgressClaim; return index > 0 && index <= LeagueProgressRewardSource.MaxTracks; }
             if (parts[2] == "series-opt") { action = LeagueLootAction.SeriesOpt; return index > 0 && index <= 500; }
             if (parts[2] == "mission-claim" || parts[2] == "mission-viewed")
@@ -504,6 +508,8 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.StorePurchase && !expected.CanBuyStore(selected) ||
                 action == LeagueLootAction.ProgressClaim && !expected.CanClaimProgress(selected) ||
                 action == LeagueLootAction.EventClaim && !expected.CanClaimEvent(selected) ||
+                action == LeagueLootAction.EventPagePrevious && !expected.CanPageEvents(-1) ||
+                action == LeagueLootAction.EventPageNext && !expected.CanPageEvents(1) ||
                 action == LeagueLootAction.GenericGrantClaim && !expected.CanClaimGeneric(selected, materialSelection) ||
                 action == LeagueLootAction.GenericGrantDetails && !expected.CanInspectGeneric(selected) ||
                 action == LeagueLootAction.GrantPagePrevious && !expected.CanPageGrants(-1) ||
@@ -977,10 +983,15 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:progress-claim:3:0") || RecognizesLootCommand("room:loot:progress-claim:3:17") ||
                 !TryParseLootCommand("room:loot:event-rewards:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.EventRewards || lootIndex != 0 ||
-                !TryParseLootCommand("room:loot:event-claim:3:128", out revision, out lootAction, out lootIndex) ||
-                lootAction != LeagueLootAction.EventClaim || lootIndex != 128 ||
+                !TryParseLootCommand("room:loot:event-previous:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.EventPagePrevious || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:event-next:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.EventPageNext || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:event-next:3:1") || RecognizesLootCommand("room:loot:event-previous:3:0:1") ||
+                !TryParseLootCommand("room:loot:event-claim:3:16", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.EventClaim || lootIndex != 16 ||
                 RecognizesLootCommand("room:loot:event-rewards:3:1") || RecognizesLootCommand("room:loot:event-claim:3:0") ||
-                RecognizesLootCommand("room:loot:event-claim:3:129") || RecognizesLootCommand("room:loot:event-claim:3:1:2") ||
+                RecognizesLootCommand("room:loot:event-claim:3:17") || RecognizesLootCommand("room:loot:event-claim:3:1:2") ||
                 RecognizesLootCommand("room:loot:progress-rewards:3:1") || RecognizesLootCommand("room:loot:progress-rewards:3:0:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed:3:0") || RecognizesLootCommand("room:loot:objectives:3:1") ||
                 RecognizesLootCommand("room:loot:mission-claim:3:501") ||

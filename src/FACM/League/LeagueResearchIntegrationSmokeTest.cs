@@ -2010,7 +2010,7 @@ namespace FACM.League
             var inventoryReads = api.LootMapReads;
             result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
             Require(api.LootMapReads == inventoryReads + 1, "Selected event preflight avoids a redundant full inventory read.");
-            Require(result.State == "event-claim-observed" && result.Rewards.ProgressRewards.Single().EventRewardCount == 0 &&
+            Require(result.State == "event-claim-observed" && result.Rewards.ProgressRewards.Length == 2 && result.Rewards.ProgressRewards.Single(x => x.EventId == "event_a").EventRewardCount == 0 &&
                 !result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]) && api.Writes == 1, "Observe the selected event's zero remaining count, not item ownership.");
 
             var changed = events.Replace("2026-01-01", "2026-02-01");
@@ -2062,6 +2062,32 @@ namespace FACM.League
             result = service.ApplyAsync(result.Rewards, LeagueLootAction.EventClaim, result.Rewards.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "event-claim-unverified" && result.Rewards == null && api.Writes == 2,
                 "Account change suppresses even rejected activity claim readback.");
+
+            var manyEvents = "[" + string.Join(",", Enumerable.Range(0, 144).Select(i =>
+                "{\"eventId\":\"a" + i.ToString("D3") + "\",\"eventInfo\":{\"eventType\":\"kActivityCenterMilestones\"}}")) + "," +
+                events.Substring(1);
+            api = new LootFixture { EventCatalog = manyEvents, EventCount = 3 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.EventCatalogCount == 146 && expected.EventPage == 1 && expected.EventPageCount == 10 &&
+                expected.ProgressRewards.Length == 16 && expected.CanPageEvents(1) && !expected.CanPageEvents(-1) &&
+                api.EventCountReads == 16 && api.Writes == 0, "Large event directory reads only one bounded page.");
+            for (var i = 2; i <= 10; i++)
+            {
+                result = service.ApplyAsync(expected, LeagueLootAction.EventPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+                expected = result.Rewards;
+                Require(result.State == "event-rewards" && expected.EventPage == i && api.Writes == 0, "Event navigation is read-only.");
+            }
+            row = expected.ProgressRewards.Single(x => x.EventId == "event_a");
+            Require(expected.CanClaimEvent(row) && !expected.CanPageEvents(1) && api.EventCountReads == 146,
+                "The complete directory includes the late event without fan-out across off-page rows.");
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-claim-observed" && api.Writes == 1 && result.Rewards.EventPage == 10 &&
+                result.Rewards.ProgressRewards.Length == 2 && api.EventCountReads == 149, "Claim preserves the selected page and refreshes its other event.");
+            api.EventCatalog = events;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.EventPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.EventPage == 1 && result.Rewards.EventPageCount == 1 && api.Writes == 1,
+                "A shrinking directory clamps navigation to the last valid page.");
         }
 
         private static void ValidateProgressRewards()
@@ -3386,6 +3412,7 @@ namespace FACM.League
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
             internal string EventCatalog, EventCatalogAfterCount, EventCatalogAfterWriteCount;
             internal long? EventCount;
+            internal int EventCountReads;
             internal long EventRemainingAfterWrite;
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -3459,6 +3486,9 @@ namespace FACM.League
                 if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
+                if (path.StartsWith(LeagueProgressRewardSource.EventsPath + "/", StringComparison.Ordinal) &&
+                    path.EndsWith("/reward-track/unclaimed-rewards", StringComparison.Ordinal))
+                    Interlocked.Increment(ref EventCountReads);
                 if (path == LeagueProgressRewardSource.EventRewardPath("event_a", false))
                 {
                     var body = EventCount.HasValue ? "{\"rewardsCount\":" + EventCount.Value + "}" : "{}";
