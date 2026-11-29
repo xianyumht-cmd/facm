@@ -72,6 +72,7 @@ namespace FACM.League
         public const string ProgressRewards = "LeagueEfficiencyProgressRewards";
         public const string ProgressRead = "LeagueEfficiencyProgressRead";
         public const string EventRead = "LeagueEfficiencyEventRead";
+        public const string EventDetails = "LeagueEfficiencyEventDetails";
         public const string EventClaim = "LeagueEfficiencyEventClaim";
         public const string EventClaimCount = "LeagueEfficiencyEventClaimCount";
         public const string GenericGrantDetails = "LeagueEfficiencyGenericGrantDetails";
@@ -669,6 +670,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.ProgressRewards, "进度奖励" },
             { LeagueEfficiencyUiTextKeys.ProgressRead, "查看进度奖励" },
             { LeagueEfficiencyUiTextKeys.EventRead, "查看活动奖励" },
+            { LeagueEfficiencyUiTextKeys.EventDetails, "查看活动明细" },
             { LeagueEfficiencyUiTextKeys.EventClaim, "领取活动奖励" },
             { LeagueEfficiencyUiTextKeys.EventClaimCount, "领取活动 {0} 项奖励" },
             { LeagueEfficiencyUiTextKeys.GenericGrantDetails, "查看奖励组明细" },

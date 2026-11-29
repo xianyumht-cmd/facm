@@ -1511,6 +1511,7 @@ function renderRewardDetails(data){
   get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("seriesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("eventRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
   get("progressRead").textContent=rewardDetails&&rewardDetails.grantDetailOpen===true?"返回奖励目录":"查看进度奖励";
+  get("eventRead").textContent=rewardDetails&&rewardDetails.eventDetailOpen===true?"返回奖励目录":"查看活动奖励";
   get("lootMilestones").textContent=rewardDetails&&rewardDetails.milestoneScoped===true?"返回里程碑目录":"查看里程碑";
   kind.disabled=filter.disabled=!rewardDetails;
   var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch"),markBatch=get("lootAckBatch");
@@ -1587,6 +1588,10 @@ function renderRewardDetails(data){
             claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;
             claimGrant.onclick=function(){applyGrantChoice(index+1,chosen);};item.append(options,claimGrant);
           }
+        }
+        if((rewardDetails.eventDetailIndices||[]).includes(index+1)){
+          var eventDetail=document.createElement("button");eventDetail.dataset.eventDetails=String(index+1);
+          eventDetail.textContent="查看活动明细";eventDetail.onclick=function(){applyLoot("event-details",index+1);};item.appendChild(eventDetail);
         }
         var eventCount=Number((rewardDetails.eventClaimCounts||[])[index]||0);
         if(Number.isInteger(eventCount)&&eventCount>0&&eventCount<=2147483647&&index<16){
@@ -1881,6 +1886,8 @@ function applyLoot(action,index,repeat){
   if(action==="milestone-claim"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
       !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
   if(action==="event-rewards"&&index!==0)return;
+  if(action==="event-details"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !(rewardDetails.eventDetailIndices||[]).includes(index)))return;
   if(action==="event-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
       !Number.isInteger(index)||index<1||index>16||!Number.isInteger(Number((rewardDetails.eventClaimCounts||[])[index-1]))||
       Number((rewardDetails.eventClaimCounts||[])[index-1])<1||Number((rewardDetails.eventClaimCounts||[])[index-1])>2147483647))return;

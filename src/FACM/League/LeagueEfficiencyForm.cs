@@ -629,7 +629,7 @@ namespace FACM.League
                             LeagueLootAction.MilestoneInspect : LeagueLootAction.MilestoneClaim); };
                         _progressRead = CreateButton(T(LeagueEfficiencyUiTextKeys.ProgressRead), 120, FacmButtonTone.Secondary);
                         _grantDetails = CreateButton(T(LeagueEfficiencyUiTextKeys.GenericGrantDetails), 120, FacmButtonTone.Secondary);
-                        _grantDetails.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.GenericGrantDetails); };
+                        _grantDetails.Click += async delegate { await ExecuteLootAsync(_rewardData?.CanInspectEvent(_rewardDetails.SelectedItem as LeagueRewardDetail) == true ? LeagueLootAction.EventDetails : LeagueLootAction.GenericGrantDetails); };
                         _grantClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.GenericGrantClaim), 120, FacmButtonTone.Primary);
                         _grantClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.GenericGrantClaim); };
                         _progressClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.ProgressClaim), 130, FacmButtonTone.Primary);
@@ -821,7 +821,10 @@ namespace FACM.League
             _storeBuy.Text = _storeBuy.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.StoreBuyPrice), storeItem.StorePlan.Label) : T(LeagueEfficiencyUiTextKeys.StoreBuy);
             _storeBuy.Width = Math.Max(160, Math.Min(300, TextRenderer.MeasureText(_storeBuy.Text, _storeBuy.Font).Width + 24));
             var progress = _rewardDetails.SelectedItem as LeagueRewardDetail;
-            _grantDetails.Visible = _rewardKind.SelectedIndex == 4 && _rewardData?.CanInspectGeneric(progress) == true;
+            var inspectEvent = _rewardData?.CanInspectEvent(progress) == true;
+            _grantDetails.Visible = _rewardKind.SelectedIndex == 4 && (inspectEvent || _rewardData?.CanInspectGeneric(progress) == true);
+            _grantDetails.Text = T(inspectEvent ? LeagueEfficiencyUiTextKeys.EventDetails : LeagueEfficiencyUiTextKeys.GenericGrantDetails);
+            _eventRead.Text = T((_rewardData?.EventDetailReturnPage ?? 0) > 0 ? LeagueEfficiencyUiTextKeys.GenericGrantBack : LeagueEfficiencyUiTextKeys.EventRead);
             _grantDetails.Enabled = idle && _grantDetails.Visible;
             UpdateGrantChoices(_rewardKind.SelectedIndex == 4 && _rewardData?.CanChooseGeneric(progress) == true ? progress.GenericChoice : null, idle);
             _progressClaim.Visible = _rewardKind.SelectedIndex == 4 && _grantPlan == null && progress?.EventId == null;
@@ -1065,7 +1068,7 @@ namespace FACM.League
             var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ||
                 action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails ||
                 action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.MilestoneInspect || action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim || action == LeagueLootAction.GenericGrantDetails ||
-                action == LeagueLootAction.EventClaim ||
+                action == LeagueLootAction.EventClaim || action == LeagueLootAction.EventDetails ||
                 action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
@@ -1114,6 +1117,7 @@ namespace FACM.League
                 action == LeagueLootAction.GrantPageNext && (_rewardKind.SelectedIndex != 4 || !expected.CanPageGrants(1)) ||
                 action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected)) ||
                 action == LeagueLootAction.EventClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimEvent(selected)) ||
+                action == LeagueLootAction.EventDetails && (_rewardKind.SelectedIndex != 4 || !expected.CanInspectEvent(selected)) ||
                 action == LeagueLootAction.EventPagePrevious && (_rewardKind.SelectedIndex != 4 || !expected.CanPageEvents(-1)) ||
                 action == LeagueLootAction.EventPageNext && (_rewardKind.SelectedIndex != 4 || !expected.CanPageEvents(1)) ||
                 action == LeagueLootAction.GenericGrantClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimGeneric(selected, materialSelection)) ||
@@ -1159,7 +1163,7 @@ namespace FACM.League
                 }
                 if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim || action == LeagueLootAction.GenericGrantClaim ||
                     action == LeagueLootAction.GrantPagePrevious || action == LeagueLootAction.GrantPageNext || action == LeagueLootAction.GenericGrantDetails ||
-                    action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim ||
+                    action == LeagueLootAction.EventRewards || action == LeagueLootAction.EventClaim || action == LeagueLootAction.EventDetails ||
                     action == LeagueLootAction.EventPagePrevious || action == LeagueLootAction.EventPageNext)
                 {
                     _rewardFilter.Clear();

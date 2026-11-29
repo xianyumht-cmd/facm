@@ -116,6 +116,63 @@ namespace FACM.League
             return result.OrderBy(x => x.EventId, StringComparer.Ordinal).ToArray();
         }
 
+        internal const int EventDetailPageSize = 100, MaxEventDetailRows = 10000;
+
+        internal static string EventTrackPath(string id, string resource)
+        {
+            if (!LeagueLobbyRoomService.SafeSegment(id) ||
+                !new[] { "progress", "items", "bonus-progress", "bonus-items", "xp" }.Contains(resource)) return null;
+            return EventsPath + "/" + id + "/reward-track/" + resource;
+        }
+
+        internal static LeagueRewardDetail[] ParseEventTrack(byte[] bytes, bool bonus)
+        {
+            var tiers = Rows(Json(bytes), MaxEventDetailRows);
+            if (tiers == null) return null;
+            var result = new List<LeagueRewardDetail>();
+            foreach (var tier in tiers)
+            {
+                var threshold = Count(tier, "threshold");
+                if (!threshold.HasValue)
+                {
+                    var raw = Text(tier, "threshold", 16);
+                    if (long.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
+                        value >= 0 && value <= int.MaxValue) threshold = value;
+                }
+                var options = Rows(Field(tier, "rewardOptions"), 128);
+                if (!threshold.HasValue || options == null || options.Length == 0 ||
+                    result.Count + options.Length > MaxEventDetailRows) return null;
+                foreach (var option in options)
+                {
+                    var type = Text(option, "rewardItemType", 64);
+                    var item = Id(option, "rewardItemId");
+                    var number = Count(option, "rewardItemId");
+                    if (item == null && number.HasValue) item = number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var state = Text(option, "state", 32);
+                    if (type == null || item == null) return null;
+                    result.Add(new LeagueRewardDetail { Name = type + " " + item, Category = bonus ? "额外奖励" : "活动奖励",
+                        Progress = "等级 " + threshold.Value, Status = state == "Locked" ? "未解锁" :
+                        state == "Unlocked" ? "已解锁" : state == "Unselected" ? "待选择" :
+                        state == "Selected" ? "已选择（非到账证明）" : "状态未知" });
+                }
+            }
+            return result.ToArray();
+        }
+
+        internal static string ParseEventTrackProgress(byte[] bytes)
+        {
+            var row = Json(bytes) as Dictionary<string, object>;
+            var level = Count(row, "level"); var total = Count(row, "totalLevels");
+            return level.HasValue && total.HasValue && level <= total ? "等级 " + level.Value + "/" + total.Value : null;
+        }
+
+        internal static string ParseEventTrackXp(byte[] bytes)
+        {
+            var row = Json(bytes) as Dictionary<string, object>;
+            var level = Count(row, "currentLevel"); var current = Count(row, "currentLevelXP"); var total = Count(row, "totalLevelXP");
+            return level.HasValue && current.HasValue && total > 0 ? "等级 " + level.Value + " · 经验 " + current.Value + "/" + total.Value : null;
+        }
+
         internal static long? ParseEventRewardCount(byte[] bytes)
         {
             return Count(Json(bytes) as Dictionary<string, object>, "rewardsCount");

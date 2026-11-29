@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 selected event reward track inspection (PR #370)
+
+Head 5e6186ff passed Windows 46275386111, Glass 46275386067, UI Text 46275386151, Mayhem 46275386081 and HLMD Index 46275386080. Candidate adds selected non-purchase activity reward details from five original Event Hub track resources, main/bonus options and observed level/XP, bounded paged detail, explicit return, account/phase/definition revalidation and no write authority in details. Native and Glass share state. Added service/command/browser fixtures for late rows, partial bonus response, changed event and exact scoped reads. Exact-head CI and live verification pending. No storefront or release change.
+
 ## 2026-11-29 — WP6 paged event directory and complete selected-page readback (PR #370)
 
 Second-pass implementation builds on c60a065d: scan the complete bounded source directory for ambiguity (up to 10,000 rows / 4 MiB), read at most 16 event counts per visible page, and expose previous/next in both Native and Glass. Selected claim reads only the chosen event for preflight, then refreshes its current page and keeps other rows visible. Changed/new definitions still cannot inherit sampled counts. Tests cover 146 known events, late selected claim, exact scoped read count, shrinking directory, browser navigation and command validation. Pending write capacity remains 128, independent from catalog size. Exact-head CI and live verification pending; no release change.

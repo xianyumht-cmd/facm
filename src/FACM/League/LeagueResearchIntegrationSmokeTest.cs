@@ -52,6 +52,7 @@ namespace FACM.League
             ValidateGenericGrantChoice();
             ValidateAllGrant();
             ValidateEventRewards();
+            ValidateEventRewardDetails();
             ValidateStoreCatalog();
             ValidateStorePurchase();
             ValidateStorePrerequisites();
@@ -2090,6 +2091,53 @@ namespace FACM.League
                 "A shrinking directory clamps navigation to the last valid page.");
         }
 
+        private static void ValidateEventRewardDetails()
+        {
+            const string events = "[{\"eventId\":\"event_a\",\"eventInfo\":{\"eventType\":\"kActivityCenterMilestones\",\"startDate\":\"2026-01-01\"}}]";
+            const string option = "{\"rewardItemType\":\"CHAMPION_SKIN_UUID\",\"rewardItemId\":\"skin_a\",\"state\":\"Unselected\"}";
+            var items = "[" + string.Join(",", Enumerable.Range(1, 101).Select(i =>
+                "{\"threshold\":" + i + ",\"rewardOptions\":[" + option + "]}")) + "]";
+            Require(LeagueProgressRewardSource.EventTrackPath("../bad", "items") == null &&
+                LeagueProgressRewardSource.EventTrackPath("event_a", "claim-all") == null &&
+                LeagueProgressRewardSource.ParseEventTrack(Bytes(items), false).Length == 101 &&
+                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":1,\"rewardOptions\":[{}]}]"), false) == null &&
+                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":\"4\",\"rewardOptions\":[" + option + "]}]"), true)[0].Progress == "等级 4",
+                "Event details use only reviewed read routes and observed reward option identities.");
+            var api = new LootFixture { EventCatalog = events, EventCount = 3 };
+            api.EventTrackBodies["progress"] = "{\"level\":4,\"totalLevels\":101}";
+            api.EventTrackBodies["items"] = items;
+            api.EventTrackBodies["bonus-progress"] = "{\"level\":1,\"totalLevels\":5}";
+            api.EventTrackBodies["bonus-items"] = "[{\"threshold\":1,\"rewardOptions\":[" + option.Replace("Unselected", "Selected") + "]}]";
+            api.EventTrackBodies["xp"] = "{\"currentLevel\":4,\"currentLevelXP\":20,\"totalLevelXP\":100}";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.CanInspectEvent(data.ProgressRewards[0]) && api.EventTrackReads == 0, "Event details are explicit, not directory fan-out.");
+            var result = service.ApplyAsync(data, LeagueLootAction.EventDetails, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            data = result.Rewards;
+            Require(result.State == "event-details" && data.EventDetailReturnPage == 1 && data.EventPageCount == 2 &&
+                data.ProgressRewards.Length == 101 && data.ProgressRewards[0].Progress == "等级 4/101" &&
+                data.ProgressRewards[0].Reward.Contains("经验 20/100") &&
+                data.ProgressRewards.All(x => !data.CanClaimEvent(x) && !data.CanInspectEvent(x)) &&
+                api.EventTrackReads == 5 && api.Writes == 0, "Selected details retain progress, expose no claim authority and use five scoped reads.");
+            result = service.ApplyAsync(data, LeagueLootAction.EventPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            data = result.Rewards;
+            Require(data.EventPage == 2 && data.ProgressRewards.Length == 3 &&
+                data.ProgressRewards[2].Category == "额外奖励" && data.ProgressRewards[2].Status == "已选择（非到账证明）" &&
+                api.EventTrackReads == 10 && api.Writes == 0, "Late main and bonus options remain accessible.");
+            result = service.ApplyAsync(data, LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            data = result.Rewards;
+            Require(data.EventDetailReturnPage == 0 && data.EventPage == 1 && data.CanClaimEvent(data.ProgressRewards[0]), "Return restores directory authority from fresh counts.");
+            api.EventTrackBodies.Remove("bonus-items");
+            result = service.ApplyAsync(data, LeagueLootAction.EventDetails, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-details-partial" && result.Rewards.EventDetailReturnPage == 1 &&
+                result.Rewards.ProgressRewards.Length == 101, "Unavailable bonus details preserve known main items and return path.");
+            data = service.ApplyAsync(result.Rewards, LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.EventCatalogAfterTrack = events.Replace("2026-01-01", "2026-02-01");
+            result = service.ApplyAsync(data, LeagueLootAction.EventDetails, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards.EventDetailReturnPage == 0 && api.Writes == 0,
+                "Changed event definition cannot publish previously sampled track details.");
+        }
+
         private static void ValidateProgressRewards()
         {
             Require(typeof(ILeagueProgressRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
@@ -3412,7 +3460,9 @@ namespace FACM.League
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
             internal string EventCatalog, EventCatalogAfterCount, EventCatalogAfterWriteCount;
             internal long? EventCount;
-            internal int EventCountReads;
+            internal int EventCountReads, EventTrackReads;
+            internal string EventCatalogAfterTrack;
+            internal readonly Dictionary<string, string> EventTrackBodies = new Dictionary<string, string>(StringComparer.Ordinal);
             internal long EventRemainingAfterWrite;
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -3486,6 +3536,13 @@ namespace FACM.League
                 if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
+                foreach (var resource in new[] { "progress", "items", "bonus-progress", "bonus-items", "xp" })
+                {
+                    if (path != LeagueProgressRewardSource.EventTrackPath("event_a", resource)) continue;
+                    Interlocked.Increment(ref EventTrackReads);
+                    if (EventCatalogAfterTrack != null) { EventCatalog = EventCatalogAfterTrack; EventCatalogAfterTrack = null; }
+                    return Task.FromResult(EventTrackBodies.TryGetValue(resource, out var eventBody) ? Bytes(eventBody) : null);
+                }
                 if (path.StartsWith(LeagueProgressRewardSource.EventsPath + "/", StringComparison.Ordinal) &&
                     path.EndsWith("/reward-track/unclaimed-rewards", StringComparison.Ordinal))
                     Interlocked.Increment(ref EventCountReads);
