@@ -339,6 +339,16 @@ rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardFilt
 var recipeInspect=rewardList.querySelector('button');
 rewardPass=rewardPass&&!!recipeInspect&&recipeInspect.textContent==='查看配方';if(recipeInspect)recipeInspect.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipes:9:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:65,canRefresh:true,recipes:[{label:'First recipe',maxRepeat:0}],recipePage:1,recipePages:2,recipePrevious:false,recipeNext:true}});
+var recipePrev=rewardList.querySelector('[data-recipe-page="previous"]'),recipeNext=rewardList.querySelector('[data-recipe-page="next"]');
+rewardPass=rewardPass&&!!recipePrev&&recipePrev.disabled&&!!recipeNext&&!recipeNext.disabled;
+if(recipeNext)recipeNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipe-next:65:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:66,canRefresh:true,recipes:[{label:'Last recipe',maxRepeat:1,costs:[]}],recipePage:2,recipePages:2,recipePrevious:true,recipeNext:false}});
+recipePrev=rewardList.querySelector('[data-recipe-page="previous"]');recipeNext=rewardList.querySelector('[data-recipe-page="next"]');
+rewardPass=rewardPass&&!!recipePrev&&!recipePrev.disabled&&!!recipeNext&&recipeNext.disabled&&!!rewardList.querySelector('[data-loot-craft="1"]');
+if(recipePrev)recipePrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipe-previous:66:0';
 sendFixture({type:'quick-insights',lootStatus:'Recipes',rewardDetails:{summary:'Inventory',revision:10,canRefresh:true,loot:['Old item','Forge material'],recipeIndices:[2],newIndices:[],missions:[],recipes:[{label:'Locked',maxRepeat:0},{label:'Forge output',maxRepeat:3,costs:[{name:'Material',quantity:2},{name:'Second material',quantity:1}]}]}});
 var craftButton=rewardList.querySelector('[data-loot-craft="2"]'),craftRepeat=rewardList.querySelector('input[type=number]');
 rewardPass=rewardPass&&rewardKind.value==='recipes'&&rewardFilter.value===''&&!!craftButton&&!!craftRepeat&&!rewardList.querySelector('[data-loot-craft="1"]');

@@ -1724,6 +1724,16 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.recipePage)&&
+       Number.isInteger(rewardDetails.recipePages)&&rewardDetails.recipePage>=1&&rewardDetails.recipePage<=rewardDetails.recipePages&&rewardDetails.recipePages>1){
+      var recipeNav=document.createElement("div"),recipePrev=document.createElement("button"),recipeNext=document.createElement("button"),recipePage=document.createElement("span");
+      recipePrev.dataset.recipePage="previous";recipeNext.dataset.recipePage="next";
+      recipePrev.textContent="上一页";recipeNext.textContent="下一页";recipePage.textContent=rewardDetails.recipePage+"/"+rewardDetails.recipePages;
+      recipePrev.disabled=rewardDetails.recipePrevious!==true||rewardDetails.recipePage<=1;
+      recipeNext.disabled=rewardDetails.recipeNext!==true||rewardDetails.recipePage>=rewardDetails.recipePages;
+      recipePrev.onclick=function(){applyLoot("recipe-previous",0);};recipeNext.onclick=function(){applyLoot("recipe-next",0);};
+      recipeNav.append(recipePrev,recipePage,recipeNext);list.prepend(recipeNav);
+    }
     if(kind.value==="loot"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.lootPage)&&
        Number.isInteger(rewardDetails.lootPages)&&rewardDetails.lootPage>=1&&rewardDetails.lootPage<=rewardDetails.lootPages&&rewardDetails.lootPages>1){
       var lootNav=document.createElement("div"),lootPrev=document.createElement("button"),lootNext=document.createElement("button"),lootPage=document.createElement("span");
@@ -1859,6 +1869,11 @@ function applyLoot(action,index,repeat){
     var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
     if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||
        !Number.isInteger(grantPages)||grantPage<1||grantPage>grantPages||(action==="grant-previous"?rewardDetails.grantPrevious!==true||grantPage<=1:rewardDetails.grantNext!==true||grantPage>=grantPages))return;
+  }
+  if(action==="recipe-previous"||action==="recipe-next"){
+    var recipePage=rewardDetails.recipePage,recipePages=rewardDetails.recipePages;
+    if(index!==0||get("rewardKind").value!=="recipes"||!Number.isInteger(recipePage)||!Number.isInteger(recipePages)||
+       recipePage<1||recipePage>recipePages||(action==="recipe-previous"?rewardDetails.recipePrevious!==true||recipePage<=1:rewardDetails.recipeNext!==true||recipePage>=recipePages))return;
   }
   if(action==="loot-previous"||action==="loot-next"){
     var lootPage=rewardDetails.lootPage,lootPages=rewardDetails.lootPages;

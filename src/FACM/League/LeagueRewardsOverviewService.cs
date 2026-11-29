@@ -181,6 +181,10 @@ namespace FACM.League
         internal string RecipeSource;
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
+        internal int RecipePage, RecipePageCount;
+        internal bool CanPageRecipes(int direction) { return CanRefresh && Recipes != null && LeagueLobbyRoomService.SafeSegment(RecipeSource) &&
+            RecipeSource != LeagueRewardsOverviewService.MassSource && RecipePage > 0 && RecipePage <= RecipePageCount &&
+            (direction == -1 && RecipePage > 1 || direction == 1 && RecipePage < RecipePageCount); }
         internal bool MilestonesLoaded, MilestoneDetailsLimited, ObjectivesLoaded;
         internal LeagueRewardDetail[] GroupedMissionRows;
         internal int MissionPage, MissionPageCount;
@@ -316,6 +320,7 @@ namespace FACM.League
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootIdentityIncomplete || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (LootPageCount > 1 ? " · 战利品 " + LootPage + "/" + LootPageCount + " 页" : "") +
+                    (RecipePageCount > 1 ? " · 配方目录 " + RecipePage + "/" + RecipePageCount + " 页" : "") +
                     (MissionPageCount > 1 ? " · 任务目录 " + MissionPage + "/" + MissionPageCount + " 页" : "") +
                     (MissionClaimPendingCount > 0 ? " · 任务领取待核对 " + MissionClaimPendingCount + " 项" : "") +
                     (MissionViewPendingCount > 0 ? " · 任务查看待核对 " + MissionViewPendingCount + " 项" : "") +
@@ -345,7 +350,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails, MissionPagePrevious, MissionPageNext, LootPagePrevious, LootPageNext }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext, GrantPagePrevious, GrantPageNext, GenericGrantDetails, MissionPagePrevious, MissionPageNext, LootPagePrevious, LootPageNext, RecipePagePrevious, RecipePageNext }
 
     internal interface ILeagueLootWriteApi
     {
@@ -734,7 +739,8 @@ namespace FACM.League
                     return recipeIndex == 0 && repeat == 0 ? await RedeemAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MassPreview || action == LeagueLootAction.Craft && expected?.RecipeSource == LeagueRewardsOverviewService.MassSource)
                     return await MassDisenchantAsync(expected, action, selected, recipeIndex, repeat, token, selection).ConfigureAwait(false);
-                if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft)
+                if (action == LeagueLootAction.Recipes || action == LeagueLootAction.Craft ||
+                    action == LeagueLootAction.RecipePagePrevious || action == LeagueLootAction.RecipePageNext)
                     return await RecipeActionAsync(expected, action, selected, recipeIndex, repeat, token, selection).ConfigureAwait(false);
                 if (recipeIndex != 0 || repeat != 0 || !Current(expected) || action != LeagueLootAction.Refresh && action != LeagueLootAction.Acknowledge ||
                     action == LeagueLootAction.Refresh && selected != null ||
@@ -2304,8 +2310,11 @@ namespace FACM.League
         private async Task<LeagueLootActionResult> RecipeActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
             LeagueRewardDetail selected, int recipeIndex, int repeat, CancellationToken token, IReadOnlyDictionary<int, int> selection)
         {
+            var direction = action == LeagueLootAction.RecipePagePrevious ? -1 : action == LeagueLootAction.RecipePageNext ? 1 : 0;
+            var read = action == LeagueLootAction.Recipes || direction != 0;
             if (!Current(expected) || (action == LeagueLootAction.Recipes ?
                 !expected.CanInspectRecipe(selected) || recipeIndex != 0 || repeat != 0 :
+                direction != 0 ? selected != null || recipeIndex != 0 || repeat != 0 || !expected.CanPageRecipes(direction) :
                 selected != null || !expected.CanCraft(recipeIndex, repeat))) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -2317,11 +2326,16 @@ namespace FACM.League
                     if (!LeagueLobbyRoomService.SafeSegment(source)) return Result("stale");
                     var fresh = await ReadBack(expected, ct, true).ConfigureAwait(false);
                     if (fresh == null || fresh.LootCounts == null) return Result("recipe-unavailable", fresh);
-                    if (action == LeagueLootAction.Recipes && !SameLootMark(Find(fresh, source), selected))
+                    var originalSource = action == LeagueLootAction.Recipes ? selected : Find(expected, source);
+                    var currentSource = Find(fresh, source);
+                    if (!SameLootMark(currentSource, originalSource))
                         return Result("stale", fresh);
                     var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
                         LeagueRewardsOverviewService.RecipePath + source, t), ct).ConfigureAwait(false);
-                    fresh.Recipes = LeagueRewardsOverviewService.ParseRecipes(bytes, fresh, source, out var limited);
+                    var page = action == LeagueLootAction.Recipes ? 1 : Math.Max(1, expected.RecipePage + direction);
+                    fresh.Recipes = LeagueRewardsOverviewService.ParseRecipePage(bytes, fresh, source, page, out var limited,
+                        out var actualPage, out var pageCount);
+                    fresh.RecipePage = actualPage; fresh.RecipePageCount = pageCount;
                     fresh.RecipeSource = source; fresh.RecipeDetailsLimited = limited;
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
@@ -2331,7 +2345,7 @@ namespace FACM.League
                         foreach (var item in fresh.Recipes) item.MaxRepeat = 0;
                         return Result("craft-unverified", fresh);
                     }
-                    if (action == LeagueLootAction.Recipes) return Result("recipes", fresh);
+                    if (read) return Result("recipes", fresh);
                     var recipe = expected.Recipes[recipeIndex - 1];
                     var current = fresh.Recipes.SingleOrDefault(x => x.Id == recipe.Id);
                     if (current == null || current.HasSlotPicker != recipe.HasSlotPicker) return Result("stale", fresh);
@@ -3203,18 +3217,30 @@ namespace FACM.League
         }
 
         internal static LeagueLootRecipe[] ParseRecipes(byte[] bytes, LeagueRewardsOverview inventory, string source, out bool limited)
+        { return ParseRecipePage(bytes, inventory, source, 1, out limited, out _, out _); }
+
+        internal static LeagueLootRecipe[] ParseRecipePage(byte[] bytes, LeagueRewardsOverview inventory, string source,
+            int requestedPage, out bool limited, out int page, out int pageCount)
         {
-            limited = false;
+            limited = false; page = pageCount = 0;
             var rows = ParseArray(bytes);
             if (rows == null || inventory?.LootCounts == null || !LeagueLobbyRoomService.SafeSegment(source)) return null;
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var recipes = new List<LeagueLootRecipe>();
+            var unique = new List<Dictionary<string, object>>();
             bool duplicate = false;
             foreach (var row in rows)
             {
                 var id = ReadString(row, "recipeName", 128);
                 if (!LeagueLobbyRoomService.SafeSegment(id) || !seen.Add(id)) { duplicate = true; continue; }
-                if (recipes.Count >= 100) { limited = true; continue; }
+                unique.Add(row);
+            }
+            const int pageSize = 100;
+            pageCount = Math.Max(1, (unique.Count + pageSize - 1) / pageSize);
+            page = Math.Max(1, Math.Min(requestedPage, pageCount));
+            var recipes = new List<LeagueLootRecipe>();
+            foreach (var row in unique.Skip((page - 1) * pageSize).Take(pageSize))
+            {
+                var id = ReadString(row, "recipeName", 128);
                 var name = ReadString(row, "contextMenuText", 160) ?? ReadString(row, "description", 160) ?? id;
                 var type = ReadString(row, "type", 64);
                 object raw;
@@ -3323,10 +3349,9 @@ namespace FACM.League
                     Description = "每次消耗 " + (inputLabels.Count == 0 ? "未知" : string.Join(" · ", inputLabels)) +
                         " → 产出 " + (outputLabels.Count == 0 ? "未知" : string.Join(" · ", outputLabels)) +
                         (!string.IsNullOrEmpty(requirement) ? " · " + requirement : "") });
-                if (recipes.Count >= 100) limited = true;
             }
             if (duplicate) { limited = true; foreach (var recipe in recipes) recipe.MaxRepeat = 0; }
-            return recipes.Take(100).ToArray();
+            return recipes.ToArray();
         }
 
         internal static LeagueLootRecipe SelectSlotPlan(LeagueLootRecipe catalog, LeagueRewardsOverview inventory,

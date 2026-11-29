@@ -272,6 +272,8 @@ namespace FACM.Presentation.Glass
                     .Where(x => x.row.RentalRedeemable && rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
+                recipePage = rewards.RecipePage, recipePages = rewards.RecipePageCount,
+                recipePrevious = rewards.CanPageRecipes(-1), recipeNext = rewards.CanPageRecipes(1),
                 recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, forceMaximum = x.ForceMaximum, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray(),
                     slots = x.SlotChoices?.Select((choices, i) => new { quantity = x.SlotQuantities[i],
@@ -353,6 +355,8 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
+            if (parts[2] == "recipe-previous" || parts[2] == "recipe-next")
+            { action = parts[2] == "recipe-previous" ? LeagueLootAction.RecipePagePrevious : LeagueLootAction.RecipePageNext; return index == 0; }
             if (parts[2] == "loot-previous" || parts[2] == "loot-next")
             { action = parts[2] == "loot-previous" ? LeagueLootAction.LootPagePrevious : LeagueLootAction.LootPageNext; return index == 0; }
             if (parts[2] == "mission-previous" || parts[2] == "mission-next")
@@ -509,6 +513,8 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.SeriesPageNext && !expected.CanPageSeries(1) ||
                 action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
                 action == LeagueLootAction.MissionClaimBatch && expected.MissionClaimBatch.Length == 0 ||
+                action == LeagueLootAction.RecipePagePrevious && !expected.CanPageRecipes(-1) ||
+                action == LeagueLootAction.RecipePageNext && !expected.CanPageRecipes(1) ||
                 action == LeagueLootAction.LootPagePrevious && !expected.CanPageLoot(-1) ||
                 action == LeagueLootAction.LootPageNext && !expected.CanPageLoot(1) ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
@@ -898,6 +904,11 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:mass-preview:3:1") || RecognizesLootCommand("room:loot:mass-preview:3:0:1") ||
                 !TryParseLootCommand("room:loot:objectives:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.Objectives || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:recipe-previous:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.RecipePagePrevious || lootIndex != 0 ||
+                !TryParseLootCommand("room:loot:recipe-next:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.RecipePageNext || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:recipe-next:3:1") || RecognizesLootCommand("room:loot:recipe-previous:3:0:1") ||
                 !TryParseLootCommand("room:loot:loot-previous:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.LootPagePrevious || lootIndex != 0 ||
                 !TryParseLootCommand("room:loot:loot-next:3:0", out revision, out lootAction, out lootIndex) ||

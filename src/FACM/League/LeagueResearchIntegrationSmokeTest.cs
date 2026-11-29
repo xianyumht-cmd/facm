@@ -23,6 +23,7 @@ namespace FACM.League
             ValidateLootMapAcknowledgement();
             ValidateLootMarkBatch();
             ValidateLootRecipes();
+            ValidateRecipePaging();
             ValidateForcedMaximumForge();
             ValidateCraftReceiptsAndMap();
             ValidateFreeSlotPicker();
@@ -2658,6 +2659,36 @@ namespace FACM.League
                 ",\"lootIds\":[" + materials + "]}],\"outputs\":[{\"lootName\":\"" + output + "\",\"quantity\":3}]}";
         }
 
+        private static void ValidateRecipePaging()
+        {
+            var recipes = Enumerable.Range(1, 101).Select(i => RecipeFixture().Replace("FIXTURE_FORGE", "FORGE_" + i.ToString("D3"))).ToArray();
+            var original = "[" + string.Join(",", recipes) + "]";
+            var api = new LootFixture { Count = 5, RecipeBody = original };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = api.Snapshot();
+            data = service.ApplyAsync(data, LeagueLootAction.Recipes, data.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.RecipePage == 1 && data.RecipePageCount == 2 && data.Recipes.Length == 100 &&
+                data.CanPageRecipes(1) && !data.CanPageRecipes(-1) && !data.RecipeDetailsLimited, "All unique recipes remain accessible.");
+            var result = service.ApplyAsync(data, LeagueLootAction.RecipePageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            var late = result.Rewards;
+            Require(result.State == "recipes" && late.RecipePage == 2 && late.Recipes.Single().Id == "FORGE_101" &&
+                late.CanCraft(1, 2) && !late.CanPageRecipes(1) && api.Writes == 0, "Late-page recipe has the original exact definition and ordinal.");
+            api.RecipeBody = "[" + string.Join(",", recipes.Reverse()) + "]";
+            result = service.ApplyAsync(late, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed page order cannot redirect a craft.");
+            api.RecipeBody = original.TrimEnd(']') + "," + recipes[0] + "]";
+            result = service.ApplyAsync(late, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards.RecipeDetailsLimited && !result.Rewards.CanCraft(1, 1) && api.Writes == 0,
+                "A duplicate anywhere in the full recipe list blocks writes, even if outside the selected page.");
+            api.RecipeBody = original;
+            result = service.ApplyAsync(late, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "crafted" && result.Rewards.LootCounts["CHEST_1"] == 3 && api.LastCraftRecipe == "FORGE_101" && api.Writes == 1,
+                "The late-page recipe is actually crafted through its exact source-backed request.");
+            api.Count = 5; api.OutputCount = 0; api.RecipeBody = "[" + recipes[0] + "]";
+            result = service.ApplyAsync(data, LeagueLootAction.RecipePageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipes" && result.Rewards.RecipePage == 1 && result.Rewards.RecipePageCount == 1, "Shrink clamps recipe navigation.");
+        }
+
         private static void ValidateLootRecipes()
         {
             var api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture() + "]" };
@@ -3215,7 +3246,7 @@ namespace FACM.League
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204, CraftStatus, MassStatus = 200;
             internal int MarkApplyLimit = int.MaxValue, MarkRegressionRead;
             internal bool ChangeSecondMarkOnFirstWrite;
-            internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
+            internal string RecipeBody, LastCraftRecipe, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
@@ -3518,7 +3549,7 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && recipe.Inputs.ContainsKey("CHEST_1"),
                     "Craft transport owner or material changed.");
-                Writes++; LastCraftRepeat = repeat;
+                Writes++; LastCraftRepeat = repeat; LastCraftRecipe = recipe.Id;
                 if (Apply && InventoryOverride != null)
                 {
                     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
