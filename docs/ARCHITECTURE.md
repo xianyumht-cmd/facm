@@ -1,3 +1,7 @@
+## 2026-11-29 — Queue window lifecycle (WP7 candidate)
+
+LeagueGameRepairModule depends on existing Settings and Dashboard modules and subscribes to their existing change events. LeagueGameRepairService shares its unique native window identity and lock with the queue policy, drives asynchronous nonactivating minimize/restore only when explicitly enabled and Gameflow is in Matchmaking, releases manual or replaced windows and unsubscribes on disposal. The setting is device-local, default off; no independent poller, LCU write or tray hiding. Actual field verification remains open.
+
 ## 2026-11-29 — Actual lobby window management (WP7 candidate)
 
 The existing LeagueGameRepairService owns explicit standard Win32 lobby window pin/unpin, position, next monitor and reset. Unique visible LeagueClientUx RCLIENT root and process creation time fence each action; no game process targeting, injection or credential access. Geometry moves preserve size and reject insufficient working area; original observed state is scoped to the window lifetime and reset respects manual changes. Dispose restores owned topmost state. Existing event-driven repair and explicit movement coordinate via the shared lock/generation; both Native repair and Glass RepairShard use the same owner. No additional background work. Remaining B12 features and field validation are not complete.

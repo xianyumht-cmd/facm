@@ -35,7 +35,8 @@ namespace FACM.Presentation.Glass
             {
                 type = "repair-state",
                 available = service != null,
-                auto = service != null && service.AutoRepairEnabled
+                auto = service != null && service.AutoRepairEnabled,
+                queueMinimize = service != null && service.QueueMinimizeEnabled
             }));
         }
 
@@ -44,11 +45,12 @@ namespace FACM.Presentation.Glass
             if (!_canPublish() || _repairBusy) return;
             var service = _service();
             if (service == null) { PostRepairResult("unavailable", null); return; }
-            if (action == "auto")
+            if (action == "auto" || action == "queue-minimize")
             {
                 try
                 {
-                    var updated = service.SetAutoRepairEnabled(!service.AutoRepairEnabled);
+                    var updated = action == "auto" ? service.SetAutoRepairEnabled(!service.AutoRepairEnabled) :
+                        service.SetQueueMinimizeEnabled(!service.QueueMinimizeEnabled);
                     PostRepairResult(updated != null && updated.Success ? "success" : "failed",
                         updated == null ? null : updated.Message);
                     Sync();

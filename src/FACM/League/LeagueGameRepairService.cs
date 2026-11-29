@@ -180,6 +180,9 @@ namespace FACM.League
         private Rectangle? _originalBounds, _appliedBounds;
         private bool? _originalTopMost, _appliedTopMost;
         private long _windowChangeGeneration;
+        private readonly AppSettings _settings;
+        private readonly Func<LeagueDashboardPhaseState> _phase;
+        private readonly LeagueQueueWindowPolicy _queueWindow = new LeagueQueueWindowPolicy();
         private readonly ILeagueClientApi _read;
         private readonly ILeaguePostGameWriteApi _postGameWrite;
         private readonly ILeagueClientUxRepairWriteApi _uxRepairWrite;
@@ -195,17 +198,46 @@ namespace FACM.League
         public LeagueGameRepairService(
             ILeagueClientApi read,
             ILeaguePostGameWriteApi postGameWrite,
-            ILeagueClientUxRepairWriteApi uxRepairWrite)
+            ILeagueClientUxRepairWriteApi uxRepairWrite, AppSettings settings = null,
+            Func<LeagueDashboardPhaseState> phase = null)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _postGameWrite = postGameWrite ?? throw new ArgumentNullException(nameof(postGameWrite));
             _uxRepairWrite = uxRepairWrite ?? throw new ArgumentNullException(nameof(uxRepairWrite));
             _winEventDelegate = HandleWinEvent;
+            _settings = settings;
+            _phase = phase;
         }
 
         public bool AutoRepairEnabled
         {
             get { lock (_sync) return _autoRepairEnabled && !_disposed; }
+        }
+
+        public bool QueueMinimizeEnabled => _settings?.LeagueQueueMinimizeEnabled == true;
+
+        public LeagueGameRepairResult SetQueueMinimizeEnabled(bool enabled)
+        {
+            if (_settings == null || _phase == null)
+                return Result(false, false, "unavailable", "排队窗口功能不可用", "settings-unavailable");
+            lock (_sync)
+            {
+                if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                _settings.LeagueQueueMinimizeEnabled = enabled;
+            }
+            _settings.Save();
+            ObserveQueueWindow(_phase());
+            return Result(true, true, "success", enabled ? "已启用排队自动最小化" : "已关闭排队自动最小化", "queue-window-setting");
+        }
+
+        internal void ObserveQueueWindow(LeagueDashboardPhaseState state)
+        {
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected && state.Phase == "Matchmaking" &&
+                    !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
+            }
         }
 
         internal static bool IsWindowAction(string action)
@@ -579,6 +611,7 @@ namespace FACM.League
                 if (_disposed) return;
                 _disposed = true;
                 StopAutoLocked();
+                _queueWindow.Observe(false, null);
                 RestorePinLocked();
                 ClearManagedWindow();
             }
@@ -622,13 +655,18 @@ namespace FACM.League
                 public WindowIdentity Identity;
             }
 
-            internal sealed class WindowIdentity
+            internal sealed class WindowIdentity : ILeagueQueueWindow
             {
                 internal IntPtr Handle;
                 internal uint ProcessId;
                 internal long Started;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+                bool ILeagueQueueWindow.Current => IsCurrent();
+                bool ILeagueQueueWindow.Minimized => IsIconic(Handle);
+                bool ILeagueQueueWindow.Normal => IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle);
+                bool ILeagueQueueWindow.Minimize() => IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle) && ShowWindowAsync(Handle, 7);
+                bool ILeagueQueueWindow.Restore() => IsCurrent() && ShowWindowAsync(Handle, 4);
                 internal bool IsGone()
                 {
                     if (!IsWindow(Handle) || !ClassEquals(Handle, "RCLIENT") || GetAncestor(Handle, GaRoot) != Handle) return true;
@@ -723,6 +761,10 @@ namespace FACM.League
                 SetWindowPos(hwnd, new IntPtr(enabled ? -1 : -2), 0, 0, 0, 0, SwpNoActivate | 0x0001 | 0x0002);
             internal static bool Move(IntPtr hwnd, Point point) =>
                 SetWindowPos(hwnd, IntPtr.Zero, point.X, point.Y, 0, 0, SwpNoActivate | SwpNoZOrder | 0x0001);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool ShowWindowAsync(IntPtr hwnd, int command);
 
             [DllImport("user32.dll")]
             [return: MarshalAs(UnmanagedType.Bool)]

@@ -8,6 +8,7 @@ namespace FACM.League
         public static void Validate()
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
+            ValidateQueueWindowPolicy();
             Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
                 LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
                 "Only explicit lobby window actions may reach the native owner.");
@@ -61,6 +62,70 @@ namespace FACM.League
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateQueueWindowPolicy()
+        {
+            var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueQueueMinimizeEnabled=True" });
+            Require(settings.LeagueQueueMinimizeEnabled &&
+                System.Array.IndexOf(settings.BuildLines(), "LeagueQueueMinimizeEnabled=True") >= 0 &&
+                !FACM.Services.AppSettings.ParseLines(new string[0]).LeagueQueueMinimizeEnabled,
+                "Queue minimize is a default-off local persisted setting.");
+            var window = new QueueFixture();
+            var policy = new LeagueQueueWindowPolicy();
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 0, "Disabled automation never touches the lobby.");
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && window.RestoreCalls == 0, "One request per queue episode.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 1, "Restore the same owned window once after leaving queue.");
+            window.IsMinimized = false;
+            policy.Observe(false, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "New queue episode can minimize again.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 2 && window.RestoreCalls == 1, "Manual restoration wins without re-minimizing.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 2 && window.RestoreCalls == 1, "A previously minimized lobby is never restored by this owner.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 2, "Leaving queue before async minimize readback still requests nonactivating restoration.");
+            window.IsMinimized = false;
+            policy.Observe(false, () => window);
+            policy.Observe(true, () => window);
+            window.IsCurrent = false;
+            var replacement = new QueueFixture();
+            policy.Observe(false, () => replacement);
+            Require(replacement.RestoreCalls == 0 && window.RestoreCalls == 2, "Never restore a replacement HWND.");
+            policy.Observe(true, () => replacement);
+            replacement.IsMinimized = true; replacement.FailRestore = true;
+            policy.Observe(false, () => replacement);
+            policy.Observe(false, () => replacement);
+            policy.Observe(false, () => replacement);
+            Require(replacement.RestoreCalls == 2, "Rejected restoration is bounded.");
+        }
+
+        private sealed class QueueFixture : ILeagueQueueWindow
+        {
+            internal bool IsCurrent = true, IsMinimized, FailRestore;
+            internal int MinimizeCalls, RestoreCalls;
+            public bool Current => IsCurrent;
+            public bool Minimized => IsMinimized;
+            public bool Normal => IsCurrent && !IsMinimized;
+            public bool Minimize() { MinimizeCalls++; return true; }
+            public bool Restore() { RestoreCalls++; return !FailRestore; }
         }
 
         private static void Require(bool condition, string message)

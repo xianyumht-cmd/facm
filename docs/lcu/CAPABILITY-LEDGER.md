@@ -81,7 +81,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | C1 | Artificial matchmaking activity / AFK avoidance | Owner excluded | No implementation or substitute project. |
 | C2 | Precise queue information | LeagueQueueStatusService; LeagueLeaverBusterService | Partial — queue estimates and restrictions; full UI and data provenance. |
 | C3 | Multi-channel ready-check reminders | LeagueMatchmakingAutomation | Partial — ready check owner; multi-channel notification coverage open. |
-| C4 | Matchmaking minimize and restore | DesktopEntryGameflowPolicy | Open — existing GGman ball policy is not actual lobby minimize/restore. |
+| C4 | Matchmaking minimize and restore | LeagueGameRepairService; LeagueQueueWindowPolicy | Partial — actual lobby nonactivating taskbar minimize/restore candidate, opt-in local setting, existing Gameflow event; tray hiding and field phase/focus validation open. |
 | C5 | Short/long queue prediction | LeagueQueueStatusService | Open — historical predictive model and uncertainty. |
 | D1 | Return-to-lobby button in champion selection | LeagueChampSelectQuitRuntime; Runtime Companion | Partial — eligible quit verified in historical training; actual inline placement and legacy spectator path open. |
 | D2 | Inline player intelligence | LeaguePlayerDataService; LeagueRuntimeCompanionController | Partial — available player history; actual card placement and roster limits. |

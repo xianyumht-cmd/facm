@@ -49,6 +49,7 @@ namespace FACM.Services
         public bool LeagueAutoMatchmakingWaitForInvitees { get; set; } = true;
         public bool LeagueAutoMatchmakingRoomNotices { get; set; } = false;
         public bool LeagueAutoAcceptEnabled { get; set; } = false;
+        public bool LeagueQueueMinimizeEnabled { get; set; } = false;
         public bool LeagueAutoHandleInvitationsEnabled { get; set; } = false;
         public bool LeagueSkipInvitationsWhenAway { get; set; } = false;
         public string LeagueInvitationStrategies { get; set; } = "{}";
@@ -188,6 +189,7 @@ namespace FACM.Services
                 "LeagueAutoMatchmakingWaitForInvitees=" + LeagueAutoMatchmakingWaitForInvitees,
                 "LeagueAutoMatchmakingRoomNotices=" + LeagueAutoMatchmakingRoomNotices,
                 "LeagueAutoAcceptEnabled=" + LeagueAutoAcceptEnabled,
+                "LeagueQueueMinimizeEnabled=" + LeagueQueueMinimizeEnabled,
                 "LeagueAutoHandleInvitationsEnabled=" + LeagueAutoHandleInvitationsEnabled,
                 "LeagueSkipInvitationsWhenAway=" + LeagueSkipInvitationsWhenAway,
                 "LeagueInvitationStrategies=" + LeagueInvitationPolicies.NormalizeJson(LeagueInvitationStrategies),
@@ -450,6 +452,7 @@ namespace FACM.Services
             else if (key.Equals("LeagueAutoMatchmakingWaitForInvitees", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingWaitForInvitees = flag;
             else if (key.Equals("LeagueAutoMatchmakingRoomNotices", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingRoomNotices = flag;
             else if (key.Equals("LeagueAutoAcceptEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoAcceptEnabled = flag;
+            else if (key.Equals("LeagueQueueMinimizeEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueQueueMinimizeEnabled = flag;
             else if (key.Equals("LeagueAutoHandleInvitationsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHandleInvitationsEnabled = flag;
             else if (key.Equals("LeagueSkipInvitationsWhenAway", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueSkipInvitationsWhenAway = flag;
             else if (key.Equals("LeagueInvitationStrategies", StringComparison.OrdinalIgnoreCase) && value.Length <= 800) result.LeagueInvitationStrategies = LeagueInvitationPolicies.NormalizeJson(value);

@@ -6,6 +6,9 @@ namespace FACM.League
         public const string Hint = "游戏运行期间遇到客户端窗口、大厅或结算异常时使用。";
         public const string WindowGroup = "客户端窗口";
         public const string LobbyGroup = "大厅 / 客户端";
+        public const string QueueMinimize = "排队自动最小化";
+        public const string QueueMinimizeDisable = "关闭排队自动最小化";
+        public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";
         public const string WindowPin = "大厅置顶";
         public const string WindowPinHint = "将实际大厅窗口置顶，不抢占焦点。";
         public const string WindowUnpin = "取消大厅置顶";

@@ -277,7 +277,7 @@ namespace FACM
                 var leagueLive = new LeagueLiveModule(leagueClient, performance);
                 var leagueAdvisor = new LeagueBuildAdvisorModule(settings, leagueClient, performance);
                 var leagueEfficiency = new LeagueEfficiencyModule(settings, leagueClient, leagueDashboard);
-                var leagueGameRepair = new LeagueGameRepairModule(leagueClient);
+                var leagueGameRepair = new LeagueGameRepairModule(leagueClient, settings, leagueDashboard);
                 var personalStats = new LeaguePersonalStatsModule(settings, cloudSync, leagueClient, leagueDashboard);
                 var mayhem = new MayhemModule(leagueClient);
                 var leagueHub = new LeagueHubModule(leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, personalStats, mayhem, leagueGameRepair);

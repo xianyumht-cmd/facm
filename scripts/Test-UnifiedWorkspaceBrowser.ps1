@@ -7,8 +7,8 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action='))
-if ($repairActions.Count -ne 10) {
-  throw 'Repair page lost its ten direct-action controls.'
+if ($repairActions.Count -ne 11) {
+  throw 'Repair page lost its eleven direct-action controls.'
 }
 foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset')) {
   if (-not $source.Contains('data-repair-action="' + $action + '"')) { throw "Missing lobby window action: $action" }
@@ -298,8 +298,13 @@ sendFixture({type:'repair-state',available:true,auto:false});
  sendFixture({type:'repair-result',status:'success',message:'已确认窗口操作'});
  scenePass=scenePass&&document.querySelector('#repairResult').textContent==='已确认窗口操作';
 });
+sendFixture({type:'repair-state',available:true,auto:false,queueMinimize:true});
+var queueMinimize=document.querySelector('#queueMinimize');
+scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
+queueMinimize.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:queue-minimize';
 sendFixture({type:'repair-state',available:false});
-scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled;
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled;
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');

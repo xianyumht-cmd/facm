@@ -64,7 +64,7 @@ namespace FACM.League
         private readonly RepairSection _windowSection;
         private readonly RepairSection _lobbySection;
         private FacmStatusTone _statusTone = FacmStatusTone.Neutral;
-        private Button _autoButton;
+        private Button _autoButton, _queueMinimizeButton;
         private bool _arranging;
 
         public LeagueGameRepairForm(LeagueGameRepairService repair, LeagueEfficiencyModule efficiency)
@@ -109,6 +109,10 @@ namespace FACM.League
                 LeagueGameRepairUiText.WindowNextMonitorHint, () => ManageWindowAsync("window-next-monitor"), FacmButtonTone.Secondary));
             _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowReset,
                 LeagueGameRepairUiText.WindowResetHint, () => ManageWindowAsync("window-reset"), FacmButtonTone.Secondary));
+
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.QueueMinimize,
+                LeagueGameRepairUiText.QueueMinimizeHint, ToggleQueueMinimizeAsync, FacmButtonTone.Secondary,
+                delegate(Button button) { _queueMinimizeButton = button; }));
 
             _lobbySection = CreateSection(LeagueGameRepairUiText.LobbyGroup);
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
@@ -408,8 +412,18 @@ namespace FACM.League
             }
         }
 
+        private Task ToggleQueueMinimizeAsync()
+        {
+            var result = _repair.SetQueueMinimizeEnabled(!_repair.QueueMinimizeEnabled);
+            RefreshAutoButton();
+            ShowRepairResult(result);
+            return Task.CompletedTask;
+        }
+
         private void RefreshAutoButton()
         {
+            if (_queueMinimizeButton != null && !_queueMinimizeButton.IsDisposed)
+                _queueMinimizeButton.Text = _repair.QueueMinimizeEnabled ? LeagueGameRepairUiText.QueueMinimizeDisable : LeagueGameRepairUiText.QueueMinimize;
             if (_autoButton == null || _autoButton.IsDisposed) return;
             _autoButton.Text = _repair.AutoRepairEnabled
                 ? LeagueGameRepairUiText.FixAutoDisable
