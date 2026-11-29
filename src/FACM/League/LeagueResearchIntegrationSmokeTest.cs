@@ -481,6 +481,43 @@ namespace FACM.League
             Require(result.State == "stale" && api.Writes == 3, "Loot mutations must not execute during champion selection.");
             api.Phase = "Lobby"; api.Duplicate = true; expected = api.Snapshot();
             Require(!expected.CanAcknowledge(expected.Loot[0]), "Ambiguous inventory identities must not be actionable.");
+            api = new LootFixture { ExtraRows = string.Concat(Enumerable.Range(1, 500).Select(i =>
+                ",{\"lootId\":\"extra_" + i + "\",\"localizedName\":\"zz" + i + "\",\"type\":\"CHEST\",\"count\":1,\"isNew\":false}")) };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            var selected = expected.Loot.Single(x => x.LootId == "CHEST_1");
+            Require(expected.LootDetailsLimited && expected.CanAcknowledge(selected),
+                "A display limit must not disable a known selected row in the complete inventory.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Rewards.LootUnits == 502 && api.Writes == 1,
+                "Acknowledge must verify the selected row independently of the display limit.");
+
+            api = new LootFixture { Apply = false, WriteStatus = 409,
+                ExtraRows = ",{\"lootId\":\"OTHER_1\",\"type\":\"CHEST\",\"count\":1,\"isNew\":true}" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            selected = expected.Loot.Single(x => x.LootId == "CHEST_1");
+            var other = expected.Loot.Single(x => x.LootId == "OTHER_1");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 1, "Conflict is not proof that a mark write did not happen.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, other, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 2, "An unresolved mark must not block unrelated item identities.");
+            api.HideChest = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 3, "Refresh conflict remains unverified.");
+            api.WriteStatus = 204;
+            result = service.ApplyAsync(expected, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "refreshed" && api.Writes == 4, "A successful partial refresh can observe a missing row.");
+            api.HideChest = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.Writes == 4, "An absent row must not erase its pending mark.");
+            api.New = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "already" && api.Writes == 4, "Explicit cleared state reconciles the pending mark without writing.");
+            api.New = true; api.Apply = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && api.Writes == 5, "A new observed mark can be acknowledged after reconciliation.");
+
             api = new LootFixture { ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = api.Snapshot();
@@ -718,16 +755,17 @@ namespace FACM.League
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Phase = "Lobby";
-            internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite;
-            internal int Count = 2, Writes, OutputCount, LastCraftRepeat;
-            internal string RecipeBody;
+            internal bool New = true, Apply = true, Duplicate, ChangeAccountOnWrite, HideChest;
+            internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
+            internal string RecipeBody, ExtraRows = "";
             private string Inventory()
             {
                 var row = "{\"lootId\":\"CHEST_1\",\"localizedName\":\"Chest\",\"type\":\"Chest\",\"count\":" + Count +
                     ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":" + (New ? "true" : "false") + "}";
-                return "[" + row + (Duplicate ? "," + row : "") +
+                var rows = (HideChest ? "" : row + (Duplicate ? "," + row : "")) + ExtraRows +
                     (OutputCount > 0 ? ",{\"lootId\":\"MATERIAL_1\",\"localizedName\":\"Output\",\"type\":\"MATERIAL\",\"count\":" +
-                        OutputCount + ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}" : "") + "]";
+                        OutputCount + ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}" : "");
+                return "[" + rows.TrimStart(',') + "]";
             }
             internal LeagueRewardsOverview Snapshot()
             {
@@ -762,9 +800,9 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Loot transport owner changed.");
                 Writes++;
-                if (Apply && action == LeagueLootAction.Acknowledge) New = false;
+                if (Apply && action == LeagueLootAction.Acknowledge && id == "CHEST_1") New = false;
                 if (ChangeAccountOnWrite) Account = "other-account";
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
         }
 

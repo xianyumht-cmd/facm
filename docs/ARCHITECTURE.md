@@ -1,3 +1,7 @@
+## 2026-11-29 — Mark acknowledgement uses complete inventory (candidate)
+
+The display cap is a presentation limit, not an identity validation rule. Selected mark and recipe actions require a complete unique inventory count projection and actual selected row; mark readback uses the complete internal row map. Keep at most 128 unresolved marks per current session/account, keyed by loot ID, independent of the spending fence. A missing or malformed row cannot reconcile a pending mark; explicit cleared flag or changed quantity can. Neither native nor Glass needs a second inventory owner or an added ordinary read.
+
 ## 2026-11-29 — Direct redemption in shared loot owner (candidate)
 
 Keep distinct loot ID and name, store identity, explicit ownership, rental and essence-cost fields on the bounded internal inventory projection; zero-count rows support verification without becoming displayed holdings. Direct redeem uses the unique observed loot name for transport and the selected loot ID for fresh inventory and ownership checks. Scoped service compares exact single-item decrement, permanent ownership and response redeemed delta; a targeted zero-count read may confirm a removed row, never infer from absence. The existing mutation gate shares the uncertain-spend fence between craft and redeem; ordinary read projects pending state using a nonblocking lock and does not reconcile from potentially stale snapshots. Explicit refresh performs reconciliation. Native and Glass both send only typed user actions; no new ordinary read request or worker.

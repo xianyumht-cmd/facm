@@ -73,10 +73,10 @@ namespace FACM.League
         internal LeagueLootRecipe[] Recipes;
         internal bool RecipeDetailsLimited;
         internal bool CanRefresh { get { return Owner != null && LeagueDynamicMessageService.SafePuuid(Account) && (Phase == "Lobby" || Phase == "None"); } }
-        internal bool CanAcknowledge(LeagueRewardDetail row) { return CanRefresh && !LootDetailsLimited && row != null && Loot != null &&
-            Loot.Contains(row) && row.Count > 0 && row.IsNew == true && LeagueLobbyRoomService.SafeSegment(row.LootId); }
-        internal bool CanInspectRecipe(LeagueRewardDetail row) { return CanRefresh && row != null && Loot != null &&
-            Loot.Contains(row) && row.Count > 0 && LeagueLobbyRoomService.SafeSegment(row.LootId); }
+        internal bool CanAcknowledge(LeagueRewardDetail row) { return CanInspectRecipe(row) && row.IsNew == true; }
+        internal bool CanInspectRecipe(LeagueRewardDetail row) { return CanRefresh && LootCounts != null && LootRows != null &&
+            row != null && Loot != null && Loot.Contains(row) && row.Count > 0 && LeagueLobbyRoomService.SafeSegment(row.LootId) &&
+            LootRows.TryGetValue(row.LootId, out var actual) && ReferenceEquals(row, actual); }
         internal bool CanRedeem(LeagueRewardDetail row) { return Loot != null && Loot.Contains(row) && RedeemEligible(row); }
         internal bool RedeemEligible(LeagueRewardDetail row) { return CanRefresh && !SpendingBlocked && LootCounts != null &&
             row != null && row.PermanentRedeemable && LootRows != null &&
@@ -182,9 +182,10 @@ namespace FACM.League
         private readonly Func<LeagueClientSession> _session;
         private readonly LeagueRewardsOverviewService _overview;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+        private const int PendingMarkLimit = 128;
         private LeagueClientSession _pendingOwner;
-        private string _pendingAccount, _pendingId;
-        private long? _pendingCount;
+        private string _pendingAccount;
+        private readonly Dictionary<string, long> _pendingMarks = new Dictionary<string, long>(StringComparer.Ordinal);
         private LeagueClientSession _craftOwner;
         private string _craftAccount;
         private Dictionary<string, long> _craftExpected;
@@ -212,13 +213,20 @@ namespace FACM.League
         private void ReconcilePending(LeagueRewardsOverview expected, LeagueRewardsOverview observed)
         {
             if (!PendingAccount(expected))
-            { ClearPending(); return; }
-            if (observed == null || !observed.LootAvailable || observed.LootDetailsLimited) return;
-            var row = Find(observed, _pendingId);
-            if (row == null || row.IsNew == false || row.Count.HasValue && row.Count != _pendingCount) ClearPending();
+            {
+                _pendingMarks.Clear();
+                _pendingOwner = expected.Owner; _pendingAccount = expected.Account;
+                return;
+            }
+            if (observed?.LootCounts == null || observed.LootRows == null) return;
+            foreach (var pair in _pendingMarks.ToArray())
+            {
+                var row = Find(observed, pair.Key);
+                // Missing rows do not establish whether an earlier request cleared a mark.
+                if (row != null && (row.IsNew == false || row.Count.HasValue && row.Count != pair.Value))
+                    _pendingMarks.Remove(pair.Key);
+            }
         }
-        private void ClearPending()
-        { _pendingOwner = null; _pendingAccount = _pendingId = null; _pendingCount = null; }
 
         private async Task<bool> ContextAsync(LeagueRewardsOverview expected, CancellationToken token)
         {
@@ -270,14 +278,15 @@ namespace FACM.League
                                 if (existing != null) existing.SpendingBlocked = !ReconcileSpending(expected, existing);
                                 return Result("already", existing);
                             }
-                            if (PendingAccount(expected)) return Result("unverified");
-                            _pendingOwner = expected.Owner; _pendingAccount = expected.Account; _pendingId = id; _pendingCount = row.Count;
+                            if (_pendingMarks.ContainsKey(id) || _pendingMarks.Count >= PendingMarkLimit)
+                                return Result("unverified");
+                            _pendingMarks.Add(id, row.Count.Value);
                         }
                         ct.ThrowIfCancellationRequested();
                         var response = await _writer.TryApplyLootAsync(action, id, expected.Owner, ct).ConfigureAwait(false);
-                        if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                        if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
                         {
-                            if (id != null) ClearPending();
+                            if (id != null) _pendingMarks.Remove(id);
                             return Result("rejected");
                         }
                         var observed = await ReadBack(expected, ct).ConfigureAwait(false);
@@ -452,8 +461,9 @@ namespace FACM.League
 
         private static LeagueRewardDetail Find(LeagueRewardsOverview data, string id)
         {
-            return data != null && !data.LootDetailsLimited && data.Loot != null ?
-                data.Loot.SingleOrDefault(x => x.LootId == id) : null;
+            LeagueRewardDetail row;
+            return data?.LootCounts != null && data.LootRows != null && id != null &&
+                data.LootRows.TryGetValue(id, out row) ? row : null;
         }
         private async Task<LeagueRewardsOverview> ReadBack(LeagueRewardsOverview expected, CancellationToken token)
         {

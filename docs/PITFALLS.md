@@ -1,3 +1,7 @@
+## 2026-11-29 — Display caps and non-spending mutation reconciliation
+
+A bounded visible inventory is not an incomplete transport response. Use the full validated inventory map for mark eligibility and readback rather than rejecting every selection beyond 500 holdings. Conversely, a duplicate/malformed inventory cannot authorize a write. Do not clear an unresolved mark on a missing row, conflict or rate limit; keep it scoped to that item so unrelated marks do not inherit the failure.
+
 ## 2026-11-29 — Redemption identity and pending state across view lifetimes
 
 The redeem route accepts lootName, whereas the selected inventory row uses lootId. Do not silently substitute one for the other or infer ownership from a missing row, skin shard or HTTP success. Require explicit redeemability/nonrental/zero essence cost and unique name, then verify exact selected item count decrement and permanent ownership; confirm receipt only if the redeemed delta identifies the same item. Keep an unresolved spending fence shared across craft and direct redeem; reopening a view must not re-enable an unresolved mutation. Ordinary reads should not clear a pending transaction from a potentially stale snapshot. This in-memory guard does not survive client/app restart or guarantee reconciliation across account/session changes. Modern Tencent field and response compatibility remains unverified.
