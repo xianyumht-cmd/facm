@@ -20,7 +20,7 @@ namespace FACM.League
         internal string[] Rules;
         internal DateTimeOffset? End;
         internal bool HasPrerequisites, Complex, PurchaseShapeKnown;
-        internal long? Delta;
+        internal long? Delta, MaxOwned;
         internal DateTimeOffset? Start;
         internal int? MaxQuantity;
         internal string[] PrerequisiteIds;
@@ -39,11 +39,15 @@ namespace FACM.League
         internal LeagueStorePrice Price;
         internal string Name;
         internal long Balance;
+        internal int Quantity = 1;
+        internal long? CountBefore, OwnedContentId, OwnedLimit;
+        internal long TotalCost { get { return checked(Price.Cost * Quantity); } }
         internal bool SameQuote(LeagueStorePurchaseLine other)
         {
             return other != null && Offer.Store == other.Offer.Store && Offer.StoreId == other.Offer.StoreId &&
                 Offer.Id == other.Offer.Id && Offer.ItemType == other.Offer.ItemType && Offer.ItemInstance == other.Offer.ItemInstance &&
                 Offer.Delta == other.Offer.Delta && Offer.Start == other.Offer.Start && Offer.End == other.Offer.End &&
+                Quantity == other.Quantity && CountBefore == other.CountBefore && OwnedContentId == other.OwnedContentId && OwnedLimit == other.OwnedLimit &&
                 Offer.Rules.SequenceEqual(other.Offer.Rules) && Offer.PrerequisiteIds.SequenceEqual(other.Offer.PrerequisiteIds) &&
                 Price.Key == other.Price.Key && Price.Currency == other.Price.Currency && Price.Cost == other.Price.Cost &&
                 Name == other.Name;
@@ -58,7 +62,8 @@ namespace FACM.League
         internal long Balance;
         internal LeagueStorePurchaseLine[] Lines;
         internal string Label { get { return string.Join(" + ", Lines.GroupBy(x => x.Price.Currency)
-            .Select(g => g.Sum(x => x.Price.Cost) + " " + LeagueStoreCatalogSource.CurrencyLabel(g.Key))); } }
+            .Select(g => g.Sum(x => x.TotalCost) + " " + LeagueStoreCatalogSource.CurrencyLabel(g.Key))) +
+            (Lines[0].CountBefore.HasValue ? " · " + Lines[0].Quantity + " 件" : ""); } }
         internal bool SameQuote(LeagueStorePurchasePlan other)
         {
             return other != null && Lines != null && other.Lines != null && Lines.Length == other.Lines.Length &&
@@ -88,7 +93,12 @@ namespace FACM.League
             { "2a858302-542f-454c-8bfc-5dbddbc7ff8b", "NEXUS_FINISHER" },
             { "157adc5e-0434-4132-ab99-9b84ed24df2d", "EVENT_PASS" },
             { "87753db8-162d-4238-9299-ff35aae4b790", "PORTRAIT" },
-            { "a093c683-eb2d-499c-a381-3ae50ddfe3c0", "REGALIA_BANNER" }
+            { "a093c683-eb2d-499c-a381-3ae50ddfe3c0", "REGALIA_BANNER" },
+            { "59247521-1066-4b04-8540-571b7cdd373b", "JADE_RUNE_MARK" },
+            { "e99cfd8c-ea02-476b-ab7e-8e22c3b8821e", "JADE_RUNE_SEAL" },
+            { "1b2a667d-877c-4992-8390-bdea0d4c77c1", "JADE_RUNE_GLYPH" },
+            { "9b6851d0-b44d-4a82-a1c0-512b5f4f82ec", "JADE_RUNE_QUINTESSENCE" },
+            { "fee1e5cb-4d1c-4626-a883-4301c3c55cc7", "JADE_RUNE_PAGE" }
         };
 
         internal static string CatalogPath(string store) { return "/lol-shoppefront/v1/stores/" + store; }
@@ -234,15 +244,17 @@ namespace FACM.League
                     recordOffers.Add(new LeagueStoreOffer
                     {
                         Store = store, StoreId = storeId, Id = id, Name = name, Category = category,
-                        ItemType = itemType, ItemInstance = Id(Field(fulfillment, "itemId")),
+                        ItemType = itemType, ItemInstance = Id(Field(fulfillment, "itemId")) ?? Id(Field(fulfillment, "itemInstanceId")),
                         Prices = ParsePrices(Field(unit, "paymentOptions")),
                         Rules = ruleIds ?? (Field(entry, "purchaseLimits") == null ? Array.Empty<string>() : null),
                         End = hasEnd ? (DateTimeOffset?)end : null,
                         HasPrerequisites = prereqs != null && prereqs.Length > 0,
                         Start = hasStart ? (DateTimeOffset?)start : null, Delta = delta,
+                        MaxOwned = Field(fulfillment, "maxQuantity") == null ? null : Count(Field(fulfillment, "maxQuantity")),
                         PrerequisiteIds = prereqIds,
                         PurchaseShapeKnown = units != null && units.Length == 1 && prereqIds != null &&
-                            rules != null && ruleIds != null && (startRaw == null || hasStart) && hasEnd &&
+                            (rules != null && ruleIds != null || Field(entry, "purchaseLimits") == null) && (startRaw == null || hasStart) && hasEnd &&
+                            (Field(fulfillment, "maxQuantity") == null || Count(Field(fulfillment, "maxQuantity")).HasValue) &&
                             Field(shopMetadata, "bundleType") == null && Field(fulfillment, "currencyId") == null &&
                             !new[] { "LOOT_LOOT_SERVER", "LOL_TRANSFER_SERVICE" }.Contains(Field(fulfillment, "target") as string),
                         Complex = units == null || units.Length != 1 || Field(entry, "prerequisites") != null && prereqs == null,
@@ -303,10 +315,55 @@ namespace FACM.League
             switch (currency)
             {
                 case "RP": return "点券";
-                case "IP": case "BE": return "蓝色精萃";
+                case "IP": case "BE": case "lol_blue_essence": return "蓝色精萃";
+                case "lol_jade_ip": return "玉石商城代币";
                 case "OE": return "橙色精萃";
                 default: return currency;
             }
+        }
+
+        internal static bool IsJadeQuantityType(string type)
+        {
+            return type == "JADE_RUNE_MARK" || type == "JADE_RUNE_SEAL" || type == "JADE_RUNE_GLYPH" ||
+                type == "JADE_RUNE_QUINTESSENCE" || type == "JADE_RUNE_PAGE";
+        }
+
+        internal static Dictionary<long, long> ParseQuantityInventory(byte[] bytes)
+        {
+            var rows = Rows(Json(bytes), 20000);
+            if (rows == null) return null;
+            var counts = new Dictionary<long, long>();
+            foreach (var row in rows)
+            {
+                var id = Count(Field(row, "itemId"));
+                var raw = Field(row, "quantity");
+                var quantity = raw == null ? 1L : Count(raw);
+                if (!id.HasValue || id.Value == 0 || !quantity.HasValue) return null;
+                var previous = counts.TryGetValue(id.Value, out var existing) ? existing : 0;
+                counts[id.Value] = previous + Math.Max(1L, quantity.Value);
+            }
+            return counts;
+        }
+
+        internal static long? QuantityOwned(string type, long id, Dictionary<long, long> counts)
+        {
+            if (counts == null || !IsJadeQuantityType(type) || id <= 0) return null;
+            if (type == "JADE_RUNE_PAGE") return counts.Values.Sum() + 3;
+            return counts.TryGetValue(id, out var n) ? n : 0;
+        }
+
+        internal static long QuantityCap(LeagueStoreOffer offer)
+        {
+            if (offer.MaxOwned > 0) return offer.MaxOwned.Value;
+            return offer.ItemType == "JADE_RUNE_PAGE" ? 30 : offer.ItemType == "JADE_RUNE_QUINTESSENCE" ? 3 : 9;
+        }
+
+        private static bool QuantityOffer(LeagueStoreOffer offer)
+        {
+            return offer != null && offer.Store == "JADE_SHOP" && IsJadeQuantityType(offer.ItemType) &&
+                offer.PurchaseShapeKnown && !offer.Complex && offer.ItemInstance != null && offer.Prerequisites != null &&
+                offer.Prerequisites.Length == 0 && offer.Rules != null && offer.Prices != null && offer.Prices.Length > 0 &&
+                QuantityCap(offer) > 0;
         }
 
         private static bool BasicOffer(LeagueStoreOffer offer)
@@ -319,7 +376,7 @@ namespace FACM.League
 
         internal static bool CanPreview(LeagueStoreOffer offer)
         {
-            return BasicOffer(offer) && offer.Prerequisites != null && offer.Prerequisites.Length <= MaxPrerequisites &&
+            return QuantityOffer(offer) || BasicOffer(offer) && offer.Prerequisites != null && offer.Prerequisites.Length <= MaxPrerequisites &&
                 offer.Prerequisites.All(x => BasicOffer(x) && x.PrerequisiteIds.Length == 0 && x.StoreId == offer.StoreId) &&
                 new[] { offer }.Concat(offer.Prerequisites).Select(x => x.ItemInstance).Distinct().Count() == 1 + offer.Prerequisites.Length;
         }
@@ -344,10 +401,41 @@ namespace FACM.League
         internal static LeagueStorePurchasePlan[] BuildPlans(LeagueStoreOffer offer,
             Dictionary<string, LeagueStoreGameItem> game, Dictionary<string, long?> wallets,
             Dictionary<string, HashSet<string>> ownership, Dictionary<string, HashSet<long>> content,
+            Dictionary<string, Dictionary<long, long>> quantityInventory,
             Dictionary<string, object> velocity, DateTimeOffset now)
         {
             var none = Array.Empty<LeagueStorePurchasePlan>();
             if (!CanPreview(offer)) return none;
+            if (QuantityOffer(offer))
+            {
+                if (!Active(offer, velocity, now) || !game.TryGetValue(offer.ItemInstance, out var item) ||
+                    item == null || !(item.Id > 0) || !quantityInventory.TryGetValue(offer.ItemType, out var counts)) return none;
+                var owned = QuantityOwned(offer.ItemType, item.Id.Value, counts);
+                if (!owned.HasValue) return none;
+                var cap = QuantityCap(offer);
+                var allowance = Math.Max(0L, cap - owned.Value);
+                foreach (var rule in offer.Rules)
+                {
+                    var remaining = Count(Field(Obj(Field(velocity, rule)), "availableTokens"));
+                    if (!remaining.HasValue) return none;
+                    allowance = Math.Min(allowance, remaining.Value);
+                }
+                if (allowance > MaxEntries / offer.Prices.Length) return none;
+                var plans = new List<LeagueStorePurchasePlan>();
+                foreach (var price in offer.Prices)
+                {
+                    if (!wallets.TryGetValue(price.Currency, out var balance) || !balance.HasValue) continue;
+                    var max = price.Cost == 0 ? allowance : Math.Min(allowance, balance.Value / price.Cost);
+                    for (int quantity = 1; quantity <= max; quantity++)
+                    {
+                        var line = new LeagueStorePurchaseLine { Offer = offer, Price = price, Name = item.Name,
+                            Balance = balance.Value, Quantity = quantity, CountBefore = owned, OwnedContentId = item.Id, OwnedLimit = cap };
+                        plans.Add(new LeagueStorePurchasePlan { Offer = offer, Price = price, Name = item.Name,
+                            Balance = balance.Value, Lines = new[] { line } });
+                    }
+                }
+                return plans.ToArray();
+            }
             var all = new[] { offer }.Concat(offer.Prerequisites).ToArray();
             if (all.Any(x => !game.TryGetValue(x.ItemInstance, out var item) || item == null ||
                 !ownership.TryGetValue(x.ItemType, out var owned) || owned == null)) return none;
@@ -382,7 +470,7 @@ namespace FACM.League
                     .Select(p => lines.Concat(new[] { new LeagueStorePurchaseLine { Offer = item, Price = p,
                         Name = game[item.ItemInstance].Name, Balance = wallets[p.Currency].Value } }).ToArray())).ToList();
                 combinations = combinations.Where(lines => lines.GroupBy(x => x.Price.Currency)
-                    .All(g => g.Sum(x => x.Price.Cost) <= wallets[g.Key].Value)).ToList();
+                    .All(g => g.Sum(x => x.TotalCost) <= wallets[g.Key].Value)).ToList();
             }
             return combinations.Where(x => x.Length > 0).Select(lines => new LeagueStorePurchasePlan {
                 Offer = offer, Price = lines[0].Price, Name = lines[0].Name, Balance = lines[0].Balance, Lines = lines }).ToArray();
@@ -393,17 +481,19 @@ namespace FACM.League
             body = null;
             if (plan == null || !CanPreview(plan.Offer) || plan.Lines == null || plan.Lines.Length == 0 ||
                 plan.Lines.Length > MaxPrerequisites + 1 || plan.Lines[0] == null || !ReferenceEquals(plan.Lines[0].Offer, plan.Offer) ||
-                plan.Lines.Any(x => x == null || !BasicOffer(x.Offer) || x.Price == null ||
-                    !x.Offer.Prices.Contains(x.Price) || x.Price.Cost < 0 || x.Balance < x.Price.Cost || x.Name == null ||
+                plan.Lines.Any(x => x == null || !(BasicOffer(x.Offer) || QuantityOffer(x.Offer)) || x.Price == null ||
+                    !x.Offer.Prices.Contains(x.Price) || x.Price.Cost < 0 || x.Quantity <= 0 || x.Balance < x.TotalCost || x.Name == null ||
+                    (QuantityOffer(x.Offer) ? !x.CountBefore.HasValue || !(x.OwnedContentId > 0) || x.OwnedLimit != QuantityCap(x.Offer) ||
+                        x.CountBefore.Value < 0 || x.CountBefore.Value + x.Quantity > x.OwnedLimit.Value : x.Quantity != 1 || x.CountBefore.HasValue) ||
                     !LeagueLobbyRoomService.SafeSegment(x.Price.Key) || !LeagueLobbyRoomService.SafeSegment(x.Offer.Id) ||
                     x.Offer.StoreId != plan.Offer.StoreId) ||
                 plan.Lines.Skip(1).Any(x => !plan.Offer.Prerequisites.Contains(x.Offer)) ||
                 plan.Lines.Select(x => x.Offer.Id).Distinct().Count() != plan.Lines.Length ||
-                plan.Lines.GroupBy(x => x.Price.Currency).Any(g => g.Sum(x => x.Price.Cost) > g.Min(x => x.Balance))) return false;
+                plan.Lines.GroupBy(x => x.Price.Currency).Any(g => g.Sum(x => x.TotalCost) > g.Min(x => x.Balance))) return false;
             body = new JavaScriptSerializer().Serialize(new
             {
                 purchaseItems = plan.Lines.Select(x => new { catalogEntryId = x.Offer.Id, paymentOptions = new[] { x.Price.Key },
-                    quantity = x.Offer.Delta.Value, storeId = x.Offer.StoreId }).ToArray(),
+                    quantity = QuantityOffer(x.Offer) ? (long)x.Quantity : x.Offer.Delta.Value, storeId = x.Offer.StoreId }).ToArray(),
                 purchaseTimeOut = 10000
             });
             return true;
@@ -419,8 +509,9 @@ namespace FACM.League
         internal static LeagueRewardDetail PurchaseRow(LeagueStorePurchasePlan plan)
         {
             return new LeagueRewardDetail { Name = plan.Name, Category = StoreTitle(plan.Offer.Store),
-                Status = "可购买", Progress = plan.Lines.Length + " 件", Reward = plan.Label + " · " +
-                    string.Join(" / ", plan.Lines.Select(x => x.Name + " " + x.Price.Cost + " " + CurrencyLabel(x.Price.Currency))) +
+                Status = "可购买", Progress = plan.Lines.Sum(x => x.Quantity) + " 件", Reward = plan.Label + " · " +
+                    string.Join(" / ", plan.Lines.Select(x => x.Name + " " + x.TotalCost + " " + CurrencyLabel(x.Price.Currency) +
+                        (x.CountBefore.HasValue ? "（已拥有 " + x.CountBefore.Value + "/" + x.OwnedLimit.Value + "）" : ""))) +
                     "（余额 " + string.Join(" / ", plan.Lines.GroupBy(x => x.Price.Currency).Select(g => g.First().Balance + " " + CurrencyLabel(g.Key))) + "）",
                 StoreOffer = plan.Offer, StorePlan = plan };
         }
@@ -434,7 +525,8 @@ namespace FACM.League
                 if (offer.End.Value <= now) parts.Add("已到期");
                 else parts.Add("截止 " + offer.End.Value.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture));
             }
-            if (offer.ItemType != null && offer.ItemInstance != null)
+            if (IsJadeQuantityType(offer.ItemType)) parts.Add("数量商品");
+            else if (offer.ItemType != null && offer.ItemInstance != null)
             {
                 if (ownership.TryGetValue(offer.ItemType, out var owned) && owned != null)
                     parts.Add(owned.Contains(offer.ItemInstance) ? "已拥有" : "未拥有");

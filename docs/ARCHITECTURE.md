@@ -1,3 +1,7 @@
+## 2026-11-29 — Quantity-based Jade checkout
+
+The shared store purchase line now retains an explicit quantity, unit price, observed numeric content count and ownership cap for quantity-based products. Jade rune/page counts come from the source-defined inventory types, not UUID entitlement ownership. The existing selected-row/revision transport remains unchanged; only freshly generated quote rows can be submitted. The receipt fence retains the expected purchased line counts and reconciles a complete count increase, independently of receipt retention. No recurring poll or new UI/runtime dependency.
+
 ## 2026-11-29 — Prerequisite checkout
 
 The storefront owner keeps hidden prerequisite catalog entries attached to their parent offer, not independent public rows. It joins actual source references, distinguishes numeric owned content IDs from entitlement UUIDs, and builds bounded complete payment combinations for explicit root plus unowned linked lines. The quote fingerprint and typed writer preserve each line, currency key, cost and store identity. Receipt-backed pending state holds every expected entitlement and is reconciled only when all are observed. Native and Glass remain shared snapshot/row-based presentations; no background polling or runtime dependency was added.

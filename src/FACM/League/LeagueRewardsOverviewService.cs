@@ -369,7 +369,7 @@ namespace FACM.League
         private LeagueClientSession _storeOwner;
         private string _storeAccount, _storeReceipt;
         private bool _storePending, _storeSucceeded;
-        private LeagueStoreOffer[] _storePurchasedOffers;
+        private LeagueStorePurchaseLine[] _storePurchasedLines;
         private LeagueClientSession _progressOwner;
         private string _progressAccount;
         private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -704,11 +704,12 @@ namespace FACM.League
                         Result("store-unavailable", fresh) : Result("stale");
                     var wallets = new Dictionary<string, long?>(StringComparer.Ordinal);
                     var ownership = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                    var quantityInventory = new Dictionary<string, Dictionary<long, long>>(StringComparer.Ordinal);
                     var currencies = offers.SelectMany(x => new[] { x }.Concat(x.Prerequisites ?? Array.Empty<LeagueStoreOffer>())).Where(x => x.Prices != null).SelectMany(x => x.Prices)
                         .Select(x => x.Currency).Distinct(StringComparer.Ordinal).ToArray();
                     var types = offers.SelectMany(x => new[] { x }.Concat(x.Prerequisites ?? Array.Empty<LeagueStoreOffer>())).Select(x => x.ItemType)
-                        .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedOffers != null ?
-                            _storePurchasedOffers.Select(x => x.ItemType) : Array.Empty<string>())
+                        .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedLines != null ?
+                            _storePurchasedLines.Select(x => x.Offer.ItemType) : Array.Empty<string>())
                         .Where(x => x != null).Distinct(StringComparer.Ordinal).ToArray();
                     if (currencies.Length <= LeagueStoreCatalogSource.MaxCurrencies)
                         for (int i = 0; i < currencies.Length; i += 4)
@@ -727,10 +728,14 @@ namespace FACM.League
                         var values = await Task.WhenAll(batch.Select(x => ReadMilestoneResource(
                             LeagueStoreCatalogSource.InventoryPath(x), ct))).ConfigureAwait(false);
                         for (int j = 0; j < batch.Length; j++)
-                            ownership.Add(batch[j], LeagueStoreCatalogSource.ParseOwned(values[j]));
+                        {
+                            if (LeagueStoreCatalogSource.IsJadeQuantityType(batch[j]))
+                                quantityInventory.Add(batch[j], LeagueStoreCatalogSource.ParseQuantityInventory(values[j]));
+                            else ownership.Add(batch[j], LeagueStoreCatalogSource.ParseOwned(values[j]));
+                        }
                     }
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
-                    ReconcileStoreOwnership(expected, ownership);
+                    ReconcileStoreOwnership(expected, ownership, quantityInventory);
                     fresh.SpendingBlocked = HasPendingSpending(fresh);
                     if (reconciled == "store-purchased" && StorePending(expected)) reconciled = "store-purchased-pending";
                     var velocity = LeagueStoreCatalogSource.ParseVelocity(reads[stores.Length]);
@@ -739,7 +744,12 @@ namespace FACM.League
                     fresh.StoreCatalog = rows.ToArray();
                     fresh.Available = true;
                     bool complete = available == stores.Length && response != null &&
-                        response.StatusCode >= 200 && response.StatusCode < 300;
+                        response.StatusCode >= 200 && response.StatusCode < 300 &&
+                        currencies.All(x => wallets.TryGetValue(x, out var balance) && balance.HasValue) &&
+                        types.All(x => LeagueStoreCatalogSource.IsJadeQuantityType(x) ?
+                            quantityInventory.TryGetValue(x, out var counts) && counts != null :
+                            ownership.TryGetValue(x, out var ids) && ids != null) &&
+                        offers.All(x => x.Rules != null && (x.Rules.Length == 0 || velocity != null));
                     return new LeagueLootActionResult { State = reconciled ?? (StorePending(expected) ? "store-unverified" : complete ? "store-catalog" : "store-catalog-partial"),
                         Detail = available + "/" + stores.Length, Rewards = fresh };
                 }
@@ -755,19 +765,24 @@ namespace FACM.League
 
         private void ClearStorePending()
         {
-            _storePending = _storeSucceeded = false; _storeOwner = null; _storeAccount = null; _storeReceipt = null; _storePurchasedOffers = null;
+            _storePending = _storeSucceeded = false; _storeOwner = null; _storeAccount = null; _storeReceipt = null; _storePurchasedLines = null;
         }
 
-        private void ReconcileStoreOwnership(LeagueRewardsOverview expected, Dictionary<string, HashSet<string>> owned)
+        private void ReconcileStoreOwnership(LeagueRewardsOverview expected, Dictionary<string, HashSet<string>> owned,
+            Dictionary<string, Dictionary<long, long>> quantityInventory)
         {
-            if (StorePending(expected) && _storeSucceeded && _storePurchasedOffers != null &&
-                _storePurchasedOffers.All(x => owned.TryGetValue(x.ItemType, out var ids) && ids != null &&
-                    ids.Contains(x.ItemInstance))) ClearStorePending();
+            if (StorePending(expected) && _storeSucceeded && _storePurchasedLines != null &&
+                _storePurchasedLines.All(x => x.CountBefore.HasValue ?
+                    quantityInventory.TryGetValue(x.Offer.ItemType, out var counts) &&
+                    LeagueStoreCatalogSource.QuantityOwned(x.Offer.ItemType, x.OwnedContentId.Value, counts) >= x.CountBefore.Value + x.Quantity :
+                    owned.TryGetValue(x.Offer.ItemType, out var ids) && ids != null && ids.Contains(x.Offer.ItemInstance)))
+                ClearStorePending();
         }
 
         private async Task<string> ReadStoreReceiptAsync(LeagueRewardsOverview expected, CancellationToken token)
         {
             if (!StorePending(expected) || _storeReceipt == null || !await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            if (_storeSucceeded) return "store-purchased";
             var bytes = await ReadMilestoneResource(LeagueStoreCatalogSource.ReceiptPath(_storeReceipt), token).ConfigureAwait(false);
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             var status = LeagueStoreCatalogSource.ParseReceiptStatus(bytes);
@@ -804,10 +819,11 @@ namespace FACM.League
             var name = game[offer.ItemInstance]?.Name;
             var ownership = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var content = new Dictionary<string, HashSet<long>>(StringComparer.Ordinal);
+            var quantityInventory = new Dictionary<string, Dictionary<long, long>>(StringComparer.Ordinal);
             var types = group.Select(x => x.ItemType)
                 .Concat(group.Any(x => x.ItemType == "CHAMPION_SKIN") ? new[] { "CHAMPION", "CHAMPION_SKIN" } : Array.Empty<string>())
-                .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedOffers != null ?
-                    _storePurchasedOffers.Select(x => x.ItemType) : Array.Empty<string>())
+                .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedLines != null ?
+                    _storePurchasedLines.Select(x => x.Offer.ItemType) : Array.Empty<string>())
                 .Distinct(StringComparer.Ordinal).ToArray();
             for (int i = 0; i < types.Length; i += 4)
             {
@@ -817,7 +833,9 @@ namespace FACM.League
                     LeagueStoreCatalogSource.InventoryPath(x), token))).ConfigureAwait(false);
                 for (int j = 0; j < batch.Length; j++)
                 {
-                    ownership.Add(batch[j], LeagueStoreCatalogSource.ParseOwned(data[j]));
+                    if (LeagueStoreCatalogSource.IsJadeQuantityType(batch[j]))
+                        quantityInventory.Add(batch[j], LeagueStoreCatalogSource.ParseQuantityInventory(data[j]));
+                    else ownership.Add(batch[j], LeagueStoreCatalogSource.ParseOwned(data[j]));
                     if (batch[j] == "CHAMPION" || batch[j] == "CHAMPION_SKIN")
                         content.Add(batch[j], LeagueStoreCatalogSource.ParseOwnedContent(data[j]));
                 }
@@ -835,17 +853,23 @@ namespace FACM.League
                     wallets.Add(batch[j], LeagueStoreCatalogSource.ParseWallet(balances[j], batch[j]));
             }
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
-            ReconcileStoreOwnership(expected, ownership);
+            ReconcileStoreOwnership(expected, ownership, quantityInventory);
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             var velocity = LeagueStoreCatalogSource.ParseVelocity(pair[1]);
             var now = DateTimeOffset.UtcNow;
-            var plans = LeagueStoreCatalogSource.BuildPlans(offer, game, wallets, ownership, content, velocity, now);
+            var plans = LeagueStoreCatalogSource.BuildPlans(offer, game, wallets, ownership, content, quantityInventory, velocity, now);
             if (plans.Length > 0 && !fresh.SpendingBlocked)
                 fresh.StoreCatalog = plans.Select(LeagueStoreCatalogSource.PurchaseRow).ToArray();
             else
             {
                 var row = LeagueStoreCatalogSource.ToRow(offer, wallets, ownership, velocity, now);
                 if (name != null) row.Name = name;
+                if (LeagueStoreCatalogSource.IsJadeQuantityType(offer.ItemType) && game[offer.ItemInstance]?.Id > 0 &&
+                    quantityInventory.TryGetValue(offer.ItemType, out var counts))
+                {
+                    var held = LeagueStoreCatalogSource.QuantityOwned(offer.ItemType, game[offer.ItemInstance].Id.Value, counts);
+                    if (held.HasValue) row.Status += " · 已拥有 " + held.Value + "/" + LeagueStoreCatalogSource.QuantityCap(offer);
+                }
                 row.Status += fresh.SpendingBlocked ? " · 交易待核对" : " · 当前不可购买";
                 fresh.StoreCatalog = new[] { row };
             }
@@ -874,7 +898,7 @@ namespace FACM.League
                         row.StorePlan.Lines.Any(x => x.Offer.End <= DateTimeOffset.UtcNow)) return Result("stale", fresh);
                     ct.ThrowIfCancellationRequested();
                     _storeOwner = expected.Owner; _storeAccount = expected.Account; _storeReceipt = null; _storePending = true;
-                    _storeSucceeded = false; _storePurchasedOffers = row.StorePlan.Lines.Select(x => x.Offer).ToArray();
+                    _storeSucceeded = false; _storePurchasedLines = row.StorePlan.Lines.ToArray();
                     var response = await writer.TryPurchaseStoreAsync(row.StorePlan, expected.Owner, ct).ConfigureAwait(false);
                     if (response != null && response.StatusCode >= 200 && response.StatusCode < 300)
                         _storeReceipt = LeagueStoreCatalogSource.ParseReceiptToken(response.Body);

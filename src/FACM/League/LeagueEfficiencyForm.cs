@@ -754,6 +754,7 @@ namespace FACM.League
             _storePreview.Enabled = idle && _storePreview.Visible && _rewardData != null && _rewardData.CanPreviewStore(storeItem) && storeItem.StorePlan == null;
             _storeBuy.Enabled = idle && _storeBuy.Visible && _rewardData != null && _rewardData.CanBuyStore(storeItem);
             _storeBuy.Text = _storeBuy.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.StoreBuyPrice), storeItem.StorePlan.Label) : T(LeagueEfficiencyUiTextKeys.StoreBuy);
+            _storeBuy.Width = Math.Max(160, Math.Min(300, TextRenderer.MeasureText(_storeBuy.Text, _storeBuy.Font).Width + 24));
             var progress = _rewardDetails.SelectedItem as LeagueRewardDetail;
             _progressClaim.Visible = _rewardKind.SelectedIndex == 4;
             _progressClaim.Enabled = idle && _rewardKind.SelectedIndex == 4 && _rewardData != null && _rewardData.CanClaimProgress(progress);

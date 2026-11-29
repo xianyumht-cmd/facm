@@ -423,6 +423,11 @@ rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==
 sendFixture({type:'quick-insights',rewardDetails:{revision:34,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Chroma + Skin + Champion'],storePurchaseLabels:['100 点券 + 150 蓝色精萃']}});
 var mixedBuy=rewardList.querySelector('[data-store-purchase="1"]');
 rewardPass=rewardPass&&!!mixedBuy&&mixedBuy.textContent==='购买 · 100 点券 + 150 蓝色精萃'&&rewardList.textContent.includes('Chroma + Skin + Champion');
+sendFixture({type:'quick-insights',rewardDetails:{revision:35,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Rune · 1 件','Rune · 2 件','Rune · 3 件'],storePurchaseLabels:['20 玉石商城代币 · 1 件','40 玉石商城代币 · 2 件','60 玉石商城代币 · 3 件']}});
+var quantityBuy=rewardList.querySelector('[data-store-purchase="3"]');
+rewardPass=rewardPass&&!!quantityBuy&&quantityBuy.textContent==='购买 · 60 玉石商城代币 · 3 件';
+if(quantityBuy)quantityBuy.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:35:3'&&storeRead.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{revision:33,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon pending'],storePurchaseLabels:[null]}});
 rewardPass=rewardPass&&!rewardList.querySelector('[data-store-purchase]')&&!storeRead.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{revision:19,canRefresh:true,loot:[]}});

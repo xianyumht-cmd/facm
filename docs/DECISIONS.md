@@ -1,3 +1,7 @@
+## 2026-11-29 — Distinct quantity and entitlement reconciliation
+
+Implement Jade rune/page count rules as a separate purchase shape rather than allowing repeated permanent-entitlement writes. Use selected count in the direct Jade body and total cost in each explicit quantity/payment row. Three free pages count toward page capacity; missing or zero quantity follows the original client fallback. Require full inventory count readback after terminal success, keep unresolved writes fenced and never retry automatically. Bound candidate quote enumeration to 5000 rows; this is a local engineering limit, not a source limit. Do not treat generic Jade fiat or special bundle contracts as equivalent.
+
 ## 2026-11-29 — Linked prerequisites and aggregate checkout
 
 Use the official prerequisiteCatalogEntries link rather than guessing purchasable dependencies by item name. Owned prerequisites are omitted, unowned source-linked prerequisites appear with explicit itemized costs, and the selected complete currency combination is revalidated before one request. Verify aggregate currency affordability, shared limits and all purchased entitlements. Keep the official missing-parent disclaimer and special bundle pricing as separate unimplemented shapes. The local quote/prerequisite bounds are candidate design choices, not source-imposed limits.

@@ -34,6 +34,7 @@ namespace FACM.League
             ValidateStoreCatalog();
             ValidateStorePurchase();
             ValidateStorePrerequisites();
+            ValidateJadeQuantityPurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -807,6 +808,77 @@ namespace FACM.League
             var catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             Require(catalog.StoreCatalog.Where(x => x.StoreOffer != null).All(x => !catalog.CanPreviewStore(x)),
                 "Unresolved prerequisite links keep the item read-only.");
+        }
+
+        private static LootFixture JadeQuantityFixture(bool page = false)
+        {
+            var api = StorePurchaseFixture();
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] = "[]";
+            var catalog = @"[{""id"":""store_a"",""catalogEntries"":[{""id"":""rune_entry"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""59247521-1066-4b04-8540-571b7cdd373b"",""itemId"":""rune_a"",""delta"":2,""maxQuantity"":9},""paymentOptions"":[{""key"":""rune_ip"",""payments"":[{""name"":""lol_jade_ip"",""finalDelta"":20}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]}]}]";
+            if (page) catalog = catalog.Replace("59247521-1066-4b04-8540-571b7cdd373b", "fee1e5cb-4d1c-4626-a883-4301c3c55cc7")
+                .Replace("\"maxQuantity\":9", "\"maxQuantity\":30");
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("JADE_SHOP")] = catalog;
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("rune_a")] = @"{""gipName"":""Fixture Rune"",""id"":1001}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath(page ? "JADE_RUNE_PAGE" : "JADE_RUNE_MARK")] =
+                @"[{""itemId"":1001,""quantity"":2},{""itemId"":1002,""quantity"":1},{""itemId"":1001,""quantity"":1}]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("lol_jade_ip")] = @"{""lol_jade_ip"":100}";
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":4}}";
+            return api;
+        }
+
+        private static void ValidateJadeQuantityPurchase()
+        {
+            var api = JadeQuantityFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 4 && preview.StoreCatalog.All(x => preview.CanBuyStore(x) &&
+                x.StorePlan.Lines[0].CountBefore == 3 && x.StorePlan.Lines[0].OwnedLimit == 9),
+                "Rune quantities aggregate matching content ID only and respect remaining velocity tokens.");
+            var selected = preview.StoreCatalog.Single(x => x.StorePlan.Lines[0].Quantity == 3);
+            Require(selected.StorePlan.Label.Contains("60") && selected.StorePlan.Label.Contains("3 件") &&
+                LeagueStoreCatalogSource.TryBuildRequest(selected.StorePlan, out var body) &&
+                body.Contains("\"quantity\":3") && body.Contains("\"rune_ip\""),
+                "The Jade request uses selected count, not fulfillment delta, and shows total price.");
+            var inv = LeagueStoreCatalogSource.InventoryPath("JADE_RUNE_MARK");
+            api.StoreBodies[inv] = @"[{""itemId"":1001,""quantity"":7}]";
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Changed ownership and cap invalidate the original quantity quote.");
+            api.StoreBodies[inv] = @"[{""itemId"":1001,""quantity"":3}]";
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("lol_jade_ip")] = @"{""lol_jade_ip"":59}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Quantity total must be affordable.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("lol_jade_ip")] = @"{""lol_jade_ip"":100}";
+            api.StoreDelayedOwnership = true;
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "A quantity receipt must not release the pending fence before the full count is observed.");
+            api.StoreBodies.Remove(LeagueStoreCatalogSource.ReceiptPath("receipt_a"));
+            api.StoreBodies[inv] = @"[{""itemId"":1001,""quantity"":5}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked, "Partial rune count increase is insufficient.");
+            api.StoreBodies[inv] = @"[{""itemId"":1001,""quantity"":6}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Full quantity increase reconciles the receipt.");
+
+            api = JadeQuantityFixture(true);
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => x.StorePlan.Lines[0].CountBefore == 7 && x.StorePlan.Lines[0].OwnedLimit == 30),
+                "Rune pages aggregate all inventory quantities plus three source-defined free pages.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("JADE_RUNE_PAGE")] = @"[{""itemId"":1001,""quantity"":27}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "Free pages count toward maximum ownership.");
+            var catalogPath = LeagueStoreCatalogSource.CatalogPath("JADE_SHOP");
+            var raw = api.StoreBodies[catalogPath];
+            api.StoreBodies[catalogPath] = raw.Replace("fee1e5cb-4d1c-4626-a883-4301c3c55cc7", "9b6851d0-b44d-4a82-a1c0-512b5f4f82ec")
+                .Replace(",\"maxQuantity\":30", "");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("JADE_RUNE_QUINTESSENCE")] = @"[{""itemId"":1001}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 2 && preview.StoreCatalog.All(x => x.StorePlan.Lines[0].OwnedLimit == 3 &&
+                x.StorePlan.Lines[0].CountBefore == 1), "Source-default quintessence cap and missing quantity fallback are preserved.");
+            Require(LeagueStoreCatalogSource.ParseQuantityInventory(Bytes("[{\"itemId\":1001,\"quantity\":-1}]")) == null,
+                "Malformed inventory quantity must not become free capacity.");
         }
 
         private static void ValidateProgressRewards()
@@ -1830,7 +1902,9 @@ namespace FACM.League
                     plan.Offer.StoreId == "store_a" &&
                     (plan.Offer.Id == "entry_a" && plan.Price.Key == "rp_option" && plan.Price.Cost == 100 ||
                      plan.Offer.Id == "chroma_entry" && plan.Price.Key == "chroma_rp" && plan.Price.Cost == 100 &&
-                     plan.Lines.Length == 2 && plan.Lines[1].Offer.Id == "skin_entry" && plan.Lines[1].Price.Key == "skin_be") &&
+                     plan.Lines.Length == 2 && plan.Lines[1].Offer.Id == "skin_entry" && plan.Lines[1].Price.Key == "skin_be" ||
+                     plan.Offer.Id == "rune_entry" && plan.Price.Key == "rune_ip" && plan.Lines[0].Quantity == 3 &&
+                     plan.Lines[0].CountBefore == 3) &&
                     LeagueStoreCatalogSource.TryBuildRequest(plan, out _),
                     "Only the current exact selected offer reaches the fixture writer.");
                 StorePurchaseWrites++;
