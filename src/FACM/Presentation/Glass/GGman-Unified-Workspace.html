@@ -1557,7 +1557,7 @@ function renderRewardDetails(data){
       if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&row.mass&&Array.isArray(row.massOptions)){
         var selection=massSelections.get(index);
         if(!selection){selection=new Map();row.massOptions.forEach(function(opt,i){if(Number(opt.quantity)>0)selection.set(i+1,Number(opt.quantity));});massSelections.set(index,selection);}
-        var summary=document.createElement("div"),massButton=document.createElement("button");
+        var summary=document.createElement("div"),selectedText=document.createElement("div"),massButton=document.createElement("button");
         massButton.dataset.lootCraft=String(index+1);massButton.textContent="分解本组";
         var editor=document.createElement("details"),editTitle=document.createElement("summary");
         editTitle.textContent="调整数量";editor.appendChild(editTitle);
@@ -1566,6 +1566,8 @@ function renderRewardDetails(data){
           selection.forEach(function(n,i){var opt=row.massOptions[i-1];if(!opt||!Number.isInteger(n)||n<1||n>Number(opt.maximum)){valid=false;return;}
             count+=n;var key=String(opt.currencyKey||opt.currency);var gain=gains.get(key)||{name:String(opt.currency),value:0};gain.value+=n*Number(opt.unitValue);gains.set(key,gain);});
           summary.textContent=count+"/"+Number(row.massCap)+" 件 · "+Array.from(gains.values()).map(function(g){return g.name+" +"+g.value;}).join(" · ");
+          selectedText.textContent=Array.from(selection.entries()).sort(function(a,b){return a[0]-b[0];})
+            .map(function(pair){return row.massOptions[pair[0]-1].name+" ×"+pair[1];}).join(" · ");
           massButton.disabled=!valid||count<1||count>Number(row.massCap);
         }
         editor.ontoggle=function(){
@@ -1573,14 +1575,12 @@ function renderRewardDetails(data){
           var search=document.createElement("input");search.type="search";search.placeholder="搜索碎片";search.maxLength=80;
           var choices=document.createElement("select");choices.setAttribute("aria-label","选择碎片");choices.style.maxWidth="100%";
           var amount=document.createElement("input");amount.type="number";amount.min="0";amount.value="0";amount.style.width="60px";
-          amount.setAttribute("aria-label","分解数量");var selectedText=document.createElement("div");
+          amount.setAttribute("aria-label","分解数量");
           var prev=document.createElement("button"),next=document.createElement("button"),pageText=document.createElement("span");
           prev.textContent="上一页";next.textContent="下一页";var page=0;
           function syncAmount(){var i=Number(choices.value),opt=row.massOptions[i-1];amount.disabled=!opt;
             amount.max=String(opt?opt.maximum:0);amount.value=String(selection.get(i)||0);}
-          function selectedSummary(){selectedText.textContent=Array.from(selection.entries()).sort(function(a,b){return a[0]-b[0];})
-            .map(function(pair){return row.massOptions[pair[0]-1].name+" ×"+pair[1];}).join(" · ");}
-          function populate(preferred){var matches=[],q=search.value.trim().toLowerCase();
+           function populate(preferred){var matches=[],q=search.value.trim().toLowerCase();
             row.massOptions.forEach(function(opt,i){if(String(opt.name).toLowerCase().includes(q))matches.push(i+1);});
             var pages=Math.max(1,Math.ceil(matches.length/50));page=Math.min(page,pages-1);
             choices.replaceChildren();matches.slice(page*50,page*50+50).forEach(function(i){var opt=row.massOptions[i-1],option=document.createElement("option");
@@ -1590,13 +1590,13 @@ function renderRewardDetails(data){
           search.oninput=function(){page=0;populate();};prev.onclick=function(){page--;populate();};next.onclick=function(){page++;populate();};
           choices.onchange=syncAmount;amount.onchange=function(){var i=Number(choices.value),opt=row.massOptions[i-1],n=Number(amount.value);
             if(!opt||!Number.isInteger(n)||n<0||n>Number(opt.maximum)){syncAmount();return;}
-            if(n===0)selection.delete(i);else selection.set(i,n);populate(i);selectedSummary();updateMass();};
+            if(n===0)selection.delete(i);else selection.set(i,n);populate(i);updateMass();};
           editor.appendChild(search);editor.appendChild(choices);editor.appendChild(amount);
-          editor.appendChild(prev);editor.appendChild(pageText);editor.appendChild(next);editor.appendChild(selectedText);
-          populate();selectedSummary();
+          editor.appendChild(prev);editor.appendChild(pageText);editor.appendChild(next);
+          populate();
         };
         massButton.onclick=function(){if(!massButton.disabled)applyMassSelection(index+1,selection);};
-        updateMass();item.appendChild(editor);item.appendChild(summary);item.appendChild(massButton);
+        updateMass();item.appendChild(editor);item.appendChild(selectedText);item.appendChild(summary);item.appendChild(massButton);
       } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
         var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(Math.min(20,Number(row.maxRepeat)));repeat.value="1";
         repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;

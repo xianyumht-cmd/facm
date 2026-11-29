@@ -80,8 +80,8 @@ namespace FACM.League
         internal string MassKey { get { return MassEntries == null ? null :
             new JavaScriptSerializer().Serialize(MassEntries.Select(x => new { x.LootId, x.LootName, x.RecipeName, x.Repeat, x.UnitValue, x.CurrencyId }).ToArray()); } }
         internal long CostPer { get { return Inputs != null && Inputs.Count == 1 ? Inputs.Values.Single() : 0; } }
-        public override string ToString() { return Name + " · " + Description +
-            (MaxRepeat > 0 ? IsMass ? "" : " · 最多 " + MaxRepeat + " 次" : " · 暂不可操作"); }
+        public override string ToString() { return IsMass ? Name + " · " + MassOptions.Length + " 种" :
+            Name + " · " + Description + (MaxRepeat > 0 ? " · 最多 " + MaxRepeat + " 次" : " · 暂不可操作"); }
         internal bool SameRecipe(LeagueLootRecipe other)
         {
             return other != null && Id == other.Id && Name == other.Name && Type == other.Type &&
@@ -1431,6 +1431,9 @@ namespace FACM.League
                 if (!LeagueLobbyRoomService.SafeSegment(name) || outputs.ContainsKey(name)) return null;
                 outputs.Add(name, rows?.Length == 1 ? ReadString(rows[0], "lootName", 128) : null);
             }
+            var currencies = inventory.LootRows.Values.Where(x => x.LootType == "CURRENCY" &&
+                LeagueLobbyRoomService.SafeSegment(x.LootName) && !inventory.AmbiguousLootNames.Contains(x.LootName))
+                .ToDictionary(x => x.LootName, StringComparer.Ordinal);
             var plans = new List<LeagueLootRecipe>();
             foreach (var category in categories)
             {
@@ -1449,8 +1452,8 @@ namespace FACM.League
                 {
                     var currencyName = outputs[row.DisenchantRecipe];
                     if (!LeagueLobbyRoomService.SafeSegment(currencyName) || inventory.AmbiguousLootNames.Contains(currencyName)) continue;
-                    var currency = inventory.LootRows.Values.SingleOrDefault(x => x.LootName == currencyName && x.LootType == "CURRENCY");
-                    if (currency == null || currency.LootId == row.LootId || !inventory.LootCounts.ContainsKey(currency.LootId)) continue;
+                    if (!currencies.TryGetValue(currencyName, out var currency) ||
+                        currency.LootId == row.LootId || !inventory.LootCounts.ContainsKey(currency.LootId)) continue;
                     var maximumForItem = (int)Math.Min(row.Count.Value - (row.RedeemStatus == "ALREADY_OWNED" ? 0 : 1), cap);
                     if (maximumForItem <= 0) continue;
                     var count = Math.Min(maximumForItem, remaining);

@@ -281,7 +281,9 @@ namespace FACM.Presentation.Glass
                 milestoneClaimCounts = rewards.Milestones?.Select(x => rewards.CanClaimMilestone(x) ? x.MilestoneClaimCount : 0).ToArray(),
                 milestonesLoaded = rewards.MilestonesLoaded
             });
-            _publish(new JavaScriptSerializer().Serialize(values));
+            // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
+            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.RecipeSource == LeagueRewardsOverviewService.MassSource ?
+                16 * 1024 * 1024 : 2 * 1024 * 1024 }.Serialize(values));
         }
 
         internal static bool TryParseLootCommand(string message, out int revision, out LeagueLootAction action, out int index)
