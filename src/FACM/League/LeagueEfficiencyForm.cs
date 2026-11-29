@@ -773,7 +773,7 @@ namespace FACM.League
                 try { _massSearch.Clear(); } finally { _updatingMassEditor = false; }
                 PopulateMassItems();
             }
-            if (catalog == null) { _massSelectionText.Text = ""; return; }
+            if (catalog == null) { _massSelectionText.Text = string.Empty; return; }
             var count = _massSelection.Values.Sum();
             var preview = LeagueRewardsOverviewService.SelectMassPlan(catalog, _rewardData, _massSelection);
             var summary = string.Format(T(LeagueEfficiencyUiTextKeys.MassCount), count, catalog.MassCap);

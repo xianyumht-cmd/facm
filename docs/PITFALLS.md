@@ -1,3 +1,7 @@
+## 2026-11-29 — Cross-layer signature and empty-label regressions
+
+The editable mass-selection change updated both UI callers, LeagueClientModule and LeagueLootActionService, but omitted LeagueEfficiencyModule between them. Windows and Glass both failed CS1501 at 25afa27a. Trace new optional arguments from each UI through every facade to the service before pushing; checking the leaf method alone is insufficient. The UI text scanner also rejects a direct empty string literal assignment to Text; use string.Empty for clearing non-content rather than bypassing the gate. Preserve the existing disposal/phase checks.
+
 ## 2026-11-29 — Edited mass selection must not reuse the default plan
 
 Original loot FE 804600–808900 provides a default proposed category selection. GGman quantity editing must retain candidates excluded only by the default batch cap, use revision-bound indices (not arbitrary identities), omit zero counts from the POST, and rebuild both selected preview and current plan before writing. Last unowned shard protection, configured/local cap and shared unresolved-spend fence still apply. A default label must not misrepresent the user's actual selection; display current selected items and currency totals.

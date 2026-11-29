@@ -1,6 +1,6 @@
 # HLMD — Capability and operation traceability ledger
 
-Baseline: PR #370, latest verified executable candidate 7fc1f1c8 (Windows 46221497066, Glass 46221497061, UI Text 46221497067, Mayhem 46221497068). Objectives, milestone group claim, mass disenchant, inventory-map, variable material variants, receipt-driven OPEN/REROLL/UPGRADE and wallet candidates CI verified, not live-verified. Editable mass selection candidate pending CI. This ledger maps source evidence, not final acceptance.
+Baseline: PR #370, latest verified executable candidate 7fc1f1c8 (Windows 46221497066, Glass 46221497061, UI Text 46221497067, Mayhem 46221497068). Objectives, milestone group claim, mass disenchant, inventory-map, variable material variants, receipt-driven OPEN/REROLL/UPGRADE and wallet candidates CI verified, not live-verified. Editable mass selection at 25afa27a failed Windows (46222725925), Glass (46222725841) and UI text (46222725852); Mayhem 46222725857 passed. Candidate correction forwards massSelection through LeagueEfficiencyModule and clears a label with string.Empty. Corrected candidate awaits CI. This ledger maps source evidence, not final acceptance.
 
 ## Re-audit against recovered original JS (2026-11-29)
 
