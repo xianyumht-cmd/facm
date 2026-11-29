@@ -50,6 +50,8 @@ namespace FACM.League
         public const string MilestoneClaimCount = "LeagueEfficiencyMilestoneClaimCount";
         public const string ObjectivesRead = "LeagueEfficiencyObjectivesRead";
         public const string MissionClaim = "LeagueEfficiencyMissionClaim";
+        public const string MissionClaimBatch = "LeagueEfficiencyMissionClaimBatch";
+        public const string MissionClaimBatchCount = "LeagueEfficiencyMissionClaimBatchCount";
         public const string MissionViewed = "LeagueEfficiencyMissionViewed";
         public const string SeriesOpt = "LeagueEfficiencySeriesOpt";
         public const string MissionViewedAll = "LeagueEfficiencyMissionViewedAll";
@@ -631,6 +633,8 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.MilestoneClaimCount, "领取本组 {0} 项奖励" },
             { LeagueEfficiencyUiTextKeys.ObjectivesRead, "查看任务" },
             { LeagueEfficiencyUiTextKeys.MissionClaim, "领取奖励" },
+            { LeagueEfficiencyUiTextKeys.MissionClaimBatch, "批量领取单选任务" },
+            { LeagueEfficiencyUiTextKeys.MissionClaimBatchCount, "批量领取单选任务（{0}）" },
             { LeagueEfficiencyUiTextKeys.MissionViewed, "标记已查看" },
             { LeagueEfficiencyUiTextKeys.SeriesOpt, "参与活动任务" },
             { LeagueEfficiencyUiTextKeys.MissionViewedAll, "全部标记已查看" },

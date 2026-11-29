@@ -31,6 +31,7 @@ namespace FACM.League
             ValidateMassDisenchant();
             ValidateOfficialMissions();
             ValidateMissionChoices();
+            ValidateMissionClaimBatch();
             ValidateMissionViewedBatch();
             ValidateMissionSeriesCatalog();
             ValidateSeriesOpt();
@@ -606,6 +607,39 @@ namespace FACM.League
             var malformed = original.Replace("\"rewardGroup\":\"second\"", "\"rewardGroup\":\"  \"");
             rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(malformed), 1000, out limited);
             Require(rows.Length == 1 && rows[0].MissionGroup == null, "Malformed alternatives cannot authorize a partial selection.");
+        }
+
+        private static void ValidateMissionClaimBatch()
+        {
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" } };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.MissionClaimBatch.Select(x => x.MissionId).SequenceEqual(api.ExpectedClaimMissionIds) &&
+                api.Writes == 0, "One explicit batch contains only uniquely selectable missions.");
+            api.ObjectivesBody = ObjectivesFixture(multiple: true, choices: true);
+            var result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && result.Rewards.MissionClaimBatch.Length == 0 &&
+                result.Rewards.Missions.All(result.Rewards.CanClaimMission), "Changed multi-choice missions must retain manual selection only.");
+            api.ObjectivesBody = ObjectivesFixture(multiple: true);
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-observed" && result.Detail == "2/2" && api.Writes == 2 &&
+                result.Rewards.MissionClaimBatch.Length == 0, "Send the existing single mission PUT for each exact choice, once.");
+            api.ObjectivesBody = ObjectivesFixture(multiple: true);
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 2, "Pending fulfillment cannot reopen a batch.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" }, Apply = false };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-unverified" && result.Detail == "0/2" && api.Writes == 1 &&
+                result.Rewards.MissionClaimBatch.Single().MissionId == "mission2", "Stop on ambiguous write; unrelated remaining task stays actionable.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" }, ChangeAccountOnWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-unverified" && result.Rewards == null && api.Writes == 1, "Account transition stops all remaining writes.");
         }
 
         private static void ValidateMissionSeriesCatalog()
@@ -2470,6 +2504,7 @@ namespace FACM.League
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets;
             internal string ExpectedMissionGroup = "first";
+            internal string[] ExpectedClaimMissionIds;
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
@@ -2603,12 +2638,18 @@ namespace FACM.League
                 LeagueClientSession expected, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "mission1", "Mission owner or identity changed.");
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) &&
+                    (ExpectedClaimMissionIds == null ? id == "mission1" :
+                        Writes < ExpectedClaimMissionIds.Length && id == ExpectedClaimMissionIds[Writes]), "Mission owner or identity changed.");
                 Require(action == LeagueLootAction.MissionClaim ? group == ExpectedMissionGroup : group == null, "Wrong reward group.");
                 Writes++;
                 if (Apply)
                 {
-                    if (action == LeagueLootAction.MissionClaim) ObjectivesBody = ObjectivesBody.Replace("SELECT_REWARDS", "REWARDS_PENDING");
+                    if (action == LeagueLootAction.MissionClaim)
+                    {
+                        var prefix = "{\"id\":\"" + id + "\",\"title\":\"Fixture task\",\"status\":\"";
+                        ObjectivesBody = ObjectivesBody.Replace(prefix + "SELECT_REWARDS", prefix + "REWARDS_PENDING");
+                    }
                     else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
                 }
                 if (ChangeAccountOnWrite) Account = "other-account";

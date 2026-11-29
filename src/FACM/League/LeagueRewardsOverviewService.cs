@@ -177,7 +177,20 @@ namespace FACM.League
         internal bool CanMarkMission(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded &&
             Missions != null && row != null && Missions.Contains(row) && row.MissionId != null && row.IsNew == true &&
             !row.MissionViewedBlocked; }
-        internal int MissionViewCapacity;
+        internal int MissionViewCapacity, MissionClaimCapacity;
+        internal LeagueRewardDetail[] MissionClaimBatch
+        {
+            get
+            {
+                if (!CanRefresh || !ObjectivesLoaded || MissionDetailsLimited || Missions == null || MissionClaimCapacity <= 0)
+                    return Array.Empty<LeagueRewardDetail>();
+                return Missions.Where(x => x.MissionId != null && x.MissionState == "SELECT_REWARDS")
+                    .GroupBy(x => x.MissionId, StringComparer.Ordinal).Where(x => x.Count() == 1)
+                    .Select(x => x.First()).Where(CanClaimMission).OrderBy(x => x.MissionEnd)
+                    .ThenBy(x => x.MissionId, StringComparer.Ordinal)
+                    .Take(Math.Min(MissionClaimCapacity, LeagueRewardsOverviewService.MaxMissionClaimBatch)).ToArray();
+            }
+        }
         internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
         internal int SeriesCount;
         internal bool CanInspectSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
@@ -284,7 +297,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch }
 
     internal interface ILeagueLootWriteApi
     {
@@ -366,6 +379,8 @@ namespace FACM.League
                     case "mission-claimed": return "任务奖励已领取";
                     case "mission-pending": return "奖励已提交，等待发放";
                     case "mission-viewed": return "任务已标记为查看";
+                    case "missions-claim-observed": return "任务奖励提交已核对（含发放中） · " + Detail;
+                    case "missions-claim-unverified": return "批量领取已停止，请核对任务 · " + Detail;
                     case "missions-viewed": return "已标记全部所选任务为查看" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
                     case "missions-view-unverified": return "部分任务查看状态待核对" + (string.IsNullOrEmpty(Detail) ? "" : " · " + Detail);
                     case "store-catalog": return "已读取商城目录";
@@ -523,6 +538,9 @@ namespace FACM.League
                     return recipeIndex == 0 && repeat == 0 ? await SeriesDetailsAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesOpt)
                     return recipeIndex == 0 && repeat == 0 ? await SeriesOptAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.MissionClaimBatch)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ?
+                        await ClaimMissionBatchAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MissionViewedAll)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await MarkAllMissionsViewedAsync(expected, token).ConfigureAwait(false) : Result("stale");
@@ -612,6 +630,7 @@ namespace FACM.League
                 if (row.IsNew == false) _pendingMissionViews.Remove(row.MissionId);
             }
             snapshot.MissionViewCapacity = Math.Max(0, LeagueRewardsOverviewService.MaxMissionBatch - _pendingMissionViews.Count);
+            snapshot.MissionClaimCapacity = Math.Max(0, 128 - _pendingMissionClaims.Count);
             foreach (var row in snapshot.Missions)
             {
                 if (row.MissionId == null) continue;
@@ -791,6 +810,50 @@ namespace FACM.League
             }
         }
 
+        private static bool SameMissionChoice(LeagueRewardDetail first, LeagueRewardDetail second)
+        {
+            return first != null && second != null && first.MissionId == second.MissionId &&
+                first.MissionStart == second.MissionStart && first.MissionEnd == second.MissionEnd &&
+                first.MissionGroup == second.MissionGroup && first.MissionFingerprint == second.MissionFingerprint;
+        }
+
+        private async Task<LeagueLootActionResult> ClaimMissionBatchAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            var selected = expected.MissionClaimBatch;
+            if (selected.Length == 0) return Result("stale");
+            var accepted = 0;
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(90));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
+                    var rows = fresh?.MissionClaimBatch;
+                    if (rows == null || rows.Length != selected.Length ||
+                        rows.Where((row, i) => !SameMissionChoice(row, selected[i])).Any()) return Result("stale", fresh);
+                    foreach (var choice in selected)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var candidates = fresh.Missions?.Where(x => x.MissionId == choice.MissionId).ToArray();
+                        if (candidates == null || candidates.Length != 1 || !SameMissionChoice(candidates[0], choice) ||
+                            !fresh.CanClaimMission(candidates[0])) break;
+                        var result = await MissionActionAsync(fresh, LeagueLootAction.MissionClaim, candidates[0], ct, true).ConfigureAwait(false);
+                        fresh = result.Rewards;
+                        if (result.State != "mission-claimed" && result.State != "mission-pending") break;
+                        accepted++;
+                        if (fresh == null) break;
+                    }
+                    if (fresh != null && !await ContextAsync(expected, ct).ConfigureAwait(false)) fresh = null;
+                    return new LeagueLootActionResult { State = fresh != null && accepted == selected.Length ? "missions-claim-observed" : "missions-claim-unverified",
+                        Rewards = fresh, Detail = accepted + "/" + selected.Length };
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { return new LeagueLootActionResult { State = "missions-claim-unverified", Detail = accepted + "/" + selected.Length }; }
+            }
+        }
+
         private async Task<LeagueLootActionResult> MarkAllMissionsViewedAsync(LeagueRewardsOverview expected, CancellationToken token)
         {
             if (!Current(expected)) return Result("stale");
@@ -836,7 +899,7 @@ namespace FACM.League
         }
 
         private async Task<LeagueLootActionResult> MissionActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
-            LeagueRewardDetail selected, CancellationToken token)
+            LeagueRewardDetail selected, CancellationToken token, bool requireSingleChoice = false)
         {
             if (!Current(expected) || (action == LeagueLootAction.Objectives ? selected != null :
                 action == LeagueLootAction.MissionClaim ? !expected.CanClaimMission(selected) : !expected.CanMarkMission(selected)))
@@ -854,7 +917,8 @@ namespace FACM.League
                     var claim = action == LeagueLootAction.MissionClaim;
                     var row = fresh.Missions.FirstOrDefault(x => x.MissionId == selected.MissionId &&
                         (!claim || x.MissionGroup == selected.MissionGroup));
-                    if (row == null || row.MissionStart != selected.MissionStart || row.MissionEnd != selected.MissionEnd)
+                    if (row == null || row.MissionStart != selected.MissionStart || row.MissionEnd != selected.MissionEnd ||
+                        requireSingleChoice && (fresh.MissionDetailsLimited || fresh.Missions.Count(x => x.MissionId == selected.MissionId) != 1))
                         return Result("stale", fresh);
                     if (claim && (row.MissionGroup != selected.MissionGroup || row.MissionFingerprint != selected.MissionFingerprint ||
                         !fresh.CanClaimMission(row)) || !claim && !fresh.CanMarkMission(row))
@@ -1922,6 +1986,7 @@ namespace FACM.League
         internal const string SeriesMissionsPath = "/lol-missions/v1/missions/series/";
         internal const int MaxSeriesDetails = 16;
         internal const int MaxMissionBatch = 128;
+        internal const int MaxMissionClaimBatch = 8;
         internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";
         internal const string MilestoneGroupPath = "/lol-loot/v1/milestones/";
         internal const string MilestoneItemsPath = "/lol-loot/v1/milestones/items";

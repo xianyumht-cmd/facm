@@ -278,6 +278,7 @@ namespace FACM.Presentation.Glass
                         maximum = item.Maximum, unitValue = item.UnitValue, currency = item.CurrencyName, currencyKey = item.CurrencyId }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
                 objectivesLoaded = rewards.ObjectivesLoaded, missionViewBatchCount = rewards.MissionViewBatch.Length,
+                missionClaimBatchCount = rewards.MissionClaimBatch.Length,
                 missionClaimIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanClaimMission(x.row)).Select(x => x.index + 1).ToArray(),
                 seriesDetailIndices = rewards.Missions == null ? new int[0] : rewards.Missions.Select((row, index) => new { row, index })
@@ -335,6 +336,7 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
             if (parts[2] == "mission-viewed-all") { action = LeagueLootAction.MissionViewedAll; return index == 0; }
+            if (parts[2] == "mission-claim-batch") { action = LeagueLootAction.MissionClaimBatch; return index == 0; }
             if (parts[2] == "store-preview" || parts[2] == "store-purchase")
             {
                 action = parts[2] == "store-preview" ? LeagueLootAction.StorePreview : LeagueLootAction.StorePurchase;
@@ -471,6 +473,7 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.SeriesOpt && !expected.CanOptSeries(selected) ||
                 action == LeagueLootAction.SeriesDetails && !expected.CanInspectSeries(selected) ||
                 action == LeagueLootAction.MissionViewedAll && expected.MissionViewBatch.Length == 0 ||
+                action == LeagueLootAction.MissionClaimBatch && expected.MissionClaimBatch.Length == 0 ||
                 action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
@@ -856,6 +859,10 @@ namespace FACM.Presentation.Glass
                 lootAction != LeagueLootAction.MissionViewedAll || lootIndex != 0 ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:1") ||
                 RecognizesLootCommand("room:loot:mission-viewed-all:3:0:1") ||
+                !TryParseLootCommand("room:loot:mission-claim-batch:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.MissionClaimBatch || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:mission-claim-batch:3:1") ||
+                RecognizesLootCommand("room:loot:mission-claim-batch:3:0:1") ||
                 !TryParseLootCommand("room:loot:store-preview:3:1", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.StorePreview || lootIndex != 1 ||
                 !TryParseLootCommand("room:loot:store-purchase:3:1", out revision, out lootAction, out lootIndex) ||

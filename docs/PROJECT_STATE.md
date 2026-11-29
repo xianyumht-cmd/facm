@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 explicit single-choice mission batch (PR #370)
+
+Head 8008d412 passed Windows 46256558285, Glass 46256558290, UI Text 46256558342, Mayhem 46256558326 and HLMD Index 46256558357. Candidate adds explicit counted mission batch in Native and Glass, using the existing individual source-backed PUT for only unique reward-group tasks, ordered by expiry then identity, at most eight per click, fresh complete preview check, per-item fresh revalidation and shared pending fence; stop on ambiguity, stale choice or account transition. Multi-choice missions remain individually selectable. Added service, command and browser fixtures. New exact-head CI and live acceptance pending; no store extension or release change.
+
 ## 2026-11-29 — WP6 mission claim and viewed reconciliation (PR #370)
 
 Second-pass review of objective selection (original 16.23 source 30700–31350) and actual grouped mission service found premature release during REWARDS_PENDING and pre-write snapshots returned on rejection. Candidate retains pending claims until COMPLETED, blocks alternative selection after a transient regression, observes rejection against the fresh account-fenced exact mission/window/reward group or viewed batch before unlocking, and exposes unresolved selection text. Added regression cases for pending/terminal, multiple choices, rejected single and batch account changes. Previous candidate 53031df6 CI was running when this review began. New exact-head CI and consolidated live verification pending; main/release unchanged.
