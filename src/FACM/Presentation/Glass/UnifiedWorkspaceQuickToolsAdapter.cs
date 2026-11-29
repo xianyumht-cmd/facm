@@ -266,7 +266,7 @@ namespace FACM.Presentation.Glass
                     .Where(x => rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
-                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
+                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
                 objectivesLoaded = rewards.ObjectivesLoaded,
@@ -305,6 +305,7 @@ namespace FACM.Presentation.Glass
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
+            if (parts[2] == "mass-preview") { action = LeagueLootAction.MassPreview; return index == 0; }
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
             if (parts[2] == "milestone-claim") { action = LeagueLootAction.MilestoneClaim; return index > 0 && index <= 500; }
             if (parts[2] == "objectives") { action = LeagueLootAction.Objectives; return index == 0; }
