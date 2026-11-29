@@ -37,6 +37,7 @@ namespace FACM.League
             ValidateJadeQuantityPurchase();
             ValidateJadeEntitlementPurchase();
             ValidateMythicGrantPurchase();
+            ValidateSkinBundlePurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -1047,6 +1048,73 @@ namespace FACM.League
             var zero = OpenStorePreview(missing, svc);
             Require(zero.StoreCatalog.Length == 3 && zero.StoreCatalog.All(x => zero.CanBuyStore(x) &&
                 x.StorePlan.Lines[0].GrantBefore == 0), "Verified zero-count definition supports a first acquisition.");
+        }
+
+        private static LootFixture SkinBundleFixture()
+        {
+            var api = StorePurchaseFixture();
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] =
+                @"[{""id"":""store_a"",""catalogEntries"":[{""id"":""bundle_entry"",""displayMetadata"":{""shoppefront"":{""bundleType"":""SKIN_WITH_BORDER_ICON""}},""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""d620ae7b-cf87-496c-96c5-893c99dc2791"",""itemId"":""skin_a"",""delta"":1},""paymentOptions"":[{""key"":""bundle_rp"",""payments"":[{""name"":""RP"",""finalDelta"":300}]}]},{""fulfillment"":{""itemTypeId"":""bb69c4a5-35a6-423c-a61a-a1eb4ca1aae7"",""itemId"":""icon_a"",""delta"":1},""paymentOptions"":[]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]}]}]";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("skin_a")] = @"{""gipName"":""Fixture Skin"",""id"":103001}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = @"[{""ownershipType"":""OWNED"",""uuid"":""champ_a"",""itemId"":103}]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = "[]";
+            api.StoreDelayedOwnership = true;
+            return api;
+        }
+
+        private static void ValidateSkinBundlePurchase()
+        {
+            var api = SkinBundleFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var preview = OpenStorePreview(api, service);
+            var paid = preview.StoreCatalog.Single();
+            Require(preview.CanBuyStore(paid) && paid.StorePlan.Lines.Length == 1 &&
+                paid.StorePlan.Lines[0].TotalCost == 300 && paid.Reward.Contains("Fixture Skin") &&
+                paid.Reward.Contains("Fixture Icon"), "The bundle is quoted as one catalog purchase with both entitlement names.");
+            var skinPath = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
+            var iconPath = LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON");
+            api.StoreBodies[skinPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""skin_a"",""itemId"":103001}]";
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, paid, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Acquiring the primary skin invalidates the paid quote.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":0}";
+            preview = OpenStorePreview(api, service);
+            var free = preview.StoreCatalog.Single();
+            Require(preview.CanBuyStore(free) && free.StorePlan.Lines[0].TotalCost == 0 &&
+                free.StorePlan.Price.Cost == 300 && free.StorePlan.Label == "0 点券" &&
+                LeagueStoreCatalogSource.TryBuildRequest(free.StorePlan, out var body) &&
+                body == "{\"purchaseItems\":[{\"catalogEntryId\":\"bundle_entry\",\"paymentOptions\":[\"bundle_rp\"],\"quantity\":1,\"storeId\":\"store_a\"}],\"purchaseTimeOut\":10000}",
+                "Source-defined owned-skin price adjustment retains the original payment key and catalog ID.");
+            api.StoreBodies[iconPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, free, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Fully owned bundles cannot be purchased again.");
+            api.StoreBodies[iconPath] = "[]";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, free, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "A skin alone does not reconcile a multi-entitlement receipt.");
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] = "[]";
+            api.StoreBodies[iconPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "All bundle components are reconciled even when the catalog entry disappears.");
+
+            api = SkinBundleFixture();
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = "[]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "An unowned skin still requires the exact champion.");
+            var path = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            var raw = api.StoreBodies[path];
+            foreach (var malformed in new[] {
+                raw.Replace("SKIN_WITH_BORDER_ICON", "UNKNOWN_BUNDLE"),
+                raw.Replace("\"paymentOptions\":[]", "\"paymentOptions\":[{\"key\":\"extra\",\"payments\":[{\"name\":\"RP\",\"finalDelta\":1}]}]"),
+                raw.Replace("\"itemId\":\"icon_a\"", "\"itemId\":\"skin_a\"")
+            })
+            {
+                var offer = LeagueStoreCatalogSource.ParseCatalog(Bytes(malformed), "MYTHIC_SHOP").Single();
+                Require(!LeagueStoreCatalogSource.CanPreview(offer), "Unknown bundle, ambiguous secondary charge or duplicate member stays unavailable.");
+            }
+            Require(!LeagueStoreCatalogSource.CanPreview(LeagueStoreCatalogSource.ParseCatalog(Bytes(raw), "JADE_SHOP").Single()),
+                "Jade multi-unit purchase uses the separate modal contract.");
         }
 
         private static void ValidateProgressRewards()
@@ -2074,7 +2142,9 @@ namespace FACM.League
                      plan.Offer.Id == "rune_entry" && plan.Price.Key == "rune_ip" && plan.Lines[0].Quantity == 3 &&
                      plan.Lines[0].CountBefore == 3 ||
                      plan.Offer.Id == "grant_entry" && plan.Price.Key == "rp_grant" && plan.Lines[0].Quantity == 2 &&
-                     plan.Lines[0].GrantAmount == 10 && plan.Lines[0].GrantBefore == 10) &&
+                     plan.Lines[0].GrantAmount == 10 && plan.Lines[0].GrantBefore == 10 ||
+                     plan.Offer.Id == "bundle_entry" && plan.Price.Key == "bundle_rp" && plan.Lines.Length == 1 &&
+                     plan.Lines[0].BundleOwned.SequenceEqual(new[] { true, false }) && plan.Lines[0].TotalCost == 0) &&
                     LeagueStoreCatalogSource.TryBuildRequest(plan, out _),
                     "Only the current exact selected offer reaches the fixture writer.");
                 StorePurchaseWrites++;

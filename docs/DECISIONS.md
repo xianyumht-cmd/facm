@@ -1,3 +1,7 @@
+## 2026-11-29 — Specific skin/icon bundle contract
+
+Use only the explicit SKIN_WITH_BORDER_ICON marker and validated primary-skin/icon fulfillment members for the Mythic bundle route. Do not infer a discount from arbitrary multi-unit products. Keep raw first-unit payment key; apply the source's owned-primary effective quote only when no unowned prerequisite remains. Reject ambiguous secondary pricing and revalidate member identity/ownership before purchase. The server controls actual acceptance and charging. Preserve Jade separate fiat/fallback bundle route for later implementation.
+
 ## 2026-11-29 — Source-backed fixed grant purchases
 
 Use currency asset mappings, not guessed wallet keys, and exact loot identity rather than assuming an absent inventory row means zero. Require verified destination count and explicit package quote; reconcile terminal receipt plus full credit. For now only fixed currency and chest/material grants are supported, with same-wallet debit/credit, random grants and ambiguous fulfillment left read-only. Preserve separate contracts and all prior spending fences. Bound quote enumeration to 5000 rows, a local engineering cap.

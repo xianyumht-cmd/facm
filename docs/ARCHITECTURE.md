@@ -1,3 +1,7 @@
+## 2026-11-29 — Multi-entitlement skin bundle reconciliation
+
+The store projection records exact member type/instance identity for the source-defined skin/icon bundle. Read all member inventories and localized names; retain one root catalog purchase line and original payment key, with separate effective quote cost and observed ownership vector. The spending fence checks all member entitlements rather than only the first skin. Ordinary entitlements, fixed grants and quantity purchases retain their respective validation paths. No new dependency or recurring refresh.
+
 ## 2026-11-29 — Fixed stackable grant reconciliation
 
 Store checkout lines distinguish package count, source fulfillment amount, debit currency and destination wallet or exact loot identity. Fixed grant purchases use package count for price and source delta times count for request quantity. The existing receipt owner records observed starting balance and expected full credit; refresh includes pending wallet even if the offer disappears, and compares full inventory counts and identity for loot. The existing snapshot/row bridge is unchanged.

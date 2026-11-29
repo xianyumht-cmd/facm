@@ -1,3 +1,7 @@
+## 2026-11-29 — Mythic skin/icon bundle checkout (PR #370)
+
+Head 3a37e4e passed Windows 46240954777, Glass 46240954776, UI Text 46240954795, Mayhem 46240954772, HLMD Index 46240954773. Candidate supports exact source-defined Mythic SKIN_WITH_BORDER_ICON bundles, displays every member and ownership, uses the first-unit payment key and source owned-primary price adjustment, rejects changed ownership/quote and ambiguous secondary charges, and reconciles all member entitlements after terminal receipt. Source-shaped regression and browser fixture added. CI pending, no live spend. Other bundles including Jade fiat/RP fallback, cash/SKU, BP and other grants remain open. Main and online release unchanged.
+
 ## 2026-11-29 — Mythic fixed grant packages (PR #370)
 
 Head 4ee2704 passed Windows 46239730261, Glass 46239730333, UI Text 46239730310, Mayhem 46239730337, HLMD Index 46239730346. Candidate completes core edits from previous session and adds fixed Mythic currency and chest/material package checkout, source-based package limits and fulfillment delta, destination identity/count verification, stale quote refusal, full credit reconciliation even after listing removal, and regression/browser fixtures. Candidate CI pending; live spend not performed. Same-wallet exchange, non-stackable loot, random grants, bundles, cash/SKU and BP remain open. Main and online release unchanged.

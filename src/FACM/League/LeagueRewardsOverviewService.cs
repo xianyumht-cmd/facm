@@ -708,9 +708,10 @@ namespace FACM.League
                     var currencies = offers.SelectMany(x => new[] { x }.Concat(x.Prerequisites ?? Array.Empty<LeagueStoreOffer>())).Where(x => x.Prices != null).SelectMany(x => x.Prices)
                         .Select(x => x.Currency)
                         .Concat(PendingGrantWallets(expected)).Distinct(StringComparer.Ordinal).ToArray();
-                    var types = offers.SelectMany(x => new[] { x }.Concat(x.Prerequisites ?? Array.Empty<LeagueStoreOffer>())).Select(x => x.ItemType)
+                    var types = offers.SelectMany(x => new[] { x }.Concat(x.Prerequisites ?? Array.Empty<LeagueStoreOffer>()))
+                        .SelectMany(LeagueStoreCatalogSource.Entitlements).Select(x => x.Type)
                         .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedLines != null ?
-                            _storePurchasedLines.Select(x => x.Offer.ItemType) : Array.Empty<string>())
+                            _storePurchasedLines.SelectMany(x => LeagueStoreCatalogSource.Entitlements(x.Offer)).Select(x => x.Type) : Array.Empty<string>())
                         .Where(x => x != null).Distinct(StringComparer.Ordinal).ToArray();
                     if (currencies.Length <= LeagueStoreCatalogSource.MaxCurrencies)
                         for (int i = 0; i < currencies.Length; i += 4)
@@ -801,7 +802,7 @@ namespace FACM.League
                     x.CountBefore.HasValue ?
                     quantityInventory.TryGetValue(x.Offer.ItemType, out var counts) &&
                     LeagueStoreCatalogSource.QuantityOwned(x.Offer.ItemType, x.OwnedContentId.Value, counts) >= x.CountBefore.Value + x.Quantity :
-                    owned.TryGetValue(x.Offer.ItemType, out var ids) && ids != null && ids.Contains(x.Offer.ItemInstance)))
+                    LeagueStoreCatalogSource.BundleFullyOwned(x.Offer, owned)))
                 ClearStorePending();
         }
 
@@ -846,24 +847,25 @@ namespace FACM.League
             if (LeagueStoreCatalogSource.GrantOffer(offer))
                 return await ReadGrantPreviewAsync(expected, fresh, offer, LeagueStoreCatalogSource.ParseVelocity(pair[1]), token).ConfigureAwait(false);
             var group = new[] { offer }.Concat(offer.Prerequisites).ToArray();
+            var entitlements = group.SelectMany(LeagueStoreCatalogSource.Entitlements).ToArray();
             var game = new Dictionary<string, LeagueStoreGameItem>(StringComparer.Ordinal);
-            for (int i = 0; i < group.Length; i += 4)
+            for (int i = 0; i < entitlements.Length; i += 4)
             {
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
-                var batch = group.Skip(i).Take(4).ToArray();
+                var batch = entitlements.Skip(i).Take(4).ToArray();
                 var data = await Task.WhenAll(batch.Select(x => ReadMilestoneResource(
-                    LeagueStoreCatalogSource.GameDataPath(x.ItemInstance), token))).ConfigureAwait(false);
+                    LeagueStoreCatalogSource.GameDataPath(x.Instance), token))).ConfigureAwait(false);
                 for (int j = 0; j < batch.Length; j++)
-                    game.Add(batch[j].ItemInstance, LeagueStoreCatalogSource.ParseGameItem(data[j]));
+                    game.Add(batch[j].Instance, LeagueStoreCatalogSource.ParseGameItem(data[j]));
             }
             var name = game[offer.ItemInstance]?.Name;
             var ownership = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var content = new Dictionary<string, HashSet<long>>(StringComparer.Ordinal);
             var quantityInventory = new Dictionary<string, Dictionary<long, long>>(StringComparer.Ordinal);
-            var types = group.Select(x => x.ItemType)
-                .Concat(group.Any(x => x.ItemType == "CHAMPION_SKIN") ? new[] { "CHAMPION", "CHAMPION_SKIN" } : Array.Empty<string>())
+            var types = entitlements.Select(x => x.Type)
+                .Concat(entitlements.Any(x => x.Type == "CHAMPION_SKIN") ? new[] { "CHAMPION", "CHAMPION_SKIN" } : Array.Empty<string>())
                 .Concat(StorePending(expected) && _storeSucceeded && _storePurchasedLines != null ?
-                    _storePurchasedLines.Select(x => x.Offer.ItemType) : Array.Empty<string>())
+                    _storePurchasedLines.SelectMany(x => LeagueStoreCatalogSource.Entitlements(x.Offer)).Select(x => x.Type) : Array.Empty<string>())
                 .Where(x => x != null).Distinct(StringComparer.Ordinal).ToArray();
             for (int i = 0; i < types.Length; i += 4)
             {
