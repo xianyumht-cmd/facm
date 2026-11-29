@@ -230,6 +230,7 @@ namespace FACM.League
             GrantPage > 0 && GrantPage <= GrantPageCount && (direction == -1 && GrantPage > 1 || direction == 1 && GrantPage < GrantPageCount); }
         internal LeagueRewardDetail[] ProgressRewards;
         internal Dictionary<string, LeagueProgressGrant> ProgressGrantStates;
+        internal Dictionary<string, string> PendingGenericRecheck;
         internal bool CanClaimEvent(LeagueRewardDetail row) { return CanRefresh && ProgressRewardsLoaded &&
             row != null && ProgressRewards != null && ProgressRewards.Contains(row) && row.EventClaimReady &&
             row.EventRewardCount > 0 && row.EventKey != null && LeagueLobbyRoomService.SafeSegment(row.EventId); }
@@ -307,7 +308,7 @@ namespace FACM.League
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
                     (SeriesPageCount > 1 ? (SeriesDetailPaged ? " · 系列明细 " : " · 系列目录 ") + SeriesPage + "/" + SeriesPageCount + " 页" : "") +
-                    (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
+                    (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" : GrantCatalogLimited ? " · 奖励目录不可用" : "") +
                     (GrantPageCount > 1 ? " · 奖励目录 " + GrantPage + "/" + GrantPageCount + " 页" : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
@@ -1717,6 +1718,14 @@ namespace FACM.League
             var capacity = 500 - tracks.Length;
             var confirmedGroups = LeagueProgressRewardSource.ParseGenericGroups(resources[1]);
             var completeTrackDiscovery = definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null);
+            fresh.PendingGenericRecheck = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (grants != null)
+                foreach (var entry in _genericGrantFollowups.Values.Where(x => x.TerminalState == null))
+                    if (grants.TryGetValue(entry.Selection.GrantId, out var grant))
+                    {
+                        var choice = LeagueProgressRewardSource.ConfirmGenericChoice(grant, knownGroups, confirmedGroups, completeTrackDiscovery);
+                        if (choice != null) fresh.PendingGenericRecheck.Add(grant.Id, choice.ChoiceKey);
+                    }
             var requestedPage = grants == null ? 1 : Math.Max(1, page);
             var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, capacity, out var total,
                 confirmedGroups, completeTrackDiscovery, remaining, _genericGrantFollowups, (requestedPage - 1) * capacity);
@@ -1730,6 +1739,7 @@ namespace FACM.League
                     catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, capacity, out total,
                         confirmedGroups, completeTrackDiscovery, remaining, _genericGrantFollowups, (fresh.GrantPage - 1) * capacity);
             }
+            fresh.GrantCatalogLimited = grants == null && catalog != null;
             if (catalog != null) fresh.ProgressRewards = tracks.Concat(catalog).ToArray();
             fresh.Available = fresh.Available || fresh.ProgressRewards != null;
             return fresh;
@@ -1770,7 +1780,9 @@ namespace FACM.League
                     var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
                     if (state != null) return Result(state, observed);
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) &&
-                        grant != null && grant.GroupId == selection.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0)
+                        grant != null && grant.GroupId == selection.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0 &&
+                        observed.PendingGenericRecheck != null && observed.PendingGenericRecheck.TryGetValue(selection.GrantId, out var fingerprint) &&
+                        fingerprint == selection.Fingerprint)
                     {
                         _pendingProgressClaims.Remove(selection.GrantId); _pendingGrantSelections.Remove(selection.GrantId);
                         _genericGrantFollowups.Remove(selection.GrantId);

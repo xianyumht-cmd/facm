@@ -1600,7 +1600,8 @@ namespace FACM.League
                 rewardGroupId = "other_" + i.ToString("D4"), status = LeagueProgressRewardSource.Pending },
                 rewardGroup = new { localizations = new { title = "A filler " + i.ToString("D4") }, rewards = new[] { new { id = "filler_reward" } } } });
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            api.ProgressGrants = original.TrimEnd(']') + "," + serializer.Serialize(filler.ToArray()).TrimStart('[');
+            var largeCatalog = original.TrimEnd(']') + "," + serializer.Serialize(filler.ToArray()).TrimStart('[');
+            api.ProgressGrants = largeCatalog;
             var service = new LeagueLootActionService(api, api, () => api.Owner);
             var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             Require(data.GrantCatalogCount == 501 && data.GrantPage == 1 && data.GrantPageCount == 2 && data.ProgressRewards.Length == 500 &&
@@ -1614,6 +1615,11 @@ namespace FACM.League
             Require(data.GrantPage == 2 && data.ProgressRewards.Length == 9 && data.CanPageGrants(-1) && !data.CanPageGrants(1) &&
                 data.CanClaimGeneric(row, choices) && data.CanClaimProgress(data.ProgressRewards[0]) && api.ProgressRegistrations == 4 && api.Writes == 0,
                 "Late grant is selectable without registering tracks again or bypassing track authority.");
+            for (var i = 0; i < 10; i++) api.ProgressGrants = api.ProgressGrants.Replace("A filler " + i.ToString("D4"), "Z filler " + i.ToString("D4"));
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards.GrantPage == 2 && api.Writes == 0,
+                "If the selected row moves off the current page, its old ordinal cannot write another grant.");
+            api.ProgressGrants = largeCatalog;
             api.Apply = false; api.WriteStatus = 403;
             result = service.ApplyAsync(data, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "rejected" && result.Rewards.GrantPage == 2 && result.Rewards.ProgressRewards.Any(x => x.GenericChoice != null) && api.Writes == 1,
@@ -1623,11 +1629,17 @@ namespace FACM.League
                 CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "grant-fulfilled" && result.Rewards.GrantPage == 1 && result.Rewards.ProgressRewards.Any(x => x.Category == "奖励结果") && api.Writes == 2,
                 "Claim from a later page uses the exact grant identity and returns its visible result on page one.");
+            var fulfilledPage = result.Rewards;
+            api.ProgressGrants = null;
+            data = service.ApplyAsync(fulfilledPage, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(!data.GrantCatalogLoaded && data.GrantCatalogLimited && !data.CanPageGrants(1) &&
+                data.ProgressRewards.Any(x => x.Category == "奖励结果") && data.DetailSummary.Contains("奖励目录不可用"),
+                "Unavailable grant catalog retains observed result but never reports empty or usable pages.");
             api.ProgressGrants = original;
-            data = service.ApplyAsync(result.Rewards, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            data = service.ApplyAsync(fulfilledPage, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             Require(data.GrantPage == 1 && data.GrantPageCount == 1 && !data.CanPageGrants(1) && data.ProgressRewards.All(x => x.GenericChoice == null),
                 "Shrink clamps to current page and settled grant remains fenced.");
-            api.ProgressGrants = original.TrimEnd(']') + "," + serializer.Serialize(filler.ToArray()).TrimStart('[');
+            api.ProgressGrants = largeCatalog;
             data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             api.ChangeAccountOnProgressGrants = true;
             result = service.ApplyAsync(data, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
@@ -1770,6 +1782,17 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null), CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "rejected" && result.Rewards.ProgressRewards.Count(x => x.GenericChoice != null) == 1 &&
                 result.Rewards.ProgressRewards.All(x => x.Category != "奖励结果"), "A confirmed rejection restores exactly one selectable row, without a false history item.");
+
+            api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 403; api.ChangeGroupOnGenericWrite = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var originalGroups = api.ProgressGroups;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null), CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && api.Writes == 1 && result.Rewards.ProgressRewards.All(x => x.GenericChoice == null),
+                "A rejected grant with a changed independent group definition remains fenced.");
+            api.ProgressGroups = originalGroups;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.All(x => x.GenericChoice == null), "A later restored group definition cannot silently reopen the rejected request.");
 
             api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 409;
             service = new LeagueLootActionService(api, api, () => api.Owner);
@@ -2960,7 +2983,7 @@ namespace FACM.League
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<string, string> ProgressCounters = new Dictionary<string, string>(StringComparer.Ordinal);
             internal string[] LastProgressGroups;
-            internal bool PartialProgressClaim, GenericWrongSelection, ProgressWrongSelection;
+            internal bool PartialProgressClaim, GenericWrongSelection, ProgressWrongSelection, ChangeGroupOnGenericWrite;
             internal string ProgressStatus = "FULFILLED";
             internal string GenericStatus = "FULFILLED";
             internal string[] LastGenericChoices;
@@ -3176,6 +3199,7 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && selected.GrantId == "generic_grant" && selected.GroupId == "generic_group" &&
                     selected.RewardIds.SequenceEqual(ExpectedGenericChoices), "Generic writer receives exactly the chosen IDs.");
                 Writes++; LastGenericChoices = selected.RewardIds;
+                if (ChangeGroupOnGenericWrite) ProgressGroups = ProgressGroups.Replace("maxSelectionsAllowed\":2", "maxSelectionsAllowed\":3");
                 if (Apply)
                 {
                     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();

@@ -373,6 +373,13 @@ namespace FACM.League
                 Reward = entry.Selection.Label };
         }
 
+        internal static LeagueGenericGrantChoice ConfirmGenericChoice(LeagueProgressGrant grant, HashSet<string> trackGroups,
+            Dictionary<string, LeagueGenericGrantChoice> confirmedGroups, bool completeTrackDiscovery)
+        {
+            return grant?.Choice != null && grant.Status == Pending && completeTrackDiscovery && trackGroups != null && !trackGroups.Contains(grant.GroupId) &&
+                confirmedGroups != null && confirmedGroups.TryGetValue(grant.GroupId, out var group) && group.GroupKey == grant.Choice.GroupKey ? grant.Choice : null;
+        }
+
         internal static LeagueRewardDetail[] BuildGrantCatalog(Dictionary<string, LeagueProgressGrant> grants,
             HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total,
             Dictionary<string, LeagueGenericGrantChoice> confirmedGroups = null, bool completeTrackDiscovery = false, int remaining = 0,
@@ -390,8 +397,8 @@ namespace FACM.League
             var rows = history.Skip(offset).Take(Math.Max(0, capacity)).Select(x => FollowupRow(x, grants)).ToArray();
             return rows.Concat(matches.Skip(Math.Max(0, offset - history.Length)).Take(Math.Max(0, capacity - rows.Length)).Select(x =>
             {
-                var choice = !pending.Contains(x.Id) && remaining > 0 && completeTrackDiscovery && x.Choice != null &&
-                    confirmedGroups != null && confirmedGroups.TryGetValue(x.GroupId, out var group) && group.GroupKey == x.Choice.GroupKey ? x.Choice : null;
+                var choice = !pending.Contains(x.Id) && remaining > 0 ?
+                    ConfirmGenericChoice(x, trackGroups, confirmedGroups, completeTrackDiscovery) : null;
                 return new LeagueRewardDetail
                 {
                     Name = x.Title ?? "奖励组 " + x.GroupId, Category = "待选奖励",
