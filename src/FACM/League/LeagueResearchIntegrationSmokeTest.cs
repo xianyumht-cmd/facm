@@ -15,6 +15,9 @@ namespace FACM.League
             ValidateSocialManagement();
             ValidateSocialTransactions();
             ValidateConversationManagement();
+            ValidateRewardDetails();
+            Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
+                "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
             fixture.Muted.Add(First);
             var service = new LeagueChampSelectMuteService(fixture, fixture);
@@ -397,6 +400,41 @@ namespace FACM.League
                 }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }
+        }
+
+        private static void ValidateRewardDetails()
+        {
+            var loot = "[{\"lootId\":\"MATERIAL_1\",\"localizedName\":\"Essence\",\"type\":\"MATERIAL\",\"count\":23,\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}," +
+                "{\"lootId\":\"SKIN_1\",\"localizedName\":\"Skin shard\",\"type\":\"CHAMPION_SKIN\",\"count\":2,\"redeemableStatus\":\"REDEEMABLE\",\"isNew\":true}," +
+                "{\"lootId\":\"CHEST_0\",\"type\":\"CHEST\",\"count\":0,\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":false}]";
+            var missions = "[{\"title\":\"Active task\",\"status\":\"IN_PROGRESS\",\"objectives\":[{\"currentValue\":0,\"goal\":5},{\"currentValue\":3,\"goal\":8}]}," +
+                "{\"name\":\"Completed task\",\"status\":\"COMPLETED\",\"rewardsStatus\":{\"requiresClaim\":true,\"status\":\"UNCLAIMED\",\"rewards\":[{\"currencyId\":\"BE\",\"quantity\":100}]}}]";
+            var result = LeagueRewardsOverviewService.Parse(Bytes(loot), Bytes(missions));
+            Require(result.Available && result.LootAvailable && result.MissionsAvailable &&
+                result.LootItemCount == 3 && result.LootKinds == 2 && result.LootUnits == 25 &&
+                result.NewLootKinds == 1 && result.RedeemableKinds == 1 && result.Loot.Length == 2 &&
+                result.Loot.Any(x => x.Name == "Skin shard" && x.Category == "皮肤战利品" && x.Count == 2),
+                "Reward inventory must distinguish positive holdings, zero-count rows and actual loot quantities.");
+            Require(result.MissionsCompleted == 1 && result.MissionsInProgress == 1 && result.MissionStatusKnown &&
+                result.Missions[0].Name == "Active task" && result.Missions[0].Progress == "0/5 · 3/8" &&
+                result.Missions[1].Status.Contains("奖励需领取") && result.Missions[1].Reward == "奖励 BE ×100",
+                "Mission details must retain observed objectives and reward information.");
+            result = LeagueRewardsOverviewService.Parse(Bytes("[{\"lootId\":\"a\",\"count\":\"5\",\"redeemableStatus\":\"unexpected\",\"isNew\":true}]"),
+                Bytes("[{\"title\":\"Unknown\",\"status\":\"IN_PROGRESS\",\"objectives\":[{\"goal\":5}]}]"));
+            Require(result.LootAvailable && !result.LootUnits.HasValue && !result.LootKinds.HasValue &&
+                !result.RedeemableKinds.HasValue && !result.NewLootKinds.HasValue && result.Loot[0].Count == null &&
+                result.Missions[0].Progress == "进度未知", "Missing or malformed fields must not become a known zero.");
+            result = LeagueRewardsOverviewService.Parse(Bytes("[{\"lootId\":\"a\",\"count\":5},{\"lootId\":\"a\",\"count\":7}]"), null);
+            Require(result.LootAvailable && !result.LootUnits.HasValue && result.LootDetailsLimited && result.Loot.Length == 1 &&
+                !result.MissionsAvailable && result.Missions == null, "Duplicate identities must not inflate inventory.");
+            result = LeagueRewardsOverviewService.Parse(Bytes("[]"), Bytes("[]"));
+            Require(result.LootKinds == 0 && result.LootUnits == 0 && result.NewLootKinds == 0 &&
+                result.RedeemableKinds == 0 && result.Loot.Length == 0 && result.Missions.Length == 0,
+                "An observed empty collection must remain distinguishable from a missing one.");
+            result = LeagueRewardsOverviewService.Parse(Bytes("[" + string.Join(",", Enumerable.Range(1, 501)
+                .Select(i => "{\"lootId\":\"item_" + i + "\",\"count\":1}")) + "]"), null);
+            Require(result.LootUnits == 501 && result.LootKinds == 501 && result.Loot.Length == 500 &&
+                result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
         private static void ValidateLobbyRoom()

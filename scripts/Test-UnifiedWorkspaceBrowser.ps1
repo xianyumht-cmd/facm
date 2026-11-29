@@ -295,6 +295,17 @@ sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
 document.querySelector('[data-action="insight-open"]').click();
+sendFixture({type:'quick-insights',rewards:'Reward overview',rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
+var rewardPanel=document.querySelector('#rewardDetailPanel'),rewardList=document.querySelector('#rewardDetailList'),rewardFilter=document.querySelector('#rewardFilter'),rewardKind=document.querySelector('#rewardKind');
+var rewardPass=!rewardPanel.hidden&&rewardList.children.length===2&&rewardList.textContent.includes('<img src=x>')&&!rewardList.querySelector('img');
+rewardFilter.value='essence';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.children.length===1&&rewardList.textContent.includes('Essence');
+rewardFilter.value='';rewardFilter.dispatchEvent(new Event('input'));rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&rewardList.children.length===1&&rewardList.textContent.includes('0/5');
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Partial',loot:null,missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='数据不可用';
+rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='无匹配记录';
+sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
 sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
 var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
@@ -444,7 +455,7 @@ recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass&&roomPass;
+pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass&&chatPass&&socialPass&&roomPass&&rewardPass;
 var marker=document.createElement('span');
 marker.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');

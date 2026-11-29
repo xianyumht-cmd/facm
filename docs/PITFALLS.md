@@ -1,3 +1,7 @@
+## 2026-11-29 — Verify production module wiring and loot ownership semantics
+
+A typed write interface on the transport plus a fixture implementation can pass CI while the real feature is unreachable: LeagueClientModule did not implement ILeagueLobbyCustomWriteApi, so the room service rejected named custom creation before any HTTP call. Require production module forwarding for every new typed transport, and check it in integration smoke. Do not count skin shards as owned skin entitlements. Distinguish raw inventory rows, positive unique kinds, unit totals, missing status and duplicate IDs. A mission marked completed is not necessarily claimable; a CAP mission DTO is not proof of the Tencent missions response shape. Keep read projections separate from mutations and do not infer spend/claim eligibility.
+
 ## 2026-11-29 — Do not infer room password protection from room creation
 
 The custom creation request supports lobbyName and lobbyPassword, but matching name, map, queue and team configuration does not prove the password is enforced. Keep password input masked and transient, exclude it from logs, settings and view snapshots, and report password protection as unverified when the observed DTO does not establish it. Do not test protection by attempting unauthorized joins. A generic team route with a string parameter is not evidence of the red/blue enum.

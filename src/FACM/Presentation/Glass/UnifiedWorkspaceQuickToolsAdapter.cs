@@ -248,8 +248,15 @@ namespace FACM.Presentation.Glass
         private void PublishInsights(LeagueInsightSnapshot data, string phase)
         {
             if (!_canPublish() || !_insightsOpen) return;
-            var values = LeagueInsightPresentation.Project(data, phase);
+            var values = LeagueInsightPresentation.Project(data, phase).ToDictionary(x => x.Key, x => (object)x.Value, StringComparer.Ordinal);
             values.Add("type", "quick-insights");
+            var rewards = phase == "None" || phase == "Lobby" ? data?.Rewards : null;
+            values.Add("rewardDetails", rewards == null || !rewards.Available ? null : new
+            {
+                summary = rewards.DetailSummary,
+                loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
+                missions = rewards.Missions?.Select(x => x.ToString()).ToArray()
+            });
             _publish(new JavaScriptSerializer().Serialize(values));
         }
 

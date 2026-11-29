@@ -64,6 +64,11 @@ namespace FACM.League
         private LeagueLobbyRoomPanel _roomPanel;
         private LeagueSocialPanel _socialPanel;
         private LeagueConversationPanel _conversationPanel;
+        private ComboBox _rewardKind;
+        private TextBox _rewardFilter;
+        private ListBox _rewardDetails;
+        private Label _rewardSummary;
+        private LeagueRewardsOverview _rewardData;
         private readonly Dictionary<string, Label> _insightLabels = new Dictionary<string, Label>();
         private CancellationTokenSource _insightRequest;
         private string _shownInsightPhase;
@@ -562,6 +567,23 @@ namespace FACM.League
                     var value = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.Text,
                         Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
                     row.Controls.Add(value, 0, 1);
+                    if (keys[i] == "rewards")
+                    {
+                        row.RowCount = 4;
+                        _rewardSummary = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.TextMuted };
+                        var choices = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
+                        _rewardKind = new ComboBox { Width = 110, DropDownStyle = ComboBoxStyle.DropDownList };
+                        _rewardKind.Items.AddRange(new object[] { "战利品", "任务" });
+                        _rewardKind.SelectedIndex = 0;
+                        _rewardFilter = new TextBox { Width = 150, MaxLength = 80, AccessibleName = "搜索奖励明细" };
+                        choices.Controls.Add(_rewardKind); choices.Controls.Add(_rewardFilter); choices.Controls.Add(_rewardSummary);
+                        _rewardDetails = new ListBox { Dock = DockStyle.Top, Height = 140, HorizontalScrollbar = true,
+                            BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
+                        _rewardKind.SelectedIndexChanged += delegate { RenderRewardDetails(); };
+                        _rewardFilter.TextChanged += delegate { RenderRewardDetails(); };
+                        row.Controls.Add(choices, 0, 2);
+                        row.Controls.Add(_rewardDetails, 0, 3);
+                    }
                     _insightLabels.Add(keys[i], value);
                     _insightsRoot.Controls.Add(row, 0, i + 4);
                 }
@@ -594,12 +616,42 @@ namespace FACM.League
             catch (InvalidOperationException) { }
         }
 
+        private void RenderRewardDetails()
+        {
+            if (_rewardDetails == null || _rewardDetails.IsDisposed) return;
+            var data = _rewardData;
+            _rewardSummary.Text = data == null ? string.Empty : data.DetailSummary;
+            _rewardKind.Enabled = _rewardFilter.Enabled = _rewardDetails.Enabled = data != null && data.Available;
+            var rows = data == null ? null : _rewardKind.SelectedIndex == 1 ? data.Missions : data.Loot;
+            var filter = _rewardFilter.Text.Trim();
+            _rewardDetails.BeginUpdate();
+            try
+            {
+                _rewardDetails.Items.Clear();
+                if (data != null && data.Available)
+                {
+                    if (rows == null) _rewardDetails.Items.Add(LeagueRewardsOverviewService.DetailUnavailable);
+                    else
+                    {
+                        foreach (var row in rows)
+                            if (row.ToString().IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0)
+                                _rewardDetails.Items.Add(row);
+                        if (_rewardDetails.Items.Count == 0) _rewardDetails.Items.Add(LeagueRewardsOverviewService.DetailEmpty);
+                    }
+                }
+            }
+            finally { _rewardDetails.EndUpdate(); }
+        }
+
         private void CancelInsightRead()
         {
             var previous = _insightRequest;
             _insightRequest = null;
             if (previous != null) previous.Cancel();
             _shownInsightPhase = null;
+            _rewardData = null;
+            if (_rewardFilter != null && !_rewardFilter.IsDisposed) _rewardFilter.Clear();
+            RenderRewardDetails();
             foreach (var label in _insightLabels.Values)
                 if (!label.IsDisposed) label.Text = T(LeagueEfficiencyUiTextKeys.InsightLoading);
         }
@@ -622,6 +674,8 @@ namespace FACM.League
                     !ReferenceEquals(_insightRequest, source) || !string.Equals(phase, _module.InsightPhase, StringComparison.Ordinal)) return;
                 foreach (var entry in LeagueInsightPresentation.Project(snapshot, phase))
                     _insightLabels[entry.Key].Text = entry.Value;
+                _rewardData = phase == "None" || phase == "Lobby" ? snapshot?.Rewards : null;
+                RenderRewardDetails();
             }
             finally
             {
