@@ -1,3 +1,7 @@
+## 2026-11-29 — Source-specific loot action contracts
+
+Keep deterministic and receipt-driven crafting in the same reward owner. Only the exact key-fragment recipe may use an uncapped-by-20 forced maximum, with fixed deterministic material/output shape and exact selected/fresh quantity agreement; malformed shape or output overflow disables rather than truncates. General random FORGE follows the existing one-transaction receipt and spend fence for explicit nondeterministic definitions. Native and Glass expose the computed quantity and cost; a revision-scoped craft-max command cannot authorize other recipes. Rental redemption reuses the scoped lootName writer and pending-spend fence, adds on-click context-menu eligibility/cost verification and rental-specific status/receipt reconciliation, and never equates a rental with permanent ownership. No background menu requests.
+
 ## 2026-11-29 — HLMD research asset text layer
 
 The pinned ZIP remains canonical. The owner-approved lossless research-only text representation in the same FACM repository provides exact source access independent of attachment lifetime or connector binary support. Each JSONL line maps to 24,000 original Unicode code points; a manifest records part/member hashes and offsets. Generated locator metadata is lexical, not executable code or confirmed API semantics. A worktree remains auxiliary. The research assets, index tooling and read-only CI do not enter GGman runtime, build inputs or release payloads.

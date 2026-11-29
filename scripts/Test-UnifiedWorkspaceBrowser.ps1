@@ -336,6 +336,11 @@ var redeemButton=rewardList.querySelector('[data-loot-redeem="2"]');
 rewardPass=rewardPass&&!!redeemButton&&!rewardList.querySelector('[data-loot-redeem="1"]');
 if(redeemButton)redeemButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:12:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:25,canRefresh:true,loot:['Rental skin · 7 days'],redeemIndices:[1],rentalIndices:[1],recipeIndices:[],newIndices:[],missions:[]}});
+var rentButton=rewardList.querySelector('[data-loot-redeem="1"]');
+rewardPass=rewardPass&&!!rentButton&&rentButton.textContent==='租用 1 件';
+if(rentButton)rentButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:25:1';
 sendFixture({type:'quick-insights',lootStatus:'Redeemed',rewardDetails:{summary:'Inventory',revision:13,canRefresh:true,loot:['Permanent item'],redeemIndices:[],recipeIndices:[],newIndices:[],missions:[]}});
 rewardPass=rewardPass&&!rewardList.querySelector('[data-loot-redeem]')&&!lootRefresh.disabled;
 var milestoneButton=document.querySelector('#lootMilestones');
@@ -399,6 +404,13 @@ rewardPass=rewardPass&&!!openButton&&openButton.textContent.includes('开启 1 �
 openRepeat.value='2';openRepeat.dispatchEvent(new Event('input'));
 if(openButton)openButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:21:1:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:24,canRefresh:true,recipes:[{label:'Key fragments',recipeType:'FORGE',forceMaximum:true,maxRepeat:37,costs:[{name:'Fragment',quantity:2}]}]}});
+var maxButton=rewardList.querySelector('[data-loot-craft="1"]'),maxRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&!!maxButton&&maxRepeat.disabled&&maxRepeat.value==='37'&&maxRepeat.max==='37'&&maxButton.textContent.includes('Fragment ×74');
+maxRepeat.value='20';maxRepeat.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&maxButton.disabled;
+maxRepeat.value='37';maxRepeat.dispatchEvent(new Event('input'));maxButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft-max:24:1:37';
 sendFixture({type:'quick-insights',rewardDetails:{revision:23,canRefresh:true,recipes:[{label:'Free slots',recipeType:'FORGE',maxRepeat:20,slots:[
 {quantity:2,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},
 {quantity:1,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},

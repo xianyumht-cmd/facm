@@ -1,3 +1,7 @@
+## 2026-11-29 — Distinguish forced craft maximum, receipt-only output and rental status
+
+The 16.23 client forces the full affordable count only for MATERIAL_key_fragment_forge; ordinary 20-repeat product caps must not silently reduce this special action, and a changed inventory must invalidate the preview. A random FORGE result is an actual receipt, not a predicted table item. Do not classify malformed output schemas as random. An enabled redeem_rental context-menu action and rentalGames/rentalSeconds are distinct from the permanent upgrade price; check no unexpected currency charge, exact consumed count and ALREADY_RENTED rather than inventing a permanent ownership state. Fixture success is not live Tencent validation.
+
 ## 2026-11-29 — Binary connector limits are not missing HLMD assets
 
 Library metadata and Git blob identity can prove a ZIP is present even when a text-only connector or raw materialization cannot read its bytes. Use committed text contracts/catalog and source-locator metadata first; for genuinely new semantics read the exact source-text JSONL parts in the same FACM repository or use an auxiliary worktree. Do not infer fields from a route occurrence, request repeated uploads or introduce a second repository. Do not include research source in runtime, release assets or CI logs.

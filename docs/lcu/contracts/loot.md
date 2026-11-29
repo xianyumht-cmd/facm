@@ -1,6 +1,6 @@
 # Loot and inventory — Tencent 16.23
 
-Member: `rcp-fe-lol-loot.js`. Evidence recorded in [playbook §5.2](../FEATURE-PLAYBOOK.md) and [ledger](../CAPABILITY-LEDGER.md); this bootstrap did not independently reread the member. [Historical route page](../source-index/recorded/rcp-fe-lol-loot.md).
+Member: `rcp-fe-lol-loot.js`. Evidence recorded in [playbook §5.2](../FEATURE-PLAYBOOK.md) and [ledger](../CAPABILITY-LEDGER.md); the complete member was reread through the pinned source-text JSONL in the subsequent 2026-11-29 development batch. [Historical route page](../source-index/recorded/rcp-fe-lol-loot.md).
 
 | Operation | Recorded contract | Source character locator |
 |---|---|---|
@@ -14,4 +14,12 @@ Member: `rcp-fe-lol-loot.js`. Evidence recorded in [playbook §5.2](../FEATURE-P
 | Blue essence | When currenciesUsingCapWallets contains CURRENCY_champion, use /lol-inventory/v1/wallet/lol_blue_essence field lol_blue_essence. | 794300–795000, 802100–803000 |
 | Refresh / new mark | POST /lol-loot/v1/refresh; DELETE /lol-loot/v1/player-loot/{lootId}/new-notification. Exact inventory and flag readback are GGman verification rules. | Playbook §5.2; exact offsets not recorded here |
 
-Open questions: forced-maximum key-fragment forge, exact discriminator and repeat rule (139312, 141703–142437); general random FORGE, larger batches and rental redemption. Recheck call chains, eligibility, receipts and ownership semantics. Do not claim verified from type names.
+## Newly reviewed source contracts and candidate behavior
+
+| Operation | Source semantics | Source character locator |
+|---|---|---|
+| Key fragments | Exact recipeName MATERIAL_key_fragment_forge only; maximumCraftCount uses available count divided by slot quantity, decorated states fill for that maximum; craftCount comes from decorated quantity and is passed to craft. GGman candidate requires fixed one-slot deterministic definition, exact full count, no truncation, fresh matching balances and no overflow. | 139312, 141703–142437, 615865–616420, 618738, 151033–151600 |
+| Random FORGE | Flexible crafter includes FORGE and supports output definitions without a specific display item, then reveals actual craft results. GGman candidate permits only explicit empty/table-only definitions, single request, concrete receipt items and exact count readback. LOOTTABLE is an existing GGman/schema marker, not a literal found in this FE. Mixed/malformed/unknown definitions remain preview-only. | 3110, 514205, 617156–617600, 618738, 547877–548300 |
+| Rental | redeem_rental and redeem share the item redeemer and bodyless lootName request. Context menu uses lootId and entries actionType/enabled/essenceType/essenceQuantity. Duration favors rentalGames over rentalSeconds. FE displays redeemed playerLoot confirmation. Candidate checks unique enabled no-charge entry and explicit rental type/status/duration, consumes one item, requires ALREADY_RENTED plus identity/count and exact receipt; no claim of permanent ownership. | 3577, 149780, 245664–247500, 551785, 800430–800970, 813382–813495 |
+
+All three are implementation candidates with new regression fixtures; actual Tencent catalog, menu, receipt and inventory status shapes remain subject to consolidated live verification. Other larger batches and remaining output variants are open. Do not equate source semantics or synthetic fixture success with production entitlement.

@@ -214,10 +214,13 @@ namespace FACM.League
             if (recipe == null || recipe.HasSlotPicker || !LeagueLobbyRoomService.SafeSegment(recipe.Id) ||
                 recipe.Inputs == null || recipe.Inputs.Count == 0 || recipe.Outputs == null ||
                 recipe.SlotIds == null || recipe.SlotIds.Length == 0 || recipe.SlotIds.Length > 8 ||
-                recipe.Requirement != "" || recipe.ReceiptDriven != LeagueRewardsOverviewService.UsesCraftReceipt(recipe.Type) ||
+                recipe.Requirement != "" ||
+                recipe.ReceiptDriven != (LeagueRewardsOverviewService.UsesCraftReceipt(recipe.Type) ||
+                    recipe.Type == "FORGE" && recipe.ReceiptDriven && !recipe.ForceMaximum) ||
                 (!recipe.ReceiptDriven && (recipe.Outputs.Count == 0 || (recipe.Type != "FORGE" && recipe.Type != "DISENCHANT"))) ||
                 (recipe.ReceiptDriven && (recipe.Outputs.Count != 0 || repeat > (recipe.Type == "OPEN" ? 10 : 1))) ||
-                repeat < 1 || repeat > LeagueRewardsOverviewService.MaxCraftRepeat || repeat > recipe.MaxRepeat) return false;
+                recipe.ForceMaximum && (recipe.Type != "FORGE" || recipe.SlotIds.Length != 1 || recipe.Inputs.Count != 1 || recipe.ReceiptDriven) ||
+                !recipe.AcceptsRepeat(repeat)) return false;
             if (recipe.SlotIds.Any(x => !LeagueLobbyRoomService.SafeSegment(x) || !recipe.Inputs.ContainsKey(x)) ||
                 recipe.Inputs.Any(x => !LeagueLobbyRoomService.SafeSegment(x.Key) || x.Value <= 0 ||
                     !recipe.SlotIds.Contains(x.Key, StringComparer.Ordinal)) ||

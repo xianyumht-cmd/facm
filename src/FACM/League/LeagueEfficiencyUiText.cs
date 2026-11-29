@@ -28,6 +28,7 @@ namespace FACM.League
         public const string LootRefresh = "LeagueEfficiencyLootRefresh";
         public const string LootAcknowledge = "LeagueEfficiencyLootAcknowledge";
         public const string LootRedeem = "LeagueEfficiencyLootRedeem";
+        public const string LootRent = "LeagueEfficiencyLootRent";
         public const string LootRecipes = "LeagueEfficiencyLootRecipes";
         public const string LootMilestones = "LeagueEfficiencyLootMilestones";
         public const string LootReadMilestones = "LeagueEfficiencyLootReadMilestones";
@@ -592,6 +593,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.LootRefresh, "刷新库存" },
             { LeagueEfficiencyUiTextKeys.LootAcknowledge, "清除新增标记" },
             { LeagueEfficiencyUiTextKeys.LootRedeem, "兑换 1 件" },
+            { LeagueEfficiencyUiTextKeys.LootRent, "租用 1 件" },
             { LeagueEfficiencyUiTextKeys.LootRecipes, "配方" },
             { LeagueEfficiencyUiTextKeys.LootMilestones, "里程碑" },
             { LeagueEfficiencyUiTextKeys.LootReadMilestones, "查看里程碑" },

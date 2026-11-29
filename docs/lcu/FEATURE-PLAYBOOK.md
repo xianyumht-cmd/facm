@@ -280,6 +280,9 @@ GET    /lol-loot/v1/player-loot                              // 实测 200
 ```
 
 - `craft` 的 `repeat` 是查询参数，表示一次合成多少次；
+- 16.23 原始源码 139312、141703–142437、615865–616420、618738：仅 `MATERIAL_key_fragment_forge` 强制使用可合成的最大数量，实际提交 decorated slot 的 craftCount。GGman 候选对固定单槽、确定产出的配方锁定完整次数，普通 20 次上限不截断该专用配方，库存或定义改变则拒绝旧预览。
+- FORGE 使用 flexible crafter 与实际奖励 reveal（3110、514205、617156–617600、618738、547877–548300）；候选仅对明确空产出列表或合法表型产出采用单次回执路径，不将随机表视为实际物品。LOOTTABLE 是现有 GGman/schema 识别约定，不是本 FE 的字面量。
+- 限时租用：GET /lol-loot/v1/player-loot/{lootId}/context-menu 的 actionType=redeem_rental、enabled 及 essenceType/essenceQuantity（245664–247500）；与永久兑换共用无 body 的 lootName redeem（3577、149780、551785、800430–800970），rentalGames 优先于 rentalSeconds（813382–813495）。候选仅在明确免费菜单、租期及状态一致时提交，核对数量和 ALREADY_RENTED，不能宣称永久拥有。
 - 国服 16.23 原始 loot JS（字符偏移 140900–144400、151033–151600）按配方 slots 数组原顺序选取实际 lootId；不是按 slotNumber 排序。OPEN 的单开例外与最多 10 次多开（5450–6200、643526–644500）；实际随机/自动兑换奖励见 added / redeemed（547877–548300）。
 - massBody 是 {recipeName,lootNames:[库存映射键],repeat} 数组。原始 FE 从 player-loot-map（796000–796400）取得库存，以 Object.entries 的键构造 mass 里的 lootName（805200–808500），转换数组的兼容逻辑也以 lootId 作键（802600–802750）；直接 redeem 则用物品自身 lootName（800901）。不要混淆两种身份。官方稀有度顺序及反向选择见 4917–5330、504655–505650、806761。
 - 官方蓝色精萃钱包配置见 794300–795000、802100–803000：currenciesUsingCapWallets 包含 CURRENCY_champion 时，从 /lol-inventory/v1/wallet/lol_blue_essence 的 lol_blue_essence 读取余额，而非原始战利品数量。里程碑 claim 是无 body 的整组领取。

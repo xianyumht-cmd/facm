@@ -1549,7 +1549,7 @@ function renderRewardDetails(data){
         var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
       }
       if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.redeemIndices||[]).includes(index+1)){
-        var redeem=document.createElement("button");redeem.dataset.lootRedeem=String(index+1);redeem.textContent="兑换 1 件";redeem.onclick=function(){applyLoot("redeem",index+1);};item.appendChild(redeem);
+        var redeem=document.createElement("button");redeem.dataset.lootRedeem=String(index+1);redeem.textContent=(rewardDetails.rentalIndices||[]).includes(index+1)?"租用 1 件":"兑换 1 件";redeem.onclick=function(){applyLoot("redeem",index+1);};item.appendChild(redeem);
       }
       if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
         var inspect=document.createElement("button");inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
@@ -1629,10 +1629,10 @@ function renderRewardDetails(data){
         repeat.oninput=updateSlots;craft.onclick=function(){if(!craft.disabled)applySlotSelection(index+1,chosen,Number(repeat.value));};
         updateSlots();item.appendChild(editor);item.appendChild(cost);item.appendChild(repeat);item.appendChild(craft);
       } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
-        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(Math.min(20,Number(row.maxRepeat)));repeat.value="1";
-        repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;
+        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(row.forceMaximum?Number(row.maxRepeat):Math.min(20,Number(row.maxRepeat)));repeat.value=row.forceMaximum?repeat.max:"1";
+        repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;repeat.disabled=!!row.forceMaximum;
         var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
-        function update(){var n=Number(repeat.value);craft.disabled=!Number.isInteger(n)||n<1||n>Number(repeat.max);
+        function update(){var n=Number(repeat.value);craft.disabled=!Number.isInteger(n)||n<1||n>Number(repeat.max)||(row.forceMaximum&&n!==Number(repeat.max));
           var costs=Array.isArray(row.costs)?row.costs:[];
           var actionName=({OPEN:"开启",REROLL:"重铸",UPGRADE:"升级",TOKENSHARDUPGRADE:"升级",TOKENESSENCEUPGRADE:"升级",DISENCHANT:"分解"})[row.recipeType]||"合成";
           craft.textContent=row.mass?"分解本组":craft.disabled?actionName:actionName+" "+n+" 次 · 消耗 "+costs.map(function(c){return String(c.name)+" ×"+(Number(c.quantity)*n);}).join(" · ");}
@@ -1692,11 +1692,13 @@ function applyLoot(action,index,repeat){
   if(action==="redeem"&&(get("rewardKind").value!=="loot"||!(rewardDetails.redeemIndices||[]).includes(index)))return;
   if(action==="craft"){
     var recipe=(rewardDetails.recipes||[])[index-1];
-    if(get("rewardKind").value!=="recipes"||!recipe||!Number.isInteger(repeat)||repeat<1||repeat>Number(recipe.maxRepeat)||repeat>20)return;
+    if(get("rewardKind").value!=="recipes"||!recipe||!Number.isInteger(repeat)||repeat<1||repeat>Number(recipe.maxRepeat)||
+       (recipe.forceMaximum?repeat!==Number(recipe.maxRepeat):repeat>20))return;
+    if(recipe.forceMaximum)action="craft-max";
   }
   var revision=Number(rewardDetails.revision);
   lootLoading();
-  post("room:loot:"+action+":"+revision+":"+index+(action==="craft"?":"+repeat:""));
+  post("room:loot:"+action+":"+revision+":"+index+((action==="craft"||action==="craft-max")?":"+repeat:""));
 }
 function lootLoading(){
   rewardDetails=null;

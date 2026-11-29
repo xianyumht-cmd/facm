@@ -19,10 +19,12 @@ namespace FACM.League
             ValidateLootActions();
             ValidateLootMapAcknowledgement();
             ValidateLootRecipes();
+            ValidateForcedMaximumForge();
             ValidateCraftReceiptsAndMap();
             ValidateFreeSlotPicker();
             ValidateBlueWallet();
             ValidateLootRedeem();
+            ValidateRentalRedeem();
             ValidateLootMilestones();
             ValidateMilestoneClaims();
             ValidateMassDisenchant();
@@ -897,7 +899,8 @@ namespace FACM.League
             Require(rows.Length == 1 && rows[0].MaxRepeat == 1 && rows[0].ReceiptDriven, "Upgrade uses a single receipt-driven transaction.");
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(output: "LOOTTABLE_random") + "]"),
                 inventory, "CHEST_1", out limited);
-            Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Random outputs must remain preview-only.");
+            Require(rows.Length == 1 && rows[0].MaxRepeat == 1 && rows[0].ReceiptDriven,
+                "Explicit table-only FORGE must use a single receipt-driven transaction.");
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(requirement: "Locked") + "]"),
                 inventory, "CHEST_1", out limited);
             Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Explicit recipe requirements must block writing.");
@@ -914,6 +917,46 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
             Require(result.State == "craft-unverified" && result.Rewards == null && api.Writes == 1,
                 "A changed account after crafting must not publish another account's inventory.");
+        }
+
+        private static void ValidateForcedMaximumForge()
+        {
+            var body = "[" + RecipeFixture().Replace("FIXTURE_FORGE", "MATERIAL_key_fragment_forge") + "]";
+            var api = new LootFixture { Count = 75, RecipeBody = body };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var plan = expected.Recipes.Single();
+            string path, wire;
+            Require(plan.ForceMaximum && plan.MaxRepeat == 37 && !expected.CanCraft(1, 20) && expected.CanCraft(1, 37) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(plan, 20, out path, out wire) &&
+                LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(plan, 37, out path, out wire) &&
+                path == "/lol-loot/v1/recipes/MATERIAL_key_fragment_forge/craft?repeat=37" && wire == "[\"CHEST_1\"]",
+                "Only the exact full key-fragment repeat may pass, including amounts beyond the ordinary cap.");
+            var partial = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 20).GetAwaiter().GetResult();
+            Require(partial.State == "stale" && api.Writes == 0, "A forced-maximum preview cannot authorize a partial craft.");
+            api.Count = 77;
+            var stale = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 37).GetAwaiter().GetResult();
+            Require(stale.State == "stale" && api.Writes == 0, "Changing the maximum invalidates the user's selected plan.");
+            api.Count = 75;
+            var result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 37).GetAwaiter().GetResult();
+            Require(result.State == "crafted" && api.Writes == 1 && api.LastCraftRepeat == 37 &&
+                result.Rewards.LootCounts["CHEST_1"] == 1 && result.Rewards.LootCounts["MATERIAL_1"] == 111,
+                "A full forge must confirm the exact remaining fragments and resulting units.");
+
+            bool limited;
+            var capped = new LootFixture { Count = 75, OutputCount = int.MaxValue - 1 };
+            var rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(body), capped.Snapshot(), "CHEST_1", out limited);
+            Require(rows.Single().MaxRepeat == 0, "Do not silently truncate a forced-maximum craft when output capacity is insufficient.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(body.Replace("\"CHEST_1\"", "\"CHEST_1\",\"ALT\"")),
+                capped.Snapshot(), "CHEST_1", out limited);
+            Require(rows.Single().MaxRepeat == 0, "An unexpected variable key-fragment recipe remains preview-only.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(body.Replace("\"type\":\"FORGE\"", "\"type\":\"OPEN\"")),
+                capped.Snapshot(), "CHEST_1", out limited);
+            Require(rows.Single().MaxRepeat == 0, "Contradictory type cannot change the special recipe into a regular craft.");
+            rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(body.Replace("MATERIAL_key_fragment_forge", "OTHER_FORGE")),
+                api.Snapshot(), "CHEST_1", out limited);
+            Require(!rows.Single().ForceMaximum, "The rule applies to the exact source recipe identity only.");
         }
 
         private static void ValidateFreeSlotPicker()
@@ -1075,6 +1118,33 @@ namespace FACM.League
             var reopened = api.Snapshot();
             result = service.ApplyAsync(reopened, LeagueLootAction.Recipes, reopened.Loot.Single(x => x.LootId == "CHEST_1"), CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "craft-unverified" && api.Writes == 1, "Unverified random craft cannot be replayed after reopening.");
+            var randomForge = "[" + RecipeFixture(1, "FORGE", "LOOTTABLE_random") + "]";
+            var random = LeagueRewardsOverviewService.ParseRecipes(Bytes(randomForge), inventory, "CHEST_1", out limited).Single();
+            Require(random.ReceiptDriven && random.MaxRepeat == 1 &&
+                LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(random, 1, out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(random, 2, out path, out body) &&
+                !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("MATERIAL_1", "LOOTTABLE_random")), random, 1, out gained, out detail),
+                "A random forge is a single explicit transaction and a loot table is never a concrete receipt item.");
+            var empty = randomForge.Replace("[{\"lootName\":\"LOOTTABLE_random\",\"quantity\":3}]", "[]");
+            Require(LeagueRewardsOverviewService.ParseRecipes(Bytes(empty), inventory, "CHEST_1", out limited).Single().ReceiptDriven,
+                "An explicit empty output list uses the flexible crafter's reveal path.");
+            var malformed = randomForge.Replace("\"quantity\":3", "\"quantity\":0");
+            Require(LeagueRewardsOverviewService.ParseRecipes(Bytes(malformed), inventory, "CHEST_1", out limited).Single().MaxRepeat == 0,
+                "Malformed output definitions must not become random by accident.");
+            api = new LootFixture { Count = 5, RecipeBody = randomForge, CraftReceiptBody = receipt, CraftOutputUnits = 4 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt" && api.Writes == 1 && result.Rewards.LootCounts["CHEST_1"] == 4 &&
+                result.Rewards.LootCounts["MATERIAL_1"] == 4, "Random forge confirms the receipt and actual balances.");
+            api = new LootFixture { Count = 5, RecipeBody = randomForge, CraftReceiptBody = "{}", CraftOutputUnits = 4 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1,
+                "Missing random forge receipt cannot authorize a second spend.");
             var upgrade = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(1, "UPGRADE", "SKIN_1").Replace("\"quantity\":3", "\"quantity\":1") + "]"),
                 inventory, "CHEST_1", out limited);
             Require(upgrade[0].ReceiptDriven && upgrade[0].MaxRepeat == 1 &&
@@ -1154,19 +1224,64 @@ namespace FACM.League
             Require(result.State == "stale" && api.Writes == 0, "Changed quantity must invalidate the preview.");
         }
 
+        private static void ValidateRentalRedeem()
+        {
+            var api = new RedeemFixture { Rental = true, RentalEligible = true, RentalSeconds = 604800, UpgradeCost = 100 };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            Require(expected.CanRedeem(expected.Loot[0]) && expected.Loot[0].RentalRedeemable &&
+                !expected.Loot[0].PermanentRedeemable && expected.Loot[0].Reward == "7 天",
+                "Rental selection must disclose its duration and distinguish rental from permanent upgrade.");
+            var result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rented" && api.Writes == 1 && api.MenuReads == 1 && api.DetailReads == 1 &&
+                result.Rewards.LootRows["SKIN_ID"].RedeemStatus == "ALREADY_RENTED" &&
+                result.Rewards.LootRows["SKIN_ID"].Ownership == "NONE",
+                "Rental requires a fresh enabled menu, exact receipt and zero-count rental status, not permanent ownership.");
+
+            api = new RedeemFixture { Rental = true, RentalEligible = true, RentalGames = 3, RentalSeconds = 604800, Count = 2 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            Require(expected.Loot[0].Reward == "3 局", "Source uses game-count duration before time duration.");
+            api.MenuEnabled = false;
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rent-unavailable" && api.Writes == 0, "Disabled official rental action must not be sent.");
+            api.MenuEnabled = true; api.MenuEssenceQuantity = -20;
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rent-unavailable" && api.Writes == 0, "Do not charge an unexpected rental currency cost.");
+            api.MenuEssenceQuantity = 0; api.RentalGames = 4;
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed rental duration invalidates the selected item.");
+            api.RentalGames = 3; api.WrongDelta = true;
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rent-observed" && api.Writes == 1 && result.Rewards.LootUnits == 1 &&
+                !result.Rewards.CanRedeem(result.Rewards.Loot[0]), "An observed rental is not a confirmed receipt or a second rental.");
+            api = new RedeemFixture { Rental = true, RentalEligible = true, RentalSeconds = 86400, HideDetail = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1,
+                "Disappearance without targeted rental status leaves the shared spend fence active.");
+            Require(!LeagueRewardsOverviewService.HasRentalAction(Bytes("[{\"actionType\":\"redeem_rental\",\"enabled\":true},{\"actionType\":\"redeem_rental\",\"enabled\":true}]")) &&
+                !LeagueRewardsOverviewService.HasRentalAction(Bytes("[{\"actionType\":\"redeem_rental\",\"enabled\":true,\"essenceType\":\"CURRENCY_cosmetic\"}]")) &&
+                LeagueRewardsOverviewService.HasRentalAction(Bytes("[{\"actionType\":\"redeem_rental\",\"enabled\":true}]")),
+                "Require one enabled, explicitly free or currency-free rental menu entry.");
+        }
+
         private sealed class RedeemFixture : ILeagueClientApi, ILeagueLootWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
             internal string Account = "fixture-account", Ownership = "NONE", LastName;
-            internal int Count = 1, UpgradeCost, Writes, DetailReads;
-            internal bool Rental, IncludeZero, WrongDelta, DuplicateName, HideDetail, ChangeAccount, Apply = true;
+            internal int Count = 1, UpgradeCost, Writes, DetailReads, MenuReads, MenuEssenceQuantity, RentalGames = -1, RentalSeconds = -1;
+            internal bool Rental, RentalEligible, Rented, MenuEnabled = true, IncludeZero, WrongDelta, DuplicateName, HideDetail, ChangeAccount, Apply = true;
             private string Item()
             {
                 return "{\"lootId\":\"SKIN_ID\",\"lootName\":\"SKIN_NAME\",\"localizedName\":\"Permanent skin\"," +
-                    "\"type\":\"Skin\",\"storeItemId\":123,\"count\":" + Count + ",\"isNew\":false,\"isRental\":" +
+                    "\"type\":\"" + (RentalEligible ? "SKIN_RENTAL" : "Skin") + "\",\"storeItemId\":123,\"count\":" + Count + ",\"isNew\":false,\"isRental\":" +
                     (Rental ? "true" : "false") + ",\"upgradeEssenceValue\":" + UpgradeCost + ",\"itemStatus\":\"" + Ownership +
-                    "\",\"redeemableStatus\":\"" + (Ownership == "OWNED" ? "ALREADY_OWNED" : "REDEEMABLE") + "\"}";
+                    "\",\"rentalGames\":" + RentalGames + ",\"rentalSeconds\":" + RentalSeconds +
+                    ",\"redeemableStatus\":\"" + (RentalEligible ? Rented ? "ALREADY_RENTED" : "REDEEMABLE_RENTAL" :
+                        Ownership == "OWNED" ? "ALREADY_OWNED" : "REDEEMABLE") + "\"}";
             }
             private string Inventory()
             {
@@ -1186,6 +1301,12 @@ namespace FACM.League
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.PlayerLootPath + "/SKIN_ID")
                 { DetailReads++; return Task.FromResult(HideDetail ? null : Bytes(Item())); }
+                if (path == LeagueRewardsOverviewService.PlayerLootPath + "/SKIN_ID/context-menu")
+                {
+                    MenuReads++;
+                    return Task.FromResult(Bytes("[{\"actionType\":\"redeem_rental\",\"enabled\":" + (MenuEnabled ? "true" : "false") +
+                        ",\"essenceQuantity\":" + MenuEssenceQuantity + "}]"));
+                }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"Lobby\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
@@ -1200,7 +1321,7 @@ namespace FACM.League
                 if (action == LeagueLootAction.Refresh) return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
                 Require(action == LeagueLootAction.Redeem && id == "SKIN_NAME", "Redemption must address lootName, not lootId.");
                 LastName = id;
-                if (Apply) { Count--; Ownership = "OWNED"; }
+                if (Apply) { Count--; if (RentalEligible) Rented = true; else Ownership = "OWNED"; }
                 if (ChangeAccount) Account = "other-account";
                 var item = WrongDelta ? Item().Replace("\"SKIN_ID\"", "\"WRONG_ID\"") : Item();
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,

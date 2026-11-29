@@ -739,7 +739,9 @@ namespace FACM.League
             var index = _rewardData?.Recipes == null || recipe == null ? 0 : Array.IndexOf(_rewardData.Recipes, recipe) + 1;
             _lootRecipes.Visible = _lootAcknowledge.Visible = _rewardKind.SelectedIndex == 0;
             _lootRedeem.Visible = _rewardKind.SelectedIndex == 0;
-            _lootRedeem.Enabled = idle && _rewardData != null && _rewardData.CanRedeem(_rewardDetails.SelectedItem as LeagueRewardDetail);
+            var redeemItem = _rewardDetails.SelectedItem as LeagueRewardDetail;
+            _lootRedeem.Text = T(redeemItem?.RentalRedeemable == true ? LeagueEfficiencyUiTextKeys.LootRent : LeagueEfficiencyUiTextKeys.LootRedeem);
+            _lootRedeem.Enabled = idle && _rewardData != null && _rewardData.CanRedeem(redeemItem);
             _lootRecipes.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 0 &&
                 _rewardData.CanInspectRecipe(_rewardDetails.SelectedItem as LeagueRewardDetail);
             _craftRepeat.Visible = _lootCraft.Visible = _craftCost.Visible = _rewardKind.SelectedIndex == 2;
@@ -752,12 +754,13 @@ namespace FACM.League
             var plan = _slotCatalog == null ? recipe : LeagueRewardsOverviewService.SelectSlotPlan(_slotCatalog, _rewardData, ReadSlotSelection());
             var max = Math.Max(1, plan?.MaxRepeat ?? 0);
             if (_craftRepeat.Maximum != max) _craftRepeat.Maximum = max;
-            _craftRepeat.Enabled = idle && plan != null && !plan.IsMass && plan.MaxRepeat > 0;
+            if (plan?.ForceMaximum == true && plan.MaxRepeat > 0 && _craftRepeat.Value != max) _craftRepeat.Value = max;
+            _craftRepeat.Enabled = idle && plan != null && !plan.IsMass && !plan.ForceMaximum && plan.MaxRepeat > 0;
             _lootCraft.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 2 &&
                 _rewardData.CanCraft(index, (int)_craftRepeat.Value) && (_massCatalog == null || massPlan != null) &&
-                plan != null && _craftRepeat.Value <= plan.MaxRepeat;
+                plan != null && plan.AcceptsRepeat((int)_craftRepeat.Value);
             _craftCost.Visible = _rewardKind.SelectedIndex == 2 && _massCatalog == null;
-            _craftCost.Text = plan != null && plan.MaxRepeat > 0 && _craftRepeat.Value <= plan.MaxRepeat ?
+            _craftCost.Text = plan != null && plan.AcceptsRepeat((int)_craftRepeat.Value) ?
                 string.Join(" · ", plan.Inputs.Select(x => string.Format(T(LeagueEfficiencyUiTextKeys.LootCraftCost),
                     plan.MaterialNames[x.Key], x.Value * (int)_craftRepeat.Value))) : string.Empty;
         }
@@ -919,7 +922,7 @@ namespace FACM.League
             {
                 materialSelection = ReadSlotSelection();
                 var plan = LeagueRewardsOverviewService.SelectSlotPlan(recipe, expected, materialSelection);
-                if (plan == null || repeat > plan.MaxRepeat) return;
+                if (plan == null || !plan.AcceptsRepeat(repeat)) return;
             }
             if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
                 (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected)) ||

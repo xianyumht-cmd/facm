@@ -264,9 +264,11 @@ namespace FACM.Presentation.Glass
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
                 redeemIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
+                rentalIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
+                    .Where(x => x.row.RentalRedeemable && rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
-                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
+                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, forceMaximum = x.ForceMaximum, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray(),
                     slots = x.SlotChoices?.Select((choices, i) => new { quantity = x.SlotQuantities[i],
                         options = choices.Select(y => new { key = y.Id, name = y.Name, count = y.Count }).ToArray() }).ToArray(),
@@ -302,13 +304,13 @@ namespace FACM.Presentation.Glass
                 !int.TryParse(parts[3], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out revision) ||
                 revision <= 0 || !int.TryParse(parts[4], System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out index)) return false;
-            if (parts[2] == "craft")
+            if (parts[2] == "craft" || parts[2] == "craft-max")
             {
                 action = LeagueLootAction.Craft;
                 return parts.Length == 6 && index > 0 && index <= 100 &&
                     int.TryParse(parts[5], System.Globalization.NumberStyles.None,
                         System.Globalization.CultureInfo.InvariantCulture, out repeat) &&
-                    repeat > 0 && repeat <= LeagueRewardsOverviewService.MaxCraftRepeat;
+                    repeat > 0 && (parts[2] == "craft-max" || repeat <= LeagueRewardsOverviewService.MaxCraftRepeat);
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
@@ -414,6 +416,7 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
                 action == LeagueLootAction.Craft && (!expected.CanCraft(index, repeat) ||
+                    message.StartsWith("room:loot:craft-max:", StringComparison.Ordinal) && !expected.Recipes[index - 1].ForceMaximum ||
                     massCommand && (expected.RecipeSource != LeagueRewardsOverviewService.MassSource ||
                         LeagueRewardsOverviewService.SelectMassPlan(expected.Recipes[index - 1], expected, materialSelection) == null) ||
                     expected.Recipes[index - 1].HasSlotPicker != slotCommand ||
@@ -817,6 +820,9 @@ namespace FACM.Presentation.Glass
                 revision != 3 || lootAction != LeagueLootAction.Craft || lootIndex != 100 || lootRepeat != 20 ||
                 !RecognizesLootCommand("room:loot:recipes:3:500") || RecognizesLootCommand("room:loot:recipes:3:501") ||
                 RecognizesLootCommand("room:loot:craft:3:101:1") || RecognizesLootCommand("room:loot:craft:3:1:21") ||
+                !RecognizesLootCommand("room:loot:craft-max:3:1:37") ||
+                RecognizesLootCommand("room:loot:craft-max:3:1:2147483648") ||
+                RecognizesLootCommand("room:loot:craft-max:3:1:0") ||
                 RecognizesLootCommand("room:loot:craft:3:1:0") || RecognizesLootCommand("room:loot:craft:3:1") ||
                 RecognizesLootCommand("room:loot:ack:3:1:2"))
                 throw new InvalidOperationException("Craft command must retain its bounded revision, index and repeat.");
