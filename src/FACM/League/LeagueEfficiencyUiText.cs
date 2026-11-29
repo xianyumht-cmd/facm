@@ -71,6 +71,8 @@ namespace FACM.League
         public const string EventRead = "LeagueEfficiencyEventRead";
         public const string EventClaim = "LeagueEfficiencyEventClaim";
         public const string EventClaimCount = "LeagueEfficiencyEventClaimCount";
+        public const string GenericGrantDetails = "LeagueEfficiencyGenericGrantDetails";
+        public const string GenericGrantBack = "LeagueEfficiencyGenericGrantBack";
         public const string GenericGrantClaim = "LeagueEfficiencyGenericGrantClaim";
         public const string GenericGrantClaimAll = "LeagueEfficiencyGenericGrantClaimAll";
         public const string GenericGrantChoices = "LeagueEfficiencyGenericGrantChoices";
@@ -663,6 +665,8 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.EventRead, "查看活动奖励" },
             { LeagueEfficiencyUiTextKeys.EventClaim, "领取活动奖励" },
             { LeagueEfficiencyUiTextKeys.EventClaimCount, "领取活动 {0} 项奖励" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantDetails, "查看奖励组明细" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantBack, "返回奖励目录" },
             { LeagueEfficiencyUiTextKeys.GenericGrantClaim, "领取所选奖励" },
             { LeagueEfficiencyUiTextKeys.GenericGrantClaimAll, "领取全部奖励" },
             { LeagueEfficiencyUiTextKeys.GenericGrantChoices, "选择奖励" },

@@ -469,6 +469,15 @@ grantPrev=rewardList.querySelector('[data-grant-page="previous"]');grantNext=rew
 rewardPass=rewardPass&&!!grantPrev&&!grantPrev.disabled&&!!grantNext&&grantNext.disabled;
 if(grantPrev)grantPrev.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-previous:58:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:59,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Nested reward'],grantDetailIndices:[2]}});
+var inspectGrant=rewardList.querySelector('[data-grant-details="2"]');
+rewardPass=rewardPass&&!!inspectGrant&&!rewardList.querySelector('[data-grant-details="1"]');
+if(inspectGrant)inspectGrant.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-details:59:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:60,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Random group','Child definition'],grantDetailOpen:true}});
+rewardPass=rewardPass&&rewardList.textContent.includes('Child definition')&&!rewardList.querySelector('[data-grant-open]')&&!rewardList.querySelector('[data-grant-details]')&&progressRead.textContent==='返回奖励目录';
+progressRead.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-rewards:60:0';
 sendFixture({type:'quick-insights',rewardDetails:{revision:44,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Reward choice','Other choice'],progressClaimCounts:[0,0,0],genericChoices:[null,{minimum:2,maximum:2,labels:['One ×1','Two ×1','Three ×1']},{minimum:1,maximum:1,labels:['Other ×1']}]}});
 rewardPass=rewardPass&&!rewardList.querySelector('[data-grant-option]')&&rewardList.querySelectorAll('[data-grant-open]').length===2;
 var otherGrant=rewardList.querySelector('[data-grant-open="3"]');if(otherGrant)otherGrant.click();

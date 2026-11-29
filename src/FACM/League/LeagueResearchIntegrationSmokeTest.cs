@@ -43,6 +43,7 @@ namespace FACM.League
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
             ValidateGenericGrantPaging();
+            ValidateGenericGrantDetails();
             ValidateGenericGrantChoice();
             ValidateAllGrant();
             ValidateEventRewards();
@@ -1644,6 +1645,48 @@ namespace FACM.League
             api.ChangeAccountOnProgressGrants = true;
             result = service.ApplyAsync(data, LeagueLootAction.GrantPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null && api.Writes == 2, "A page request cannot publish a different account.");
+        }
+
+        private static void ValidateGenericGrantDetails()
+        {
+            var api = GenericChoiceFixture();
+            api.ProgressGroups = api.ProgressGroups.Replace("\"SELECTION\"", "\"RANDOM\"")
+                .Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"nested\"]");
+            api.ProgressGrants = api.ProgressGrants.Replace("\"SELECTION\"", "\"RANDOM\"")
+                .Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"nested\"]");
+            const string child = @"{""id"":""nested"",""active"":true,""rewardStrategy"":""ALL"",""childRewardGroupIds"":[],""localizations"":{""title"":""Nested group""},""rewards"":[{""id"":""child_reward"",""quantity"":4,""localizations"":{""title"":""Child item""}}]}";
+            var originalGroups = api.ProgressGroups;
+            api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child + "]";
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = data.ProgressRewards.Single(x => x.GrantInspectId == "generic_grant");
+            Require(data.CanInspectGeneric(row) && !data.CanChooseGeneric(row), "A nested random group has a real detail entry but no inferred selection authority.");
+            var result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            var details = result.Rewards;
+            Require(result.State == "grant-details" && details.GrantDetailsLoaded && details.GrantDetailReturnPage == 1 &&
+                details.ProgressRewards.Length == 6 && details.ProgressRewards[0].Status.Contains("随机奖励") &&
+                details.ProgressRewards.Any(x => x.Name == "Nested group" && x.Progress.Contains("非发放确认")) &&
+                details.ProgressRewards.Any(x => x.Name == "Child item" && x.Count == 4) &&
+                details.ProgressRewards.All(x => !details.CanInspectGeneric(x) && !details.CanChooseGeneric(x) && !details.CanClaimProgress(x)),
+                "Show actual root and independent child definitions with quantities, never claim ownership or write authority.");
+            data = service.ApplyAsync(details, LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.GrantDetailReturnPage == 0 && data.ProgressRewards.Any(data.CanInspectGeneric) && api.ProgressRegistrations == 4 && api.Writes == 0,
+                "Returning to the original catalog is read-only and does not register the tracks again.");
+            row = data.ProgressRewards.Single(x => x.GrantInspectId == "generic_grant");
+            api.ProgressGroups = originalGroups;
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Status == "子组定义不可用"),
+                "Missing child definitions remain explicitly unknown.");
+            api.ProgressGroups = originalGroups.TrimEnd(']') + "," + child.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"generic_group\"]") + "]";
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Status == "子组引用循环"), "Cycle detection terminates traversal.");
+            api.ProgressGroups = originalGroups.Replace("\"childRewardGroupIds\":[\"nested\"]", "\"childRewardGroupIds\":[\"different\"]") + "";
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "grant-details-partial" && result.Rewards.ProgressRewards.Any(x => x.Status == "奖励与目录定义不一致"),
+                "Conflicting root child IDs cannot be presented as matching definitions.");
+            api.ProgressGrants = api.ProgressGrants.Replace("\"rewardGroupId\":\"generic_group\"", "\"rewardGroupId\":\"different_group\"");
+            result = service.ApplyAsync(data, LeagueLootAction.GenericGrantDetails, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards.GrantDetailReturnPage == 0 && api.Writes == 0, "Changed grant group cannot open the old selected detail.");
         }
 
         private static LootFixture GenericChoiceFixture()

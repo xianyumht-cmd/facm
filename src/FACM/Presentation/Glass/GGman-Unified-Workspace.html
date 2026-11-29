@@ -1510,6 +1510,7 @@ function renderRewardDetails(data){
   panel.hidden=!rewardDetails;
   get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("seriesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("eventRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
+  get("progressRead").textContent=rewardDetails&&rewardDetails.grantDetailOpen===true?"返回奖励目录":"查看进度奖励";
   kind.disabled=filter.disabled=!rewardDetails;
   var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch"),markBatch=get("lootAckBatch");
   markBatch.hidden=markBatch.disabled=true;
@@ -1558,6 +1559,10 @@ function renderRewardDetails(data){
         }
       }
       if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded){
+        if((rewardDetails.grantDetailIndices||[]).includes(index+1)){
+          var inspectGrant=document.createElement("button");inspectGrant.dataset.grantDetails=String(index+1);inspectGrant.textContent="查看奖励组明细";
+          inspectGrant.onclick=function(){applyLoot("grant-details",index+1);};item.appendChild(inspectGrant);
+        }
         var choice=(rewardDetails.genericChoices||[])[index];
         if(choice&&Array.isArray(choice.labels)&&Number.isInteger(choice.minimum)&&Number.isInteger(choice.maximum)&&
            choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128&&
@@ -1826,6 +1831,8 @@ function applyLoot(action,index,repeat){
       Number(rewardDetails.missionClaimBatchCount)>8))return;
   if(action==="asset-overview"&&index!==0)return;
   if(action==="series-catalog"&&index!==0)return;
+  if(action==="grant-details"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !(rewardDetails.grantDetailIndices||[]).includes(index)))return;
   if(action==="grant-previous"||action==="grant-next"){
     var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
     if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||

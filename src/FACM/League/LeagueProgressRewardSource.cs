@@ -406,9 +406,129 @@ namespace FACM.League
                         "可选 " + choice.Minimum + "–" + choice.Maximum + " 项" :
                         x.Selection == null ? "奖励明细待核对" : "待选择 · 请在游戏大厅领取",
                     Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
-                    Reward = x.Selection?.Label, GenericChoice = choice
+                    Reward = x.Selection?.Label, GenericChoice = choice, GrantInspectId = x.Id, GrantInspectGroup = x.GroupId
                 };
             })).ToArray();
+        }
+
+        private const int GrantDetailLimit = 500, GrantDetailDepth = 8;
+
+        private static string[] GroupChildren(Dictionary<string, object> group)
+        {
+            var raw = Field(group, "childRewardGroupIds") as object[];
+            if (raw == null || raw.Length > MaxGroups || raw.Any(x => !(x is string) || !LeagueLobbyRoomService.SafeSegment((string)x))) return null;
+            var ids = raw.Cast<string>().ToArray();
+            return ids.Distinct(StringComparer.Ordinal).Count() == ids.Length ? ids : null;
+        }
+
+        private static Dictionary<string, Dictionary<string, object>> GroupDefinitions(byte[] bytes)
+        {
+            var rows = Rows(Json(bytes), MaxObservedGrants);
+            if (rows == null) return null;
+            var result = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                var id = Id(row, "id");
+                if (id == null || result.ContainsKey(id)) return null;
+                result.Add(id, row);
+            }
+            return result;
+        }
+
+        private static bool AddGrantDetail(List<LeagueRewardDetail> rows, LeagueRewardDetail row, ref bool limited)
+        {
+            if (rows.Count >= GrantDetailLimit) { limited = true; return false; }
+            rows.Add(row); return true;
+        }
+
+        private static void GrantDetailIssue(List<LeagueRewardDetail> rows, string name, string status, ref bool limited)
+        {
+            limited = true;
+            AddGrantDetail(rows, new LeagueRewardDetail { Name = name, Category = "奖励明细", Status = status, Progress = "仅供查看" }, ref limited);
+        }
+
+        // Only the selected pending grant is expanded; directory descendants are definitions, not granted items.
+        internal static LeagueRewardDetail[] InspectGrant(byte[] grantBytes, byte[] groupBytes, string grantId, string groupId, out bool limited)
+        {
+            limited = false;
+            if (!LeagueLobbyRoomService.SafeSegment(grantId) || !LeagueLobbyRoomService.SafeSegment(groupId)) return null;
+            var grants = Rows(Json(grantBytes), MaxObservedGrants);
+            var matches = grants?.Where(x => Id(Object(x, "info"), "id") == grantId).ToArray();
+            if (matches == null || matches.Length != 1) return null;
+            var info = Object(matches[0], "info");
+            var root = Object(matches[0], "rewardGroup");
+            if (Id(info, "rewardGroupId") != groupId || Text(info, "status", 64) != Pending || root == null ||
+                Field(root, "id") != null && Id(root, "id") != groupId) return null;
+            var groups = GroupDefinitions(groupBytes);
+            var children = GroupChildren(root);
+            Dictionary<string, object> definition = null;
+            groups?.TryGetValue(groupId, out definition);
+            var definedChildren = GroupChildren(definition);
+            var directoryChildren = false;
+            var conflictingChildren = children != null && definedChildren != null &&
+                !new HashSet<string>(children, StringComparer.Ordinal).SetEquals(definedChildren);
+            if (children == null && !root.ContainsKey("childRewardGroupIds") && definedChildren != null)
+            {
+                children = definedChildren; directoryChildren = true;
+            }
+            var rows = new List<LeagueRewardDetail>();
+            AppendGrantGroup(rows, groups, root, groupId, null, conflictingChildren ? Array.Empty<string>() : children,
+                directoryChildren, 0, new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal), ref limited);
+            if (conflictingChildren)
+                GrantDetailIssue(rows, "子奖励组", "奖励与目录定义不一致", ref limited);
+            return rows.ToArray();
+        }
+
+        private static void AppendGrantGroup(List<LeagueRewardDetail> rows, Dictionary<string, Dictionary<string, object>> groups,
+            Dictionary<string, object> group, string id, string parent, string[] children, bool directoryChildren, int depth,
+            HashSet<string> path, HashSet<string> seen, ref bool limited)
+        {
+            if (depth > GrantDetailDepth) { GrantDetailIssue(rows, id, "子组层级超出查看范围", ref limited); return; }
+            if (path.Contains(id)) { GrantDetailIssue(rows, id, "子组引用循环", ref limited); return; }
+            if (!seen.Add(id))
+            {
+                AddGrantDetail(rows, new LeagueRewardDetail { Name = id, Category = "子奖励组 · " + parent,
+                    Status = "重复引用，内容已展示", Progress = "目录定义" }, ref limited);
+                return;
+            }
+            if (group == null) { GrantDetailIssue(rows, id, "子组定义不可用", ref limited); return; }
+            path.Add(id);
+            var name = Text(Object(group, "localizations"), "title", 160) ?? "奖励组 " + id;
+            var strategy = Text(group, "rewardStrategy", 64);
+            var status = strategy == "ALL" ? "全部奖励" : strategy == "RANDOM" ? "随机奖励" : strategy == "SELECTION" ? "选择奖励" : "策略未知";
+            var bounds = Object(group, "selectionStrategyConfig");
+            var minimum = Count(bounds, "minSelectionsAllowed"); var maximum = Count(bounds, "maxSelectionsAllowed");
+            if (strategy == "SELECTION" && minimum.HasValue && maximum.HasValue && minimum <= maximum)
+                status += " · " + minimum.Value + "–" + maximum.Value + " 项";
+            if (Field(group, "active") is bool active) status += active ? " · 启用" : " · 未启用";
+            if (!AddGrantDetail(rows, new LeagueRewardDetail { Name = name, Category = parent == null ? "待选奖励组" : "子奖励组 · " + parent,
+                Status = status, Progress = parent == null ? "当前奖励定义" + (directoryChildren ? " · 子组来自目录" : "") : "目录定义，非发放确认" }, ref limited))
+            { path.Remove(id); return; }
+            var rewards = Rows(Field(group, "rewards"), MaxGroups);
+            if (rewards == null) GrantDetailIssue(rows, name, "奖励列表不可用", ref limited);
+            else
+            {
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var reward in rewards)
+                {
+                    var rewardId = Id(reward, "id");
+                    if (rewardId == null || !ids.Add(rewardId))
+                    { GrantDetailIssue(rows, name, "奖励身份无效或重复", ref limited); continue; }
+                    var label = Text(Object(reward, "localizations"), "title", 160) ?? Text(reward, "itemType", 64) ?? rewardId;
+                    var quantity = Count(reward, "quantity");
+                    if (!AddGrantDetail(rows, new LeagueRewardDetail { Name = label, Category = name, Count = quantity,
+                        Status = "奖励定义，非发放确认" }, ref limited)) break;
+                }
+            }
+            if (children == null) GrantDetailIssue(rows, name, "子组列表不可用", ref limited);
+            else foreach (var child in children)
+            {
+                if (rows.Count >= GrantDetailLimit) { limited = true; break; }
+                Dictionary<string, object> childGroup = null;
+                groups?.TryGetValue(child, out childGroup);
+                AppendGrantGroup(rows, groups, childGroup, child, name, GroupChildren(childGroup), false, depth + 1, path, seen, ref limited);
+            }
+            path.Remove(id);
         }
 
         internal static LeagueRewardDetail[] BuildRows(LeagueProgressTrackDefinition[] definitions,
