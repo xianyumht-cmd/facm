@@ -1,3 +1,7 @@
+## 2026-11-29 — Prerequisite checkout
+
+The storefront owner keeps hidden prerequisite catalog entries attached to their parent offer, not independent public rows. It joins actual source references, distinguishes numeric owned content IDs from entitlement UUIDs, and builds bounded complete payment combinations for explicit root plus unowned linked lines. The quote fingerprint and typed writer preserve each line, currency key, cost and store identity. Receipt-backed pending state holds every expected entitlement and is reconciled only when all are observed. Native and Glass remain shared snapshot/row-based presentations; no background polling or runtime dependency was added.
+
 ## 2026-11-29 — Store quote and receipt ownership
 
 LeagueLootActionService retains the on-demand storefront catalog and owns explicit payment quotes and purchase through the existing reward gate. Native and Glass carry only revision and row index; typed transport derives catalog entry, payment key, quantity and store from a freshly verified plan. Poll a validated purchase token only after an explicit action; pending or receipt-confirmed-but-unowned transactions fence shared asset spending within the current account/client session. Ordinary insight reads do not add network calls. No purchase-specific background worker, raw bridge endpoint or new dependency. The first supported single-entitlement Mythic path is distinct from remaining complex and Jade/BP purchases.

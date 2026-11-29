@@ -33,6 +33,7 @@ namespace FACM.League
             ValidateProgressRewards();
             ValidateStoreCatalog();
             ValidateStorePurchase();
+            ValidateStorePrerequisites();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -722,6 +723,90 @@ namespace FACM.League
             Require(LeagueStoreCatalogSource.ParseReceiptToken(Bytes("\"bad/path\"")) == null &&
                 LeagueStoreCatalogSource.ParseReceiptStatus(Bytes("{\"status\":\"Pending\"}")) == null,
                 "Receipt token and terminal status are validated.");
+        }
+
+        private static LootFixture StorePrerequisiteFixture()
+        {
+            var api = StorePurchaseFixture();
+            var path = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            api.StoreBodies[path] = @"[{""id"":""store_a"",""catalogEntries"":[
+              {""id"":""chroma_entry"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""d620ae7b-cf87-496c-96c5-893c99dc2791"",""itemId"":""chroma_a"",""delta"":1},""paymentOptions"":[{""key"":""chroma_rp"",""payments"":[{""name"":""RP"",""finalDelta"":100}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[{""catalogEntryId"":""skin_entry""},{""catalogEntryId"":""champ_entry""}]}],
+              ""prerequisiteCatalogEntries"":[
+              {""id"":""skin_entry"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""d620ae7b-cf87-496c-96c5-893c99dc2791"",""itemId"":""skin_a"",""delta"":1},""paymentOptions"":[{""key"":""skin_rp"",""payments"":[{""name"":""RP"",""finalDelta"":300}]},{""key"":""skin_be"",""payments"":[{""name"":""BE"",""finalDelta"":50}]}]}],""purchaseLimits"":[{""ruleId"":""rule_a""}],""prerequisites"":[]},
+              {""id"":""champ_entry"",""endTime"":""2099-01-01T00:00:00Z"",""purchaseUnits"":[{""fulfillment"":{""itemTypeId"":""7fdbb3e4-c36f-4b3c-9088-b794ff127ff3"",""itemId"":""champ_a"",""delta"":1},""paymentOptions"":[{""key"":""champ_be"",""payments"":[{""name"":""BE"",""finalDelta"":100}]}]}],""purchaseLimits"":[],""prerequisites"":[]}]}]";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("chroma_a")] = @"{""gipName"":""Fixture Chroma"",""id"":103002,""parentSkinId"":103001}";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("skin_a")] = @"{""gipName"":""Fixture Skin"",""id"":103001}";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("champ_a")] = @"{""gipName"":""Fixture Champion"",""id"":103}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = "[]";
+            return api;
+        }
+
+        private static void ValidateStorePrerequisites()
+        {
+            var api = StorePrerequisiteFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 2 && preview.StoreCatalog.All(x =>
+                preview.CanBuyStore(x) && x.StorePlan.Lines.Length == 3 && x.Reward.Contains("Fixture Skin") &&
+                x.Reward.Contains("Fixture Champion")), "Both source-linked prerequisites appear in every complete quote.");
+            var mixed = preview.StoreCatalog.Single(x => x.StorePlan.Lines[1].Price.Key == "skin_be");
+            Require(mixed.StorePlan.Label.Contains("100") && mixed.StorePlan.Label.Contains("150") &&
+                LeagueStoreCatalogSource.TryBuildRequest(mixed.StorePlan, out var body) &&
+                body.Contains("\"catalogEntryId\":\"chroma_entry\"") && body.Contains("\"catalogEntryId\":\"skin_entry\"") &&
+                body.Contains("\"catalogEntryId\":\"champ_entry\"") && body.Contains("\"skin_be\""),
+                "The exact three selected payment keys and aggregate currency amounts form one explicit request.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("BE")] = @"{""BE"":149}";
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, mixed, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Aggregate currency cost, not just individual affordability, is rechecked.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("BE")] = @"{""BE"":200}";
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":1}}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, mixed, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "A shared limit must cover all purchased lines.");
+            api.StoreBodies[LeagueStoreCatalogSource.VelocityPath] = @"{""rule_a"":{""availableTokens"":2}}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = @"[{""ownershipType"":""OWNED"",""uuid"":""champ_a"",""itemId"":103}]";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, mixed, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Acquiring a prerequisite independently invalidates the old quote.");
+            var next = result.Rewards;
+            mixed = next.StoreCatalog.Single(x => x.StorePlan != null && x.StorePlan.Lines[1].Price.Key == "skin_be");
+            Require(mixed.StorePlan.Lines.Length == 2, "Already-owned prerequisite is omitted from the new request.");
+            api.StoreDelayedOwnership = true;
+            result = service.ApplyAsync(next, LeagueLootAction.StorePurchase, mixed, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "A receipt alone cannot reconcile a multi-entitlement transaction.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = @"[{""ownershipType"":""OWNED"",""uuid"":""chroma_a"",""itemId"":103002}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked,
+                "Ownership of only the main item is insufficient.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = @"[{""ownershipType"":""OWNED"",""uuid"":""chroma_a"",""itemId"":103002},{""ownershipType"":""OWNED"",""uuid"":""skin_a"",""itemId"":103001}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Only complete observed ownership releases the batch fence.");
+
+            api = StorePrerequisiteFixture();
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("skin_a")] = @"{""gipName"":""Wrong Skin"",""id"":103009}";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)) && api.StorePurchaseWrites == 0,
+                "A linked offer for the wrong numeric parent skin is not a valid prerequisite.");
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("skin_a")] = @"{""gipName"":""Fixture Skin"",""id"":103001}";
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("champ_a")] = @"{""gipName"":""Wrong Champion"",""id"":104}";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "An unrelated linked champion cannot satisfy the skin requirement.");
+            var path = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            var original = api.StoreBodies[path];
+            api.StoreBodies[path] = original.Replace("[{\"catalogEntryId\":\"skin_entry\"},{\"catalogEntryId\":\"champ_entry\"}]", "[]");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = @"[{""ownershipType"":""OWNED"",""uuid"":""different_champ_uuid"",""itemId"":103}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "Chroma without an owned or explicitly purchased parent skin stays unavailable.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = @"[{""ownershipType"":""OWNED"",""uuid"":""different_skin_uuid"",""itemId"":103001}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 1 && preview.CanBuyStore(preview.StoreCatalog[0]) &&
+                preview.StoreCatalog[0].StorePlan.Lines.Length == 1, "Direct chroma purchase uses numeric champion and parent ownership, not UUID equality.");
+            api.StoreBodies[path] = original.Replace("\"catalogEntryId\":\"skin_entry\"", "\"catalogEntryId\":\"missing_entry\"");
+            var catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(catalog.StoreCatalog.Where(x => x.StoreOffer != null).All(x => !catalog.CanPreviewStore(x)),
+                "Unresolved prerequisite links keep the item read-only.");
         }
 
         private static void ValidateProgressRewards()
@@ -1742,8 +1827,11 @@ namespace FACM.League
             {
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) &&
-                    plan.Offer.Id == "entry_a" && plan.Offer.StoreId == "store_a" &&
-                    plan.Price.Key == "rp_option" && plan.Price.Cost == 100,
+                    plan.Offer.StoreId == "store_a" &&
+                    (plan.Offer.Id == "entry_a" && plan.Price.Key == "rp_option" && plan.Price.Cost == 100 ||
+                     plan.Offer.Id == "chroma_entry" && plan.Price.Key == "chroma_rp" && plan.Price.Cost == 100 &&
+                     plan.Lines.Length == 2 && plan.Lines[1].Offer.Id == "skin_entry" && plan.Lines[1].Price.Key == "skin_be") &&
+                    LeagueStoreCatalogSource.TryBuildRequest(plan, out _),
                     "Only the current exact selected offer reaches the fixture writer.");
                 StorePurchaseWrites++;
                 if (!StoreDelayedOwnership && !StoreMissingReceipt)

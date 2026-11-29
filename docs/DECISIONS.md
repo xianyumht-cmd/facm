@@ -1,3 +1,7 @@
+## 2026-11-29 — Linked prerequisites and aggregate checkout
+
+Use the official prerequisiteCatalogEntries link rather than guessing purchasable dependencies by item name. Owned prerequisites are omitted, unowned source-linked prerequisites appear with explicit itemized costs, and the selected complete currency combination is revalidated before one request. Verify aggregate currency affordability, shared limits and all purchased entitlements. Keep the official missing-parent disclaimer and special bundle pricing as separate unimplemented shapes. The local quote/prerequisite bounds are candidate design choices, not source-imposed limits.
+
 ## 2026-11-29 — Payment selection and receipt-backed purchase
 
 Use a separate explicit localized payment quote instead of a purchase button on an unverified directory row. Each source payment key has an independent price; only the user-selected current quote is submitted once. A token is not a successful transaction; authoritative Success/Failure and observed ownership govern the outcome and pending fence. The first scoped single-entitlement implementation is not full storefront parity. Keep unknown and complex purchase shapes preview-only until their actual contracts are implemented.
