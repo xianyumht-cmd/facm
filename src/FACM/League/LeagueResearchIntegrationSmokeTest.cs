@@ -2325,6 +2325,12 @@ namespace FACM.League
                 "Only completed exact receipt and counter readback confirm group claim.");
             result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Completed group cannot be repeated from a stale view.");
+            api.MilestoneCounter = counter;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.Milestones.All(x => !result.Rewards.CanClaimMilestone(x) && x.Status == "领取结果待核对"),
+                "A regressed ready set must not reauthorize settled tiers.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "A regressed counter cannot repeat a completed write.");
             api = new LootFixture { MilestoneBody = "[" + group + "]", MilestoneDefinition = group, MilestoneCounter = counter, Apply = false };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
@@ -2333,6 +2339,21 @@ namespace FACM.League
                 "Missing receipt must preserve an unresolved group fence.");
             result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Stale snapshot must not repeat unresolved claim.");
+            api.MilestoneDefinition = group.Replace("Chest", "Changed");
+            api.MilestoneBody = "[" + api.MilestoneDefinition + "]";
+            api.MilestoneReceipt = "{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\",\"tier2\"]}";
+            api.MilestoneCounter = counter.Replace("\"tier1\",\"tier2\"", "");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            api.MilestoneCounter = counter;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.Milestones.All(x => !result.Rewards.CanClaimMilestone(x)),
+                "A changed reward definition cannot reconcile the old pending claim.");
+            api = new LootFixture { MilestoneBody = "[" + group + "]", MilestoneDefinition = group, MilestoneCounter = counter, Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 1 && result.Rewards.CanClaimMilestone(result.Rewards.Milestones[0]),
+                "Explicit rejection and unchanged fresh source restore claim authority.");
             api = new LootFixture { MilestoneBody = "null", MilestoneDefinition = group, MilestoneCounter = counter,
                 MilestoneItems = "[\"CHEST_1\"]", RecipeBody = "[{\"lootMilestoneIds\":[\"group1\"]}]" };
             service = new LeagueLootActionService(api, api, () => api.Owner);

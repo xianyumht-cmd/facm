@@ -524,6 +524,9 @@ namespace FACM.League
         private LeagueClientSession _milestoneOwner;
         private string _milestoneAccount;
         private readonly Dictionary<string, string[]> _pendingMilestoneClaims = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _pendingMilestoneKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _settledMilestoneClaims = new HashSet<string>(StringComparer.Ordinal);
+        private const int MaxMilestoneClaimHistory = 10000;
         private LeagueClientSession _missionOwner;
         private string _missionAccount;
         private readonly Dictionary<string, LeagueRewardDetail> _pendingMissionClaims = new Dictionary<string, LeagueRewardDetail>(StringComparer.Ordinal);
@@ -1956,25 +1959,54 @@ namespace FACM.League
         private void EnsureMilestoneScope(LeagueRewardsOverview expected)
         {
             if (LeagueEncounterReplayService.SessionMatches(_milestoneOwner, expected.Owner) && _milestoneAccount == expected.Account) return;
-            _pendingMilestoneClaims.Clear(); _milestoneOwner = expected.Owner; _milestoneAccount = expected.Account;
+            _pendingMilestoneClaims.Clear(); _pendingMilestoneKeys.Clear(); _settledMilestoneClaims.Clear();
+            _milestoneOwner = expected.Owner; _milestoneAccount = expected.Account;
         }
 
         private Task<byte[]> ReadMilestoneResource(string path, CancellationToken token)
         { return LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(path, t), token); }
+
+        private static string MilestoneTierKey(string group, string tier) { return group + "\n" + tier; }
+
+        private void ClearPendingMilestone(string id)
+        {
+            _pendingMilestoneClaims.Remove(id); _pendingMilestoneKeys.Remove(id);
+        }
 
         private async Task ReadMilestoneGroupStateAsync(LeagueRewardDetail[] rows, CancellationToken token)
         {
             if (rows == null || rows.Length == 0) return;
             var id = rows[0].MilestoneGroup;
             var counter = await ReadMilestoneResource(LeagueRewardsOverviewService.MilestoneGroupPath + id + "/counter", token).ConfigureAwait(false);
-            LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, counter, !_pendingMilestoneClaims.ContainsKey(id) && _pendingMilestoneClaims.Count < 128);
+            if (!LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, counter, false)) return;
             if (_pendingMilestoneClaims.TryGetValue(id, out var pending))
             {
                 var receipt = await ReadMilestoneResource(LeagueRewardsOverviewService.MilestoneGroupPath + id + "/claimProgress", token).ConfigureAwait(false);
                 if (LeagueRewardsOverviewService.ConfirmsMilestoneReceipt(receipt, pending) &&
+                    _pendingMilestoneKeys.TryGetValue(id, out var key) &&
+                    LeagueRewardsOverviewService.MilestoneSelectionKey(rows, pending) == key &&
                     pending.All(x => rows.Any(y => y.MilestoneId == x && !y.MilestoneReady && y.Status == "已领取")))
-                    _pendingMilestoneClaims.Remove(id);
-                else foreach (var row in rows) if (row.MilestoneReady) row.Status = "领取结果待核对";
+                {
+                    foreach (var tier in pending) _settledMilestoneClaims.Add(MilestoneTierKey(id, tier));
+                    ClearPendingMilestone(id);
+                }
+            }
+            var ready = rows.Where(x => x.MilestoneReady).ToArray();
+            var blocked = _pendingMilestoneClaims.ContainsKey(id) ||
+                ready.Any(x => _settledMilestoneClaims.Contains(MilestoneTierKey(id, x.MilestoneId))) ||
+                _pendingMilestoneClaims.Count >= 128 ||
+                _settledMilestoneClaims.Count + _pendingMilestoneClaims.Values.Sum(x => x.Length) + ready.Length > MaxMilestoneClaimHistory;
+            if (blocked)
+            {
+                foreach (var row in ready) row.Status = "领取结果待核对";
+                return;
+            }
+            var claimKey = LeagueRewardsOverviewService.MilestoneReadyKey(rows);
+            foreach (var row in ready)
+            {
+                row.MilestoneClaimKey = claimKey;
+                row.MilestoneClaimCount = claimKey == null ? 0 : ready.Length;
+                if (claimKey == null) row.Status = "奖励明细待核对";
             }
         }
 
@@ -1998,6 +2030,7 @@ namespace FACM.League
             fresh.MilestoneItemSource = item;
             fresh.MilestoneGroupSource = group;
             LeagueRewardDetail[] rows = null;
+            string[] knownItems = null;
             if (item == null && group == null)
             {
                 var bytes = await ReadMilestoneResource(LeagueRewardsOverviewService.MilestonesPath, token).ConfigureAwait(false);
@@ -2016,7 +2049,7 @@ namespace FACM.League
                 }
                 else
                 {
-                    var items = LeagueRewardsOverviewService.ParseMilestoneItems(await ReadMilestoneResource(
+                    var items = knownItems = LeagueRewardsOverviewService.ParseMilestoneItems(await ReadMilestoneResource(
                         LeagueRewardsOverviewService.MilestoneItemsPath, token).ConfigureAwait(false));
                     if (items != null && items.Length == 1)
                     {
@@ -2035,7 +2068,7 @@ namespace FACM.League
             if (item != null && !afterWrite)
             {
                 if (!LeagueLobbyRoomService.SafeSegment(item)) return null;
-                var items = LeagueRewardsOverviewService.ParseMilestoneItems(await ReadMilestoneResource(
+                var items = knownItems ?? LeagueRewardsOverviewService.ParseMilestoneItems(await ReadMilestoneResource(
                     LeagueRewardsOverviewService.MilestoneItemsPath, token).ConfigureAwait(false));
                 if (items == null || !items.Contains(item)) return null;
                 var ids = LeagueRewardsOverviewService.ParseRecipeMilestoneIds(await ReadMilestoneResource(
@@ -2111,21 +2144,25 @@ namespace FACM.League
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     ct.ThrowIfCancellationRequested();
                     _pendingMilestoneClaims.Add(id, ids);
+                    _pendingMilestoneKeys.Add(id, row.MilestoneClaimKey);
                     var response = await _writer.TryApplyLootAsync(action, id, expected.Owner, ct).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("milestone-unverified");
                     if (ExplicitLootRejection(response))
                     {
                         var observed = await ReadMilestoneCatalogAsync(expected, ct, page, item, id, rootPage, true).ConfigureAwait(false);
                         if (observed != null && !_pendingMilestoneClaims.ContainsKey(id)) return Result("milestone-claimed", observed);
-                        var check = observed?.MilestoneAuthorityRows;
+                        var current = await ReadMilestoneCatalogAsync(expected, ct, page, item, id, rootPage).ConfigureAwait(false);
+                        if (current != null && !_pendingMilestoneClaims.ContainsKey(id)) return Result("milestone-claimed", current);
                         var receipt = await ReadMilestoneResource(LeagueRewardsOverviewService.MilestoneGroupPath + id + "/claimProgress", ct).ConfigureAwait(false);
-                        if (check != null && LeagueRewardsOverviewService.MilestoneReadyKey(check) == row.MilestoneClaimKey &&
-                            !LeagueRewardsOverviewService.ConfirmsMilestoneReceipt(receipt, ids) && await ContextAsync(expected, ct).ConfigureAwait(false))
+                        if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("milestone-unverified");
+                        if (current?.MilestoneAuthorityRows != null &&
+                            LeagueRewardsOverviewService.MilestoneReadyKey(current.MilestoneAuthorityRows) == row.MilestoneClaimKey &&
+                            !LeagueRewardsOverviewService.ConfirmsMilestoneReceipt(receipt, ids))
                         {
-                            _pendingMilestoneClaims.Remove(id);
-                            return Result("rejected", await ReadMilestoneCatalogAsync(expected, ct, page, item, id, rootPage, true).ConfigureAwait(false));
+                            ClearPendingMilestone(id);
+                            return Result("rejected", await ReadMilestoneCatalogAsync(expected, ct, page, item, id, rootPage).ConfigureAwait(false));
                         }
-                        return Result("milestone-unverified", observed);
+                        return Result("milestone-unverified", current);
                     }
                     // The FE observes claimProgress; use bounded on-demand reads of the exact group.
                     for (var attempt = 0; attempt < 4; attempt++)
@@ -3033,7 +3070,7 @@ namespace FACM.League
                         Name = title, Category = "里程碑", Status = status + " · 领取状态未知",
                         MilestoneGroup = id, MilestoneId = rowId, MilestoneTarget = threshold,
                         MilestoneFingerprint = cacheError == true || active == false ? null :
-                            new JavaScriptSerializer().Serialize(row),
+                            new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.Serialize(row),
                         Progress = threshold.HasValue ? "目标 " + threshold.Value.ToString(CultureInfo.InvariantCulture) : "目标未知",
                         Reward = MilestoneRewardDescription(row)
                     });
@@ -3141,9 +3178,21 @@ namespace FACM.League
 
         internal static string MilestoneReadyKey(LeagueRewardDetail[] rows)
         {
-            var ready = rows?.Where(x => x.MilestoneReady).OrderBy(x => x.MilestoneId, StringComparer.Ordinal).ToArray();
-            return ready != null && ready.Length > 0 && ready.All(x => x.MilestoneFingerprint != null && x.Reward != "奖励明细未知")
-                ? new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.Serialize(ready.Select(x => x.MilestoneFingerprint).ToArray()) : null;
+            return MilestoneSelectionKey(rows, rows?.Where(x => x.MilestoneReady).Select(x => x.MilestoneId).ToArray());
+        }
+
+        internal static string MilestoneSelectionKey(LeagueRewardDetail[] rows, string[] ids)
+        {
+            if (rows == null || ids == null || ids.Length == 0) return null;
+            var selected = new HashSet<string>(ids, StringComparer.Ordinal);
+            var matches = rows.Where(x => selected.Contains(x.MilestoneId)).OrderBy(x => x.MilestoneId, StringComparer.Ordinal).ToArray();
+            if (matches.Length != selected.Count || matches.Any(x => x.MilestoneFingerprint == null || x.Reward == "奖励明细未知")) return null;
+            // Length framing avoids a second JSON-escaping expansion of the entire catalog.
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+            {
+                var framed = string.Concat(matches.Select(x => x.MilestoneFingerprint.Length.ToString(CultureInfo.InvariantCulture) + ":" + x.MilestoneFingerprint));
+                return Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(framed)));
+            }
         }
 
         internal static bool ConfirmsMilestoneReceipt(byte[] bytes, string[] expected)
