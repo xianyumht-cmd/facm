@@ -3116,6 +3116,7 @@ namespace FACM.League
             var receiptNames = new Dictionary<string, long>(StringComparer.Ordinal);
             var labels = new List<string>();
             var identities = new Dictionary<string, string>(StringComparer.Ordinal);
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var kind in new[] { "added", "redeemed" })
             {
                 object raw;
@@ -3130,8 +3131,10 @@ namespace FACM.League
                     if (!LeagueLobbyRoomService.SafeSegment(id) || !LeagueLobbyRoomService.SafeSegment(name) || quantity == null || quantity <= 0 ||
                         id.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase) ||
                         name.StartsWith("LOOTTABLE", StringComparison.OrdinalIgnoreCase) ||
-                        identities.TryGetValue(id, out var prior) && prior != name) return false;
+                        identities.TryGetValue(id, out var prior) && prior != name ||
+                        names.TryGetValue(name, out var priorId) && priorId != id) return false;
                     identities[id] = name;
+                    names[name] = id;
                     long total; receiptNames.TryGetValue(name, out total);
                     receiptNames[name] = total + quantity.Value;
                     if (kind == "added")

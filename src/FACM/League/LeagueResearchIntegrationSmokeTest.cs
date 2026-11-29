@@ -2497,6 +2497,14 @@ namespace FACM.League
                 !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("\"deltaCount\":4", "\"deltaCount\":1")), mixed, 1, out gained, out detail) &&
                 !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("MATERIAL_1", "OTHER_MATERIAL")), mixed, 1, out gained, out detail),
                 "A mixed forge requires its named minimum in concrete receipts, allowing additional random results.");
+            const string aliasReceipt = "{\"added\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"MATERIAL_1\",\"lootName\":\"MATERIAL_1\"}}]," +
+                "\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"ALIAS_1\",\"lootName\":\"MATERIAL_1\"}}]}";
+            const string repeatedReceipt = "{\"added\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"MATERIAL_1\",\"lootName\":\"MATERIAL_1\"}}," +
+                "{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"MATERIAL_1\",\"lootName\":\"MATERIAL_1\"}}]}";
+            Require(!LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(aliasReceipt), mixed, 1, out gained, out detail) &&
+                LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(repeatedReceipt), mixed, 1, out gained, out detail) &&
+                gained["MATERIAL_1"] == 2,
+                "Different inventory IDs cannot satisfy the same named minimum; repeated deltas of one exact identity can aggregate.");
             foreach (var malformedMixed in new[] {
                 mixedForge.Replace("\"quantity\":2}", "\"quantity\":0}"),
                 mixedForge.Replace("\"lootName\":\"MATERIAL_1\"", "\"lootName\":\"LOOTTABLE_random\"")
