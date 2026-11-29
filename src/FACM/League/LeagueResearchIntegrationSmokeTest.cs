@@ -538,7 +538,7 @@ namespace FACM.League
             var shared = original.Replace("\"rewards\":[", "\"rewards\":[{\"sequence\":3,\"rewardGroup\":\"\",\"rewardType\":\"CURRENCY\",\"description\":\"Shared\",\"quantity\":1},");
             rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(shared), 1000, out limited);
             Require(rows.All(x => x.Reward.Contains("Shared ×1")), "Unconditional reward details remain visible in every choice.");
-            var api = new LootFixture { ObjectivesBody = original, ExpectedMissionGroup = "second" };
+            var api = new LootFixture { ObjectivesBody = original, ExpectedMissionGroup = "second", ExpectedViewedMissionIds = new[] { "mission1" } };
             var service = new LeagueLootActionService(api, api, () => api.Owner);
             var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             Require(expected.MissionItemCount == 1 && expected.MissionViewBatch.Length == 1 &&
@@ -2319,10 +2319,11 @@ namespace FACM.League
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
+            public string[] ExpectedViewedMissionIds = { "mission1", "mission2" };
             public Task<LeagueClientWriteResponse> TryMarkMissionsViewedAsync(string[] ids, LeagueClientSession expected, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && ids.SequenceEqual(new[] { "mission1", "mission2" }),
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && ids.SequenceEqual(ExpectedViewedMissionIds),
                     "Batch transport requires the exact selected identities.");
                 Writes++; LastViewedMissionIds = ids.ToArray();
                 if (Apply)

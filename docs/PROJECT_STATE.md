@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 mission viewed regression correction (PR #370)
+
+Head 7e8ba3fc: Windows Build 46244041939 failed in LeagueResearchIntegrationSmokeTest.ValidateMissionChoices after successful compilation; Glass 46244041937, UI Text 46244041930, Mayhem 46244041935 and HLMD Index 46244041932 passed. The batch fixture hard-coded two mission identities despite the multi-choice test expecting one. The fixture now requires an explicitly configured exact identity array, retaining the two-ID default for existing batch tests and one ID for the multi-choice case. Production behavior and assertions unchanged. New candidate CI pending; series opt-in, generic grants, remaining loot/asset work still open. Main and release unchanged.
+
 ## 2026-11-29 — WP6 mission reward choices and storefront scope correction (PR #370)
 
 Head a807677 passed Windows 46242812667, Glass 46242812752, UI Text 46242812693, Mayhem 46242812674, HLMD Index 46242812710. Owner stopped further development of Jade permanent-entitlement bundles, other combination bundles, fiat/SKU and top-up, and battle-pass storefront; retain verified existing code. Continue task/reward/loot and asset work, not store extensions. Candidate adds explicit mission reward-group choice rows with source-derived group payload, complete list fingerprint, shared mission pending fence, deduplicated counts/viewed batching and service/browser fixtures. CI pending; no live claim. Series list/opt-in, generic grant choices, remaining loot and asset overview still open. Main and release unchanged.
