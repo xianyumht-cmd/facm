@@ -787,7 +787,7 @@ namespace FACM.League
                     input.Enabled = options.Length > 1;
                     input.SelectedIndexChanged += delegate { if (!_updatingSlots) UpdateLootActions(); };
                     _slotInputs.Add(input);
-                    _slotEditor.Controls.Add(new Label { AutoSize = true,
+                    _slotEditor.Controls.Add(new Label { AutoSize = true, ForeColor = FacmDesignSystem.Text,
                         Text = string.Format(T(LeagueEfficiencyUiTextKeys.LootSlot), i + 1, catalog.SlotQuantities[i]) });
                     _slotEditor.Controls.Add(input);
                 }

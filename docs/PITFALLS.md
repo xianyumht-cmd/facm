@@ -1,3 +1,7 @@
+## 2026-11-29 — Free-slot picker must aggregate before calculating repeat
+
+Original loot JS constructs slot state from the recipe slots array (140900–144500) and submits that exact order (151033–151600). Do not enumerate the Cartesian product or treat per-slot count limits independently when a lootId appears in multiple slots. Reconstruct exact selected material quantities before computing maximum repeat, reject incomplete/invalid ordinals and stale identities, and compare the fresh plan before one explicit write. Single eligible option autofill is a GGman choice; official autofill is based on a single declared ID. Source-specific forced maximum for key-fragment forge is a separate remaining contract.
+
 ## 2026-11-29 — Cross-layer signature and empty-label regressions
 
 The editable mass-selection change updated both UI callers, LeagueClientModule and LeagueLootActionService, but omitted LeagueEfficiencyModule between them. Windows and Glass both failed CS1501 at 25afa27a. Trace new optional arguments from each UI through every facade to the service before pushing; checking the leaf method alone is insufficient. The UI text scanner also rejects a direct empty string literal assignment to Text; use string.Empty for clearing non-content rather than bypassing the gate. Preserve the existing disposal/phase checks.

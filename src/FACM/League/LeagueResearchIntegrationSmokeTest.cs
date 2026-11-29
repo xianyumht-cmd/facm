@@ -888,6 +888,10 @@ namespace FACM.League
             var recipes = LeagueRewardsOverviewService.ParseRecipes(Bytes(recipeText), snapshot, "CHEST_1", out var limited);
             Require(!limited && recipes.Length == 1 && recipes[0].SlotChoices[0].Length == 150 && recipes[0].SlotChoices[1].Length == 150,
                 "Do not enumerate or truncate 22500 possible combinations into the recipe list.");
+            var replaceable = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" +
+                RecipeFixture(5, materials: "\"ALT_001\",\"CHEST_1\"") + "]"), snapshot, "ALT_001", out limited);
+            Require(replaceable.Length == 1 && replaceable[0].SlotIds.SequenceEqual(new[] { "CHEST_1" }) &&
+                replaceable[0].MaxRepeat == 2, "The discovered recipe may use an alternate legal material when the discovery item has insufficient quantity.");
             var selected = new Dictionary<int, int> { { 1, 150 }, { 2, 150 }, { 3, 1 } };
             var plan = LeagueRewardsOverviewService.SelectSlotPlan(recipes[0], snapshot, selected);
             Require(plan != null && plan.MaxRepeat == 1 && plan.Inputs["ALT_150"] == 3 && plan.Inputs["CHEST_1"] == 1 &&

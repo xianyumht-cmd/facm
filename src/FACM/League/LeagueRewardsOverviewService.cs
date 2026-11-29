@@ -341,11 +341,14 @@ namespace FACM.League
             return LeagueRewardsOverviewService.ReadPhase(finalPhase) == expected.Phase && Current(expected);
         }
 
+        private const int MaxSelectionEntries = LeagueRewardsOverviewService.MaxCraftRepeat;
+
         internal async Task<LeagueLootActionResult> ApplyAsync(LeagueRewardsOverview expected, LeagueLootAction action,
             LeagueRewardDetail selected, CancellationToken token, int recipeIndex = 0, int repeat = 0,
             IReadOnlyDictionary<int, int> materialSelection = null)
         {
-            // Snapshot caller input before crossing an async gate.
+            // Snapshot bounded caller input before crossing an async gate.
+            if (materialSelection != null && materialSelection.Count > MaxSelectionEntries) return Result("stale");
             var selection = materialSelection == null ? null : materialSelection.ToDictionary(x => x.Key, x => x.Value);
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -1585,6 +1588,7 @@ namespace FACM.League
                 var inputLabels = new List<string>(); var outputLabels = new List<string>();
                 var options = new List<string[]>(); var quantities = new List<long>();
                 var slotNumbers = new HashSet<long>();
+                var sourceInDefinition = false;
                 var receipt = UsesCraftReceipt(type);
                 var known = slots != null && slots.Length > 0 && slots.Length <= 8;
                 var outputKnown = outputRows != null && outputRows.Length > 0 && outputRows.Length <= 8;
@@ -1597,6 +1601,7 @@ namespace FACM.League
                     if (quantity == null || quantity <= 0 || ids == null || ids.Length == 0 ||
                         slot.ContainsKey("slotNumber") && (!number.HasValue || number >= slots.Length || !slotNumbers.Add(number.Value)))
                     { known = false; break; }
+                    sourceInDefinition |= ids.Contains(source, StringComparer.Ordinal);
                     inputLabels.Add(string.Join(" / ", ids.Take(3).Select(x => LootLabel(inventory, x))) +
                         (ids.Length > 3 ? " …" : "") + " ×" + quantity.Value);
                     // The FE checks membership in the explicit lootIds array and sends slots in wire-array order.
@@ -1622,7 +1627,7 @@ namespace FACM.League
                 var fingerprint = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.Serialize(row);
                 var writable = known && requirement == "" &&
                     (receipt ? !IsUpgrade(type) || outputKnown : outputKnown && (type == "FORGE" || type == "DISENCHANT"));
-                if (writable && options.All(x => x.Length > 0) && options.Any(x => x.Contains(source)))
+                if (writable && sourceInDefinition && options.All(x => x.Length > 0))
                 {
                     var max = RecipeRepeatLimit(row, id, type);
                     if (!receipt)

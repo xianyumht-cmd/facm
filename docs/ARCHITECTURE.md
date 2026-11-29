@@ -1,3 +1,7 @@
+## 2026-11-29 — Free-slot material selection candidate
+
+The reward owner retains one recipe catalog with ordered slot quantities and affordable alternatives instead of generating material combinations. Native and Glass select independent slot ordinals; the shared materialSelection argument passes through LeagueEfficiencyModule and LeagueClientModule and is reconstructed against fresh inventory/definition under the existing reward gate. Fixed recipes remain direct plans. The typed writer refuses unselected catalogs; no new runtime dependency or normal background polling.
+
 ## 2026-11-29 — Editable mass selection (candidate)
 
 Category plan owns immutable-by-convention source options, default counts and cap. Native/Glass send bounded sparse option indices and quantities; the same reward service validates and reconstructs an exact plan against current inventory and wallet before the typed mass transport. UI editors are on demand, no new worker or runtime dependency. Keep default execution compatibility for existing callers and use explicit editable selection in both current views.
