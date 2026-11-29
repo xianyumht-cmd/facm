@@ -1517,7 +1517,7 @@ function renderRewardDetails(data){
   else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
   else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
   else if(kind.value==="recipes"||kind.value==="milestones"){kind.value="loot";filter.value="";}
-  var massSelections=new Map();
+  var massSelections=new Map(),slotSelections=new Map();
   function draw(){
     list.replaceChildren();
     var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
@@ -1597,6 +1597,37 @@ function renderRewardDetails(data){
         };
         massButton.onclick=function(){if(!massButton.disabled)applyMassSelection(index+1,selection);};
         updateMass();item.appendChild(editor);item.appendChild(selectedText);item.appendChild(summary);item.appendChild(massButton);
+      } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&Array.isArray(row.slots)){
+        var chosen=slotSelections.get(index);
+        if(!chosen){chosen=row.slots.map(function(slot){return slot.options.length===1?1:0;});slotSelections.set(index,chosen);}
+        var editor=document.createElement("details"),heading=document.createElement("summary"),cost=document.createElement("div");
+        heading.textContent="选择材料";editor.appendChild(heading);
+        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.value="1";repeat.style.width="56px";
+        repeat.setAttribute("aria-label","合成次数");
+        var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
+        var actionName=({OPEN:"开启",REROLL:"重铸",UPGRADE:"升级",TOKENSHARDUPGRADE:"升级",TOKENESSENCEUPGRADE:"升级",DISENCHANT:"分解"})[row.recipeType]||"合成";
+        function updateSlots(){
+          var plan=slotPlan(row,chosen),max=plan?plan.max:0;
+          repeat.max=String(Math.max(1,max));repeat.disabled=max===0;
+          if(Number(repeat.value)>max&&max>0)repeat.value=String(max);
+          var n=Number(repeat.value);craft.disabled=!plan||!Number.isInteger(n)||n<1||n>max;
+          craft.textContent=actionName+(craft.disabled?"":" "+n+" 次");
+          cost.textContent=craft.disabled?"请选择可用材料":Array.from(plan.inputs.values()).map(function(x){return x.name+" ×"+(x.quantity*n);}).join(" · ")+" · 最多 "+max+" 次";
+        }
+        editor.ontoggle=function(){
+          if(!editor.open||editor.childNodes.length>1)return;
+          row.slots.forEach(function(slot,i){
+            var line=document.createElement("div"),label=document.createElement("label"),select=document.createElement("select");
+            label.textContent="槽位 "+(i+1)+" · ×"+slot.quantity;select.setAttribute("aria-label",label.textContent);select.dataset.lootSlot=String(i+1);
+            select.style.maxWidth="100%";var empty=document.createElement("option");empty.value="0";empty.textContent="选择材料";select.appendChild(empty);
+            slot.options.forEach(function(opt,j){var choice=document.createElement("option");choice.value=String(j+1);choice.textContent=opt.name+" · "+opt.count;select.appendChild(choice);});
+            select.value=String(chosen[i]);select.disabled=slot.options.length===1;
+            select.onchange=function(){chosen[i]=Number(select.value);updateSlots();};
+            line.appendChild(label);line.appendChild(select);editor.appendChild(line);
+          });
+        };
+        repeat.oninput=updateSlots;craft.onclick=function(){if(!craft.disabled)applySlotSelection(index+1,chosen,Number(repeat.value));};
+        updateSlots();item.appendChild(editor);item.appendChild(cost);item.appendChild(repeat);item.appendChild(craft);
       } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
         var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(Math.min(20,Number(row.maxRepeat)));repeat.value="1";
         repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;
@@ -1619,6 +1650,25 @@ function renderRewardDetails(data){
   get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
   filter.oninput=kind.onchange=draw;
   draw();
+}
+function slotPlan(row,chosen){
+  if(!row||!Array.isArray(row.slots)||row.slots.length!==chosen.length||chosen.length<1||chosen.length>8)return null;
+  var max=Number(row.maxRepeat),inputs=new Map();
+  for(var i=0;i<row.slots.length;i++){
+    var slot=row.slots[i],index=chosen[i],opt=slot.options[index-1],quantity=Number(slot.quantity);
+    if(!Number.isInteger(index)||index<1||!opt||!Number.isInteger(quantity)||quantity<1)return null;
+    var entry=inputs.get(opt.key)||{name:opt.name,count:Number(opt.count),quantity:0};
+    if(entry.count!==Number(opt.count))return null;
+    entry.quantity+=quantity;inputs.set(opt.key,entry);
+  }
+  inputs.forEach(function(x){max=Math.min(max,Math.floor(x.count/x.quantity));});
+  return Number.isInteger(max)&&max>0?{max:max,inputs:inputs}:null;
+}
+function applySlotSelection(index,chosen,repeat){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0||get("rewardKind").value!=="recipes")return;
+  var row=(rewardDetails.recipes||[])[index-1],plan=slotPlan(row,chosen);
+  if(!plan||!Number.isInteger(repeat)||repeat<1||repeat>plan.max||repeat>20)return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:slot-craft:"+revision+":"+index+":"+repeat+":"+chosen.join(","));
 }
 function applyMassSelection(index,selection){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0||get("rewardKind").value!=="recipes")return;

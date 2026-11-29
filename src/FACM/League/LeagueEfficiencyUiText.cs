@@ -37,6 +37,8 @@ namespace FACM.League
         public const string MassItem = "LeagueEfficiencyMassItem";
         public const string MassQuantity = "LeagueEfficiencyMassQuantity";
         public const string MassCount = "LeagueEfficiencyMassCount";
+        public const string LootSlot = "LeagueEfficiencyLootSlot";
+        public const string LootChooseMaterial = "LeagueEfficiencyLootChooseMaterial";
         public const string LootOpen = "LeagueEfficiencyLootOpen";
         public const string LootReroll = "LeagueEfficiencyLootReroll";
         public const string LootUpgrade = "LeagueEfficiencyLootUpgrade";
@@ -599,6 +601,8 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.MassItem, "选择碎片" },
             { LeagueEfficiencyUiTextKeys.MassQuantity, "分解数量" },
             { LeagueEfficiencyUiTextKeys.MassCount, "{0}/{1} 件" },
+            { LeagueEfficiencyUiTextKeys.LootSlot, "槽位 {0} · ×{1}" },
+            { LeagueEfficiencyUiTextKeys.LootChooseMaterial, "选择材料" },
             { LeagueEfficiencyUiTextKeys.LootOpen, "开启" },
             { LeagueEfficiencyUiTextKeys.LootReroll, "重铸" },
             { LeagueEfficiencyUiTextKeys.LootUpgrade, "升级" },

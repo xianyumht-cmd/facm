@@ -346,7 +346,7 @@ namespace FACM.League
             IReadOnlyDictionary<int, int> materialSelection = null)
         {
             // Snapshot caller input before crossing an async gate.
-            var selection = materialSelection == null ? null : new Dictionary<int, int>(materialSelection);
+            var selection = materialSelection == null ? null : materialSelection.ToDictionary(x => x.Key, x => x.Value);
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {

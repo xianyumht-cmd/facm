@@ -268,6 +268,8 @@ namespace FACM.Presentation.Glass
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
                 recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray(),
+                    slots = x.SlotChoices?.Select((choices, i) => new { quantity = x.SlotQuantities[i],
+                        options = choices.Select(y => new { key = y.Id, name = y.Name, count = y.Count }).ToArray() }).ToArray(),
                     massCap = x.MassCap,
                     massOptions = x.MassOptions?.Select(item => new { name = item.Name, quantity = item.Repeat,
                         maximum = item.Maximum, unitValue = item.UnitValue, currency = item.CurrencyName, currencyKey = item.CurrencyId }).ToArray() }).ToArray(),
@@ -282,7 +284,7 @@ namespace FACM.Presentation.Glass
                 milestonesLoaded = rewards.MilestonesLoaded
             });
             // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
-            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.RecipeSource == LeagueRewardsOverviewService.MassSource ?
+            _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null ?
                 16 * 1024 * 1024 : 2 * 1024 * 1024 }.Serialize(values));
         }
 
@@ -351,20 +353,46 @@ namespace FACM.Presentation.Glass
             return true;
         }
 
+        internal static bool TryParseSlotCraftCommand(string message, out int revision, out int index, out int repeat,
+            out Dictionary<int, int> selection)
+        {
+            revision = index = repeat = 0; selection = null;
+            if (string.IsNullOrEmpty(message) || message.Length > 128) return false;
+            var parts = message.Split(':');
+            if (parts.Length != 7 || parts[0] != "room" || parts[1] != "loot" || parts[2] != "slot-craft" ||
+                !TryParseLootCommand("room:loot:craft:" + parts[3] + ":" + parts[4] + ":" + parts[5],
+                    out revision, out _, out index, out repeat)) return false;
+            var choices = parts[6].Split(',');
+            if (choices.Length < 1 || choices.Length > 8) return false;
+            var result = new Dictionary<int, int>();
+            for (var i = 0; i < choices.Length; i++)
+            {
+                if (!int.TryParse(choices[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out var choice) || choice < 1 || choice > 1000) return false;
+                result.Add(i + 1, choice);
+            }
+            selection = result;
+            return true;
+        }
+
         internal static bool RecognizesLootCommand(string message)
         {
             int revision, index; LeagueLootAction action;
             return TryParseLootCommand(message, out revision, out action, out index) ||
-                TryParseMassCraftCommand(message, out revision, out index, out _);
+                TryParseMassCraftCommand(message, out revision, out index, out _) ||
+                TryParseSlotCraftCommand(message, out revision, out index, out _, out _);
         }
 
         private async void HandleLoot(string message)
         {
             int revision, index, repeat; LeagueLootAction action;
             if (!_insightsOpen || !_canPublish() || _insightCancellation != null) return;
-            Dictionary<int, int> massSelection = null;
-            if (TryParseMassCraftCommand(message, out revision, out index, out massSelection))
-            { action = LeagueLootAction.Craft; repeat = 1; }
+            Dictionary<int, int> materialSelection = null;
+            var massCommand = TryParseMassCraftCommand(message, out revision, out index, out materialSelection);
+            var slotCommand = false;
+            if (massCommand) { action = LeagueLootAction.Craft; repeat = 1; }
+            else if (TryParseSlotCraftCommand(message, out revision, out index, out repeat, out materialSelection))
+            { action = LeagueLootAction.Craft; slotCommand = true; }
             else if (!TryParseLootCommand(message, out revision, out action, out index, out repeat)) return;
             var module = _owner(); var snapshot = _insightSnapshot; var expected = snapshot?.Rewards;
             if (revision != _rewardRevision || module == null || expected == null ||
@@ -386,8 +414,10 @@ namespace FACM.Presentation.Glass
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
                 action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
                 action == LeagueLootAction.Craft && (!expected.CanCraft(index, repeat) ||
-                    massSelection != null && (expected.RecipeSource != LeagueRewardsOverviewService.MassSource ||
-                        LeagueRewardsOverviewService.SelectMassPlan(expected.Recipes[index - 1], expected, massSelection) == null)))
+                    massCommand && (expected.RecipeSource != LeagueRewardsOverviewService.MassSource ||
+                        LeagueRewardsOverviewService.SelectMassPlan(expected.Recipes[index - 1], expected, materialSelection) == null) ||
+                    expected.Recipes[index - 1].HasSlotPicker != slotCommand ||
+                    slotCommand && (LeagueRewardsOverviewService.SelectSlotPlan(expected.Recipes[index - 1], expected, materialSelection)?.MaxRepeat ?? 0) < repeat))
             {
                 PublishInsights(null, module.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
                 return;
@@ -399,7 +429,7 @@ namespace FACM.Presentation.Glass
             try
             {
                 var result = await module.ApplyLootActionAsync(expected, action, selected, source.Token,
-                    action == LeagueLootAction.Craft ? index : 0, repeat, massSelection);
+                    action == LeagueLootAction.Craft ? index : 0, repeat, materialSelection);
                 if (InsightCurrent(module, source, expected.Phase))
                 {
                     snapshot.Rewards = result.Rewards;
