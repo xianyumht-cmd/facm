@@ -466,7 +466,8 @@ namespace FACM.Services
                     ClassifyProbePhase("\"private-account-data\"") != "unknown")
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
                 var receipt = Export(logs, output, now, "3.5.19-smoke",
-                    "HealthSchema=1\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n");
+                    "HealthSchema=1\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n",
+                    "LeagueClientEvidenceSchema=1\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n");
                 if (!File.Exists(receipt.BundlePath) || receipt.LogFilesIncluded != 4 || receipt.LogFilesSkipped != 0)
                     throw new InvalidOperationException("Diagnostics export smoke receipt is invalid.");
                 if (receipt.BundleBytes <= 0 || receipt.BundleBytes > MaxBundleBytes)
@@ -475,12 +476,13 @@ namespace FACM.Services
                 using (var stream = File.OpenRead(receipt.BundlePath))
                 using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, false))
                 {
-                    if (archive.Entries.Count != 5)
+                    if (archive.Entries.Count != 6)
                         throw new InvalidOperationException("Diagnostics export contains unexpected entries.");
 
                     var expectedEntries = new HashSet<string>(StringComparer.Ordinal)
                     {
                         "summary.txt",
+                        "league-client-evidence.txt",
                         "logs/facm-20260903.log",
                         "logs/compact-20260903.log",
                         "logs/facm-20260903.1.log",
@@ -499,7 +501,9 @@ namespace FACM.Services
 
                     var exported = allText.ToString();
                     if (!exported.Contains("HealthSchema=1") || !exported.Contains("LCUProbe=timeout") ||
-                        !exported.Contains("ToolBundleIntegrity=hash_match"))
+                        !exported.Contains("ToolBundleIntegrity=hash_match") ||
+                        !exported.Contains("LeagueClientEvidenceSchema=1") ||
+                        !exported.Contains("Event=crash;App=LeagueClient.exe;Exception=0xC0000005"))
                         throw new InvalidOperationException("Diagnostics export lost the health snapshot.");
                     if (exported.IndexOf("abc.def.123", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         exported.IndexOf("super-secret", StringComparison.OrdinalIgnoreCase) >= 0 ||

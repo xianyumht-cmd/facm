@@ -134,9 +134,11 @@ namespace FACM.Services
             if (app == null) return null;
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
+            var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
             return "Event=" + (crash ? "crash" : hang ? "hang" : "wer_report") +
                 ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app +
                 ";Version=" + SafeVersion(version) + ";Exception=" + (exception ?? "unknown") +
+                ";Module=" + module +
                 (wer ? ";ReportType=" + eventName : string.Empty);
         }
 
@@ -148,6 +150,16 @@ namespace FACM.Services
             foreach (var process in ProcessNames)
                 if (string.Equals(name, process + ".exe", StringComparison.OrdinalIgnoreCase)) return process + ".exe";
             return null;
+        }
+
+        private static string KnownFaultModule(string value)
+        {
+            // Arbitrary module names can contain user-specific names. Keep only fixed diagnostic labels.
+            foreach (var name in new[] { "ntdll.dll", "KERNELBASE.dll", "kernel32.dll", "ucrtbase.dll",
+                "libcef.dll", "d3d11.dll", "dxgi.dll", "nvwgf2umx.dll", "atidxx64.dll", "amdxx64.dll",
+                "LeagueClient.exe", "LeagueClientUx.exe", "LeagueClientUxRender.exe" })
+                if (string.Equals(name, value, StringComparison.OrdinalIgnoreCase)) return name;
+            return string.IsNullOrEmpty(value) ? "unknown" : "other";
         }
 
         private static string SafeVersion(string value)
@@ -172,8 +184,9 @@ namespace FACM.Services
                 var prefix = process + ".exe.";
                 if (!fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
                     !fileName.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)) continue;
-                var pid = fileName.Substring(prefix.Length, fileName.Length - prefix.Length - 4);
-                if (pid.Length == 0 || pid.Length > 10) return null;
+                var digits = fileName.Length - prefix.Length - 4;
+                if (digits <= 0 || digits > 10) return null;
+                var pid = fileName.Substring(prefix.Length, digits);
                 foreach (var ch in pid) if (ch < '0' || ch > '9') return null;
                 return process + ".exe";
             }
@@ -205,9 +218,15 @@ namespace FACM.Services
                             info.LastWriteTimeUtc > utcNow.AddMinutes(1)) continue;
                         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                         {
+                            var initialLength = stream.Length;
+                            var initialWrite = info.LastWriteTimeUtc;
                             var evidence = InspectDump(stream);
-                            output.AppendLine("Dump=" + app + ";Utc=" + info.LastWriteTimeUtc.ToString("O", Invariant) +
-                                ";Bytes=" + stream.Length.ToString(Invariant) + ";" + evidence);
+                            info.Refresh();
+                            if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
+                                (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                            { output.AppendLine("Dump=" + app + ";State=changed_during_read"); continue; }
+                            output.AppendLine("Dump=" + app + ";Utc=" + initialWrite.ToString("O", Invariant) +
+                                ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
                             included++;
                         }
                     }
@@ -263,15 +282,20 @@ namespace FACM.Services
             var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
             var item = ProjectEvent("Application Error", 1000, begin +
                 "<Data Name='AppName'>LeagueClientUxRender.exe</Data><Data Name='ExceptionCode'>c0000005</Data>" +
-                "<Data Name='AppVersion'>16.23.0</Data><Data Name='AppPath'>private-path</Data>" + end, now);
-            Require(item != null && item.Contains("Event=crash") && item.Contains("Exception=0xC0000005") && !item.Contains("private-path"));
+                "<Data Name='AppVersion'>16.23.0</Data><Data Name='AppPath'>private-path</Data>" +
+                "<Data Name='ModuleName'>private-module.dll</Data>" + end, now);
+            Require(item != null && item.Contains("Event=crash") && item.Contains("Exception=0xC0000005") &&
+                item.Contains("Module=other") && !item.Contains("private-path") && !item.Contains("private-module"));
+            Require(ProjectEvent("Application Error", 1000, begin + "<Data Name='AppName'>LeagueClientUx.exe</Data>" +
+                "<Data Name='ModuleName'>libcef.dll</Data>" + end, now).Contains("Module=libcef.dll"));
             Require(ProjectEvent("Application Error", 1000, begin + "<Data Name='AppName'>other.exe</Data>" + end, now) == null);
             Require(ProjectEvent("Application Hang", 1002, begin + "<Data>LeagueClient.exe</Data>" + end, now).Contains("Event=hang"));
             Require(ProjectEvent("Windows Error Reporting", 1001, begin + "<Data Name='P1'>LeagueClient.exe</Data>" +
                 "<Data Name='EventName'>APPCRASH</Data><Data Name='P2'>secret</Data>" + end, now).Contains("Version=unknown"));
             Require(ProjectEvent("Application Error", 1000, "<!DOCTYPE Event [<!ENTITY x SYSTEM 'file:///secret'>]>" + begin + end, now) == null);
             Require(DumpApp("LeagueClientUx.exe.123.dmp") == "LeagueClientUx.exe" && DumpApp("LeagueClientUx.exe.private.dmp") == null &&
-                DumpApp("LeagueClientUxRender.exe.123.dmp") == "LeagueClientUxRender.exe" && DumpApp("other.exe.1.dmp") == null);
+                DumpApp("LeagueClientUxRender.exe.123.dmp") == "LeagueClientUxRender.exe" && DumpApp("other.exe.1.dmp") == null &&
+                DumpApp("LeagueClient.exe.dmp") == null && DumpApp("LeagueClient.exe..dmp") == null);
             using (var stream = new MemoryStream(new byte[256]))
             {
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
