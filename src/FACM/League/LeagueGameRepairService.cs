@@ -232,12 +232,18 @@ namespace FACM.League
 
         internal void ObserveQueueWindow(LeagueDashboardPhaseState state)
         {
-            lock (_sync)
+            // Do not delay the shared phase dispatcher behind a synchronous repair or window operation.
+            if (!Monitor.TryEnter(_sync)) return;
+            string transition = null;
+            try
             {
                 if (_disposed) return;
-                _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected && state.Phase == "Matchmaking" &&
-                    !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
+                if (_phase != null) state = _phase();
+                transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
+                    state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
             }
+            finally { Monitor.Exit(_sync); }
+            if (transition != null) AppLog.Info("League queue window: " + transition);
         }
 
         internal static bool IsWindowAction(string action)

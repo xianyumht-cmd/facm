@@ -43,6 +43,7 @@ namespace FACM.Services
             "LeagueAutoMatchmakingWaitForInvitees",
             "LeagueAutoMatchmakingRoomNotices",
             "LeagueAutoAcceptEnabled",
+            "LeagueQueueMinimizeEnabled",
             "LeagueAutoHandleInvitationsEnabled",
             "LeagueSkipInvitationsWhenAway",
             "LeagueInvitationStrategies",

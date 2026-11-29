@@ -13,44 +13,50 @@ namespace FACM.League
     internal sealed class LeagueQueueWindowPolicy
     {
         private bool _attempted, _observedMinimized, _restoreRequested;
-        private int _restoreAttempts;
+        private int _restoreAttempts, _resolveAttempts;
         private ILeagueQueueWindow _owned;
 
-        internal void Observe(bool queue, System.Func<ILeagueQueueWindow> find)
+        internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find)
         {
-            if (!queue) _attempted = false;
+            if (!queue) { _attempted = false; _resolveAttempts = 0; }
             if (_owned != null)
             {
-                if (!_owned.Current) Clear();
-                else
+                if (!_owned.Current) { Clear(); return "owner-lost"; }
+                var minimized = _owned.Minimized;
+                if (_restoreRequested)
                 {
-                    var minimized = _owned.Minimized;
-                    if (_restoreRequested)
-                    {
-                        if (!minimized) Clear();
-                        return;
-                    }
-                    if (minimized) _observedMinimized = true;
-                    else if (_observedMinimized) { Clear(); return; } // Manual restore wins.
-                    if (!queue && _restoreAttempts < 2)
-                    {
-                        _restoreAttempts++;
-                        // Restore also cancels a previously accepted asynchronous minimize if its
-                        // visible state had not yet caught up when Gameflow left the queue.
-                        if (_owned.Restore()) _restoreRequested = true;
-                    }
-                    return;
+                    if (!minimized) { Clear(); return "restore-state-normal"; }
+                    return null;
                 }
+                // A user-restored or maximized window no longer belongs to this operation.
+                if (!minimized && (_observedMinimized || !_owned.Normal))
+                { Clear(); return "manual-window-change"; }
+                var justMinimized = minimized && !_observedMinimized;
+                if (minimized) _observedMinimized = true;
+                if (!queue && _restoreAttempts < 2)
+                {
+                    _restoreAttempts++;
+                    // Restore also follows a pending asynchronous minimize if Gameflow left the queue
+                    // before the window state caught up. No repeat after an accepted restore request.
+                    if (_owned.Restore()) { _restoreRequested = true; return "restore-requested"; }
+                    return _restoreAttempts == 2 ? "restore-rejected" : "restore-rejected-retry";
+                }
+                return justMinimized ? "minimized-observed" : null;
             }
-            if (!queue || _attempted || find == null) return;
-            _attempted = true;
+            if (!queue || _attempted || find == null) return null;
             var target = find();
-            if (target == null || !target.Current || !target.Normal || target.Minimized) return;
-            if (target.Minimize())
+            if (target == null || !target.Current)
             {
-                _owned = target;
-                _observedMinimized = target.Minimized;
+                if (++_resolveAttempts < 3) return null;
+                _attempted = true;
+                return "target-unavailable";
             }
+            _attempted = true;
+            if (!target.Normal || target.Minimized) return null;
+            if (!target.Minimize()) return "minimize-rejected";
+            _owned = target;
+            _observedMinimized = target.Minimized;
+            return _observedMinimized ? "minimized-observed" : "minimize-requested";
         }
 
         private void Clear()

@@ -115,15 +115,31 @@ namespace FACM.League
             policy.Observe(false, () => replacement);
             policy.Observe(false, () => replacement);
             Require(replacement.RestoreCalls == 2, "Rejected restoration is bounded.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            var lookups = 0;
+            policy.Observe(true, () => { lookups++; return null; });
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(policy.Observe(true, () => { lookups++; return window; }) == "minimize-requested" &&
+                window.MinimizeCalls == 1 && lookups == 3, "A late available window can be found within a bounded episode budget.");
+            window.IsMaximized = true;
+            Require(policy.Observe(false, () => window) == "manual-window-change" && window.RestoreCalls == 0,
+                "An observed manual maximize is not forcibly restored to a normal window.");
+            policy = new LeagueQueueWindowPolicy(); lookups = 0;
+            for (var i = 0; i < 10; i++) policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 3, "Unresolved target lookup never becomes a resident search loop.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 4, "A distinct queue episode receives a fresh lookup budget.");
         }
 
         private sealed class QueueFixture : ILeagueQueueWindow
         {
-            internal bool IsCurrent = true, IsMinimized, FailRestore;
+            internal bool IsCurrent = true, IsMinimized, IsMaximized, FailRestore;
             internal int MinimizeCalls, RestoreCalls;
             public bool Current => IsCurrent;
             public bool Minimized => IsMinimized;
-            public bool Normal => IsCurrent && !IsMinimized;
+            public bool Normal => IsCurrent && !IsMinimized && !IsMaximized;
             public bool Minimize() { MinimizeCalls++; return true; }
             public bool Restore() { RestoreCalls++; return !FailRestore; }
         }
