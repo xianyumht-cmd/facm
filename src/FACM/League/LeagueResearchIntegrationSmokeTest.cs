@@ -21,6 +21,7 @@ namespace FACM.League
             ValidateLootRedeem();
             ValidateLootMilestones();
             ValidateMilestoneClaims();
+            ValidateMassDisenchant();
             ValidateOfficialMissions();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
@@ -509,6 +510,52 @@ namespace FACM.League
             Require(result.State == "mission-unverified" && result.Rewards == null && api.Writes == 1, "Account change must suppress another account's result.");
         }
 
+        private static void ValidateMassDisenchant()
+        {
+            const string inventory = "[{\"lootId\":\"SHARD_A\",\"lootName\":\"NAME_A\",\"localizedName\":\"A\",\"count\":3,\"type\":\"CHAMPION\",\"isRental\":false,\"redeemableStatus\":\"REDEEMABLE\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_A\",\"disenchantValue\":20}," +
+                "{\"lootId\":\"SHARD_B\",\"lootName\":\"NAME_B\",\"localizedName\":\"B\",\"count\":2,\"type\":\"CHAMPION\",\"isRental\":false,\"redeemableStatus\":\"ALREADY_OWNED\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_B\",\"disenchantValue\":30}," +
+                "{\"lootId\":\"ESSENCE_ID\",\"lootName\":\"ESSENCE_NAME\",\"localizedName\":\"Essence\",\"count\":10,\"type\":\"CURRENCY\"}]";
+            const string config = "{\"enabled\":true,\"maxLootItemsSizeMassCraft\":3}";
+            const string recipes = "[{\"recipeName\":\"DE_A\",\"outputs\":[{\"lootName\":\"ESSENCE_NAME\"}]},{\"recipeName\":\"DE_B\",\"outputs\":[{\"lootName\":\"ESSENCE_NAME\"}]}]";
+            const string categories = "[\"CHAMPION\"]";
+            var snapshot = LeagueRewardsOverviewService.Parse(Bytes(inventory), Bytes("[]"));
+            var plans = LeagueRewardsOverviewService.ParseMassPlans(Bytes(config), Bytes(recipes), Bytes(categories), snapshot);
+            Require(plans != null && plans.Length == 1 && plans[0].Inputs["SHARD_A"] == 2 &&
+                plans[0].Inputs["SHARD_B"] == 1 && plans[0].Outputs["ESSENCE_ID"] == 70 &&
+                plans[0].MaxRepeat == 1, "Preserve unowned last shard, enforce cap and map currency name to observed ID.");
+            string body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildMassRequest(plans[0], out body) &&
+                body == "[{\"recipeName\":\"DE_A\",\"lootNames\":[\"NAME_A\"],\"repeat\":2},{\"recipeName\":\"DE_B\",\"lootNames\":[\"NAME_B\"],\"repeat\":1}]",
+                "Mass uses lootName, never lootId or ordinary slot arrays.");
+            Require(LeagueRewardsOverviewService.ConfirmsMassCurrency(Bytes("{\"added\":[{\"deltaCount\":70,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}"), plans[0]) &&
+                !LeagueRewardsOverviewService.ConfirmsMassCurrency(Bytes("{\"added\":[{\"deltaCount\":69,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}"), plans[0]),
+                "Exact currency receipt required for confirmed response.");
+            plans[0].MassEntries[0].Repeat = 4;
+            Require(!LeagueMatchmakingWriteApiClient.TryBuildMassRequest(plans[0], out body), "Mutated preview must not serialize.");
+            Require(LeagueRewardsOverviewService.ParseMassPlans(Bytes(config.Replace("true", "false")), Bytes(recipes), Bytes(categories), snapshot) == null &&
+                LeagueRewardsOverviewService.ParseMassPlans(Bytes(config), Bytes(recipes.Replace("ESSENCE_NAME", "MISSING")), Bytes(categories), snapshot).Length == 0,
+                "Disabled configuration or unknown output cannot authorize a spend.");
+            var api = new LootFixture { InventoryOverride = inventory, MassConfig = config, MassRecipes = recipes, MassCategories = categories };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.MassPreview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "mass-preview" && result.Rewards.CanCraft(1, 1) && api.Writes == 0, "Preview must not spend.");
+            var expected = result.Rewards;
+            api.MassConfig = config.Replace(":3", ":2");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed batch cap must invalidate preview.");
+            api.MassConfig = config;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "mass-confirmed" && api.Writes == 1 && result.Rewards.LootCounts["SHARD_A"] == 1 &&
+                result.Rewards.LootCounts["ESSENCE_ID"] == 80, "Confirm both consumed shards and gained currency.");
+            api = new LootFixture { InventoryOverride = inventory, MassConfig = config, MassRecipes = recipes, MassCategories = categories, Apply = false };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.MassPreview, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1, "Unresolved batch shares spending fence.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && api.Writes == 1, "No repeat of unresolved batch.");
+        }
+
         private static void ValidateMilestoneClaims()
         {
             string method, path;
@@ -916,7 +963,7 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueMassDisenchantWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
@@ -925,10 +972,12 @@ namespace FACM.League
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
+            internal string InventoryOverride, MassConfig, MassRecipes, MassCategories;
             internal int MilestoneReads;
             internal bool ChangeAccountOnMilestones;
             private string Inventory()
             {
+                if (InventoryOverride != null) return InventoryOverride;
                 var row = "{\"lootId\":\"CHEST_1\",\"localizedName\":\"Chest\",\"type\":\"Chest\",\"count\":" + Count +
                     ",\"redeemableStatus\":\"NOT_REDEEMABLE\",\"isNew\":" + (New ? "true" : "false") + "}";
                 var rows = (HideChest ? "" : row + (Duplicate ? "," + row : "")) + ExtraRows +
@@ -948,6 +997,9 @@ namespace FACM.League
                 if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (path == LeagueRewardsOverviewService.MassConfigPath) return Task.FromResult(Bytes(MassConfig));
+                if (path == LeagueRewardsOverviewService.MassRecipesPath) return Task.FromResult(Bytes(MassRecipes));
+                if (path == LeagueRewardsOverviewService.MassCategoriesPath) return Task.FromResult(Bytes(MassCategories));
                 if (path == LeagueRewardsOverviewService.MilestoneItemsPath) return Task.FromResult(Bytes(MilestoneItems));
                 if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1") return Task.FromResult(Bytes(MilestoneDefinition));
                 if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1/counter") return Task.FromResult(Bytes(MilestoneCounter));
@@ -962,6 +1014,16 @@ namespace FACM.League
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
                 return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryMassDisenchantAsync(LeagueLootRecipe plan, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && plan.Inputs["SHARD_A"] == 2 && plan.Inputs["SHARD_B"] == 1, "Wrong mass selection or session.");
+                Writes++;
+                if (Apply) InventoryOverride = InventoryOverride.Replace("\"count\":3", "\"count\":1")
+                    .Replace("\"count\":2", "\"count\":1").Replace("\"count\":10", "\"count\":80");
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
+                    Body = Bytes("{\"added\":[{\"deltaCount\":70,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}") });
             }
             public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
                 LeagueClientSession expected, CancellationToken token)

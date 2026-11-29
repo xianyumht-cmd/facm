@@ -1,3 +1,7 @@
+## 2026-11-29 — Mass disenchant candidate
+
+The reward owner reuses the existing explicit recipe preview and spending gate for category batch plans. Typed mass transport serializes only source-derived entry fields and validates aggregate quantities and output projections. No additional normal polling or runtime dependency; category list and configuration are fetched on demand. Both surfaces distinguish batch action from ordinary crafting.
+
 ## 2026-11-29 — Milestone group transaction (candidate)
 
 Existing reward owner/gate handles bounded on-demand group discovery, definition/counter projection and group claim. Native/Glass use revision-scoped selected rows and group-wide count. The typed transport only accepts a validated group segment; receipt and counter verification use bounded reads, no persistent observer.

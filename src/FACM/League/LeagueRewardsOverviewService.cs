@@ -145,7 +145,8 @@ namespace FACM.League
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
-                    (Recipes != null && RecipeSource != null ? " · 配方 " +
+                    (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
+                    Recipes != null && RecipeSource != null ? " · 配方 " +
                         (LootNames != null && LootNames.TryGetValue(RecipeSource, out var name) ? name : RecipeSource) : "");
             }
         }
@@ -1269,7 +1270,9 @@ namespace FACM.League
         internal static LeagueLootRecipe[] ParseMassPlans(byte[] configBytes, byte[] recipeBytes, byte[] categoryBytes, LeagueRewardsOverview inventory)
         {
             if (inventory?.LootCounts == null || inventory.LootRows == null || inventory.AmbiguousLootNames == null) return null;
-            var maximum = ReadCount(ReadJson(configBytes) as Dictionary<string, object>, "maxLootItemsSizeMassCraft");
+            var config = ReadJson(configBytes) as Dictionary<string, object>;
+            if (ReadBool(config, "enabled") != true) return null;
+            var maximum = ReadCount(config, "maxLootItemsSizeMassCraft");
             var definitions = ParseArray(recipeBytes);
             var categories = ReadIdentityArray(ReadJson(categoryBytes));
             if (maximum == null || maximum <= 0 || definitions == null || categories == null) return null;

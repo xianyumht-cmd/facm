@@ -706,6 +706,9 @@ namespace FACM.Presentation.Glass
             if (!TryParseLootCommand("room:loot:ack:3:500", out revision, out lootAction, out lootIndex) ||
                 revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:refresh:3:0") ||
+                !TryParseLootCommand("room:loot:mass-preview:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.MassPreview || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:mass-preview:3:1") || RecognizesLootCommand("room:loot:mass-preview:3:0:1") ||
                 !TryParseLootCommand("room:loot:objectives:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.Objectives || lootIndex != 0 ||
                 !TryParseLootCommand("room:loot:mission-claim:3:500", out revision, out lootAction, out lootIndex) ||

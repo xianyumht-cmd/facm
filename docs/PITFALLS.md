@@ -1,3 +1,7 @@
+## 2026-11-29 — Mass disenchant is not repeated ordinary crafting
+
+Original FE sends recipeName, lootNames (not lootIds), repeat per entry, requires enabled configuration, uses configured total quantity cap and preserves last unowned shard. Display exact consumed items and output currency before explicit category batch; do not treat a currency lootName as inventory lootId without observed identity. Do not retry ambiguous writes or bypass shared spending fence. Alphabetical selection and 20-unit local cap are conservative GGman choices, not official rarity sorting or complete editable selection.
+
 ## 2026-11-29 — Milestone click claims a group, not a tier
 
 Original loot JS calls the group id even when clicking one ready tier. Counter membership, not a threshold alone, authorizes a group-wide claim. Revalidate the full set of ready IDs and reward configuration before a single explicit write; a partial or stale receipt is not sufficient. Confirm COMPLETED with exact claimed tier IDs and counter state; retain unresolved group fences and avoid retrying a mutation. A bounded catalog projection cannot authorize a claim when the full group is uncertain.
