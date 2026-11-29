@@ -497,7 +497,7 @@ namespace FACM.League
                         if (groups.Count > 32) break;
                     }
                     if (discovered.Count > 500) limited = true;
-                    rows = discovered.Take(500).ToArray();
+                    rows = limited && discovered.Count == 0 ? null : discovered.Take(500).ToArray();
                 }
             }
             if (rows != null)
@@ -561,6 +561,7 @@ namespace FACM.League
                     ct.ThrowIfCancellationRequested();
                     _pendingMilestoneClaims.Add(id, ids);
                     var response = await _writer.TryApplyLootAsync(action, id, expected.Owner, ct).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("milestone-unverified");
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
                     {
                         _pendingMilestoneClaims.Remove(id);
@@ -1118,6 +1119,12 @@ namespace FACM.League
         internal static bool ApplyMilestoneCounter(LeagueRewardDetail[] rows, byte[] bytes, bool allowClaim)
         {
             if (rows == null || rows.Length == 0) return false;
+            foreach (var row in rows)
+            {
+                row.MilestoneReady = false; row.MilestoneClaimKey = null; row.MilestoneClaimCount = 0;
+                row.Status = "领取状态未知";
+                row.Progress = row.MilestoneTarget.HasValue ? "目标 " + row.MilestoneTarget.Value.ToString(CultureInfo.InvariantCulture) : "目标未知";
+            }
             var counter = ReadJson(bytes) as Dictionary<string, object>;
             var value = ReadCount(counter, "counterValue");
             object raw;

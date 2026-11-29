@@ -525,6 +525,7 @@ namespace FACM.League
             Require(!LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, Bytes(counter.Replace("group1", "other")), true) &&
                 !LeagueRewardsOverviewService.ApplyMilestoneCounter(rows, Bytes(counter.Replace("tier2", "unknown")), true),
                 "Reject mismatched identity or unknown ready tier.");
+            Require(rows.All(x => !x.MilestoneReady && x.MilestoneClaimKey == null), "Invalid counters must clear previous authorization.");
             Require(!LeagueRewardsOverviewService.ConfirmsMilestoneReceipt(Bytes("{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\"]}"), new[] { "tier1", "tier2" }),
                 "A partial receipt is not a group confirmation.");
             var api = new LootFixture { MilestoneBody = "[" + group + "]", MilestoneDefinition = group, MilestoneCounter = counter };
@@ -540,6 +541,14 @@ namespace FACM.League
                 "Only completed exact receipt and counter readback confirm group claim.");
             result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Completed group cannot be repeated from a stale view.");
+            api = new LootFixture { MilestoneBody = "[" + group + "]", MilestoneDefinition = group, MilestoneCounter = counter, Apply = false };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestone-unverified" && api.Writes == 1 && result.Rewards.Milestones.All(x => !result.Rewards.CanClaimMilestone(x)),
+                "Missing receipt must preserve an unresolved group fence.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MilestoneClaim, expected.Milestones[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Stale snapshot must not repeat unresolved claim.");
             api = new LootFixture { MilestoneBody = "null", MilestoneDefinition = group, MilestoneCounter = counter,
                 MilestoneItems = "[\"CHEST_1\"]", RecipeBody = "[{\"lootMilestoneIds\":[\"group1\"]}]" };
             service = new LeagueLootActionService(api, api, () => api.Owner);
