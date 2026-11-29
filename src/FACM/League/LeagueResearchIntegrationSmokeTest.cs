@@ -1003,6 +1003,23 @@ namespace FACM.League
             Require(result.Rewards.AssetViewRequested && result.Rewards.AssetRows.Contains("点券 · 0") &&
                 result.Rewards.AssetRows.Contains("蓝色精萃 · 55") && result.Rewards.AssetRows.Contains("橙色精萃 · 7") &&
                 api.Writes == 0, "Overview reads source-backed balances and counts without the loot refresh POST.");
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有头像 · 未知") &&
+                !result.Rewards.CollectionCountsComplete, "Unavailable collection inventory is not an owned count of zero.");
+            foreach (var type in LeagueRewardsOverviewService.CollectionAssetTypes)
+                api.StoreBodies[LeagueStoreCatalogSource.InventoryPath(type.Key)] = "[]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON")] =
+                "[{\"itemId\":11,\"ownershipType\":\"OWNED\"},{\"itemId\":11,\"ownershipType\":\"OWNED\"},{\"itemId\":12,\"ownershipType\":\"RENTED\"}]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("WARD_SKIN")] =
+                "[{\"itemId\":21,\"ownershipType\":\"OWNED\"}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-overview" && result.Rewards.CollectionCountsComplete &&
+                result.Rewards.AssetRows.Contains("已拥有头像 · 1") && result.Rewards.AssetRows.Contains("已拥有表情 · 0") &&
+                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") && api.Writes == 0,
+                "Collection overview counts distinct permanent ownership only, preserving known zero.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("EMOTE")] = "[{\"ownershipType\":\"OWNED\"}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有表情 · 未知") &&
+                result.Rewards.AssetRows.Contains("已拥有头像 · 1"), "Malformed collection does not suppress other asset counts.");
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "Asset overview accepts no selected item or mutation arguments.");
             api.LegacyLootUnavailable = true;
@@ -2577,6 +2594,7 @@ namespace FACM.League
             var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "refreshed" && result.Rewards.AssetOverviewLoaded && result.Rewards.OwnedChampions == 1 &&
                 result.Rewards.OwnedSkins == 0 && result.Rewards.RiotPoints == 0 && result.Rewards.AssetBlueEssence == 1234 &&
+                result.Rewards.OwnedCollectionCounts == null &&
                 result.Rewards.LootUnits == 2 && result.Rewards.DetailSummary.Contains("蓝色精萃 1234") && api.Writes == 1,
                 "Display actual distinct owned items, zero balances and configured blue wallet without changing spend inventory.");
             api.StoreBodies[champions] = "{}"; api.StoreBodies.Remove(skins); api.CurrencyConfig = "{}";

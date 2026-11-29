@@ -426,7 +426,7 @@ rewardPass=rewardPass&&claimBatch.disabled&&!claimBatch.hidden;
 rewardPass=rewardPass&&!!choiceClaim&&!!rewardList.querySelector('[data-mission-claim="1"]')&&rewardList.textContent.includes('Second ×2');
 if(choiceClaim)choiceClaim.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-claim:40:2';
-sendFixture({type:'quick-insights',rewardDetails:{revision:42,canRefresh:true,assetViewRequested:true,assets:['点券 · 0','英雄 · 未知']}});
+sendFixture({type:'quick-insights',rewardDetails:{revision:42,canRefresh:true,assetViewRequested:true,assets:['点券 · 0','英雄 · 未知','已拥有头像 · 1','已拥有表情 · 未知']}});
 var assetRead=document.querySelector('#assetRead');
 rewardPass=rewardPass&&rewardKind.value==='assets'&&rewardList.textContent.includes('点券 · 0')&&!!assetRead&&!assetRead.disabled&&!rewardList.querySelector('button');
 if(assetRead)assetRead.click();

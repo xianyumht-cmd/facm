@@ -150,6 +150,9 @@ namespace FACM.League
         internal bool SpendingBlocked, WalletBalanceUnavailable;
         internal bool? BlueWalletMode;
         internal bool AssetOverviewLoaded, AssetViewRequested;
+        internal int?[] OwnedCollectionCounts;
+        internal bool CollectionCountsComplete => OwnedCollectionCounts != null &&
+            OwnedCollectionCounts.Length == LeagueRewardsOverviewService.CollectionAssetTypes.Length && OwnedCollectionCounts.All(x => x.HasValue);
         internal string[] AssetRows
         {
             get
@@ -163,6 +166,10 @@ namespace FACM.League
                     "任务 · " + AssetValue(MissionsAvailable ? (long?)MissionItemCount : null),
                     "已完成任务 · " + AssetValue(MissionStatusKnown ? (long?)MissionsCompleted : null),
                     "进行中任务 · " + AssetValue(MissionStatusKnown ? (long?)MissionsInProgress : null) };
+                if (OwnedCollectionCounts != null)
+                    for (var i = 0; i < LeagueRewardsOverviewService.CollectionAssetTypes.Length; i++)
+                        rows.Add(LeagueRewardsOverviewService.CollectionAssetTypes[i].Value + " · " + AssetValue(
+                            i < OwnedCollectionCounts.Length ? OwnedCollectionCounts[i] : null));
                 if (LootCounts == null || LootRows == null) { rows.Add("其他战利品货币 · 未知"); return rows.ToArray(); }
                 var currencies = LootRows.Values.Where(x => x.LootType == "CURRENCY" &&
                     x.LootId != LeagueRewardsOverviewService.BlueCurrencyId && x.LootName != LeagueRewardsOverviewService.BlueCurrencyId)
@@ -878,12 +885,13 @@ namespace FACM.League
                 {
                     var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
-                    await _overview.ReadAssetOverviewAsync(fresh, ct).ConfigureAwait(false);
+                    await _overview.ReadAssetOverviewAsync(fresh, ct, includeCollection: true).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     fresh.AssetViewRequested = true;
                     fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
                     return Result(fresh.OwnedChampions.HasValue && fresh.OwnedSkins.HasValue && fresh.RiotPoints.HasValue &&
-                        fresh.AssetBlueEssence.HasValue && fresh.LootCounts != null && fresh.MissionsAvailable ? "asset-overview" : "asset-partial", fresh);
+                        fresh.AssetBlueEssence.HasValue && fresh.LootCounts != null && fresh.MissionsAvailable &&
+                        fresh.CollectionCountsComplete ? "asset-overview" : "asset-partial", fresh);
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("asset-partial"); }
             }
@@ -2798,7 +2806,18 @@ namespace FACM.League
         }
 
         // Explicit reward refresh only. The separate display values never authorize a spend.
-        internal async Task ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token)
+        internal static readonly KeyValuePair<string, string>[] CollectionAssetTypes =
+        {
+            new KeyValuePair<string, string>("SUMMONER_ICON", "已拥有头像"),
+            new KeyValuePair<string, string>("EMOTE", "已拥有表情"),
+            new KeyValuePair<string, string>("WARD_SKIN", "已拥有守卫"),
+            new KeyValuePair<string, string>("ACHIEVEMENT_TITLE", "已拥有称号"),
+            new KeyValuePair<string, string>("NEXUS_FINISHER", "已拥有终结特效"),
+            new KeyValuePair<string, string>("PORTRAIT", "已拥有肖像"),
+            new KeyValuePair<string, string>("REGALIA_BANNER", "已拥有旗帜")
+        };
+
+        internal async Task ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token, bool includeCollection = false)
         {
             if (snapshot == null) return;
             var paths = new[] { LeagueStoreCatalogSource.InventoryPath("CHAMPION"),
@@ -2816,9 +2835,23 @@ namespace FACM.League
             else if (mode == false && snapshot.LootCounts != null && snapshot.LootCounts.TryGetValue(BlueCurrencyId, out var balance))
                 snapshot.AssetBlueEssence = balance;
             else snapshot.AssetBlueEssence = null;
+            if (includeCollection)
+            {
+                var counts = new int?[CollectionAssetTypes.Length];
+                for (var start = 0; start < counts.Length; start += 4)
+                {
+                    var batch = CollectionAssetTypes.Skip(start).Take(4).ToArray();
+                    var bodies = await Task.WhenAll(batch.Select(type => LeagueInsightService.ReadGroupAsync(
+                        ct => _reader.TryGetBytesAsync(LeagueStoreCatalogSource.InventoryPath(type.Key), ct), token))).ConfigureAwait(false);
+                    for (var i = 0; i < batch.Length; i++)
+                        counts[start + i] = LeagueStoreCatalogSource.ParseOwnedContent(bodies[i])?.Count;
+                }
+                snapshot.OwnedCollectionCounts = counts;
+            }
             snapshot.AssetOverviewLoaded = true;
             snapshot.Available |= snapshot.OwnedChampions.HasValue || snapshot.OwnedSkins.HasValue ||
-                snapshot.RiotPoints.HasValue || snapshot.AssetBlueEssence.HasValue;
+                snapshot.RiotPoints.HasValue || snapshot.AssetBlueEssence.HasValue ||
+                snapshot.OwnedCollectionCounts?.Any(x => x.HasValue) == true;
         }
 
         internal static bool? ReadBlueWalletMode(byte[] bytes)

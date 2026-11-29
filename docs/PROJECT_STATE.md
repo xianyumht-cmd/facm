@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 explicit collection asset counts (PR #370)
+
+Candidate extends the explicit read-only asset overview to seven additional source-defined permanent collection types, deduplicating owned item IDs and preserving per-type unknown/zero, with batches of four and unchanged ordinary loot refresh. Both UI surfaces already use shared asset rows; service fixtures cover distinct ownership, rental exclusion, partial malformed data and refresh isolation. Exact-head CI and live verification pending. No new storefront or mutation.
+
 ## 2026-11-29 — WP6 series identity and participation race review (PR #370)
 
 Head ad731194 passed Windows 46276436041, Glass 46276436120, UI Text 46276436055, Mayhem 46276436078 and HLMD Index 46276436069. Candidate rechecks selected series identity and current daily-event mapping after scoped mission reads; prevents unavailable child lists or stale mappings authorizing opt-in, retains rejection fences, and excludes changed series/children from the mixed grouped objectives view. New deterministic race fixtures. Exact-head CI and live verification pending; no release change.
