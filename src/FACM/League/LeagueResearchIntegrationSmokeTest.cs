@@ -469,7 +469,7 @@ namespace FACM.League
                 result.LootDetailsLimited, "Bound presentation without truncating valid aggregate counts.");
         }
 
-        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false, bool multiple = false, bool choices = false)
+        private static string ObjectivesFixture(string status = "SELECT_REWARDS", bool isNew = true, bool duplicate = false, bool multiple = false, bool choices = false, int extraCount = 0)
         {
             var row = "{\"id\":\"mission1\",\"title\":\"Fixture task\",\"status\":\"" + status +
                 "\",\"startTime\":0,\"endTime\":4102444800000,\"isNew\":" + (isNew ? "true" : "false") +
@@ -478,7 +478,8 @@ namespace FACM.League
                 "{\"sequence\":1,\"rewardGroup\":\"first\",\"rewardType\":\"CURRENCY\",\"description\":\"First\",\"quantity\":3}]}";
             return "[{\"objectivesCategories\":[{\"startDate\":0,\"endDate\":4102444800000,\"objectives\":[" +
                 "{\"startDate\":0,\"endDate\":4102444800000,\"localizedTag\":\"Fixture group\",\"missions\":[" +
-                row + (duplicate ? "," + row : multiple ? "," + row.Replace("mission1", "mission2") : "") + "]}]}]}]";
+                row + (duplicate ? "," + row : multiple ? "," + row.Replace("mission1", "mission2") : "") +
+                string.Concat(Enumerable.Range(2, extraCount).Select(i => "," + row.Replace("mission1", "mission" + i))) + "]}]}]}]";
         }
 
         private static void ValidateOfficialMissions()
@@ -621,9 +622,11 @@ namespace FACM.League
             Require(result.State == "stale" && api.Writes == 0 && result.Rewards.MissionClaimBatch.Length == 0 &&
                 result.Rewards.Missions.All(result.Rewards.CanClaimMission), "Changed multi-choice missions must retain manual selection only.");
             api.ObjectivesBody = ObjectivesFixture(multiple: true);
+            var inventoryReads = api.LootMapReads;
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "missions-claim-observed" && result.Detail == "2/2" && api.Writes == 2 &&
-                result.Rewards.MissionClaimBatch.Length == 0, "Send the existing single mission PUT for each exact choice, once.");
+                result.Rewards.MissionClaimBatch.Length == 0 && api.LootMapReads == inventoryReads + 1,
+                "Send the existing single mission PUT for each exact choice once; refresh inventory only for the final presentation.");
             api.ObjectivesBody = ObjectivesFixture(multiple: true);
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 2, "Pending fulfillment cannot reopen a batch.");
@@ -634,6 +637,32 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "missions-claim-unverified" && result.Detail == "0/2" && api.Writes == 1 &&
                 result.Rewards.MissionClaimBatch.Single().MissionId == "mission2", "Stop on ambiguous write; unrelated remaining task stays actionable.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" }, MissionApplyLimit = 1 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-unverified" && result.Detail == "1/2" && api.Writes == 2 &&
+                result.Rewards.MissionClaimBatch.Length == 0, "A partially accepted batch reports the exact count and fences the ambiguous mission.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" }, ChangeSecondMissionOnFirstWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-unverified" && result.Detail == "1/2" && api.Writes == 1 &&
+                result.Rewards.MissionClaimBatch.Single().MissionGroup == "changed",
+                "A new reward definition stops the current batch and remains available only for fresh intent.");
+
+            api = new LootFixture { ObjectivesBody = ObjectivesFixture(extraCount: 8),
+                ExpectedClaimMissionIds = Enumerable.Range(1, 9).Select(i => "mission" + i).ToArray() };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(expected.MissionClaimBatch.Length == 8, "The counted preview exposes the bounded first eight tasks.");
+            result = service.ApplyAsync(expected, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-observed" && result.Detail == "8/8" && api.Writes == 8 &&
+                result.Rewards.MissionClaimBatch.Single().MissionId == "mission9", "Remaining tasks are accessible after the bounded batch.");
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.MissionClaimBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "missions-claim-observed" && result.Detail == "1/1" && api.Writes == 9, "The next explicit click can collect the remaining task.");
 
             api = new LootFixture { ObjectivesBody = ObjectivesFixture(multiple: true), ExpectedClaimMissionIds = new[] { "mission1", "mission2" }, ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
@@ -2505,6 +2534,8 @@ namespace FACM.League
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets;
             internal string ExpectedMissionGroup = "first";
             internal string[] ExpectedClaimMissionIds;
+            internal int MissionApplyLimit = int.MaxValue;
+            internal bool ChangeSecondMissionOnFirstWrite;
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
@@ -2643,12 +2674,19 @@ namespace FACM.League
                         Writes < ExpectedClaimMissionIds.Length && id == ExpectedClaimMissionIds[Writes]), "Mission owner or identity changed.");
                 Require(action == LeagueLootAction.MissionClaim ? group == ExpectedMissionGroup : group == null, "Wrong reward group.");
                 Writes++;
-                if (Apply)
+                if (Apply && (action != LeagueLootAction.MissionClaim || Writes <= MissionApplyLimit))
                 {
                     if (action == LeagueLootAction.MissionClaim)
                     {
                         var prefix = "{\"id\":\"" + id + "\",\"title\":\"Fixture task\",\"status\":\"";
                         ObjectivesBody = ObjectivesBody.Replace(prefix + "SELECT_REWARDS", prefix + "REWARDS_PENDING");
+                        if (ChangeSecondMissionOnFirstWrite && Writes == 1)
+                        {
+                            var at = ObjectivesBody.IndexOf("{\"id\":\"mission2\"", StringComparison.Ordinal);
+                            Require(at >= 0, "Expected second mission.");
+                            ObjectivesBody = ObjectivesBody.Substring(0, at) +
+                                ObjectivesBody.Substring(at).Replace("\"rewardGroup\":\"first\"", "\"rewardGroup\":\"changed\"");
+                        }
                     }
                     else ObjectivesBody = ObjectivesBody.Replace("\"isNew\":true", "\"isNew\":false");
                 }

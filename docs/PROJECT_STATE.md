@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 batch collection second-pass review (PR #370)
+
+Initial batch candidate fbe3d28e was committed; follow-up keeps internal batch pre/post reads scoped to the official grouped missions resource with existing account/phase checks, performing one complete inventory/presentation read at the end rather than two per task. Added partial acceptance, changed second reward, eight-row boundary and next-click continuation fixtures; tests assert the exact final inventory read count. No automatic claim, no new polling, no release change. Exact-head CI and live validation pending.
+
 ## 2026-11-29 — WP6 explicit single-choice mission batch (PR #370)
 
 Head 8008d412 passed Windows 46256558285, Glass 46256558290, UI Text 46256558342, Mayhem 46256558326 and HLMD Index 46256558357. Candidate adds explicit counted mission batch in Native and Glass, using the existing individual source-backed PUT for only unique reward-group tasks, ordered by expiry then identity, at most eight per click, fresh complete preview check, per-item fresh revalidation and shared pending fence; stop on ambiguity, stale choice or account transition. Multi-choice missions remain individually selectable. Added service, command and browser fixtures. New exact-head CI and live acceptance pending; no store extension or release change.

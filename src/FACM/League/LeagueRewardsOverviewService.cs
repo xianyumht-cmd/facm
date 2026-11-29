@@ -706,9 +706,16 @@ namespace FACM.League
             { row.SeriesOptAvailable = true; row.Status = "活动每日任务 · 可申请参与"; }
         }
 
-        private async Task<LeagueRewardsOverview> ReadObjectivesAsync(LeagueRewardsOverview expected, CancellationToken token, bool includeSeries = true)
+        private async Task<LeagueRewardsOverview> ReadObjectivesAsync(LeagueRewardsOverview expected, CancellationToken token,
+            bool includeSeries = true, bool missionOnly = false)
         {
-            var fresh = await ReadBack(expected, token).ConfigureAwait(false);
+            LeagueRewardsOverview fresh;
+            if (missionOnly)
+            {
+                if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+                fresh = new LeagueRewardsOverview { Owner = expected.Owner, Account = expected.Account, Phase = expected.Phase };
+            }
+            else fresh = await ReadBack(expected, token).ConfigureAwait(false);
             if (fresh == null) return null;
             var bytes = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
                 LeagueRewardsOverviewService.ObjectivesPath, t), token).ConfigureAwait(false);
@@ -829,10 +836,12 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
+                    var fresh = await ReadObjectivesAsync(expected, ct, false, true).ConfigureAwait(false);
                     var rows = fresh?.MissionClaimBatch;
+                    if (fresh == null) return Result("stale");
                     if (rows == null || rows.Length != selected.Length ||
-                        rows.Where((row, i) => !SameMissionChoice(row, selected[i])).Any()) return Result("stale", fresh);
+                        rows.Where((row, i) => !SameMissionChoice(row, selected[i])).Any())
+                        return Result("stale", await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false));
                     foreach (var choice in selected)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -845,8 +854,9 @@ namespace FACM.League
                         accepted++;
                         if (fresh == null) break;
                     }
-                    if (fresh != null && !await ContextAsync(expected, ct).ConfigureAwait(false)) fresh = null;
-                    return new LeagueLootActionResult { State = fresh != null && accepted == selected.Length ? "missions-claim-observed" : "missions-claim-unverified",
+                    // Refresh the complete presentation once, not on every internal claim read.
+                    if (fresh != null) fresh = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
+                    return new LeagueLootActionResult { State = fresh?.MissionsAvailable == true && accepted == selected.Length ? "missions-claim-observed" : "missions-claim-unverified",
                         Rewards = fresh, Detail = accepted + "/" + selected.Length };
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -910,7 +920,7 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadObjectivesAsync(expected, ct, action == LeagueLootAction.Objectives).ConfigureAwait(false);
+                    var fresh = await ReadObjectivesAsync(expected, ct, action == LeagueLootAction.Objectives, requireSingleChoice).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
                     if (action == LeagueLootAction.Objectives) return Result(fresh.Missions == null ? "objectives-unavailable" : "objectives", fresh);
                     if (!fresh.MissionsAvailable) return Result("objectives-unavailable", fresh);
@@ -932,7 +942,7 @@ namespace FACM.League
                     else _pendingMissionViews.Add(row.MissionId);
                     var response = await writer.TryApplyMissionAsync(action, row.MissionId, claim ? row.MissionGroup : null,
                         expected.Owner, ct).ConfigureAwait(false);
-                    var observed = await ReadObjectivesAsync(expected, ct, false).ConfigureAwait(false);
+                    var observed = await ReadObjectivesAsync(expected, ct, false, requireSingleChoice).ConfigureAwait(false);
                     var after = observed?.Missions?.FirstOrDefault(x => x.MissionId == row.MissionId &&
                         x.MissionStart == row.MissionStart && x.MissionEnd == row.MissionEnd);
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode) && after != null &&
