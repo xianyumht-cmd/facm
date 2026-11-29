@@ -9,12 +9,18 @@ namespace FACM.League
         bool Restore();
     }
 
-    // Called by the existing Gameflow observer under the native window owner's lock.
+    // Called under the native window owner's lock. Follow-ups are bounded and local.
     internal sealed class LeagueQueueWindowPolicy
     {
-        private bool _attempted, _observedMinimized, _restoreRequested;
-        private int _restoreAttempts, _resolveAttempts;
+        private const int ObservationLimit = 3;
+        private const int RestoreLimit = 2;
+        private bool _attempted, _observedMinimized, _restoring, _restoreRequested, _restoreExhausted;
+        private int _restoreAttempts, _resolveAttempts, _minimizeChecks, _restoreChecks;
         private ILeagueQueueWindow _owned;
+
+        internal bool NeedsObservation => _owned != null
+            ? (_restoring ? !_restoreExhausted : !_observedMinimized && _minimizeChecks < ObservationLimit)
+            : !_attempted && _resolveAttempts > 0;
 
         internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find)
         {
@@ -23,31 +29,55 @@ namespace FACM.League
             {
                 if (!_owned.Current) { Clear(); return "owner-lost"; }
                 var minimized = _owned.Minimized;
-                if (_restoreRequested)
-                {
-                    if (!minimized) { Clear(); return "restore-state-normal"; }
-                    return null;
-                }
                 // A user-restored or maximized window no longer belongs to this operation.
-                if (!minimized && (_observedMinimized || !_owned.Normal))
+                if (!minimized && (!_owned.Normal || (!_restoring && _observedMinimized)))
                 { Clear(); return "manual-window-change"; }
                 var justMinimized = minimized && !_observedMinimized;
                 if (minimized) _observedMinimized = true;
-                if (!queue && _restoreAttempts < 2)
+                if (!queue) _restoring = true;
+                if (_restoring)
                 {
+                    // Do not let a new queue episode overlap an unresolved restore.
+                    if (queue) _attempted = true;
+                    if (_restoreRequested)
+                    {
+                        if (!minimized && _observedMinimized)
+                        { Clear(); return "restore-state-normal"; }
+                        if (++_restoreChecks < ObservationLimit) return null;
+                        if (!minimized)
+                        {
+                            // Neither asynchronous transition was observed. Normal is real;
+                            // completion and ordering of the requests are not established.
+                            Clear(); return "restore-normal-order-unverified";
+                        }
+                        if (_restoreAttempts >= RestoreLimit)
+                        {
+                            if (_restoreExhausted) return null;
+                            _restoreExhausted = true;
+                            return "restore-state-unverified";
+                        }
+                        _restoreRequested = false;
+                    }
+                    if (_restoreExhausted) return null;
+                    if (!minimized && _observedMinimized)
+                    { Clear(); return "restore-state-normal"; }
                     _restoreAttempts++;
-                    // Restore also follows a pending asynchronous minimize if Gameflow left the queue
-                    // before the window state caught up. No repeat after an accepted restore request.
-                    if (_owned.Restore()) { _restoreRequested = true; return "restore-requested"; }
-                    return _restoreAttempts == 2 ? "restore-rejected" : "restore-rejected-retry";
+                    _restoreChecks = 0;
+                    if (_owned.Restore())
+                    { _restoreRequested = true; return "restore-requested"; }
+                    if (_restoreAttempts >= RestoreLimit)
+                    { _restoreExhausted = true; return "restore-rejected"; }
+                    return "restore-rejected-retry";
                 }
+                if (!minimized && ++_minimizeChecks == ObservationLimit)
+                    return "minimize-state-unverified";
                 return justMinimized ? "minimized-observed" : null;
             }
             if (!queue || _attempted || find == null) return null;
             var target = find();
             if (target == null || !target.Current)
             {
-                if (++_resolveAttempts < 3) return null;
+                if (++_resolveAttempts < ObservationLimit) return null;
                 _attempted = true;
                 return "target-unavailable";
             }
@@ -59,9 +89,23 @@ namespace FACM.League
             return _observedMinimized ? "minimized-observed" : "minimize-requested";
         }
 
+        internal string Stop()
+        {
+            if (_owned == null) return null;
+            if (!_owned.Current) { Clear(); return "shutdown-owner-lost"; }
+            if (!_owned.Minimized && (_observedMinimized || !_owned.Normal))
+            { Clear(); return "shutdown-window-normal"; }
+            // The owner cannot wait for asynchronous readback during disposal.
+            var accepted = _owned.Restore();
+            Clear();
+            return accepted ? "shutdown-restore-requested-unverified" : "shutdown-restore-rejected";
+        }
+
         private void Clear()
         {
-            _owned = null; _observedMinimized = _restoreRequested = false; _restoreAttempts = 0;
+            _owned = null;
+            _observedMinimized = _restoring = _restoreRequested = _restoreExhausted = false;
+            _restoreAttempts = _minimizeChecks = _restoreChecks = 0;
         }
     }
 }

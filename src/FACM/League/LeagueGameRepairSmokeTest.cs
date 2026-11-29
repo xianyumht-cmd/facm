@@ -182,6 +182,8 @@ namespace FACM.League
             Require(window.RestoreCalls == 2, "Leaving queue before async minimize readback still requests nonactivating restoration.");
             window.IsMinimized = false;
             policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
             policy.Observe(true, () => window);
             window.IsCurrent = false;
             var replacement = new QueueFixture();
@@ -209,6 +211,39 @@ namespace FACM.League
             policy.Observe(false, null);
             policy.Observe(true, () => { lookups++; return null; });
             Require(lookups == 4, "A distinct queue episode receives a fresh lookup budget.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            Require(policy.NeedsObservation, "An accepted async minimize requires bounded local readback.");
+            for (var i = 0; i < 3; i++) policy.Observe(true, () => window);
+            Require(!policy.NeedsObservation && window.MinimizeCalls == 1, "Unobserved minimize cannot cause an endless timer or a second minimize.");
+            window.IsMinimized = true;
+            policy.Observe(false, () => window);
+            Require(policy.NeedsObservation && window.RestoreCalls == 1, "Phase exit arms restoration readback.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 2 && policy.NeedsObservation, "Accepted but unobserved restore gets one bounded retry.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window);
+            Require(!policy.NeedsObservation && window.RestoreCalls == 2, "Unconfirmed restore stops follow-ups without claiming completion.");
+            window.IsMinimized = false;
+            Require(policy.Observe(false, null) == "restore-state-normal", "A later observation can reconcile the same owned window.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && policy.NeedsObservation, "Late minimize remains owned even when a new queue starts.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && !policy.NeedsObservation, "Do not overlap a new minimize with an unresolved earlier restore.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true;
+            Require(policy.Stop() == "shutdown-restore-requested-unverified" && window.RestoreCalls == 1 &&
+                !policy.NeedsObservation, "Shutdown restores the same owned window best-effort, without claiming readback.");
         }
 
         private sealed class QueueFixture : ILeagueQueueWindow

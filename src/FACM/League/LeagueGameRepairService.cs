@@ -185,6 +185,8 @@ namespace FACM.League
         private readonly AppSettings _settings;
         private readonly Func<LeagueDashboardPhaseState> _phase;
         private readonly LeagueQueueWindowPolicy _queueWindow = new LeagueQueueWindowPolicy();
+        private readonly ThreadingTimer _queueFollowup;
+        private const int QueueFollowupMs = 750;
         private readonly ILeagueClientApi _read;
         private readonly ILeaguePostGameWriteApi _postGameWrite;
         private readonly ILeagueClientUxRepairWriteApi _uxRepairWrite;
@@ -209,6 +211,8 @@ namespace FACM.League
             _winEventDelegate = HandleWinEvent;
             _settings = settings;
             _phase = phase;
+            if (settings != null && phase != null)
+                _queueFollowup = new ThreadingTimer(QueueFollowup, null, Timeout.Infinite, Timeout.Infinite);
         }
 
         public bool AutoRepairEnabled
@@ -242,18 +246,38 @@ namespace FACM.League
 
         internal void ObserveQueueWindow(LeagueDashboardPhaseState state)
         {
-            // Do not delay the shared phase dispatcher behind a synchronous repair or window operation.
-            if (!Monitor.TryEnter(_sync)) return;
-            string transition = null;
-            try
+            // Gameflow emits transitions, not periodic observations. Defer a busy owner
+            // instead of dropping a ready-check/exit transition.
+            if (!Monitor.TryEnter(_sync)) { ScheduleQueueFollowup(); return; }
+            try { ObserveQueueWindowLocked(state); }
+            finally { Monitor.Exit(_sync); }
+        }
+
+        private void ObserveQueueWindowLocked(LeagueDashboardPhaseState state)
+        {
+            if (_disposed) return;
+            if (_phase != null) state = _phase();
+            var transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
+                state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
+            if (transition != null) AppLog.Info("League queue window: " + transition);
+            // Only arm while a local transition or target discovery is unresolved.
+            if (_queueWindow.NeedsObservation) ScheduleQueueFollowup();
+        }
+
+        private void ScheduleQueueFollowup()
+        {
+            try { _queueFollowup?.Change(QueueFollowupMs, Timeout.Infinite); }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void QueueFollowup(object ignored)
+        {
+            lock (_sync)
             {
                 if (_disposed) return;
-                if (_phase != null) state = _phase();
-                transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
-                    state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
+                try { ObserveQueueWindowLocked(null); }
+                catch (Exception error) { AppLog.Info("League queue window follow-up failed: " + error.GetType().Name); }
             }
-            finally { Monitor.Exit(_sync); }
-            if (transition != null) AppLog.Info("League queue window: " + transition);
         }
 
         internal static bool IsWindowAction(string action)
@@ -733,7 +757,9 @@ namespace FACM.League
                 if (_disposed) return;
                 _disposed = true;
                 StopAutoLocked();
-                _queueWindow.Observe(false, null);
+                _queueFollowup?.Dispose();
+                var queueShutdown = _queueWindow.Stop();
+                if (queueShutdown != null) AppLog.Info("League queue window: " + queueShutdown);
                 RestorePinLocked();
                 if (!RestoreAppearanceLocked(_managedWindow, out _))
                     AppLog.Info("League lobby appearance restoration unverified.");

@@ -1,3 +1,7 @@
+## 2026-11-30 — Bounded queue window readback (WP7 candidate)
+
+The native repair owner consumes transition-only Gameflow events and uses a one-shot local timer for bounded unresolved window discovery and ShowWindowAsync state observation. It reads the latest shared phase, never creates an LCU poller, keeps the same HWND identity, avoids overlapping queue episodes and stops scheduling once the observation budget is exhausted. Disposal cancels the timer and requests best-effort nonactivating restore; no shutdown readback is implied.
+
 ## 2026-11-30 — Reversible lobby appearance (WP7 candidate)
 
 The existing native repair service exposes frame and alpha-only controls on the validated unique lobby window. LeagueWindowAttributeChange records original/last observed values and keeps uncertain writes fenced; explicit appearance reset/full reset and disposal use the same restoration logic. Only system frame bits and layered alpha are changed, incompatible class/attribute modes are refused. No new worker, third-party module, process injection or client file write. Native and Glass reuse existing repair commands. Actual CEF rendering and field compatibility remain unverified.
