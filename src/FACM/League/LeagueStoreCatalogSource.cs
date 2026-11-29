@@ -16,6 +16,7 @@ namespace FACM.League
     internal sealed class LeagueStoreEntitlement
     {
         internal string Type, Instance;
+        internal LeagueStorePrice BundlePrice;
     }
 
     internal sealed class LeagueStoreOffer
@@ -53,7 +54,15 @@ namespace FACM.League
         internal long GrantAmount { get { return checked(Offer.Delta.Value * Quantity); } }
         internal string[] BundleNames;
         internal bool[] BundleOwned;
-        internal long EffectiveCost { get { return BundleOwned != null && BundleOwned[0] ? 0 : Price.Cost; } }
+        internal long EffectiveCost
+        {
+            get
+            {
+                if (LeagueStoreCatalogSource.JadeBundleOffer(Offer) && BundleOwned != null)
+                    return Offer.BundleMembers.Select((x, i) => BundleOwned[i] ? 0L : x.BundlePrice.Cost).Sum();
+                return BundleOwned != null && BundleOwned[0] ? 0 : Price.Cost;
+            }
+        }
         internal long TotalCost { get { return checked(EffectiveCost * Quantity); } }
         internal bool SameQuote(LeagueStorePurchaseLine other)
         {
@@ -83,7 +92,8 @@ namespace FACM.League
         internal LeagueStorePurchaseLine[] Lines;
         internal string Label { get { return string.Join(" + ", Lines.GroupBy(x => x.Price.Currency)
             .Select(g => g.Sum(x => x.TotalCost) + " " + LeagueStoreCatalogSource.CurrencyLabel(g.Key))) +
-            (Lines[0].GrantBefore.HasValue ? " · " + Lines[0].Quantity + " 份" : Lines[0].CountBefore.HasValue ? " · " + Lines[0].Quantity + " 件" : ""); } }
+            (Lines[0].GrantBefore.HasValue ? " · " + Lines[0].Quantity + " 份" : Lines[0].CountBefore.HasValue ? " · " + Lines[0].Quantity + " 件" : "") +
+            (LeagueStoreCatalogSource.JadeBundleOffer(Offer) ? " · 同意不可退款" : ""); } }
         internal bool SameQuote(LeagueStorePurchasePlan other)
         {
             return other != null && Lines != null && other.Lines != null && Lines.Length == other.Lines.Length &&
@@ -271,11 +281,48 @@ namespace FACM.League
             return items.ToArray();
         }
 
+        private static bool PermanentType(string type)
+        {
+            return new[] { "SUMMONER_ICON", "EMOTE", "WARD_SKIN", "CHAMPION", "CHAMPION_SKIN",
+                "ACHIEVEMENT_TITLE", "NEXUS_FINISHER", "PORTRAIT", "REGALIA_BANNER" }.Contains(type);
+        }
+
+        private static LeagueStoreEntitlement[] ParseJadeBundle(Dictionary<string, object>[] units)
+        {
+            if (units == null || units.Length < 2 || units.Length > 16) return null;
+            var items = new List<LeagueStoreEntitlement>();
+            foreach (var unit in units)
+            {
+                var fulfillment = Obj(Field(unit, "fulfillment"));
+                var typeId = Id(Field(fulfillment, "itemTypeId"));
+                var instance = Id(Field(fulfillment, "itemId"));
+                var delta = Field(fulfillment, "delta");
+                var finalDelta = Field(fulfillment, "finalDelta");
+                var target = Field(fulfillment, "target");
+                var prices = ParsePrices(Field(unit, "paymentOptions"));
+                if (typeId == null || !InventoryTypes.TryGetValue(typeId, out var type) || !PermanentType(type) ||
+                    instance == null || delta != null && Count(delta) != 1 || finalDelta != null && Count(finalDelta) != 1 ||
+                    Field(fulfillment, "currencyId") != null || Field(fulfillment, "dropTableId") != null ||
+                    Field(fulfillment, "progressionCounterId") != null ||
+                    Field(fulfillment, "maxQuantity") != null && Count(Field(fulfillment, "maxQuantity")) != 1 ||
+                    target != null && (!(target is string) || new[] { "LOOT_LOOT_SERVER", "LOL_TRANSFER_SERVICE" }.Contains((string)target)) ||
+                    items.Any(x => x.Instance == instance) || prices == null || prices.Length == 0 || prices[0].Currency != "RP")
+                    return null;
+                items.Add(new LeagueStoreEntitlement { Type = type, Instance = instance, BundlePrice = prices[0] });
+            }
+            return items.ToArray();
+        }
+
+        private static bool SamePrice(LeagueStorePrice a, LeagueStorePrice b)
+        {
+            return a == null ? b == null : b != null && a.Key == b.Key && a.Currency == b.Currency && a.Cost == b.Cost;
+        }
+
         internal static bool SameBundle(LeagueStoreOffer first, LeagueStoreOffer second)
         {
             var a = first.BundleMembers ?? Array.Empty<LeagueStoreEntitlement>();
             var b = second.BundleMembers ?? Array.Empty<LeagueStoreEntitlement>();
-            return a.Length == b.Length && a.Select((x, i) => x.Type == b[i].Type && x.Instance == b[i].Instance).All(x => x);
+            return a.Length == b.Length && a.Select((x, i) => x.Type == b[i].Type && x.Instance == b[i].Instance && SamePrice(x.BundlePrice, b[i].BundlePrice)).All(x => x);
         }
 
         internal static IEnumerable<LeagueStoreEntitlement> Entitlements(LeagueStoreOffer offer)
@@ -348,7 +395,8 @@ namespace FACM.League
                         (!(bool)Field(multi, "enabled") || maximum > 0));
                     var shopMetadata = Obj(Field(Obj(Field(entry, "displayMetadata")), "shoppefront"));
                     var bundleType = Field(shopMetadata, "bundleType");
-                    var bundleMembers = store == "MYTHIC_SHOP" && bundleType as string == "SKIN_WITH_BORDER_ICON" ? ParseSkinBundle(units) : null;
+                    var bundleMembers = store == "MYTHIC_SHOP" && bundleType as string == "SKIN_WITH_BORDER_ICON" ? ParseSkinBundle(units) :
+                        store == "JADE_SHOP" && (bundleType == null || bundleType as string == "SKIN_WITH_BORDER_ICON") ? ParseJadeBundle(units) : null;
                     var startRaw = Field(entry, "startTime");
                     DateTimeOffset start;
                     var hasStart = DateTimeOffset.TryParse(Text(startRaw), CultureInfo.InvariantCulture,
@@ -496,6 +544,7 @@ namespace FACM.League
         {
             return offer != null && (offer.Store == "MYTHIC_SHOP" || offer.Store == "JADE_SHOP") &&
                 offer.PurchaseShapeKnown && !offer.Complex && offer.TagsKnown && !offer.HasSku && !offer.HasChaseTag &&
+                (offer.Store != "JADE_SHOP" || offer.BundleMembers == null) &&
                 offer.GrantCurrencyId == null && offer.GrantLootName == null && offer.Delta == 1 && !offer.MaxQuantity.HasValue && !(offer.MaxOwned > 1) && offer.ItemInstance != null && offer.Rules != null &&
                 offer.Prices != null && offer.Prices.Length > 0 && offer.PrerequisiteIds != null &&
                 new[] { "SUMMONER_ICON", "EMOTE", "WARD_SKIN", "CHAMPION", "CHAMPION_SKIN",
@@ -558,9 +607,54 @@ namespace FACM.League
             return plans.ToArray();
         }
 
+        internal static bool JadeBundleOffer(LeagueStoreOffer offer)
+        {
+            return offer != null && offer.Store == "JADE_SHOP" && offer.BundleMembers != null &&
+                offer.PurchaseShapeKnown && !offer.Complex && offer.TagsKnown && !offer.HasChaseTag &&
+                offer.GrantCurrencyId == null && offer.GrantLootName == null && offer.Delta == 1 &&
+                !offer.MaxQuantity.HasValue && !(offer.MaxOwned > 1) && offer.Rules != null &&
+                offer.Prerequisites != null && offer.Prerequisites.Length == 0 &&
+                offer.Prices != null && offer.Prices.Length > 0 &&
+                offer.BundleMembers.All(x => x.BundlePrice != null && x.BundlePrice.Currency == "RP") &&
+                SamePrice(offer.Prices[0], offer.BundleMembers[0].BundlePrice);
+        }
+
+        private static LeagueStorePurchasePlan[] BuildJadeBundlePlans(LeagueStoreOffer offer,
+            Dictionary<string, LeagueStoreGameItem> game, Dictionary<string, long?> wallets,
+            Dictionary<string, HashSet<string>> ownership, Dictionary<string, HashSet<long>> content,
+            Dictionary<string, object> velocity, DateTimeOffset now)
+        {
+            var none = Array.Empty<LeagueStorePurchasePlan>();
+            var members = offer.BundleMembers;
+            if (!Active(offer, velocity, now) || members.Any(x => !game.TryGetValue(x.Instance, out var item) || item == null ||
+                !ownership.TryGetValue(x.Type, out var ids) || ids == null) || BundleFullyOwned(offer, ownership)) return none;
+            var held = members.Select(x => ownership[x.Type].Contains(x.Instance)).ToArray();
+            for (int i = 0; i < members.Length; i++)
+            {
+                if (held[i] || members[i].Type != "CHAMPION_SKIN") continue;
+                var skin = game[members[i].Instance];
+                if (!(skin.Id > 0) || !content.TryGetValue("CHAMPION", out var champions) || champions == null ||
+                    !content.TryGetValue("CHAMPION_SKIN", out var skins) || skins == null) return none;
+                var champion = skin.Id.Value / 1000;
+                var classic = champion >= 60000 ? champion - 60000 : champion;
+                if (champion <= 0 || !champions.Contains(champion) && !champions.Contains(classic) &&
+                    !members.Any(x => x.Type == "CHAMPION" && (game[x.Instance].Id == champion || game[x.Instance].Id == classic))) return none;
+                if (skin.ParentSkin.HasValue && !skins.Contains(skin.ParentSkin.Value) &&
+                    !members.Any(x => x.Type == "CHAMPION_SKIN" && game[x.Instance].Id == skin.ParentSkin.Value &&
+                        !game[x.Instance].ParentSkin.HasValue)) return none;
+            }
+            if (!wallets.TryGetValue("RP", out var balance) || !balance.HasValue) return none;
+            var line = new LeagueStorePurchaseLine { Offer = offer, Price = offer.Prices[0], Balance = balance.Value,
+                Name = game[offer.ItemInstance].Name + " · 组合礼包", BundleOwned = held,
+                BundleNames = members.Select(x => game[x.Instance].Name).ToArray() };
+            if (line.TotalCost > balance.Value) return none;
+            return new[] { new LeagueStorePurchasePlan { Offer = offer, Price = line.Price,
+                Name = line.Name, Balance = line.Balance, Lines = new[] { line } } };
+        }
+
         internal static bool CanPreview(LeagueStoreOffer offer)
         {
-            return GrantOffer(offer) || QuantityOffer(offer) || BasicOffer(offer) && offer.Prerequisites != null && offer.Prerequisites.Length <= MaxPrerequisites &&
+            return JadeBundleOffer(offer) || GrantOffer(offer) || QuantityOffer(offer) || BasicOffer(offer) && offer.Prerequisites != null && offer.Prerequisites.Length <= MaxPrerequisites &&
                 offer.Prerequisites.All(x => BasicOffer(x) && x.BundleMembers == null && x.PrerequisiteIds.Length == 0 && x.StoreId == offer.StoreId) &&
                 new[] { offer }.Concat(offer.Prerequisites).SelectMany(Entitlements).Select(x => x.Instance).Distinct().Count() ==
                     (offer.BundleMembers?.Length ?? 1) + offer.Prerequisites.Length;
@@ -591,6 +685,7 @@ namespace FACM.League
         {
             var none = Array.Empty<LeagueStorePurchasePlan>();
             if (!CanPreview(offer)) return none;
+            if (JadeBundleOffer(offer)) return BuildJadeBundlePlans(offer, game, wallets, ownership, content, velocity, now);
             if (QuantityOffer(offer))
             {
                 if (!Active(offer, velocity, now) || !game.TryGetValue(offer.ItemInstance, out var item) ||
@@ -673,12 +768,13 @@ namespace FACM.League
             body = null;
             if (plan == null || !CanPreview(plan.Offer) || plan.Lines == null || plan.Lines.Length == 0 ||
                 plan.Lines.Length > MaxPrerequisites + 1 || plan.Lines[0] == null || !ReferenceEquals(plan.Lines[0].Offer, plan.Offer) ||
-                plan.Lines.Any(x => x == null || !(BasicOffer(x.Offer) || QuantityOffer(x.Offer) || GrantOffer(x.Offer)) || x.Price == null ||
+                plan.Lines.Any(x => x == null || !(BasicOffer(x.Offer) || QuantityOffer(x.Offer) || GrantOffer(x.Offer) || JadeBundleOffer(x.Offer)) || x.Price == null ||
                     !x.Offer.Prices.Contains(x.Price) || x.Price.Cost < 0 || x.Quantity <= 0 || x.Name == null ||
                     (x.Offer.BundleMembers == null ? x.BundleOwned != null || x.BundleNames != null :
                         x.BundleOwned == null || x.BundleNames == null || x.BundleOwned.Length != x.Offer.BundleMembers.Length ||
                         x.BundleNames.Length != x.BundleOwned.Length || x.BundleOwned.All(y => y) || x.BundleNames.Any(string.IsNullOrEmpty) ||
-                        x.BundleOwned[0] && plan.Lines.Length != 1) || x.Balance < x.TotalCost ||
+                        x.BundleOwned[0] && plan.Lines.Length != 1 || JadeBundleOffer(x.Offer) &&
+                        (plan.Lines.Length != 1 || !ReferenceEquals(x.Price, x.Offer.Prices[0]))) || x.Balance < x.TotalCost ||
                     (GrantOffer(x.Offer) ? !x.GrantBefore.HasValue || x.GrantBefore.Value < 0 || x.GrantAmount > int.MaxValue - x.GrantBefore.Value ||
                         x.Quantity > (x.Offer.MaxQuantity ?? 1) || x.CountBefore.HasValue ||
                         (x.Offer.GrantCurrencyId != null ? !LeagueLobbyRoomService.SafeSegment(x.GrantWallet) || x.GrantLoot != null || x.GrantLootId != null || x.GrantWallet == x.Price.Currency :
@@ -711,7 +807,7 @@ namespace FACM.League
             return new LeagueRewardDetail { Name = plan.Name, Category = StoreTitle(plan.Offer.Store),
                 Status = "可购买", Progress = plan.Lines[0].GrantBefore.HasValue ? plan.Lines[0].GrantAmount + " 单位" : plan.Lines.Sum(x => x.Quantity) + " 件", Reward = plan.Label + " · " +
                     string.Join(" / ", plan.Lines.Select(x => x.Name + " " + x.TotalCost + " " + CurrencyLabel(x.Price.Currency) +
-                        (x.BundleOwned == null ? "" : "（" + string.Join(" / ", x.BundleNames.Select((n, i) => n + (x.BundleOwned[i] ? " 已拥有" : " 待领取"))) + "）") +
+                        (x.BundleOwned == null ? "" : "（" + string.Join(" / ", x.BundleNames.Select((n, i) => n + (x.BundleOwned[i] ? " 已拥有" : " 待领取") + (JadeBundleOffer(x.Offer) ? " " + (x.BundleOwned[i] ? 0L : x.Offer.BundleMembers[i].BundlePrice.Cost) + " 点券" : ""))) + "）") +
                         (x.GrantBefore.HasValue ? "（到账 " + x.GrantAmount + "，当前 " + x.GrantBefore.Value + "）" :
                         x.CountBefore.HasValue ? "（已拥有 " + x.CountBefore.Value + "/" + x.OwnedLimit.Value + "）" : ""))) +
                     "（余额 " + string.Join(" / ", plan.Lines.GroupBy(x => x.Price.Currency).Select(g => g.First().Balance + " " + CurrencyLabel(g.Key))) + "）",
@@ -732,7 +828,8 @@ namespace FACM.League
             {
                 var known = offer.BundleMembers.All(x => ownership.TryGetValue(x.Type, out var ids) && ids != null);
                 parts.Add(known ? "礼包已拥有 " + offer.BundleMembers.Count(x => ownership[x.Type].Contains(x.Instance)) + "/" + offer.BundleMembers.Length : "礼包拥有状态未知");
-                if (known && ownership[offer.ItemType].Contains(offer.ItemInstance) && !BundleFullyOwned(offer, ownership)) parts.Add("已拥有皮肤，价格待核对");
+                if (JadeBundleOffer(offer)) parts.Add("点券组合礼包 · 不可退款");
+                else if (known && ownership[offer.ItemType].Contains(offer.ItemInstance) && !BundleFullyOwned(offer, ownership)) parts.Add("已拥有皮肤，价格待核对");
             }
             else if (IsJadeQuantityType(offer.ItemType)) parts.Add("数量商品");
             else if (offer.ItemType != null && offer.ItemInstance != null)
@@ -743,7 +840,7 @@ namespace FACM.League
             }
             if (offer.HasPrerequisites) parts.Add("含前置商品");
             if (!offer.TagsKnown) parts.Add("支付类型待核对");
-            else if (offer.HasSku) parts.Add("需在大厅核对支付方式");
+            else if (offer.HasSku) parts.Add(JadeBundleOffer(offer) ? "现金支付请使用大厅" : "需在大厅核对支付方式");
             if (offer.HasChaseTag) parts.Add("含特殊奖励选择");
             if (offer.Complex) parts.Add("组合商品");
             if (offer.Rules == null) parts.Add("限额未知");
@@ -754,7 +851,11 @@ namespace FACM.League
             }
             if (offer.MaxQuantity.HasValue) parts.Add("单次上限 " + offer.MaxQuantity.Value);
             if (parts.Count == 0) parts.Add("已读取");
-            var prices = offer.Prices == null ? "价格待核对" : string.Join(" / ", offer.Prices.Select(p =>
+            var prices = JadeBundleOffer(offer) ?
+                (offer.BundleMembers.All(x => ownership.TryGetValue(x.Type, out var ids) && ids != null) ?
+                    offer.BundleMembers.Where(x => !ownership[x.Type].Contains(x.Instance)).Sum(x => x.BundlePrice.Cost) + " 点券" : "价格待核对") +
+                    "（原价 " + offer.BundleMembers.Sum(x => x.BundlePrice.Cost) + " 点券）" :
+                offer.Prices == null ? "价格待核对" : string.Join(" / ", offer.Prices.Select(p =>
             {
                 var label = CurrencyLabel(p.Currency);
                 return p.Cost + " " + label + (wallets.TryGetValue(p.Currency, out var balance) && balance.HasValue ?

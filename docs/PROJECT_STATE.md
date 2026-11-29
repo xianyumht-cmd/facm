@@ -1,3 +1,7 @@
+## 2026-11-29 — Jade permanent-entitlement RP bundle checkout (PR #370)
+
+Head 93daf99 passed Windows 46241847070, Glass 46241847104, UI Text 46241847096, Mayhem 46241847087, HLMD Index 46241847092. Candidate implements Jade source-defined first-option RP bundle prices and per-owned-member credit, distinct member validation and localized names, explicit non-refundable purchase label, root payment key/quantity-one request and full ownership reconciliation via existing receipt owner. Synthetic fixtures cover ownership/secondary-price changes, affordability, all-owned, partial delivery, missing prerequisites, mixed payments and SKU routing; Glass fixture checks explicit consent label and action. CI pending, no live spend. Other bundle shapes, cash/SKU payment, RP top-up and BP remain open. Main and release unchanged.
+
 ## 2026-11-29 — Mythic skin/icon bundle checkout (PR #370)
 
 Head 3a37e4e passed Windows 46240954777, Glass 46240954776, UI Text 46240954795, Mayhem 46240954772, HLMD Index 46240954773. Candidate supports exact source-defined Mythic SKIN_WITH_BORDER_ICON bundles, displays every member and ownership, uses the first-unit payment key and source owned-primary price adjustment, rejects changed ownership/quote and ambiguous secondary charges, and reconciles all member entitlements after terminal receipt. Source-shaped regression and browser fixture added. CI pending, no live spend. Other bundles including Jade fiat/RP fallback, cash/SKU, BP and other grants remain open. Main and online release unchanged.

@@ -1,3 +1,7 @@
+## 2026-11-29 — Jade RP bundle quote specialization
+
+Jade permanent-entitlement bundle members retain their first RP payment option separately from the root transport key. The quote sums only unowned members; all members and prices participate in stale-quote comparison. The existing scoped root purchase and full-member receipt reconciliation are reused. Purchase label includes explicit non-refundable agreement. Cash/SKU and top-up remain distinct official payment routes; no automatic recharge, new dependencies or recurring reads.
+
 ## 2026-11-29 — Multi-entitlement skin bundle reconciliation
 
 The store projection records exact member type/instance identity for the source-defined skin/icon bundle. Read all member inventories and localized names; retain one root catalog purchase line and original payment key, with separate effective quote cost and observed ownership vector. The spending fence checks all member entitlements rather than only the first skin. Ordinary entitlements, fixed grants and quantity purchases retain their respective validation paths. No new dependency or recurring refresh.

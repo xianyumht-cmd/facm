@@ -1,3 +1,7 @@
+## 2026-11-29 — Jade member-price bundle route
+
+Jade's dedicated bundle modal differs from Mythic's primary-skin adjustment: sum each first-option member price and subtract owned members. Use only verified permanent distinct unit-quantity entitlements with first-option RP prices and no unresolved prerequisite, retaining the source root key and quantity one. Show non-refundable agreement directly in the explicit purchase action rather than a generic hidden acknowledgment. Do not infer a fiat payment from a SKU or start a top-up automatically. Preserve other fulfillment and official cash routes as unfinished.
+
 ## 2026-11-29 — Specific skin/icon bundle contract
 
 Use only the explicit SKIN_WITH_BORDER_ICON marker and validated primary-skin/icon fulfillment members for the Mythic bundle route. Do not infer a discount from arbitrary multi-unit products. Keep raw first-unit payment key; apply the source's owned-primary effective quote only when no unowned prerequisite remains. Reject ambiguous secondary pricing and revalidate member identity/ownership before purchase. The server controls actual acceptance and charging. Preserve Jade separate fiat/fallback bundle route for later implementation.

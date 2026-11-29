@@ -38,6 +38,7 @@ namespace FACM.League
             ValidateJadeEntitlementPurchase();
             ValidateMythicGrantPurchase();
             ValidateSkinBundlePurchase();
+            ValidateJadeBundlePurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -1117,6 +1118,92 @@ namespace FACM.League
                 "Jade multi-unit purchase uses the separate modal contract.");
         }
 
+        private static LootFixture JadeBundleFixture()
+        {
+            var api = SkinBundleFixture();
+            var mythic = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            var jade = LeagueStoreCatalogSource.CatalogPath("JADE_SHOP");
+            api.StoreBodies[jade] = api.StoreBodies[mythic]
+                .Replace("\"paymentOptions\":[]", "\"paymentOptions\":[{\"key\":\"icon_rp\",\"payments\":[{\"name\":\"RP\",\"finalDelta\":80}]}]")
+                .Replace("\"bundle_entry\"", "\"jade_bundle_entry\"");
+            api.StoreBodies[mythic] = "[]";
+            return api;
+        }
+
+        private static void ValidateJadeBundlePurchase()
+        {
+            var api = JadeBundleFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var path = LeagueStoreCatalogSource.CatalogPath("JADE_SHOP");
+            var skinPath = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
+            var iconPath = LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON");
+            var raw = api.StoreBodies[path];
+            var preview = OpenStorePreview(api, service);
+            var paid = preview.StoreCatalog.Single();
+            Require(preview.CanBuyStore(paid) && paid.StorePlan.Lines.Length == 1 &&
+                paid.StorePlan.Lines[0].TotalCost == 380 &&
+                paid.StorePlan.Label == "380 点券 · 同意不可退款" &&
+                paid.Reward.Contains("Fixture Skin") && paid.Reward.Contains("Fixture Icon"),
+                "Jade uses the sum of component prices, not the Mythic primary price.");
+            api.StoreBodies[skinPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""skin_a"",""itemId"":103001}]";
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, paid, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Ownership changes invalidate the full-price quote.");
+            preview = OpenStorePreview(api, service);
+            var discounted = preview.StoreCatalog.Single();
+            Require(preview.CanBuyStore(discounted) && discounted.StorePlan.Lines[0].TotalCost == 80 &&
+                discounted.StorePlan.Label == "80 点券 · 同意不可退款" &&
+                LeagueStoreCatalogSource.TryBuildRequest(discounted.StorePlan, out var body) &&
+                body == "{\"purchaseItems\":[{\"catalogEntryId\":\"jade_bundle_entry\",\"paymentOptions\":[\"bundle_rp\"],\"quantity\":1,\"storeId\":\"store_a\"}],\"purchaseTimeOut\":10000}",
+                "Source-defined Jade credit keeps the root payment key and quantity one.");
+            api.StoreBodies[path] = raw.Replace("\"finalDelta\":80", "\"finalDelta\":81");
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, discounted, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "A secondary price change invalidates the root quote.");
+            api.StoreBodies[path] = raw;
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":79}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, discounted, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0, "Net bundle price must be affordable without opening a top-up.");
+            api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":80}";
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, discounted, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased-pending" && result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Successful RP receipt still requires delivery of the remaining icon.");
+            api.StoreBodies[path] = "[]";
+            api.StoreBodies[iconPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && !result.Rewards.SpendingBlocked && api.StorePurchaseWrites == 1,
+                "Full Jade bundle ownership clears the pending fence after removal.");
+
+            api = JadeBundleFixture();
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            api.StoreBodies[iconPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""icon_a""}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Single().StorePlan.Lines[0].TotalCost == 300,
+                "Ownership credit applies to any member, not only the first skin.");
+            api.StoreBodies[skinPath] = @"[{""ownershipType"":""OWNED"",""uuid"":""skin_a"",""itemId"":103001}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "Fully owned Jade bundles cannot be purchased again.");
+
+            api = JadeBundleFixture();
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = "[]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "Unowned skin requires its champion.");
+            raw = api.StoreBodies[path];
+            foreach (var malformed in new[] {
+                raw.Replace("\"name\":\"RP\",\"finalDelta\":80", "\"name\":\"BE\",\"finalDelta\":80"),
+                raw.Replace("\"itemId\":\"icon_a\"", "\"itemId\":\"skin_a\""),
+                raw.Replace("\"itemId\":\"icon_a\",\"delta\":1", "\"itemId\":\"icon_a\",\"delta\":2"),
+                raw.Replace("\"prerequisites\":[]", "\"prerequisites\":[{\"catalogEntryId\":\"missing\"}]")
+            })
+            {
+                var offer = LeagueStoreCatalogSource.ParseCatalog(Bytes(malformed), "JADE_SHOP").Single();
+                Require(!LeagueStoreCatalogSource.CanPreview(offer), "Mixed payment, repeated member, stack or unresolved prerequisite stays unavailable.");
+            }
+            var tagged = raw.Replace("\"catalogEntries\":", "\"displayMetadata\":{\"rowMetadata\":{\"jade_bundle_entry\":{\"tags\":[\"sku:fixture\"]}}},\"catalogEntries\":");
+            var skuOffer = LeagueStoreCatalogSource.ParseCatalog(Bytes(tagged), "JADE_SHOP").Single();
+            Require(skuOffer.HasSku && LeagueStoreCatalogSource.JadeBundleOffer(skuOffer),
+                "A SKU-tagged bundle may retain the explicit source RP path, not a cash payment.");
+        }
+
         private static void ValidateProgressRewards()
         {
             Require(typeof(ILeagueProgressRewardWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
@@ -2144,7 +2231,9 @@ namespace FACM.League
                      plan.Offer.Id == "grant_entry" && plan.Price.Key == "rp_grant" && plan.Lines[0].Quantity == 2 &&
                      plan.Lines[0].GrantAmount == 10 && plan.Lines[0].GrantBefore == 10 ||
                      plan.Offer.Id == "bundle_entry" && plan.Price.Key == "bundle_rp" && plan.Lines.Length == 1 &&
-                     plan.Lines[0].BundleOwned.SequenceEqual(new[] { true, false }) && plan.Lines[0].TotalCost == 0) &&
+                     plan.Lines[0].BundleOwned.SequenceEqual(new[] { true, false }) && plan.Lines[0].TotalCost == 0 ||
+                     plan.Offer.Id == "jade_bundle_entry" && plan.Price.Key == "bundle_rp" && plan.Lines.Length == 1 &&
+                     plan.Lines[0].BundleOwned.SequenceEqual(new[] { true, false }) && plan.Lines[0].TotalCost == 80) &&
                     LeagueStoreCatalogSource.TryBuildRequest(plan, out _),
                     "Only the current exact selected offer reaches the fixture writer.");
                 StorePurchaseWrites++;
