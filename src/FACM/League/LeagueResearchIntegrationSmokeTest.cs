@@ -31,6 +31,7 @@ namespace FACM.League
             ValidateOfficialMissions();
             ValidateMissionChoices();
             ValidateMissionViewedBatch();
+            ValidateMissionSeriesCatalog();
             ValidateProgressRewards();
             ValidateStoreCatalog();
             ValidateStorePurchase();
@@ -568,6 +569,34 @@ namespace FACM.League
             var malformed = original.Replace("\"rewardGroup\":\"second\"", "\"rewardGroup\":\"  \"");
             rows = LeagueRewardsOverviewService.ParseObjectives(Bytes(malformed), 1000, out limited);
             Require(rows.Length == 1 && rows[0].MissionGroup == null, "Malformed alternatives cannot authorize a partial selection.");
+        }
+
+        private static void ValidateMissionSeriesCatalog()
+        {
+            const string catalog = "[{\"id\":\"series1\",\"internalName\":\"event_one\",\"title\":\"Event One\"}]";
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(choices: true), SeriesBody = catalog,
+                SeriesMissionsBody = "[{\"id\":\"mission1\",\"status\":\"COMPLETED\"},{\"id\":\"mission2\",\"status\":\"PENDING\"}]" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            var data = result.Rewards;
+            var series = data.Missions.Single(x => x.SeriesId != null);
+            Require(result.State == "objectives" && data.SeriesCatalogLoaded && !data.SeriesCatalogLimited &&
+                data.SeriesCount == 1 && data.MissionItemCount == 1 && data.MissionViewBatch.Length == 1 &&
+                series.Name == "Event One" && series.Progress == "任务 2 项 · 已完成 1 项" &&
+                !data.CanClaimMission(series) && !data.CanMarkMission(series) && api.Writes == 0 && api.SeriesReads == 1,
+                "Series catalog uses the observed internal name for detail reads, without duplicating mission counts or authorizing writes.");
+            api.SeriesMissionsBody = "{}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.SeriesCatalogLimited && result.Rewards.Missions.Single(x => x.SeriesId != null).Progress == "任务明细未知",
+                "Malformed series detail remains unknown.");
+            Require(LeagueRewardsOverviewService.ParseMissionSeries(Bytes("[]")).Length == 0 &&
+                LeagueRewardsOverviewService.ParseMissionSeries(Bytes(catalog.Replace("event_one", "../bad"))) == null &&
+                LeagueRewardsOverviewService.ParseMissionSeries(Bytes(catalog.TrimEnd(']') + "," + catalog.TrimStart('['))) == null,
+                "Empty series is valid; unsafe or duplicate identities are not.");
+            api.ChangeAccountOnSeries = true;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
+                "Never display another account's series catalog.");
         }
 
         private static void ValidateMissionViewedBatch()
@@ -2138,6 +2167,9 @@ namespace FACM.League
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
+            internal string SeriesBody, SeriesMissionsBody;
+            internal int SeriesReads;
+            internal bool ChangeAccountOnSeries;
             internal string ExpectedMissionGroup = "first";
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
@@ -2191,6 +2223,13 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (path == LeagueRewardsOverviewService.SeriesPath)
+                {
+                    if (ChangeAccountOnSeries) Account = "other-account";
+                    return Task.FromResult(Bytes(SeriesBody));
+                }
+                if (path == LeagueRewardsOverviewService.SeriesMissionsPath + "event_one")
+                { SeriesReads++; return Task.FromResult(Bytes(SeriesMissionsBody)); }
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));

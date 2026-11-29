@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 series catalog and scoped mission counts (PR #370)
+
+Head 5ef0bf56 passed Windows 46244538143, Glass 46244538139, UI Text 46244538134, Mayhem 46244538175 and HLMD Index 46244538141. Reopened exact shared-components and TFT source for series list and mission-by-series internalName route. Candidate adds account-fenced on-demand series catalog and scoped mission counts, existing Native/Glass mission presentation, independent mission counts and viewed identity, 16-series detail limit and four concurrent reads, malformed/duplicate/changed-account fixtures. No opt-in writes or generic grant selections; remaining eligibility/readback work stays open. New candidate CI pending; main and release unchanged.
+
 ## 2026-11-29 — WP6 mission viewed regression correction (PR #370)
 
 Head 7e8ba3fc: Windows Build 46244041939 failed in LeagueResearchIntegrationSmokeTest.ValidateMissionChoices after successful compilation; Glass 46244041937, UI Text 46244041930, Mayhem 46244041935 and HLMD Index 46244041932 passed. The batch fixture hard-coded two mission identities despite the multi-choice test expecting one. The fixture now requires an explicitly configured exact identity array, retaining the two-ID default for existing batch tests and one ID for the multi-choice case. Production behavior and assertions unchanged. New candidate CI pending; series opt-in, generic grants, remaining loot/asset work still open. Main and release unchanged.

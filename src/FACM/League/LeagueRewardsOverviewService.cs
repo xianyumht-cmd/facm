@@ -19,6 +19,7 @@ namespace FACM.League
         public long? Count { get; set; }
         internal string LootId, LootName, LootType, Ownership, RedeemStatus;
         internal string MissionId, MissionState, MissionGroup, MissionFingerprint;
+        internal string SeriesId, SeriesName;
         internal bool MissionClaimBlocked, MissionViewedBlocked;
         internal long MissionStart, MissionEnd;
         internal string MilestoneGroup, MilestoneId, MilestoneFingerprint;
@@ -146,6 +147,8 @@ namespace FACM.League
             Missions != null && row != null && Missions.Contains(row) && row.MissionId != null && row.IsNew == true &&
             !row.MissionViewedBlocked; }
         internal int MissionViewCapacity;
+        internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
+        internal int SeriesCount;
         internal LeagueRewardDetail[] MissionViewBatch
         {
             get
@@ -216,6 +219,7 @@ namespace FACM.League
                 return "可兑换种类 " + (RedeemableKinds.HasValue ? RedeemableKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
+                    (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
                     (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
@@ -561,6 +565,32 @@ namespace FACM.League
             fresh.Available = fresh.LootAvailable || fresh.MissionsAvailable;
             fresh.SpendingBlocked = HasPendingSpending(fresh);
             MarkMissionState(fresh);
+            if (fresh.Missions != null)
+            {
+                var series = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
+                    LeagueRewardsOverviewService.SeriesPath, token).ConfigureAwait(false));
+                if (series != null)
+                {
+                    fresh.SeriesCatalogLoaded = true;
+                    fresh.SeriesCount = series.Length;
+                    var capacity = Math.Max(0, 500 - fresh.Missions.Length);
+                    var visible = series.Take(capacity).ToArray();
+                    fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
+                    if (series.Length <= LeagueRewardsOverviewService.MaxSeriesDetails)
+                    {
+                        for (int start = 0; start < visible.Length; start += 4)
+                        {
+                            var batch = visible.Skip(start).Take(4).ToArray();
+                            var details = await Task.WhenAll(batch.Select(row => ReadMilestoneResource(
+                                LeagueRewardsOverviewService.SeriesMissionsPath + Uri.EscapeDataString(row.SeriesName), token))).ConfigureAwait(false);
+                            for (int i = 0; i < batch.Length; i++)
+                                if (!LeagueRewardsOverviewService.ApplySeriesMissionCounts(batch[i], details[i])) fresh.SeriesCatalogLimited = true;
+                        }
+                    }
+                    fresh.Missions = fresh.Missions.Concat(visible).ToArray();
+                }
+                if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            }
             return fresh;
         }
 
@@ -1615,6 +1645,9 @@ namespace FACM.League
         internal const string MassCategoriesPath = "/lol-loot/v1/player-display-categories";
         internal const string MissionsPath = "/lol-missions/v1/missions";
         internal const string ObjectivesPath = "/lol-objectives/v1/objectives/lol";
+        internal const string SeriesPath = "/lol-missions/v1/series";
+        internal const string SeriesMissionsPath = "/lol-missions/v1/missions/series/";
+        internal const int MaxSeriesDetails = 16;
         internal const int MaxMissionBatch = 128;
         internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";
         internal const string MilestoneGroupPath = "/lol-loot/v1/milestones/";
@@ -1768,6 +1801,46 @@ namespace FACM.League
             }
             overview.Available = overview.LootAvailable || overview.MissionsAvailable;
             return overview;
+        }
+
+        internal static LeagueRewardDetail[] ParseMissionSeries(byte[] bytes)
+        {
+            var rows = ParseArray(bytes);
+            if (rows == null) return null;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            var result = new List<LeagueRewardDetail>();
+            foreach (var row in rows)
+            {
+                var id = ReadString(row, "id", 128);
+                if (id == null && ReadCount(row, "id") is long numeric && numeric > 0)
+                    id = numeric.ToString(CultureInfo.InvariantCulture);
+                var name = ReadString(row, "internalName", 128);
+                if (!LeagueLobbyRoomService.SafeSegment(id) || !LeagueLobbyRoomService.SafeSegment(name) ||
+                    !ids.Add(id) || !names.Add(name)) return null;
+                result.Add(new LeagueRewardDetail { SeriesId = id, SeriesName = name,
+                    Name = ReadString(row, "title", 160) ?? name, Category = "系列任务",
+                    Status = "参与状态未知", Progress = "任务明细未知" });
+            }
+            return result.OrderBy(x => x.SeriesName, StringComparer.Ordinal).ToArray();
+        }
+
+        internal static bool ApplySeriesMissionCounts(LeagueRewardDetail series, byte[] bytes)
+        {
+            var rows = ParseArray(bytes);
+            if (series == null || series.SeriesId == null || rows == null) return false;
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var completed = 0;
+            foreach (var row in rows)
+            {
+                var id = ReadString(row, "id", 128);
+                if (!LeagueLobbyRoomService.SafeSegment(id) || !ids.Add(id)) return false;
+                var status = ReadString(row, "status", 64);
+                if (status == null) return false;
+                if (status == "COMPLETED") completed++;
+            }
+            series.Progress = "任务 " + rows.Length + " 项 · 已完成 " + completed + " 项";
+            return true;
         }
 
         // The official objectives controller filters time windows before exposing mission cards.
