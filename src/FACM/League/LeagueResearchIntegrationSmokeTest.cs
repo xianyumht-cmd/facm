@@ -2044,6 +2044,16 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, selected, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "confirmed" && api.Writes == 5, "A new observed mark can be acknowledged after reconciliation.");
 
+            api = new LootFixture { Apply = false, WriteStatus = 403 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards.CanAcknowledge(result.Rewards.Loot[0]) && api.Writes == 1,
+                "Explicit single rejection restores only a fresh unchanged mark.");
+            api.ChangeAccountOnWrite = true;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.Acknowledge, result.Rewards.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && result.Rewards == null && api.Writes == 2, "Rejected write cannot publish old account inventory.");
+
             api = new LootFixture { ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = api.Snapshot();
@@ -2126,6 +2136,19 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "marks-batch-unverified" && result.Detail == "0/2" && api.Writes == 1 &&
                 result.Rewards.LootMarkBatch.Length == 2, "An explicit rejection and unchanged identity restores intent, without replay.");
+            api = new LootFixture { InventoryOverride = inventory, ChangeSecondMarkOnFirstWrite = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-unverified" && result.Detail == "1/2" && api.Writes == 1 &&
+                result.Rewards.LootMarkBatch.Single().Count == 3, "Changed second item stops the batch; new intent is required.");
+
+            api = new LootFixture { UseLootMap = true, InventoryOverride = inventory, MarkRegressionRead = 4 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-unverified" && result.Detail == "1/2" && api.Writes == 2 &&
+                result.Rewards.LootMarkBatch.Length == 0 && result.Rewards.LootMarkPending.Contains("A"),
+                "Final contradictory same-quantity flag is not reported as fully cleared or immediately replayable.");
+
             api = new LootFixture { InventoryOverride = inventory, ChangeAccountOnWrite = true };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
@@ -2664,7 +2687,8 @@ namespace FACM.League
             internal int LootMapReads, LegacyLootReads;
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
-            internal int MarkApplyLimit = int.MaxValue;
+            internal int MarkApplyLimit = int.MaxValue, MarkRegressionRead;
+            internal bool ChangeSecondMarkOnFirstWrite;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
@@ -2716,6 +2740,13 @@ namespace FACM.League
                 if (path == LeagueRewardsOverviewService.PlayerLootMapPath)
                 {
                     LootMapReads++;
+                    if (MarkRegressionRead > 0 && LootMapReads == MarkRegressionRead)
+                    {
+                        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                        var items = (object[])serializer.DeserializeObject(InventoryOverride);
+                        items.Cast<Dictionary<string, object>>().Single(x => (string)x["lootId"] == "A")["isNew"] = true;
+                        InventoryOverride = serializer.Serialize(items);
+                    }
                     if (LootMapOverride != null) return Task.FromResult(Bytes(LootMapOverride));
                     if (!UseLootMap) return Task.FromResult<byte[]>(null);
                     var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
@@ -2992,6 +3023,8 @@ namespace FACM.League
                         var rows = (object[])serializer.DeserializeObject(InventoryOverride);
                         var row = rows.Cast<Dictionary<string, object>>().Single(x => (string)x["lootId"] == id);
                         row["isNew"] = false;
+                        if (ChangeSecondMarkOnFirstWrite && Writes == 1)
+                            rows.Cast<Dictionary<string, object>>().Single(x => (string)x["lootId"] == "B")["count"] = 3;
                         InventoryOverride = serializer.Serialize(rows);
                     }
                 }

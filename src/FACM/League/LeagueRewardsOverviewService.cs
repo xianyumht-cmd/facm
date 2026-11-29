@@ -294,6 +294,7 @@ namespace FACM.League
                 if (!Available) return "奖励数据不可用";
                 return "可兑换种类 " + (RedeemableKinds.HasValue ? RedeemableKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
                     " · 新增种类 " + (NewLootKinds.HasValue ? NewLootKinds.Value.ToString(CultureInfo.InvariantCulture) : "未知") +
+                    (LootMarkPending != null && LootMarkPending.Count > 0 ? " · 新增标记待核对 " + LootMarkPending.Count + " 项" : "") +
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
@@ -562,7 +563,7 @@ namespace FACM.League
             if (!Current(expected)) return Result("stale");
             var choices = expected.LootMarkBatch;
             if (choices.Length == 0) return Result("stale");
-            var confirmed = 0;
+            var confirmed = new List<LeagueRewardDetail>();
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(60));
@@ -578,7 +579,7 @@ namespace FACM.League
                     {
                         var row = Find(fresh, choice.LootId);
                         if (!SameLootMark(row, choice) || !row.IsNew.HasValue) break;
-                        if (row.IsNew == false) { confirmed++; continue; }
+                        if (row.IsNew == false) { confirmed.Add(choice); continue; }
                         if (_pendingMarks.ContainsKey(row.LootId) || _pendingMarks.Count >= PendingMarkLimit ||
                             !await ContextAsync(expected, ct).ConfigureAwait(false)) break;
                         ct.ThrowIfCancellationRequested();
@@ -587,24 +588,33 @@ namespace FACM.League
                         fresh = await ReadLootMarkSnapshotAsync(expected, ct).ConfigureAwait(false);
                         if (fresh == null) break;
                         var after = Find(fresh, row.LootId);
-                        if (SameLootMark(after, row) && after.IsNew == false) { confirmed++; continue; }
+                        if (SameLootMark(after, row) && after.IsNew == false) { confirmed.Add(choice); continue; }
                         if (SameLootMark(after, row) && after.IsNew == true && response != null &&
                             new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
                             _pendingMarks.Remove(row.LootId);
                         break;
                     }
                     var observed = fresh == null ? null : await ReadBack(expected, ct).ConfigureAwait(false);
+                    var verified = confirmed.Count;
                     if (observed != null)
                     {
-                        ReconcilePending(expected, observed);
+                        verified = 0;
+                        foreach (var choice in confirmed)
+                        {
+                            var after = Find(observed, choice.LootId);
+                            if (!SameLootMark(after, choice)) continue;
+                            if (after.IsNew == false) verified++;
+                            else if (after.IsNew == true && !_pendingMarks.ContainsKey(choice.LootId) && _pendingMarks.Count < PendingMarkLimit)
+                                _pendingMarks.Add(choice.LootId, choice.Count.Value);
+                        }
                         MarkLootState(observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                     }
-                    return new LeagueLootActionResult { State = observed?.LootCounts != null && confirmed == choices.Length ?
-                        "marks-batch-confirmed" : "marks-batch-unverified", Rewards = observed, Detail = confirmed + "/" + choices.Length };
+                    return new LeagueLootActionResult { State = observed?.LootCounts != null && verified == choices.Length ?
+                        "marks-batch-confirmed" : "marks-batch-unverified", Rewards = observed, Detail = verified + "/" + choices.Length };
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
-                { return new LeagueLootActionResult { State = "marks-batch-unverified", Detail = confirmed + "/" + choices.Length }; }
+                { return new LeagueLootActionResult { State = "marks-batch-unverified", Detail = confirmed.Count + "/" + choices.Length }; }
             }
         }
 
@@ -689,17 +699,15 @@ namespace FACM.League
                         var id = action == LeagueLootAction.Acknowledge ? selected.LootId : null;
                         if (id != null)
                         {
-                            var bytes = await _overview.ReadLootBytesAsync(ct).ConfigureAwait(false);
-                            var before = LeagueRewardsOverviewService.Parse(bytes, null);
+                            var before = await ReadLootMarkSnapshotAsync(expected, ct).ConfigureAwait(false);
                             var row = Find(before, id);
-                            if (row == null || row.Count != selected.Count || !row.IsNew.HasValue ||
-                                !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
-                            ReconcilePending(expected, before);
+                            if (!SameLootMark(row, selected) || !row.IsNew.HasValue) return Result("stale");
                             if (row.IsNew == false)
                             {
                                 var existing = await ReadBack(expected, ct).ConfigureAwait(false);
                                 if (existing != null) existing.SpendingBlocked = !ReconcileSpending(expected, existing);
-                                return Result("already", existing);
+                                var cleared = Find(existing, id);
+                                return Result(SameLootMark(cleared, selected) && cleared.IsNew == false ? "already" : "unverified", existing);
                             }
                             if (_pendingMarks.ContainsKey(id) || _pendingMarks.Count >= PendingMarkLimit)
                                 return Result("unverified");
@@ -707,15 +715,10 @@ namespace FACM.League
                         }
                         ct.ThrowIfCancellationRequested();
                         var response = await _writer.TryApplyLootAsync(action, id, expected.Owner, ct).ConfigureAwait(false);
-                        if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
-                        {
-                            if (id != null) _pendingMarks.Remove(id);
-                            return Result("rejected");
-                        }
+                        var rejected = response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode);
+                        if (id == null && rejected) return Result("rejected");
                         var observed = await ReadBack(expected, ct).ConfigureAwait(false);
                         if (observed == null || id != null && !observed.LootAvailable) return Result("unverified", observed);
-                        ReconcilePending(expected, observed);
-                        MarkLootState(observed);
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                         if (id == null)
                         {
@@ -725,8 +728,16 @@ namespace FACM.League
                                 "refreshed" : "unverified", observed);
                         }
                         var after = Find(observed, id);
-                        if (after != null && after.Count == selected.Count && after.IsNew == false)
-                            return Result("confirmed", observed);
+                        if (SameLootMark(after, selected))
+                        {
+                            if (after.IsNew == false) return Result("confirmed", observed);
+                            if (after.IsNew == true && rejected)
+                            {
+                                _pendingMarks.Remove(id);
+                                MarkLootState(observed);
+                                return Result("rejected", observed);
+                            }
+                        }
                         return Result("unverified", observed);
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified"); }
@@ -2202,6 +2213,7 @@ namespace FACM.League
             }
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             result.Owner = expected.Owner; result.Account = expected.Account; result.Phase = expected.Phase;
+            ReconcilePending(expected, result);
             MarkLootState(result);
             return result;
         }

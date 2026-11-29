@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 mark reconciliation second-pass (PR #370)
+
+Counted batch candidate 83227248 committed. Follow-up unifies single-item identity/readback with batch, verifies explicit rejection against fresh unchanged state, reuses all verified full inventory reads to reconcile pending marks (ordinary snapshots only project), exposes pending count, and rechecks confirmed marks at final read to prevent false all-clear on contradictory same-count flags. New mid-batch mutation, final regression and rejected account-transition fixtures. Exact-head CI and live verification pending.
+
 ## 2026-11-29 — WP6 counted loot mark clearing (PR #370)
 
 Head 33288e79 passed Windows 46259257574, Glass 46259257653, UI Text 46259257561, Mayhem 46259257618 and HLMD Index 46259257562. Candidate adds explicit counted batch of up to eight positive known new loot marks, stable inventory-map IDs (including rows beyond presentation cap), exact fresh batch verification, per-item bodyless DELETE with scoped readback and pending fence, partial count feedback and one final full presentation read. Native and Glass share the same authoritative snapshot; ordinary insight reads project pending state without reconciling stale data. New service/command/browser fixtures; CI and live acceptance pending. No automatic writes or asset consumption.
