@@ -399,6 +399,24 @@ rewardPass=rewardPass&&!!openButton&&openButton.textContent.includes('开启 1 �
 openRepeat.value='2';openRepeat.dispatchEvent(new Event('input'));
 if(openButton)openButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:21:1:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:23,canRefresh:true,recipes:[{label:'Free slots',recipeType:'FORGE',maxRepeat:20,slots:[
+{quantity:2,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},
+{quantity:1,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},
+{quantity:1,options:[{key:'C',name:'Chest',count:10}]}]}]}});
+var slotEdit=rewardList.querySelector('details'),slotButton=rewardList.querySelector('[data-loot-craft="1"]');
+rewardPass=rewardPass&&!!slotEdit&&!!slotButton&&slotButton.disabled;
+slotEdit.open=true;slotEdit.ontoggle();
+var slot1=slotEdit.querySelector('[data-loot-slot="1"]'),slot2=slotEdit.querySelector('[data-loot-slot="2"]'),slot3=slotEdit.querySelector('[data-loot-slot="3"]');
+var slotRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&slot3.disabled&&slot3.value==='1';
+slot1.value='2';slot1.dispatchEvent(new Event('change'));slot2.value='2';slot2.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!slotButton.disabled&&slotRepeat.max==='1'&&rewardList.textContent.includes('Shard B ×3');
+slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&slotRepeat.value==='1';
+slot2.value='1';slot2.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&slotRepeat.max==='2';
+slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));slotButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:slot-craft:23:1:2:2,1,1';
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
 sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});

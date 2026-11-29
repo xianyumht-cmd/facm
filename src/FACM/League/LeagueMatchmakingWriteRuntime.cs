@@ -211,7 +211,7 @@ namespace FACM.League
         internal static bool TryBuildCraftRequest(LeagueLootRecipe recipe, int repeat, out string path, out string body)
         {
             path = body = null;
-            if (recipe == null || !LeagueLobbyRoomService.SafeSegment(recipe.Id) ||
+            if (recipe == null || recipe.HasSlotPicker || !LeagueLobbyRoomService.SafeSegment(recipe.Id) ||
                 recipe.Inputs == null || recipe.Inputs.Count == 0 || recipe.Outputs == null ||
                 recipe.SlotIds == null || recipe.SlotIds.Length == 0 || recipe.SlotIds.Length > 8 ||
                 recipe.Requirement != "" || recipe.ReceiptDriven != LeagueRewardsOverviewService.UsesCraftReceipt(recipe.Type) ||

@@ -804,6 +804,15 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:mass-craft:0:2:1=1"))
                 throw new InvalidOperationException("Mass selection escaped its bounded revision/index/quantity contract.");
             int lootRepeat;
+            if (!TryParseSlotCraftCommand("room:loot:slot-craft:3:2:1:150,2,1", out revision, out lootIndex, out lootRepeat, out var slots) ||
+                revision != 3 || lootIndex != 2 || lootRepeat != 1 || slots.Count != 3 || slots[1] != 150 || slots[2] != 2 ||
+                !RecognizesLootCommand("room:loot:slot-craft:3:2:1:1,1") ||
+                RecognizesLootCommand("room:loot:slot-craft:3:2:1:0,1") ||
+                RecognizesLootCommand("room:loot:slot-craft:3:2:1:1001") ||
+                RecognizesLootCommand("room:loot:slot-craft:3:2:21:1") ||
+                RecognizesLootCommand("room:loot:slot-craft:3:2:1:1,1,1,1,1,1,1,1,1") ||
+                RecognizesLootCommand("room:loot:slot-craft:3:2:1:ALT_1"))
+                throw new InvalidOperationException("Slot selection escaped its bounded revision and ordinal contract.");
             if (!TryParseLootCommand("room:loot:craft:3:100:20", out revision, out lootAction, out lootIndex, out lootRepeat) ||
                 revision != 3 || lootAction != LeagueLootAction.Craft || lootIndex != 100 || lootRepeat != 20 ||
                 !RecognizesLootCommand("room:loot:recipes:3:500") || RecognizesLootCommand("room:loot:recipes:3:501") ||

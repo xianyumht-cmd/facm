@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateLootActions();
             ValidateLootRecipes();
             ValidateCraftReceiptsAndMap();
+            ValidateFreeSlotPicker();
             ValidateBlueWallet();
             ValidateLootRedeem();
             ValidateLootMilestones();
@@ -870,6 +871,56 @@ namespace FACM.League
                 "A changed account after crafting must not publish another account's inventory.");
         }
 
+        private static void ValidateFreeSlotPicker()
+        {
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var materials = Enumerable.Range(1, 150).Select(i => "ALT_" + i.ToString("D3")).ToArray();
+            var inventoryRows = materials.Select(id => new { lootId = id, lootName = id, localizedName = id, count = 4, type = "MATERIAL" })
+                .Concat(new[] { new { lootId = "CHEST_1", lootName = "CHEST_1", localizedName = "Chest", count = 10, type = "CHEST" },
+                    new { lootId = "MATERIAL_1", lootName = "MATERIAL_1", localizedName = "Output", count = 0, type = "MATERIAL" } }).ToArray();
+            var inventoryText = serializer.Serialize(inventoryRows);
+            var recipeText = serializer.Serialize(new[] { new { recipeName = "FIXTURE_FREE", type = "FORGE", requirementText = "",
+                slots = new[] { new { slotNumber = 2, quantity = 2, lootIds = materials },
+                    new { slotNumber = 1, quantity = 1, lootIds = materials },
+                    new { slotNumber = 0, quantity = 1, lootIds = new[] { "CHEST_1" } } },
+                outputs = new[] { new { lootName = "MATERIAL_1", quantity = 3 } } } });
+            var snapshot = LeagueRewardsOverviewService.Parse(Bytes(inventoryText), Bytes("[]"));
+            var recipes = LeagueRewardsOverviewService.ParseRecipes(Bytes(recipeText), snapshot, "CHEST_1", out var limited);
+            Require(!limited && recipes.Length == 1 && recipes[0].SlotChoices[0].Length == 150 && recipes[0].SlotChoices[1].Length == 150,
+                "Do not enumerate or truncate 22500 possible combinations into the recipe list.");
+            var selected = new Dictionary<int, int> { { 1, 150 }, { 2, 150 }, { 3, 1 } };
+            var plan = LeagueRewardsOverviewService.SelectSlotPlan(recipes[0], snapshot, selected);
+            Require(plan != null && plan.MaxRepeat == 1 && plan.Inputs["ALT_150"] == 3 && plan.Inputs["CHEST_1"] == 1 &&
+                plan.SlotIds.SequenceEqual(new[] { "ALT_150", "ALT_150", "CHEST_1" }),
+                "Shared material quantity must aggregate across slots in source wire order.");
+            var different = new Dictionary<int, int> { { 1, 149 }, { 2, 150 }, { 3, 1 } };
+            var alternative = LeagueRewardsOverviewService.SelectSlotPlan(recipes[0], snapshot, different);
+            Require(alternative.MaxRepeat == 2 &&
+                LeagueRewardsOverviewService.SelectSlotPlan(recipes[0], snapshot, new Dictionary<int, int> { { 1, 150 }, { 2, 1 } }) == null &&
+                LeagueRewardsOverviewService.SelectSlotPlan(recipes[0], snapshot, new Dictionary<int, int> { { 1, 151 }, { 2, 1 }, { 3, 1 } }) == null,
+                "Reject incomplete and out-of-range choices, recompute repeat by aggregate inventory.");
+            var api = new LootFixture { InventoryOverride = inventoryText, RecipeBody = recipeText };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            var result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot.Single(x => x.LootId == "CHEST_1"),
+                CancellationToken.None).GetAwaiter().GetResult();
+            expected = result.Rewards;
+            Require(expected.Recipes.Length == 1 && expected.Recipes[0].HasSlotPicker && api.Writes == 0,
+                "Catalog preview must not spend.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Cannot submit an unselected catalog.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 2, selected).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Reject over-consumption of shared material.");
+            api.InventoryOverride = serializer.Serialize(inventoryRows.Where(x => x.lootId != "ALT_001").ToArray());
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1, selected).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Option index drift cannot select another material.");
+            api.InventoryOverride = inventoryText;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1, selected).GetAwaiter().GetResult();
+            Require(result.State == "crafted" && api.Writes == 1 && result.Rewards.LootCounts["ALT_150"] == 1 &&
+                result.Rewards.LootCounts["ALT_149"] == 4 && result.Rewards.LootCounts["CHEST_1"] == 9 &&
+                result.Rewards.LootCounts["MATERIAL_1"] == 3, "Only the chosen ordered materials are consumed.");
+        }
+
         private static void ValidateBlueWallet()
         {
             const string config = "{\"currenciesUsingCapWallets\":[\"CURRENCY_champion\"]}";
@@ -926,12 +977,17 @@ namespace FACM.League
                 "\"slots\":[{\"slotNumber\":1,\"quantity\":1,\"lootIds\":[\"ALT_A\",\"ALT_B\"]},{\"slotNumber\":0,\"quantity\":2,\"lootIds\":[\"CHEST_1\"]}]}";
             bool limited;
             var options = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + recipe + "]"), inventory, "CHEST_1", out limited);
-            Require(!limited && options.Length == 2 && options[0].SlotIds.SequenceEqual(new[] { "ALT_A", "CHEST_1" }) &&
-                options[1].SlotIds.SequenceEqual(new[] { "ALT_B", "CHEST_1" }) && options[0].MaxRepeat == 2 && options[1].MaxRepeat == 5,
-                "Each explicit variable-slot choice has its own ordered body and actual material cap.");
+            Require(!limited && options.Length == 1 && options[0].HasSlotPicker && options[0].SlotChoices[0].Length == 2,
+                "One source recipe contains both explicit slot choices.");
+            var first = LeagueRewardsOverviewService.SelectSlotPlan(options[0], inventory, new Dictionary<int, int> { { 1, 1 }, { 2, 1 } });
+            var second = LeagueRewardsOverviewService.SelectSlotPlan(options[0], inventory, new Dictionary<int, int> { { 1, 2 }, { 2, 1 } });
+            Require(first.SlotIds.SequenceEqual(new[] { "ALT_A", "CHEST_1" }) &&
+                second.SlotIds.SequenceEqual(new[] { "ALT_B", "CHEST_1" }) && first.MaxRepeat == 2 && second.MaxRepeat == 5,
+                "Selected choices preserve source array order and actual material cap.");
             string path, body;
-            Require(LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(options[1], 5, out path, out body) &&
-                body == "[\"ALT_B\",\"CHEST_1\"]", "Chosen slot variant must serialize unchanged.");
+            Require(!LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(options[0], 1, out path, out body) &&
+                LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(second, 5, out path, out body) &&
+                body == "[\"ALT_B\",\"CHEST_1\"]", "Only a complete chosen slot plan may serialize.");
             var many = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(1, "OPEN", "LOOTTABLE_random") + "]"),
                 inventory, "CHEST_1", out limited);
             Require(many[0].MaxRepeat == 10 && many[0].ReceiptDriven, "Official open-multiple cap.");
@@ -940,7 +996,8 @@ namespace FACM.League
             Require(single[0].MaxRepeat == 1 && !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(single[0], 2, out path, out body),
                 "Source single-open exclusion applies at transport.");
             var reroll = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + recipe.Replace("OPEN", "REROLL") + "]"), inventory, "CHEST_1", out limited);
-            Require(reroll.Length == 2 && reroll.All(x => x.MaxRepeat == 1 && x.ReceiptDriven), "Re-roll consumes only a single explicit selection.");
+            Require(reroll.Length == 1 && reroll[0].HasSlotPicker && reroll[0].MaxRepeat == 1 && reroll[0].ReceiptDriven,
+                "Re-roll consumes only a single explicit selection.");
             const string receipt = "{\"added\":[{\"deltaCount\":4,\"playerLoot\":{\"lootId\":\"MATERIAL_1\",\"lootName\":\"MATERIAL_1\",\"itemDesc\":\"Actual reward\"}}]," +
                 "\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"SKIN_1\",\"lootName\":\"SKIN_1\",\"itemDesc\":\"Auto reward\"}}]}";
             Dictionary<string, long> gained; string detail;
@@ -1206,7 +1263,21 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && recipe.Inputs.ContainsKey("CHEST_1"),
                     "Craft transport owner or material changed.");
                 Writes++; LastCraftRepeat = repeat;
-                if (Apply)
+                if (Apply && InventoryOverride != null)
+                {
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var rows = (object[])serializer.DeserializeObject(InventoryOverride);
+                    foreach (Dictionary<string, object> row in rows)
+                    {
+                        var id = (string)row["lootId"];
+                        var count = Convert.ToInt64(row["count"]);
+                        if (recipe.Inputs.TryGetValue(id, out var used)) count -= used * repeat;
+                        if (recipe.Outputs.TryGetValue(id, out var added)) count += added * repeat;
+                        row["count"] = count;
+                    }
+                    InventoryOverride = serializer.Serialize(rows);
+                }
+                else if (Apply)
                 {
                     Count -= (int)recipe.Inputs["CHEST_1"] * repeat;
                     if (recipe.Outputs.TryGetValue(LeagueRewardsOverviewService.BlueCurrencyId, out var gain))
