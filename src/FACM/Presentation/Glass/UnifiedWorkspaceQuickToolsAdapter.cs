@@ -300,7 +300,7 @@ namespace FACM.Presentation.Glass
                 progressClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimProgress(x) ? x.ProgressSelections.Length : 0).ToArray(),
                 eventClaimCounts = rewards.ProgressRewards?.Select(x => rewards.CanClaimEvent(x) ? x.EventRewardCount.Value : 0L).ToArray(),
                 genericChoices = rewards.ProgressRewards?.Select(x => rewards.CanChooseGeneric(x) ? new
-                    { minimum = x.GenericChoice.Minimum, maximum = x.GenericChoice.Maximum, labels = x.GenericChoice.Labels } : null).ToArray()
+                    { minimum = x.GenericChoice.Minimum, maximum = x.GenericChoice.Maximum, labels = x.GenericChoice.Labels, all = x.GenericChoice.AllRewards } : null).ToArray()
             });
             // Full mass catalogs are sent only after an explicit preview; ordinary payload stays bounded.
             _publish(new JavaScriptSerializer { MaxJsonLength = rewards?.Recipes != null || rewards?.StoreCatalog != null || rewards?.ProgressRewards != null ?

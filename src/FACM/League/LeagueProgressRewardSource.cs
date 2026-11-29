@@ -51,6 +51,7 @@ namespace FACM.League
     {
         internal string GrantId, GroupId, GroupKey, ChoiceKey;
         internal int Minimum, Maximum;
+        internal bool AllRewards;
         internal string[] RewardIds, Labels;
 
         internal LeagueProgressSelection Select(IReadOnlyDictionary<int, int> choices)
@@ -231,9 +232,19 @@ namespace FACM.League
             var minimum = Count(strategy, "minSelectionsAllowed"); var maximum = Count(strategy, "maxSelectionsAllowed");
             var rewards = Rows(Field(group, "rewards"), 128);
             var ids = RewardIds(rewards);
-            if (id == null || !Equals(Field(group, "active"), true) || Text(group, "rewardStrategy") != "SELECTION" ||
-                children == null || children.Length != 0 || ids == null || !minimum.HasValue || !maximum.HasValue ||
-                minimum < 1 || maximum < minimum || maximum > ids.Length) return null;
+            var strategyName = Text(group, "rewardStrategy");
+            var all = strategyName == "ALL";
+            if (id == null || !Equals(Field(group, "active"), true) || (strategyName != "SELECTION" && !all) ||
+                children == null || children.Length != 0 || ids == null) return null;
+            if (all)
+            {
+                // No discretionary selection: submit every observed reward identity.
+                // Contradictory explicit selection bounds must not authorize a write.
+                if (strategy != null && (minimum != ids.Length || maximum != ids.Length)) return null;
+                if (strategy == null && Field(group, "selectionStrategyConfig") != null) return null;
+                minimum = maximum = ids.Length;
+            }
+            if (!minimum.HasValue || !maximum.HasValue || minimum < 1 || maximum < minimum || maximum > ids.Length) return null;
             var labels = new List<string>();
             var signatures = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var reward in rewards)
@@ -245,9 +256,9 @@ namespace FACM.League
                 labels.Add(label + " ×" + quantity.Value);
                 signatures.Add(rewardId, Serializer().Serialize(new { rewardId, item, type, quantity, label, source = Text(reward, "fulfillmentSource") }));
             }
-            var key = Serializer().Serialize(new { id, minimum, maximum, rewards = signatures.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToArray() });
+            var key = Serializer().Serialize(new { id, strategyName, minimum, maximum, rewards = signatures.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToArray() });
             return new LeagueGenericGrantChoice { GroupId = id, GroupKey = key, Minimum = (int)minimum.Value, Maximum = (int)maximum.Value,
-                RewardIds = ids, Labels = labels.ToArray() };
+                RewardIds = ids, Labels = labels.ToArray(), AllRewards = all };
         }
 
         internal static Dictionary<string, LeagueGenericGrantChoice> ParseGenericGroups(byte[] bytes)
@@ -372,7 +383,8 @@ namespace FACM.League
                 return new LeagueRewardDetail
                 {
                     Name = x.Title ?? "奖励组 " + x.GroupId, Category = "待选奖励",
-                    Status = pending.Contains(x.Id) ? "领取结果待核对" : choice != null ? "可选 " + choice.Minimum + "–" + choice.Maximum + " 项" :
+                    Status = pending.Contains(x.Id) ? "领取结果待核对" : choice != null ? choice.AllRewards ? "可领取全部 " + choice.Maximum + " 项" :
+                        "可选 " + choice.Minimum + "–" + choice.Maximum + " 项" :
                         x.Selection == null ? "奖励明细待核对" : "待选择 · 请在游戏大厅领取",
                     Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
                     Reward = x.Selection?.Label, GenericChoice = choice

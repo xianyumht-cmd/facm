@@ -864,11 +864,17 @@ namespace FACM.League
             {
                 _grantPlan = null;
                 _grantChoices.Items.Clear();
-                if (plan != null) _grantChoices.Items.AddRange(plan.Labels.Cast<object>().ToArray());
+                if (plan != null)
+                {
+                    _grantChoices.Items.AddRange(plan.Labels.Cast<object>().ToArray());
+                    if (plan.AllRewards)
+                        for (var i = 0; i < plan.Labels.Length; i++) _grantChoices.SetItemChecked(i, true);
+                }
                 _grantPlan = plan;
             }
             _grantChoices.Visible = _grantClaim.Visible = plan != null;
-            _grantChoices.Enabled = idle && plan != null;
+            _grantChoices.Enabled = idle && plan != null && !plan.AllRewards;
+            _grantClaim.Text = plan?.AllRewards == true ? "领取全部奖励" : T(LeagueEfficiencyUiTextKeys.GenericGrantClaim);
             var count = _grantChoices.CheckedIndices.Count;
             _grantClaim.Enabled = idle && plan != null && count >= plan.Minimum && count <= plan.Maximum;
         }

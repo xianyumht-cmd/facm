@@ -452,6 +452,12 @@ rewardPass=rewardPass&&!rewardList.querySelector('[data-grant-claim="3"]');
 rewardPass=rewardPass&&!!grantClaim&&grantClaim.disabled&&grantOptions.length===3&&!rewardList.querySelector('[data-grant-claim="1"]');
 if(grantOptions.length===3){grantOptions[0].click();rewardPass=rewardPass&&grantClaim.disabled;grantOptions[2].click();rewardPass=rewardPass&&!grantClaim.disabled;grantOptions[1].click();rewardPass=rewardPass&&!grantOptions[1].checked;grantClaim.click();}
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-claim:44:2:1,3';
+sendFixture({type:'quick-insights',rewardDetails:{revision:52,canRefresh:true,progressRewardsLoaded:true,progressRewards:['All rewards'],genericChoices:[{minimum:3,maximum:3,all:true,labels:['One','Two','Three']}] }});
+var allGrant=rewardList.querySelector('[data-grant-open="1"]');if(allGrant)allGrant.click();
+var allOptions=Array.from(rewardList.querySelectorAll('[data-grant-option]')),allClaim=rewardList.querySelector('[data-grant-claim="1"]');
+rewardPass=rewardPass&&allOptions.length===3&&allOptions.every(function(x){return x.checked&&x.disabled;})&&!!allClaim&&!allClaim.disabled&&allClaim.textContent==='领取全部奖励';
+if(allClaim)allClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-claim:52:1:1,2,3';
 sendFixture({type:'quick-insights',rewardDetails:{revision:29,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track'],progressClaimCounts:[0]}});
 rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&!rewardList.querySelector('[data-progress-claim]')&&!progressRead.disabled;
 var storeRead=document.getElementById('storeRead');

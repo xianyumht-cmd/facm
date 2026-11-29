@@ -41,6 +41,7 @@ namespace FACM.League
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
             ValidateGenericGrantChoice();
+            ValidateAllGrant();
             ValidateEventRewards();
             ValidateStoreCatalog();
             ValidateStorePurchase();
@@ -1515,6 +1516,50 @@ namespace FACM.League
             return api;
         }
 
+        private static LootFixture AllGrantFixture()
+        {
+            var api = GenericChoiceFixture();
+            api.ProgressGroups = api.ProgressGroups.Replace("\"SELECTION\"", "\"ALL\"")
+                .Replace(",\"selectionStrategyConfig\":{\"minSelectionsAllowed\":2,\"maxSelectionsAllowed\":2}", "");
+            api.ProgressGrants = api.ProgressGrants.Replace("\"SELECTION\"", "\"ALL\"")
+                .Replace(",\"selectionStrategyConfig\":{\"minSelectionsAllowed\":2,\"maxSelectionsAllowed\":2}", "");
+            api.ExpectedGenericChoices = new[] { "reward_x", "reward_y", "reward_z" };
+            return api;
+        }
+
+        private static void ValidateAllGrant()
+        {
+            var api = AllGrantFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = expected.ProgressRewards.Single(x => x.GenericChoice != null);
+            var all = new Dictionary<int, int> { { 1, 1 }, { 2, 1 }, { 3, 1 } };
+            Require(row.GenericChoice.AllRewards && row.GenericChoice.Minimum == 3 && row.GenericChoice.Maximum == 3 &&
+                expected.CanClaimGeneric(row, all) && !expected.CanClaimGeneric(row, new Dictionary<int, int> { { 1, 1 }, { 3, 1 } }) &&
+                !expected.CanClaimProgress(row) && api.Writes == 0, "ALL has one complete explicit intent; no partial or track-bypass submission.");
+            var definition = api.ProgressGroups;
+            api.ProgressGroups = definition.Replace("\"ALL\"", "\"RANDOM\"");
+            var result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed strategy cannot authorize an old all-reward intent.");
+            api.ProgressGroups = definition.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"nested\"]");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Nested rewards do not inherit flat ALL authorization.");
+            api.ProgressGroups = definition;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "grant-fulfilled" && api.Writes == 1 && api.LastGenericChoices.SequenceEqual(api.ExpectedGenericChoices) &&
+                result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果").Reward == "First ×1 · Second ×2 · Third ×3",
+                "ALL uses the existing exact single grant request, terminal observation and follow-up display.");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "No replay of a fulfilled ALL grant.");
+            api = AllGrantFixture(); api.GenericWrongSelection = true;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null),
+                CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && api.Writes == 1 && result.Rewards.ProgressRewards.All(x => x.GenericChoice == null),
+                "Incomplete selected IDs cannot confirm ALL fulfillment.");
+        }
+
         private static void ValidateGenericGrantChoice()
         {
             Require(typeof(ILeagueGenericGrantWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)), "Production transport must implement scoped generic reward selection.");
@@ -2766,6 +2811,7 @@ namespace FACM.League
             internal string ProgressStatus = "FULFILLED";
             internal string GenericStatus = "FULFILLED";
             internal string[] LastGenericChoices;
+            internal string[] ExpectedGenericChoices = new[] { "reward_x", "reward_z" };
             internal int ProgressRegistrations;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
             internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
@@ -2970,7 +3016,7 @@ namespace FACM.League
             {
                 token.ThrowIfCancellationRequested();
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && selected.GrantId == "generic_grant" && selected.GroupId == "generic_group" &&
-                    selected.RewardIds.SequenceEqual(new[] { "reward_x", "reward_z" }), "Generic writer receives exactly the chosen IDs.");
+                    selected.RewardIds.SequenceEqual(ExpectedGenericChoices), "Generic writer receives exactly the chosen IDs.");
                 Writes++; LastGenericChoices = selected.RewardIds;
                 if (Apply)
                 {

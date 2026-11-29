@@ -1562,15 +1562,15 @@ function renderRewardDetails(data){
         if(choice&&Array.isArray(choice.labels)&&Number.isInteger(choice.minimum)&&Number.isInteger(choice.maximum)&&
            choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128){
           var openGrant=document.createElement("button");openGrant.dataset.grantOpen=String(index+1);
-          openGrant.textContent=activeGrant===index?"收起奖励":"选择奖励";
+          openGrant.textContent=activeGrant===index?"收起奖励":choice.all===true?"查看全部奖励":"选择奖励";
           openGrant.onclick=function(){activeGrant=activeGrant===index?-1:index;grantSelections.clear();draw();};item.appendChild(openGrant);
           if(activeGrant===index){
-            var chosen=grantSelections.get(index);if(!chosen){chosen=new Set();grantSelections.set(index,chosen);}
+            var chosen=grantSelections.get(index);if(!chosen){chosen=new Set();if(choice.all===true)choice.labels.forEach(function(_,i){chosen.add(i+1);});grantSelections.set(index,chosen);}
             var options=document.createElement("div"),claimGrant=document.createElement("button");
-            claimGrant.dataset.grantClaim=String(index+1);claimGrant.textContent="领取所选奖励";
+            claimGrant.dataset.grantClaim=String(index+1);claimGrant.textContent=choice.all===true?"领取全部奖励":"领取所选奖励";
             choice.labels.forEach(function(label,i){
               var line=document.createElement("label"),check=document.createElement("input");
-              check.type="checkbox";check.dataset.grantOption=String(i+1);check.checked=chosen.has(i+1);
+              check.type="checkbox";check.dataset.grantOption=String(i+1);check.checked=chosen.has(i+1);check.disabled=choice.all===true;
               check.onchange=function(){if(check.checked){if(chosen.size>=choice.maximum){check.checked=false;return;}chosen.add(i+1);}else chosen.delete(i+1);
                 claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;};
               line.append(check,document.createTextNode(String(label)));options.appendChild(line);options.appendChild(document.createElement("div"));
@@ -1773,6 +1773,7 @@ function applyGrantChoice(index,chosen){
   var plan=(rewardDetails.genericChoices||[])[index-1];
   if(!plan||!Array.isArray(plan.labels)||!Number.isInteger(plan.minimum)||!Number.isInteger(plan.maximum)||
      plan.minimum<1||plan.maximum<plan.minimum||plan.maximum>plan.labels.length||plan.labels.length>128||chosen.size<plan.minimum||chosen.size>plan.maximum)return;
+  if(plan.all===true&&(plan.minimum!==plan.labels.length||plan.maximum!==plan.labels.length||chosen.size!==plan.labels.length))return;
   var ids=Array.from(chosen).sort(function(a,b){return a-b;});
   if(ids.some(function(i){return !Number.isInteger(i)||i<1||i>plan.labels.length;}))return;
   var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:grant-claim:"+revision+":"+index+":"+ids.join(","));
