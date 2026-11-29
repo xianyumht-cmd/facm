@@ -330,6 +330,14 @@ if(craftButton&&craftRepeat){
 }
 sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:11,canRefresh:true,loot:['Remaining material'],recipeIndices:[1],newIndices:[],missions:[]}});
 rewardPass=rewardPass&&rewardKind.value==='loot'&&!rewardList.querySelector('[data-loot-craft]');
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:12,canRefresh:true,loot:['Rental','Permanent item'],redeemIndices:[2],recipeIndices:[],newIndices:[],missions:[]}});
+rewardFilter.value='permanent';rewardFilter.dispatchEvent(new Event('input'));
+var redeemButton=rewardList.querySelector('[data-loot-redeem="2"]');
+rewardPass=rewardPass&&!!redeemButton&&!rewardList.querySelector('[data-loot-redeem="1"]');
+if(redeemButton)redeemButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:12:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',lootStatus:'Redeemed',rewardDetails:{summary:'Inventory',revision:13,canRefresh:true,loot:['Permanent item'],redeemIndices:[],recipeIndices:[],newIndices:[],missions:[]}});
+rewardPass=rewardPass&&!rewardList.querySelector('[data-loot-redeem]')&&!lootRefresh.disabled;
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
 sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});

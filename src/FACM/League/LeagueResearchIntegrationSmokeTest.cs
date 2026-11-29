@@ -18,6 +18,7 @@ namespace FACM.League
             ValidateRewardDetails();
             ValidateLootActions();
             ValidateLootRecipes();
+            ValidateLootRedeem();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -448,7 +449,7 @@ namespace FACM.League
                 method == "DELETE" && path == "/lol-loot/v1/player-loot/CHEST_1/new-notification" &&
                 !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Acknowledge, "../CHEST_1", out method, out path) &&
                 !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Refresh, "CHEST_1", out method, out path),
-                "Loot writes must be limited to the two explicit non-spending operations.");
+                "Refresh and acknowledgement must retain their exact scoped request contracts.");
             Require(typeof(ILeagueLootWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)),
                 "The production scoped transport must implement the loot writer.");
             var api = new LootFixture();
@@ -585,6 +586,131 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
             Require(result.State == "craft-unverified" && result.Rewards == null && api.Writes == 1,
                 "A changed account after crafting must not publish another account's inventory.");
+        }
+
+        private static void ValidateLootRedeem()
+        {
+            string method, path;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Redeem, "SKIN_NAME", out method, out path) &&
+                method == "POST" && path == "/lol-loot/v1/player-loot/SKIN_NAME/redeem" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildLootRequest(LeagueLootAction.Redeem, "skin/name", out method, out path),
+                "Direct redemption must use a scoped bodyless request with the actual loot name.");
+            var api = new RedeemFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            Require(expected.CanRedeem(expected.Loot[0]), "Only an explicit permanent zero-essence redeemable item may be selected.");
+            var result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeemed" && api.Writes == 1 && api.LastName == "SKIN_NAME" &&
+                result.Rewards.LootUnits == 0 && result.Rewards.Loot.Length == 0 &&
+                result.Rewards.LootRows["SKIN_ID"].Ownership == "OWNED" && api.DetailReads == 1,
+                "A last-item redemption must verify the actual identity, delta and targeted zero-count ownership.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Do not redeem a consumed preview again.");
+
+            api = new RedeemFixture { Count = 2, IncludeZero = true, WrongDelta = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-observed" && result.Rewards.LootUnits == 1 && api.Writes == 1,
+                "Ownership and quantity alone must not confirm the mismatched redemption receipt.");
+            api = new RedeemFixture { Apply = false };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && result.Rewards.SpendingBlocked && !result.Rewards.CanRedeem(result.Rewards.Loot[0]),
+                "An unchanged inventory must block further spending despite a successful response.");
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && api.Writes == 1, "Uncertain redemption must not be retried.");
+            var reopened = api.Snapshot();
+            service.MarkSpendingState(reopened);
+            Require(reopened.SpendingBlocked && !reopened.CanRedeem(reopened.Loot[0]),
+                "Reopening the reward view must not re-enable unresolved spending.");
+            reopened.Recipes = new[] { new LeagueLootRecipe { MaxRepeat = 1 } };
+            Require(!reopened.CanCraft(1, 1), "An unresolved redemption must also block crafting.");
+            api.Count = 0; api.Ownership = "OWNED";
+            result = service.ApplyAsync(expected, LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "refreshed" && !result.Rewards.SpendingBlocked && api.Writes == 2,
+                "An exact later readback may resolve the pending redemption.");
+            api = new RedeemFixture { HideDetail = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && result.Rewards.SpendingBlocked,
+                "Disappearance of the last item alone does not establish ownership.");
+            api = new RedeemFixture { ChangeAccount = true };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "redeem-unverified" && result.Rewards == null && api.Writes == 1,
+                "Never publish another account's asset state after redemption.");
+
+            api = new RedeemFixture { Rental = true };
+            expected = api.Snapshot();
+            Require(!expected.CanRedeem(expected.Loot[0]), "Rental inventory cannot be permanently redeemed.");
+            api.Rental = false; api.UpgradeCost = 100;
+            expected = api.Snapshot();
+            Require(!expected.CanRedeem(expected.Loot[0]), "Essence-consuming upgrade cannot be a direct redemption.");
+            api.UpgradeCost = 0; api.DuplicateName = true;
+            expected = api.Snapshot();
+            Require(expected.Loot.All(x => !expected.CanRedeem(x)), "Ambiguous loot names must never be writable.");
+            api.DuplicateName = false; expected = api.Snapshot(); api.Count = 2;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            result = service.ApplyAsync(expected, LeagueLootAction.Redeem, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed quantity must invalidate the preview.");
+        }
+
+        private sealed class RedeemFixture : ILeagueClientApi, ILeagueLootWriteApi
+        {
+            internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
+                "https", "smoke", "HN1", "TENCENT");
+            internal string Account = "fixture-account", Ownership = "NONE", LastName;
+            internal int Count = 1, UpgradeCost, Writes, DetailReads;
+            internal bool Rental, IncludeZero, WrongDelta, DuplicateName, HideDetail, ChangeAccount, Apply = true;
+            private string Item()
+            {
+                return "{\"lootId\":\"SKIN_ID\",\"lootName\":\"SKIN_NAME\",\"localizedName\":\"Permanent skin\"," +
+                    "\"type\":\"Skin\",\"storeItemId\":123,\"count\":" + Count + ",\"isNew\":false,\"isRental\":" +
+                    (Rental ? "true" : "false") + ",\"upgradeEssenceValue\":" + UpgradeCost + ",\"itemStatus\":\"" + Ownership +
+                    "\",\"redeemableStatus\":\"" + (Ownership == "OWNED" ? "ALREADY_OWNED" : "REDEEMABLE") + "\"}";
+            }
+            private string Inventory()
+            {
+                if (Count == 0 && !IncludeZero) return "[]";
+                var row = Item();
+                return "[" + row + (DuplicateName ? "," + row.Replace("\"SKIN_ID\"", "\"OTHER_ID\"") : "") + "]";
+            }
+            internal LeagueRewardsOverview Snapshot()
+            {
+                var result = LeagueRewardsOverviewService.Parse(Bytes(Inventory()), Bytes("[]"));
+                result.Owner = Owner; result.Account = Account; result.Phase = "Lobby";
+                return result;
+            }
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueRewardsOverviewService.PlayerLootPath) return Task.FromResult(Bytes(Inventory()));
+                if (path == LeagueRewardsOverviewService.PlayerLootPath + "/SKIN_ID")
+                { DetailReads++; return Task.FromResult(HideDetail ? null : Bytes(Item())); }
+                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes("\"Lobby\""));
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath) return Task.FromResult(Bytes("{\"puuid\":\"" + Account + "\"}"));
+                return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
+                LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner), "Redemption owner changed.");
+                Writes++;
+                if (action == LeagueLootAction.Refresh) return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+                Require(action == LeagueLootAction.Redeem && id == "SKIN_NAME", "Redemption must address lootName, not lootId.");
+                LastName = id;
+                if (Apply) { Count--; Ownership = "OWNED"; }
+                if (ChangeAccount) Account = "other-account";
+                var item = WrongDelta ? Item().Replace("\"SKIN_ID\"", "\"WRONG_ID\"") : Item();
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
+                    Body = Bytes("{\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":" + item + "}]}") });
+            }
         }
 
         private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi

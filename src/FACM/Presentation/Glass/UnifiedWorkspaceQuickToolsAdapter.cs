@@ -262,9 +262,11 @@ namespace FACM.Presentation.Glass
                 loot = rewards.Loot?.Select(x => x.ToString()).ToArray(),
                 newIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanAcknowledge(x.row)).Select(x => x.index + 1).ToArray(),
+                redeemIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
+                    .Where(x => rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
-                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = x.MaxRepeat,
+                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray()
             });
@@ -295,8 +297,9 @@ namespace FACM.Presentation.Glass
             }
             if (parts.Length != 5) return false;
             if (parts[2] == "refresh") return index == 0;
-            action = parts[2] == "recipes" ? LeagueLootAction.Recipes : LeagueLootAction.Acknowledge;
-            return (parts[2] == "ack" || parts[2] == "recipes") && index > 0 && index <= 500;
+            action = parts[2] == "recipes" ? LeagueLootAction.Recipes : parts[2] == "redeem" ?
+                LeagueLootAction.Redeem : LeagueLootAction.Acknowledge;
+            return (parts[2] == "ack" || parts[2] == "recipes" || parts[2] == "redeem") && index > 0 && index <= 500;
         }
 
         internal static bool RecognizesLootCommand(string message)
@@ -317,10 +320,11 @@ namespace FACM.Presentation.Glass
                 PublishInsights(null, module?.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
                 return;
             }
-            var selected = (action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes) &&
+            var selected = (action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem) &&
                 index > 0 && expected.Loot != null && index <= expected.Loot.Length ? expected.Loot[index - 1] : null;
             if (action == LeagueLootAction.Acknowledge && !expected.CanAcknowledge(selected) ||
                 action == LeagueLootAction.Recipes && !expected.CanInspectRecipe(selected) ||
+                action == LeagueLootAction.Redeem && !expected.CanRedeem(selected) ||
                 action == LeagueLootAction.Craft && !expected.CanCraft(index, repeat))
             {
                 PublishInsights(null, module.InsightPhase, new LeagueLootActionResult { State = "stale" }.Message);
@@ -679,7 +683,9 @@ namespace FACM.Presentation.Glass
                 revision != 3 || lootAction != LeagueLootAction.Acknowledge || lootIndex != 500 ||
                 !RecognizesLootCommand("room:loot:refresh:3:0") ||
                 RecognizesLootCommand("room:loot:ack:0:1") || RecognizesLootCommand("room:loot:ack:3:501") ||
-                RecognizesLootCommand("room:loot:refresh:3:1") || RecognizesLootCommand("room:loot:redeem:3:1"))
+                RecognizesLootCommand("room:loot:refresh:3:1") || !RecognizesLootCommand("room:loot:redeem:3:1") ||
+                RecognizesLootCommand("room:loot:redeem:3:0") || RecognizesLootCommand("room:loot:redeem:3:501") ||
+                RecognizesLootCommand("room:loot:redeem:3:1:2"))
                 throw new InvalidOperationException("Loot commands escaped their typed revision and index contract.");
             int lootRepeat;
             if (!TryParseLootCommand("room:loot:craft:3:100:20", out revision, out lootAction, out lootIndex, out lootRepeat) ||

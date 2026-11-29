@@ -140,6 +140,8 @@ namespace FACM.League
             { method = "POST"; path = LeagueRewardsOverviewService.RefreshPath; return true; }
             if (action == LeagueLootAction.Acknowledge && LeagueLobbyRoomService.SafeSegment(id))
             { method = "DELETE"; path = LeagueRewardsOverviewService.PlayerLootPath + "/" + id + "/new-notification"; return true; }
+            if (action == LeagueLootAction.Redeem && LeagueLobbyRoomService.SafeSegment(id))
+            { method = "POST"; path = LeagueRewardsOverviewService.PlayerLootPath + "/" + id + "/redeem"; return true; }
             return false;
         }
 

@@ -1526,6 +1526,9 @@ function renderRewardDetails(data){
       if(kind.value==="loot"&&rewardDetails&&rewardDetails.canRefresh&&(rewardDetails.newIndices||[]).includes(index+1)){
         var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
       }
+      if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.redeemIndices||[]).includes(index+1)){
+        var redeem=document.createElement("button");redeem.dataset.lootRedeem=String(index+1);redeem.textContent="兑换 1 件";redeem.onclick=function(){applyLoot("redeem",index+1);};item.appendChild(redeem);
+      }
       if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
         var inspect=document.createElement("button");inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
       }
@@ -1552,6 +1555,7 @@ function applyLoot(action,index,repeat){
   if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
   if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
   if(action==="recipes"&&(get("rewardKind").value!=="loot"||!(rewardDetails.recipeIndices||[]).includes(index)))return;
+  if(action==="redeem"&&(get("rewardKind").value!=="loot"||!(rewardDetails.redeemIndices||[]).includes(index)))return;
   if(action==="craft"){
     var recipe=(rewardDetails.recipes||[])[index-1];
     if(get("rewardKind").value!=="recipes"||!recipe||!Number.isInteger(repeat)||repeat<1||repeat>Number(recipe.maxRepeat)||repeat>20)return;

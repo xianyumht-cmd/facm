@@ -85,6 +85,7 @@ namespace FACM.AppHost.Modules
             if (snapshot?.Rewards != null)
             {
                 snapshot.Rewards.Owner = session; snapshot.Rewards.Account = before; snapshot.Rewards.Phase = phase;
+                _lootActions?.MarkSpendingState(snapshot.Rewards);
             }
             return snapshot;
         }

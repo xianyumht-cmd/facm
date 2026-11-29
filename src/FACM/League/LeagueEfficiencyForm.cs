@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft;
+        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem;
         private NumericUpDown _craftRepeat;
         private Label _craftCost;
         private Label _lootStatus;
@@ -591,6 +591,8 @@ namespace FACM.League
                         _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
                         _lootAcknowledge = CreateButton(T(LeagueEfficiencyUiTextKeys.LootAcknowledge), 126, FacmButtonTone.Secondary);
                         _lootRecipes = CreateButton(T(LeagueEfficiencyUiTextKeys.LootInspectRecipes), 100, FacmButtonTone.Secondary);
+                        _lootRedeem = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRedeem), 90, FacmButtonTone.Primary);
+                        _lootRedeem.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Redeem); };
                         _lootCraft = CreateButton(T(LeagueEfficiencyUiTextKeys.LootCraft), 80, FacmButtonTone.Primary);
                         _craftRepeat = new NumericUpDown { Minimum = 1, Maximum = LeagueRewardsOverviewService.MaxCraftRepeat,
                             Value = 1, Width = 60, AccessibleName = T(LeagueEfficiencyUiTextKeys.LootCraftRepeat) };
@@ -604,6 +606,7 @@ namespace FACM.League
                         _rewardDetails.SelectedIndexChanged += delegate { _craftRepeat.Value = 1; UpdateLootActions(); };
                         lootActions.Controls.Add(_lootRefresh); lootActions.Controls.Add(_lootAcknowledge); lootActions.Controls.Add(_lootRecipes);
                         lootActions.Controls.Add(_craftRepeat); lootActions.Controls.Add(_lootCraft); lootActions.Controls.Add(_craftCost);
+                        lootActions.Controls.Add(_lootRedeem);
                         lootActions.Controls.Add(_lootStatus);
                         row.Controls.Add(lootActions, 0, 4);
                         UpdateLootActions();
@@ -680,6 +683,8 @@ namespace FACM.League
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
             var index = _rewardData?.Recipes == null || recipe == null ? 0 : Array.IndexOf(_rewardData.Recipes, recipe) + 1;
             _lootRecipes.Visible = _lootAcknowledge.Visible = _rewardKind.SelectedIndex == 0;
+            _lootRedeem.Visible = _rewardKind.SelectedIndex == 0;
+            _lootRedeem.Enabled = idle && _rewardData != null && _rewardData.CanRedeem(_rewardDetails.SelectedItem as LeagueRewardDetail);
             _lootRecipes.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 0 &&
                 _rewardData.CanInspectRecipe(_rewardDetails.SelectedItem as LeagueRewardDetail);
             _craftRepeat.Visible = _lootCraft.Visible = _craftCost.Visible = _rewardKind.SelectedIndex == 2;
@@ -695,7 +700,7 @@ namespace FACM.League
         {
             if (IsDisposed || !Visible || !_insightsOpen || _insightRequest != null || _rewardData == null) return;
             var expected = _rewardData;
-            var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes ?
+            var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
             var recipe = _rewardDetails.SelectedItem as LeagueLootRecipe;
             var recipeIndex = action == LeagueLootAction.Craft && expected.Recipes != null && recipe != null ?
@@ -704,6 +709,7 @@ namespace FACM.League
             if (!expected.CanRefresh || action == LeagueLootAction.Acknowledge &&
                 (_rewardKind.SelectedIndex != 0 || !expected.CanAcknowledge(selected)) ||
                 action == LeagueLootAction.Recipes && (_rewardKind.SelectedIndex != 0 || !expected.CanInspectRecipe(selected)) ||
+                action == LeagueLootAction.Redeem && (_rewardKind.SelectedIndex != 0 || !expected.CanRedeem(selected)) ||
                 action == LeagueLootAction.Craft && (_rewardKind.SelectedIndex != 2 || !expected.CanCraft(recipeIndex, repeat))) return;
             var source = new CancellationTokenSource();
             _insightRequest = source;
