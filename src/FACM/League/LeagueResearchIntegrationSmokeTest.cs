@@ -525,7 +525,21 @@ namespace FACM.League
             Require(plans != null && plans.Length == 1 && plans[0].Inputs["SHARD_A"] == 2 &&
                 plans[0].Inputs["SHARD_B"] == 1 && plans[0].Outputs["ESSENCE_ID"] == 70 &&
                 plans[0].MaxRepeat == 1, "Preserve unowned last shard, enforce cap and map currency name to observed ID.");
+            var edited = LeagueRewardsOverviewService.SelectMassPlan(plans[0], snapshot, new Dictionary<int, int> { { 2, 2 } });
+            Require(edited != null && edited.Inputs.Count == 1 && edited.Inputs["SHARD_B"] == 2 && edited.Outputs["ESSENCE_ID"] == 60 &&
+                LeagueRewardsOverviewService.SelectMassPlan(plans[0], snapshot, new Dictionary<int, int> { { 1, 3 } }) == null &&
+                LeagueRewardsOverviewService.SelectMassPlan(plans[0], snapshot, new Dictionary<int, int> { { 1, 2 }, { 2, 2 } }) == null &&
+                LeagueRewardsOverviewService.SelectMassPlan(plans[0], snapshot, new Dictionary<int, int> { { 3, 1 } }) == null &&
+                LeagueRewardsOverviewService.SelectMassPlan(plans[0], snapshot, new Dictionary<int, int>()) == null,
+                "Edited plans must permit alternative quantities while retaining last shard, cap and identity checks.");
+            var small = LeagueRewardsOverviewService.ParseMassPlans(Bytes(config.Replace(":3", ":1")), Bytes(recipes), Bytes(categories), snapshot);
+            Require(small[0].MassOptions.Length == 2 && small[0].MassOptions[1].Repeat == 0 &&
+                LeagueRewardsOverviewService.SelectMassPlan(small[0], snapshot, new Dictionary<int, int> { { 2, 1 } }).Outputs["ESSENCE_ID"] == 30,
+                "Items beyond the default cap must be selectable.");
             string body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildMassRequest(edited, out body) &&
+                body == "[{\"recipeName\":\"DE_B\",\"lootNames\":[\"SHARD_B\"],\"repeat\":2}]",
+                "Edited request contains only chosen materials and quantities.");
             Require(LeagueMatchmakingWriteApiClient.TryBuildMassRequest(plans[0], out body) &&
                 body == "[{\"recipeName\":\"DE_A\",\"lootNames\":[\"SHARD_A\"],\"repeat\":2},{\"recipeName\":\"DE_B\",\"lootNames\":[\"SHARD_B\"],\"repeat\":1}]",
                 "Mass lootNames must use the original FE inventory-map keys.");
@@ -549,6 +563,22 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
             Require(result.State == "mass-confirmed" && api.Writes == 1 && result.Rewards.LootCounts["SHARD_A"] == 1 &&
                 result.Rewards.LootCounts["ESSENCE_ID"] == 80, "Confirm both consumed shards and gained currency.");
+            api = new LootFixture { InventoryOverride = inventory, MassConfig = config, MassRecipes = recipes, MassCategories = categories };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.MassPreview, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1,
+                new Dictionary<int, int> { { 1, 3 } }).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Forged last-shard quantity must be rejected.");
+            api.InventoryOverride = inventory.Replace("\"count\":2", "\"count\":1");
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1,
+                new Dictionary<int, int> { { 2, 2 } }).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed catalog must invalidate edited selection.");
+            api.InventoryOverride = inventory;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1,
+                new Dictionary<int, int> { { 2, 2 } }).GetAwaiter().GetResult();
+            Require(result.State == "mass-confirmed" && api.Writes == 1 && result.Rewards.LootCounts["SHARD_A"] == 3 &&
+                result.Rewards.LootCounts["SHARD_B"] == 0 && result.Rewards.LootCounts["ESSENCE_ID"] == 70,
+                "Edited batch consumes only selected shards and verifies exact currency gain.");
             api = new LootFixture { InventoryOverride = inventory, MassConfig = config, MassRecipes = recipes, MassCategories = categories, Apply = false };
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.MassPreview, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
@@ -1133,12 +1163,26 @@ namespace FACM.League
             public Task<LeagueClientWriteResponse> TryMassDisenchantAsync(LeagueLootRecipe plan, LeagueClientSession expected, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && plan.Inputs["SHARD_A"] == 2 && plan.Inputs["SHARD_B"] == 1, "Wrong mass selection or session.");
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) &&
+                    LeagueMatchmakingWriteApiClient.TryBuildMassRequest(plan, out _), "Wrong mass selection or session.");
                 Writes++;
-                if (Apply) InventoryOverride = InventoryOverride.Replace("\"count\":3", "\"count\":1")
-                    .Replace("\"count\":2", "\"count\":1").Replace("\"count\":10", "\"count\":80");
+                var gain = plan.Outputs["ESSENCE_ID"];
+                if (Apply)
+                {
+                    var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    var rows = (object[])serializer.DeserializeObject(InventoryOverride);
+                    foreach (Dictionary<string, object> row in rows)
+                    {
+                        var id = (string)row["lootId"];
+                        var count = Convert.ToInt64(row["count"]);
+                        if (plan.Inputs.TryGetValue(id, out var used)) count -= used;
+                        if (plan.Outputs.TryGetValue(id, out var added)) count += added;
+                        row["count"] = count;
+                    }
+                    InventoryOverride = serializer.Serialize(rows);
+                }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
-                    Body = Bytes("{\"added\":[{\"deltaCount\":70,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}") });
+                    Body = Bytes("{\"added\":[{\"deltaCount\":" + gain + ",\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}") });
             }
             public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
                 LeagueClientSession expected, CancellationToken token)

@@ -381,6 +381,17 @@ var batchButton=rewardList.querySelector('[data-loot-craft="1"]');
 rewardPass=rewardPass&&rewardKind.value==='recipes'&&!!batchButton&&batchButton.textContent==='分解本组'&&rewardList.querySelector('input').hidden;
 if(batchButton)batchButton.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:20:1:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:22,canRefresh:true,recipes:[{label:'Editable batch',mass:true,maxRepeat:1,massCap:3,
+massOptions:[{name:'Shard A',quantity:2,maximum:2,unitValue:20,currency:'Essence',currencyKey:'E'},{name:'Shard B',quantity:1,maximum:2,unitValue:30,currency:'Essence',currencyKey:'E'}]}]}});
+var edit=rewardList.querySelector('details');edit.open=true;edit.ontoggle();
+var massChoices=edit.querySelector('select'),massAmount=edit.querySelector('input[type=number]'),editedButton=rewardList.querySelector('[data-loot-craft="1"]');
+rewardPass=rewardPass&&!!massChoices&&!!massAmount&&!!editedButton&&rewardList.textContent.includes('Essence +70');
+massChoices.value='2';massChoices.dispatchEvent(new Event('change'));massAmount.value='2';massAmount.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&editedButton.disabled;
+massChoices.value='1';massChoices.dispatchEvent(new Event('change'));massAmount.value='0';massAmount.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!editedButton.disabled&&rewardList.textContent.includes('Essence +60');
+if(!editedButton.disabled)editedButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mass-craft:22:1:2=2';
 sendFixture({type:'quick-insights',rewardDetails:{revision:21,canRefresh:true,recipes:[{label:'Open chest',recipeType:'OPEN',maxRepeat:10,costs:[{name:'Chest',quantity:1}]}]}});
 var openButton=rewardList.querySelector('[data-loot-craft="1"]');
 var openRepeat=rewardList.querySelector('input');
