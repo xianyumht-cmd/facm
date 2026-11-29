@@ -2007,9 +2007,35 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "Changed event definition invalidates the preview.");
             api.EventCatalog = events;
+            var inventoryReads = api.LootMapReads;
             result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(api.LootMapReads == inventoryReads + 1, "Selected event preflight avoids a redundant full inventory read.");
             Require(result.State == "event-claim-observed" && result.Rewards.ProgressRewards.Single().EventRewardCount == 0 &&
                 !result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]) && api.Writes == 1, "Observe the selected event's zero remaining count, not item ownership.");
+
+            var changed = events.Replace("2026-01-01", "2026-02-01");
+            api = new LootFixture { EventCatalog = events, EventCount = 3, EventCatalogAfterCount = changed };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(!expected.CanClaimEvent(expected.ProgressRewards[0]) && !expected.ProgressRewards[0].EventRewardCount.HasValue,
+                "A count sampled during a changed event definition has no authority.");
+            api.EventCatalog = events;
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.EventCatalogAfterCount = changed;
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Event definition changes during selected count preflight prevent a write.");
+            api.EventCatalog = events;
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.EventCatalogAfterWriteCount = changed;
+            result = service.ApplyAsync(expected, LeagueLootAction.EventClaim, expected.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "event-claim-unverified" && api.Writes == 1 &&
+                !result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]), "A zero sampled during an event change cannot settle the pending claim.");
+            api.EventCatalog = events; api.EventCount = 3;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimEvent(result.Rewards.ProgressRewards[0]), "Changed-definition zero cannot release the original event fence.");
+            api.EventCount = 0;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards[0].Status == "暂无待领取奖励", "Matching zero still reconciles the pending claim.");
 
             api = new LootFixture { EventCatalog = events, EventCount = 3, EventRemainingAfterWrite = 1 };
             service = new LeagueLootActionService(api, api, () => api.Owner);
@@ -3358,7 +3384,7 @@ namespace FACM.League
             internal string[] LastViewedMissionIds;
             internal bool PartialMissionView;
             internal string ProgressConfig, ProgressGroups, ProgressGrants;
-            internal string EventCatalog;
+            internal string EventCatalog, EventCatalogAfterCount, EventCatalogAfterWriteCount;
             internal long? EventCount;
             internal long EventRemainingAfterWrite;
             internal readonly Dictionary<string, string> ProgressItems = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -3434,7 +3460,11 @@ namespace FACM.League
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
                 if (path == LeagueProgressRewardSource.EventRewardPath("event_a", false))
-                    return Task.FromResult(Bytes(EventCount.HasValue ? "{\"rewardsCount\":" + EventCount.Value + "}" : "{}"));
+                {
+                    var body = EventCount.HasValue ? "{\"rewardsCount\":" + EventCount.Value + "}" : "{}";
+                    if (EventCatalogAfterCount != null) { EventCatalog = EventCatalogAfterCount; EventCatalogAfterCount = null; }
+                    return Task.FromResult(Bytes(body));
+                }
                 if (path == LeagueProgressRewardSource.ConfigPath) return Task.FromResult(Bytes(ProgressConfig));
                 if (path == LeagueProgressRewardSource.GroupsPath) return Task.FromResult(Bytes(ProgressGroups));
                 if (path == LeagueProgressRewardSource.GrantsPath)
@@ -3572,6 +3602,7 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "event_a", "Exact selected event identity required.");
                 Writes++;
                 if (Apply) EventCount = EventRemainingAfterWrite;
+                if (EventCatalogAfterWriteCount != null) { EventCatalogAfterCount = EventCatalogAfterWriteCount; EventCatalogAfterWriteCount = null; }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }

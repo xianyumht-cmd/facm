@@ -1664,13 +1664,10 @@ namespace FACM.League
             else { row.Status = "可领取"; row.EventClaimReady = true; }
         }
 
-        private async Task<LeagueRewardsOverview> ReadEventRewardsAsync(LeagueRewardsOverview expected, string selectedId, CancellationToken token)
+        private async Task<LeagueRewardsOverview> ReadEventRewardsAsync(LeagueRewardsOverview expected, string selectedId, CancellationToken token,
+            bool eventOnly = false)
         {
-            var fresh = await ReadBack(expected, token).ConfigureAwait(false);
-            if (fresh == null) return null;
-            EnsureProgressScope(expected);
-            fresh.ProgressRewardsLoaded = true;
-            fresh.SpendingBlocked = HasPendingSpending(fresh);
+            if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             var rows = LeagueProgressRewardSource.ParseEvents(await ReadMilestoneResource(
                 LeagueProgressRewardSource.EventsPath, token).ConfigureAwait(false));
             if (rows != null)
@@ -1685,7 +1682,32 @@ namespace FACM.League
                     for (var i = 0; i < batch.Length; i++)
                         batch[i].EventRewardCount = LeagueProgressRewardSource.ParseEventRewardCount(values[i]);
                 }
-                if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            }
+            // Selected preflight does not depend on the unrelated inventory or mission catalog.
+            var fresh = eventOnly
+                ? new LeagueRewardsOverview { Owner = expected.Owner, Account = expected.Account, Phase = expected.Phase }
+                : await ReadBack(expected, token).ConfigureAwait(false);
+            if (fresh == null) return null;
+            if (rows != null)
+            {
+                var current = LeagueProgressRewardSource.ParseEvents(await ReadMilestoneResource(
+                    LeagueProgressRewardSource.EventsPath, token).ConfigureAwait(false));
+                if (current == null) rows = null;
+                else
+                {
+                    var counts = rows.ToDictionary(x => x.EventId, StringComparer.Ordinal);
+                    rows = selectedId == null ? current : current.Where(x => x.EventId == selectedId).ToArray();
+                    foreach (var row in rows)
+                        if (counts.TryGetValue(row.EventId, out var before) && before.EventKey == row.EventKey)
+                            row.EventRewardCount = before.EventRewardCount;
+                }
+            }
+            if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
+            EnsureProgressScope(expected);
+            fresh.ProgressRewardsLoaded = true;
+            fresh.SpendingBlocked = HasPendingSpending(fresh);
+            if (rows != null)
+            {
                 foreach (var row in rows)
                 {
                     row.Progress = row.EventRewardCount.HasValue ? "待领取 " + row.EventRewardCount.Value + " 项" : null;
@@ -1693,7 +1715,6 @@ namespace FACM.League
                 }
                 fresh.Available = true;
             }
-            else if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             fresh.ProgressRewards = rows;
             return fresh;
         }
@@ -1709,13 +1730,14 @@ namespace FACM.League
                 var ct = deadline.Token;
                 try
                 {
-                    var fresh = await ReadEventRewardsAsync(expected, claim ? selected.EventId : null, ct).ConfigureAwait(false);
+                    var fresh = await ReadEventRewardsAsync(expected, claim ? selected.EventId : null, ct, eventOnly: claim).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
                     if (!claim) return Result(fresh.ProgressRewards == null ? "event-rewards-unavailable" : "event-rewards", fresh);
                     var row = fresh.ProgressRewards?.SingleOrDefault();
                     var writer = _writer as ILeagueEventRewardWriteApi;
                     if (!fresh.CanClaimEvent(row) || row.EventKey != selected.EventKey || row.EventRewardCount != selected.EventRewardCount ||
-                        writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
+                        writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false))
+                        return Result("stale", await ReadEventRewardsAsync(expected, selected.EventId, ct).ConfigureAwait(false));
                     ct.ThrowIfCancellationRequested();
                     _pendingEventClaims.Add(row.EventId, row);
                     var response = await writer.TryClaimEventRewardsAsync(row.EventId, expected.Owner, ct).ConfigureAwait(false);
