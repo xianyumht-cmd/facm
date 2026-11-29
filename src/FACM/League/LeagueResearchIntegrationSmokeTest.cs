@@ -1544,6 +1544,9 @@ namespace FACM.League
             api.ProgressGroups = definition.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[\"nested\"]");
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "Nested rewards do not inherit flat ALL authorization.");
+            api.ProgressGroups = definition.Replace("\"childRewardGroupIds\":[]", "\"childRewardGroupIds\":[],\"selectionStrategyConfig\":{\"minSelectionsAllowed\":1,\"maxSelectionsAllowed\":3}");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Contradictory bounds are not an ALL contract.");
             api.ProgressGroups = definition;
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
             Require(result.State == "grant-fulfilled" && api.Writes == 1 && api.LastGenericChoices.SequenceEqual(api.ExpectedGenericChoices) &&
@@ -1558,6 +1561,29 @@ namespace FACM.League
                 CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
             Require(result.State == "grant-unverified" && api.Writes == 1 && result.Rewards.ProgressRewards.All(x => x.GenericChoice == null),
                 "Incomplete selected IDs cannot confirm ALL fulfillment.");
+
+            api = AllGrantFixture();
+            api.ProgressGroups = api.ProgressGroups.Replace("\"id\":\"reward_x\"", "\"id\":\"reward_x\",\"itemId\":123");
+            api.ProgressGrants = api.ProgressGrants.Replace("\"id\":\"reward_x\"", "\"id\":\"reward_x\",\"itemId\":123");
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            row = expected.ProgressRewards.Single(x => x.GenericChoice != null);
+            api.ProgressGroups = api.ProgressGroups.Replace("\"itemId\":123", "\"itemId\":456");
+            api.ProgressGrants = api.ProgressGrants.Replace("\"itemId\":123", "\"itemId\":456");
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Numeric item identity change invalidates the original preview even if its label is unchanged.");
+            api = AllGrantFixture(); api.Apply = false; api.WriteStatus = 403;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null),
+                CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && api.Writes == 1 && result.Rewards.ProgressRewards.Single(x => x.GenericChoice != null).GenericChoice.AllRewards,
+                "A confirmed rejection restores the complete ALL preview.");
+            api.ChangeAccountOnWrite = true;
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.GenericGrantClaim, result.Rewards.ProgressRewards.Single(x => x.GenericChoice != null),
+                CancellationToken.None, materialSelection: all).GetAwaiter().GetResult();
+            Require(result.State == "grant-unverified" && result.Rewards == null && api.Writes == 2,
+                "Account transition cannot publish an ALL result.");
         }
 
         private static void ValidateGenericGrantChoice()

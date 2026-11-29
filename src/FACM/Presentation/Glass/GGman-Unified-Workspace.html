@@ -1560,7 +1560,8 @@ function renderRewardDetails(data){
       if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded){
         var choice=(rewardDetails.genericChoices||[])[index];
         if(choice&&Array.isArray(choice.labels)&&Number.isInteger(choice.minimum)&&Number.isInteger(choice.maximum)&&
-           choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128){
+           choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128&&
+           (choice.all!==true||choice.minimum===choice.labels.length&&choice.maximum===choice.labels.length)){
           var openGrant=document.createElement("button");openGrant.dataset.grantOpen=String(index+1);
           openGrant.textContent=activeGrant===index?"收起奖励":choice.all===true?"查看全部奖励":"选择奖励";
           openGrant.onclick=function(){activeGrant=activeGrant===index?-1:index;grantSelections.clear();draw();};item.appendChild(openGrant);

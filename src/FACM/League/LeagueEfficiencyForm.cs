@@ -700,6 +700,7 @@ namespace FACM.League
                         _grantChoices.ItemCheck += delegate(object sender, ItemCheckEventArgs e)
                         {
                             if (_grantPlan == null || _grantClaim == null) return;
+                            if (_grantPlan.AllRewards) { e.NewValue = e.CurrentValue; return; }
                             var count = _grantChoices.CheckedIndices.Count + (e.NewValue == CheckState.Checked ? 1 : 0) - (e.CurrentValue == CheckState.Checked ? 1 : 0);
                             if (count > _grantPlan.Maximum) { e.NewValue = e.CurrentValue; return; }
                             _grantClaim.Enabled = _insightRequest == null && count >= _grantPlan.Minimum && count <= _grantPlan.Maximum;
@@ -873,8 +874,8 @@ namespace FACM.League
                 _grantPlan = plan;
             }
             _grantChoices.Visible = _grantClaim.Visible = plan != null;
-            _grantChoices.Enabled = idle && plan != null && !plan.AllRewards;
-            _grantClaim.Text = plan?.AllRewards == true ? "领取全部奖励" : T(LeagueEfficiencyUiTextKeys.GenericGrantClaim);
+            _grantChoices.Enabled = idle && plan != null;
+            _grantClaim.Text = T(plan?.AllRewards == true ? LeagueEfficiencyUiTextKeys.GenericGrantClaimAll : LeagueEfficiencyUiTextKeys.GenericGrantClaim);
             var count = _grantChoices.CheckedIndices.Count;
             _grantClaim.Enabled = idle && plan != null && count >= plan.Minimum && count <= plan.Maximum;
         }

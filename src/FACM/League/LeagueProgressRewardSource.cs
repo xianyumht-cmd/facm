@@ -56,11 +56,15 @@ namespace FACM.League
 
         internal LeagueProgressSelection Select(IReadOnlyDictionary<int, int> choices)
         {
-            if (choices == null || RewardIds == null || choices.Count < Minimum || choices.Count > Maximum ||
+            if (choices == null || RewardIds == null || Labels == null || Labels.Length != RewardIds.Length ||
+                AllRewards && (Minimum != RewardIds.Length || Maximum != RewardIds.Length || choices.Count != RewardIds.Length) ||
+                choices.Count < Minimum || choices.Count > Maximum ||
                 choices.Any(x => x.Key < 1 || x.Key > RewardIds.Length || x.Value != 1)) return null;
+            var ordered = choices.Keys.OrderBy(x => x).ToArray();
             var selection = new LeagueProgressSelection { GrantId = GrantId, GroupId = GroupId, Fingerprint = ChoiceKey,
-                RewardIds = choices.Keys.OrderBy(x => x).Select(x => RewardIds[x - 1]).ToArray(),
-                Label = string.Join(" · ", choices.Keys.OrderBy(x => x).Select(x => Labels[x - 1]).Take(8)) };
+                RewardIds = ordered.Select(x => RewardIds[x - 1]).ToArray(),
+                Label = string.Join(" · ", ordered.Take(8).Select(x => Labels[x - 1])) +
+                    (ordered.Length > 8 ? " · 另 " + (ordered.Length - 8) + " 项" : "") };
             return LeagueProgressRewardSource.ValidSelections(new[] { selection }) ? selection : null;
         }
     }
@@ -250,11 +254,18 @@ namespace FACM.League
             foreach (var reward in rewards)
             {
                 var rewardId = Id(reward, "id"); var quantity = Count(reward, "quantity");
-                var item = Text(reward, "itemId"); var type = Text(reward, "itemType", 64);
+                var rawItem = Field(reward, "itemId");
+                var item = Text(reward, "itemId");
+                var numericItem = Count(reward, "itemId");
+                if (item == null && numericItem.HasValue) item = numericItem.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var type = Text(reward, "itemType", 64);
+                var source = Text(reward, "fulfillmentSource");
+                if (rawItem != null && item == null || Field(reward, "itemType") != null && type == null ||
+                    Field(reward, "fulfillmentSource") != null && source == null) return null;
                 var label = Text(Object(reward, "localizations"), "title", 160) ?? (item != null && type != null ? type + " " + item : null);
                 if (!quantity.HasValue || quantity <= 0 || label == null) return null;
                 labels.Add(label + " ×" + quantity.Value);
-                signatures.Add(rewardId, Serializer().Serialize(new { rewardId, item, type, quantity, label, source = Text(reward, "fulfillmentSource") }));
+                signatures.Add(rewardId, Serializer().Serialize(new { rewardId, item = rawItem, type, quantity, label, source }));
             }
             var key = Serializer().Serialize(new { id, strategyName, minimum, maximum, rewards = signatures.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Value).ToArray() });
             return new LeagueGenericGrantChoice { GroupId = id, GroupKey = key, Minimum = (int)minimum.Value, Maximum = (int)maximum.Value,
