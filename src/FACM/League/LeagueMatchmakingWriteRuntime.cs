@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -191,6 +191,27 @@ namespace FACM.League
             if (expected == null || !TryBuildMissionRequest(action, id, group, out path, out body))
                 return Task.FromResult<LeagueClientWriteResponse>(null);
             return SendAllowedAsync("PUT", path, body, token, expected);
+        }
+
+        internal static bool TryBuildSeriesOptRequest(string id, bool numeric, out string body)
+        {
+            body = null;
+            if (!LeagueLobbyRoomService.SafeSegment(id)) return false;
+            object value = id;
+            if (numeric)
+            {
+                if (!int.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) ||
+                    number <= 0 || number.ToString(System.Globalization.CultureInfo.InvariantCulture) != id) return false;
+                value = number;
+            }
+            body = new JavaScriptSerializer().Serialize(new { option = "OPT_IN", seriesId = value });
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryOptSeriesAsync(string id, bool numeric, LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !TryBuildSeriesOptRequest(id, numeric, out var body)) return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("PUT", LeagueRewardsOverviewService.SeriesOptPath, body, token, expected);
         }
 
         internal static bool TryBuildProgressRewardRequest(LeagueProgressSelection[] selections, out string body)

@@ -1569,6 +1569,10 @@ function renderRewardDetails(data){
           var claim=document.createElement("button");claim.dataset.missionClaim=String(index+1);claim.textContent="领取奖励";
           claim.onclick=function(){applyLoot("mission-claim",index+1);};item.appendChild(claim);
         }
+        if((rewardDetails.seriesOptIndices||[]).includes(index+1)){
+          var opt=document.createElement("button");opt.dataset.seriesOpt=String(index+1);opt.textContent="参与活动任务";
+          opt.onclick=function(){applyLoot("series-opt",index+1);};item.appendChild(opt);
+        }
         if((rewardDetails.missionViewedIndices||[]).includes(index+1)){
           var viewed=document.createElement("button");viewed.dataset.missionViewed=String(index+1);viewed.textContent="标记已查看";
           viewed.onclick=function(){applyLoot("mission-viewed",index+1);};item.appendChild(viewed);
@@ -1736,6 +1740,8 @@ function applyLoot(action,index,repeat){
   if(action==="mission-viewed-all"&&(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
       !Number.isInteger(Number(rewardDetails.missionViewBatchCount))||Number(rewardDetails.missionViewBatchCount)<1||
       Number(rewardDetails.missionViewBatchCount)>128))return;
+  if(action==="series-opt"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !(rewardDetails.seriesOptIndices||[]).includes(index)))return;
   if(action==="mission-claim"||action==="mission-viewed"){
     if(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
        !(rewardDetails[action==="mission-claim"?"missionClaimIndices":"missionViewedIndices"]||[]).includes(index))return;

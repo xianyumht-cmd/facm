@@ -20,6 +20,7 @@ namespace FACM.League
         internal string LootId, LootName, LootType, Ownership, RedeemStatus;
         internal string MissionId, MissionState, MissionGroup, MissionFingerprint;
         internal string SeriesId, SeriesName;
+        internal bool SeriesNumericId, SeriesOptAvailable;
         internal bool MissionClaimBlocked, MissionViewedBlocked;
         internal long MissionStart, MissionEnd;
         internal string MilestoneGroup, MilestoneId, MilestoneFingerprint;
@@ -156,6 +157,8 @@ namespace FACM.League
         internal int MissionViewCapacity;
         internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
         internal int SeriesCount;
+        internal bool CanOptSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
+            row != null && Missions != null && Missions.Contains(row) && row.SeriesId != null && row.SeriesOptAvailable; }
         internal LeagueRewardDetail[] MissionViewBatch
         {
             get
@@ -251,7 +254,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt }
 
     internal interface ILeagueLootWriteApi
     {
@@ -264,6 +267,11 @@ namespace FACM.League
         Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
             LeagueClientSession expected, CancellationToken token);
         Task<LeagueClientWriteResponse> TryMarkMissionsViewedAsync(string[] ids, LeagueClientSession expected, CancellationToken token);
+    }
+
+    internal interface ILeagueSeriesOptWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryOptSeriesAsync(string id, bool numeric, LeagueClientSession expected, CancellationToken token);
     }
 
     internal interface ILeagueStoreCatalogWriteApi
@@ -310,6 +318,8 @@ namespace FACM.League
                     case "milestones-unavailable": return "里程碑数据不可用";
                     case "objectives": return "已读取官方任务页";
                     case "objectives-unavailable": return "官方任务页数据不可用";
+                    case "series-submitted": return "活动任务参与请求已接受，请核对任务状态";
+                    case "series-unverified": return "活动任务参与结果待核对";
                     case "mission-claimed": return "任务奖励已领取";
                     case "mission-pending": return "奖励已提交，等待发放";
                     case "mission-viewed": return "任务已标记为查看";
@@ -381,6 +391,7 @@ namespace FACM.League
         private string _missionAccount;
         private readonly Dictionary<string, string> _pendingMissionClaims = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _pendingMissionViews = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, bool> _seriesOptRequests = new Dictionary<string, bool>(StringComparer.Ordinal);
         private LeagueClientSession _storeOwner;
         private string _storeAccount, _storeReceipt;
         private bool _storePending, _storeSucceeded;
@@ -460,6 +471,8 @@ namespace FACM.League
                 if (action == LeagueLootAction.ProgressRewards || action == LeagueLootAction.ProgressClaim)
                     return recipeIndex == 0 && repeat == 0 ?
                         await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.SeriesOpt)
+                    return recipeIndex == 0 && repeat == 0 ? await SeriesOptAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.MissionViewedAll)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await MarkAllMissionsViewedAsync(expected, token).ConfigureAwait(false) : Result("stale");
@@ -537,7 +550,7 @@ namespace FACM.League
         {
             if (!LeagueEncounterReplayService.SessionMatches(_missionOwner, snapshot.Owner) || _missionAccount != snapshot.Account)
             {
-                _pendingMissionClaims.Clear(); _pendingMissionViews.Clear();
+                _pendingMissionClaims.Clear(); _pendingMissionViews.Clear(); _seriesOptRequests.Clear();
                 _missionOwner = snapshot.Owner; _missionAccount = snapshot.Account;
             }
             if (snapshot.Missions == null) return;
@@ -601,12 +614,58 @@ namespace FACM.League
                                 if (!LeagueRewardsOverviewService.ApplySeriesMissionCounts(batch[i], details[i])) fresh.SeriesCatalogLimited = true;
                         }
                     }
+                    if (visible.Length > 0)
+                    {
+                        var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(await ReadMilestoneResource(
+                            LeagueRewardsOverviewService.TftEventsPath, token).ConfigureAwait(false));
+                        foreach (var row in visible)
+                        {
+                            if (_seriesOptRequests.TryGetValue(row.SeriesId, out var accepted))
+                                row.Status = accepted ? "参与请求已接受" : "参与结果待核对";
+                            else if (events != null && events.Contains(row.SeriesName) && _seriesOptRequests.Count < 128)
+                            { row.SeriesOptAvailable = true; row.Status = "活动每日任务 · 可申请参与"; }
+                        }
+                    }
                     fresh.Missions = missionRows.Concat(visible).ToArray();
                     fresh.Available = true;
                 }
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             }
             return fresh;
+        }
+
+        private async Task<LeagueLootActionResult> SeriesOptAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token)
+        {
+            if (!Current(expected) || !expected.CanOptSeries(selected)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(30));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    var row = fresh?.Missions?.SingleOrDefault(x => x.SeriesId == selected.SeriesId);
+                    if (fresh == null || !fresh.CanOptSeries(row) || row.SeriesName != selected.SeriesName ||
+                        row.SeriesNumericId != selected.SeriesNumericId || !await ContextAsync(expected, ct).ConfigureAwait(false))
+                        return Result("stale", fresh);
+                    var writer = _writer as ILeagueSeriesOptWriteApi;
+                    if (writer == null) return Result("stale", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    _seriesOptRequests.Add(row.SeriesId, false);
+                    var response = await writer.TryOptSeriesAsync(row.SeriesId, row.SeriesNumericId, expected.Owner, ct).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("series-unverified");
+                    if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
+                    {
+                        _seriesOptRequests.Remove(row.SeriesId);
+                        return Result("rejected", fresh);
+                    }
+                    var accepted = response != null && response.StatusCode >= 200 && response.StatusCode < 300;
+                    _seriesOptRequests[row.SeriesId] = accepted;
+                    var observed = await ReadObjectivesAsync(expected, ct).ConfigureAwait(false);
+                    return Result(accepted && observed != null ? "series-submitted" : "series-unverified", observed);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("series-unverified"); }
+            }
         }
 
         private async Task<LeagueLootActionResult> MarkAllMissionsViewedAsync(LeagueRewardsOverview expected, CancellationToken token)
@@ -1672,6 +1731,8 @@ namespace FACM.League
         internal const string MissionsPath = "/lol-missions/v1/missions";
         internal const string ObjectivesPath = "/lol-objectives/v1/objectives/lol";
         internal const string SeriesPath = "/lol-missions/v1/series";
+        internal const string TftEventsPath = "/lol-tft/v1/tft/events";
+        internal const string SeriesOptPath = "/lol-missions/v2/player/opt";
         internal const string SeriesMissionsPath = "/lol-missions/v1/missions/series/";
         internal const int MaxSeriesDetails = 16;
         internal const int MaxMissionBatch = 128;
@@ -1861,16 +1922,32 @@ namespace FACM.League
             foreach (var row in rows)
             {
                 var id = ReadString(row, "id", 128);
+                var isNumeric = false;
                 if (id == null && ReadCount(row, "id") is long numeric && numeric > 0)
-                    id = numeric.ToString(CultureInfo.InvariantCulture);
+                { id = numeric.ToString(CultureInfo.InvariantCulture); isNumeric = true; }
                 var name = ReadString(row, "internalName", 128);
                 if (!LeagueLobbyRoomService.SafeSegment(id) || !LeagueLobbyRoomService.SafeSegment(name) ||
                     !ids.Add(id) || !names.Add(name)) return null;
-                result.Add(new LeagueRewardDetail { SeriesId = id, SeriesName = name,
+                result.Add(new LeagueRewardDetail { SeriesId = id, SeriesName = name, SeriesNumericId = isNumeric,
                     Name = ReadString(row, "title", 160) ?? name, Category = "系列任务",
                     Status = "参与状态未知", Progress = "任务明细未知" });
             }
             return result.OrderBy(x => x.SeriesName, StringComparer.Ordinal).ToArray();
+        }
+
+        internal static HashSet<string> ParseDailyLoginSeries(byte[] bytes)
+        {
+            var root = ReadJson(bytes) as Dictionary<string, object>;
+            var tabs = ReadRows(root, "subNavTabs");
+            if (tabs == null || tabs.Length > 128) return null;
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var tab in tabs)
+            {
+                if (!tab.TryGetValue("dailyLoginSeriesId", out var raw) || raw == null || raw is string && (string)raw == "") continue;
+                var name = ReadString(tab, "dailyLoginSeriesId", 128);
+                if (!LeagueLobbyRoomService.SafeSegment(name) || !result.Add(name)) return null;
+            }
+            return result;
         }
 
         internal static bool ApplySeriesMissionCounts(LeagueRewardDetail series, byte[] bytes)

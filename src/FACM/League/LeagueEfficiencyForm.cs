@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _missionViewedAll, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _storeRead, _storePreview, _storeBuy;
+        private Button _lootRefresh, _lootAcknowledge, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _storeRead, _storePreview, _storeBuy;
         private NumericUpDown _craftRepeat, _massQuantity;
         private FlowLayoutPanel _massEditor, _slotEditor;
         private LeagueLootRecipe _slotCatalog;
@@ -618,6 +618,8 @@ namespace FACM.League
                         _objectivesRead = CreateButton(T(LeagueEfficiencyUiTextKeys.ObjectivesRead), 100, FacmButtonTone.Secondary);
                         _missionClaim = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionClaim), 100, FacmButtonTone.Primary);
                         _missionViewed = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionViewed), 100, FacmButtonTone.Secondary);
+                        _seriesOpt = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesOpt), 100, FacmButtonTone.Primary);
+                        _seriesOpt.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesOpt); };
                         _missionViewedAll = CreateButton(T(LeagueEfficiencyUiTextKeys.MissionViewedAll), 155, FacmButtonTone.Secondary);
                         _objectivesRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.Objectives); };
                         _missionClaim.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.MissionClaim); };
@@ -648,6 +650,7 @@ namespace FACM.League
                         lootActions.Controls.Add(_missionClaim);
                         lootActions.Controls.Add(_missionViewed);
                         lootActions.Controls.Add(_missionViewedAll);
+                        lootActions.Controls.Add(_seriesOpt);
                         lootActions.Controls.Add(_progressRead);
                         lootActions.Controls.Add(_progressClaim);
                         lootActions.Controls.Add(_storeRead);
@@ -762,6 +765,8 @@ namespace FACM.League
                 T(LeagueEfficiencyUiTextKeys.ProgressClaim);
             _objectivesRead.Enabled = _lootRefresh.Enabled;
             _missionClaim.Visible = _missionViewed.Visible = _missionViewedAll.Visible = _rewardKind.SelectedIndex == 1;
+            _seriesOpt.Visible = _rewardKind.SelectedIndex == 1 && (_rewardDetails.SelectedItem as LeagueRewardDetail)?.SeriesId != null;
+            _seriesOpt.Enabled = idle && _seriesOpt.Visible && _rewardData != null && _rewardData.CanOptSeries(_rewardDetails.SelectedItem as LeagueRewardDetail);
             var viewCount = _rewardData?.MissionViewBatch.Length ?? 0;
             _missionViewedAll.Enabled = idle && _rewardKind.SelectedIndex == 1 && viewCount > 0;
             _missionViewedAll.Text = viewCount > 0 ? string.Format(T(LeagueEfficiencyUiTextKeys.MissionViewedAllCount), viewCount) :
@@ -943,7 +948,7 @@ namespace FACM.League
             if (IsDisposed || !Visible || !_insightsOpen || _insightRequest != null || _rewardData == null) return;
             var expected = _rewardData;
             var selected = action == LeagueLootAction.Acknowledge || action == LeagueLootAction.Recipes || action == LeagueLootAction.Redeem ||
-                action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed ||
+                action == LeagueLootAction.MissionClaim || action == LeagueLootAction.MissionViewed || action == LeagueLootAction.SeriesOpt ||
                 action == LeagueLootAction.MilestoneClaim || action == LeagueLootAction.ProgressClaim ||
                 action == LeagueLootAction.StorePreview || action == LeagueLootAction.StorePurchase ?
                 _rewardDetails.SelectedItem as LeagueRewardDetail : null;
@@ -970,6 +975,7 @@ namespace FACM.League
                 action == LeagueLootAction.Craft && (_rewardKind.SelectedIndex != 2 || !expected.CanCraft(recipeIndex, repeat)) ||
                 action == LeagueLootAction.MissionClaim && (_rewardKind.SelectedIndex != 1 || !expected.CanClaimMission(selected)) ||
                 action == LeagueLootAction.MissionViewed && (_rewardKind.SelectedIndex != 1 || !expected.CanMarkMission(selected)) ||
+                action == LeagueLootAction.SeriesOpt && (_rewardKind.SelectedIndex != 1 || !expected.CanOptSeries(selected)) ||
                 action == LeagueLootAction.MissionViewedAll && (_rewardKind.SelectedIndex != 1 || expected.MissionViewBatch.Length == 0) ||
                 action == LeagueLootAction.MilestoneClaim && (_rewardKind.SelectedIndex != 3 || !expected.CanClaimMilestone(selected)) ||
                 action == LeagueLootAction.ProgressClaim && (_rewardKind.SelectedIndex != 4 || !expected.CanClaimProgress(selected)) ||
@@ -995,7 +1001,7 @@ namespace FACM.League
                     _craftRepeat.Value = 1;
                 }
                 if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim ||
-                    action == LeagueLootAction.MissionViewed || action == LeagueLootAction.MissionViewedAll)
+                    action == LeagueLootAction.MissionViewed || action == LeagueLootAction.MissionViewedAll || action == LeagueLootAction.SeriesOpt)
                 {
                     _rewardFilter.Clear();
                     _rewardKind.SelectedIndex = 1;

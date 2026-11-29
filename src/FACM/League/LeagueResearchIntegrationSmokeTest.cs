@@ -33,6 +33,7 @@ namespace FACM.League
             ValidateMissionChoices();
             ValidateMissionViewedBatch();
             ValidateMissionSeriesCatalog();
+            ValidateSeriesOpt();
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
             ValidateStoreCatalog();
@@ -604,6 +605,43 @@ namespace FACM.League
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
                 "Never display another account's series catalog.");
+        }
+
+        private static void ValidateSeriesOpt()
+        {
+            Require(typeof(ILeagueSeriesOptWriteApi).IsAssignableFrom(typeof(LeagueMatchmakingWriteApiClient)), "Production series writer required.");
+            Require(LeagueMatchmakingWriteApiClient.TryBuildSeriesOptRequest("series1", false, out var body) &&
+                body == @"{""option"":""OPT_IN"",""seriesId"":""series1""}" &&
+                LeagueMatchmakingWriteApiClient.TryBuildSeriesOptRequest("123", true, out body) &&
+                body == @"{""option"":""OPT_IN"",""seriesId"":123}" &&
+                !LeagueMatchmakingWriteApiClient.TryBuildSeriesOptRequest("../bad", false, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildSeriesOptRequest("0123", true, out body), "Preserve observed wire identity type.");
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(),
+                SeriesBody = @"[{""id"":""series1"",""internalName"":""event_one""},{""id"":""series2"",""internalName"":""other""}]",
+                SeriesMissionsBody = "[]", TftEventsBody = @"{""subNavTabs"":[{""dailyLoginSeriesId"":""event_one""}]}" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var row = expected.Missions.Single(x => x.SeriesId == "series1");
+            Require(expected.CanOptSeries(row) && !expected.CanOptSeries(expected.Missions.Single(x => x.SeriesId == "series2")) && api.Writes == 0,
+                "Only a currently configured daily event series is actionable; catalog read never opts in.");
+            var config = api.TftEventsBody; api.TftEventsBody = @"{""subNavTabs"":[]}";
+            var result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed event mapping blocks an old selection.");
+            api.TftEventsBody = config; api.WriteStatus = 409;
+            result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "series-unverified" && !result.Rewards.CanOptSeries(result.Rewards.Missions.Single(x => x.SeriesId == "series1")) && api.Writes == 1,
+                "Ambiguous response fences the series across refresh.");
+            result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, row, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 1, "Never repeat uncertain participation requests.");
+            service = new LeagueLootActionService(api, api, () => api.Owner); api.WriteStatus = 204;
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, expected.Missions.Single(x => x.SeriesId == "series1"), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "series-submitted" && api.Writes == 2 &&
+                result.Rewards.Missions.Single(x => x.SeriesId == "series1").Status == "参与请求已接受", "HTTP acceptance is not proof of enrolled state.");
+            service = new LeagueLootActionService(api, api, () => api.Owner); api.ChangeAccountOnWrite = true;
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.SeriesOpt, expected.Missions.Single(x => x.SeriesId == "series1"), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "series-unverified" && result.Rewards == null && api.Writes == 3, "Do not expose next account after participation.");
         }
 
         private static void ValidateMissionViewedBatch()
@@ -2209,7 +2247,7 @@ namespace FACM.League
             }
         }
 
-        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
+        private sealed class LootFixture : ILeagueClientApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueMassDisenchantWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi
         {
             internal readonly Dictionary<string, string> StoreBodies = new Dictionary<string, string>(StringComparer.Ordinal);
             internal int StoreRefreshes, StorePurchaseWrites;
@@ -2223,7 +2261,7 @@ namespace FACM.League
             internal string LootMapOverride;
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
-            internal string SeriesBody, SeriesMissionsBody;
+            internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets;
             internal string ExpectedMissionGroup = "first";
@@ -2279,6 +2317,7 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
+                if (path == LeagueRewardsOverviewService.TftEventsPath) return Task.FromResult(Bytes(TftEventsBody));
                 if (path == LeagueRewardsOverviewService.SeriesPath)
                 {
                     if (ChangeAccountOnSeries) Account = "other-account";
@@ -2343,6 +2382,14 @@ namespace FACM.League
                 }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 200,
                     Body = Bytes("{\"added\":[{\"deltaCount\":" + gain + ",\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}") });
+            }
+            public Task<LeagueClientWriteResponse> TryOptSeriesAsync(string id, bool numeric, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "series1" && !numeric, "Exact observed series identity required.");
+                Writes++;
+                if (ChangeAccountOnWrite) Account = "other-account";
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
             public Task<LeagueClientWriteResponse> TryApplyMissionAsync(LeagueLootAction action, string id, string group,
                 LeagueClientSession expected, CancellationToken token)
