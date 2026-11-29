@@ -1,3 +1,7 @@
+## 2026-11-29 — Binary connector limits are not missing HLMD assets
+
+Library metadata and Git blob identity can prove a ZIP is present even when a text-only connector or raw materialization cannot read its bytes. Use committed text contracts/catalog and source-locator metadata first; for genuinely new semantics use a source-capable worktree. Do not infer fields from a route occurrence or repeatedly request the owner's upload. Do not solve text access by publishing a full client source mirror.
+
 ## 2026-11-29 — Do not mix map and legacy inventory authority
 
 When an operation previews and reads back the official keyed inventory map, use the same map-first source for pre-write verification. A stale legacy list can falsely authorize an old count or new flag; a missing legacy endpoint can reject an otherwise valid map-only operation. Fallback only when no map bytes are returned, not for a valid empty map or nonempty malformed payload. Test map-only, conflicting legacy and malformed/empty responses as separate cases.

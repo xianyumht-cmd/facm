@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD text-first research assets (owner approved)
+
+Adopt checked-in historical plugin pages, generated original-source locator metadata and reviewed semantic contract pages as the normal text-only entry. Keep the exact pinned ZIP and use a source-capable Git worktree/private chunks as the auxiliary mechanism. Public repository text contains research metadata and interface summaries rather than a second distributable copy of original client JS. CI is read-only and verifies provenance and deterministic metadata; no production runtime dependency. This reduces repeated extraction for known contracts without equating lexical matches with complete source review.
+
 ## 2026-11-27 — Public asset policy and EXE route audit
 
 ## 2026-11-27 — Release 3.5.90 closure candidate

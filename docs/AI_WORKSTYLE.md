@@ -1,3 +1,7 @@
+## 2026-11-29 — Persistent HLMD text-first access (owner approved)
+
+Use the repository's [text research entry point](lcu/source-index/README.md) for every takeover. Keep summarized source-derived contracts directly readable through text connectors; use a real Git worktree and verified private source chunks for unresolved implementation details. Do not make repeated attachment uploads or archive extraction a normal per-turn dependency. Preserve original ZIP identity; no new public source mirror.
+
 ## 2026-11-29 — HLMD source-first completion
 
 The owner requires the original Tencent 16.23 plugin JS to be used before stopping work on a supposedly unknown client contract. The archive was uploaded after the active branch was created, on an older branch; [canonical provenance and local extraction](lcu/bundles/README.md) prevent repetition of this mistake. Audit previously partial/unknown/read-only candidates against the actual plugin call chains; implement coherent business modules, not isolated endpoint slices, and retain the original feature scope. Do not ask for a repeat upload of a verified existing asset. A tool that cannot read ZIP bytes must be identified as such, not equated with absence of research. Source analysis and final consolidated live acceptance remain separate.

@@ -1,6 +1,6 @@
 # HLMD — Capability and operation traceability ledger
 
-Baseline: PR #370, latest verified executable candidate 5068befd (Windows 46224505448, Glass 46224505393, UI Text 46224505382, Mayhem 46224505391). Edited mass selection, objectives, milestone group claim, receipt-driven OPEN/REROLL/UPGRADE, inventory-map, wallet and source-ordered free-slot picker CI verified, not live-verified. Shared map-first acknowledgement candidate pending CI. This ledger maps source evidence, not final acceptance.
+Baseline: PR #370, latest verified executable candidate 0d9e7ed4 (Windows 46225256524, Glass 46225256507, UI Text 46225256521, Mayhem 46225256509). Shared map-first acknowledgement and prior candidates CI verified, not live-verified. [Persistent text research entry](source-index/README.md) and [reviewed contracts](contracts/README.md) bootstrapped; original-source locator generation pending CI and checked-in metadata. This ledger maps source evidence, not final acceptance.
 
 ## Re-audit against recovered original JS (2026-11-29)
 

@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD index generation and verification
+
+Start at [HLMD source index](lcu/source-index/README.md). Run `python docs/lcu/tools-hlmd-index.py --check-recorded` and `--verify-archive` in a source-capable worktree. `--scan` generates per-member JSON under ignored artifacts; review and copy metadata only into source-index/locations, then run `--check-locations`. The HLMD Source Index workflow verifies pinned archive and committed metadata, or emits bounded text-only metadata during initial bootstrap. `--private-chunks` is local-only and not uploaded. On version changes update pinned identity and historical inventory deliberately, regenerate and compare before committing. No auto-push, raw source artifact upload or production publication.
+
 ## 2026-11-28 — GGman 3.5.91 release execution
 
 The owner authorizes a nonforced production update (minimum 3.0.0). Stage release/3.5-request.json and assembly identity on PR #369. After the final versioned HEAD passes all four workflows, verify main and PR identity, merge through the existing main-only publisher trigger, then confirm required release contracts, signing, re-downloaded public bytes and signer, and enabled online/version.json. Keep the current signed cloud-control revision unless a separate policy change is needed. No personal installation/gameplay acceptance is required before publication; record remaining field uncertainties explicitly. Do not mark the release published until readback evidence exists.

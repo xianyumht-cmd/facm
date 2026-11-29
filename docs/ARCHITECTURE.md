@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD research asset text layer
+
+The pinned archive remains the sole original-source artifact. A repository text catalog and reviewed contracts provide a stable research entry independent of attachment lifetime. Generated per-member locator metadata is lexical, not executable code or confirmed API semantics; a worktree can generate private exact-source chunks under ignored artifacts. The index tooling and read-only CI do not enter GGman runtime, build inputs or release payloads.
+
 ## 2026-11-29 — Shared inventory authority for acknowledgement
 
 The existing reward owner shares its map-first inventory byte reader between overview/readback and the pre-write new-mark check. Legacy list fallback is allowed only when the map response has no bytes, never when a nonempty authoritative map is empty, malformed or has conflicting identity. The existing context, mark fence and exact count/flag readback are unchanged; no new worker.

@@ -50,3 +50,7 @@ python -m zipfile -e docs/lcu/bundles/plugin-bundles-16.23-tencent.zip artifacts
 ```
 
 第一条必须与上述 blob 相同，列表与完整性校验应通过后再使用。优先分析 loot/objectives/store，再复审 champ-select/parties/social/navigation/postgame；用具体 JS 成员、符号或偏移记录调用链、请求体、可用条件、响应处理、事件和 UI 生命周期。区分源码支持、CI 和真实国服验证。若当前环境无法解压，应明确记录工具限制，改用可克隆仓库并解压的工作环境，而不是用公开旧版 schema 猜测现代国服字段，也不重复要求上传已存在的文件。
+
+## 长期文本入口（2026-11-29）
+
+[HLMD source-index](../source-index/README.md) 是后续开发的固定文本入口，[contracts](../contracts/README.md) 汇总已审查语义。使用 `python docs/lcu/tools-hlmd-index.py --verify-archive` 核对原始 ZIP；`--scan` 生成元数据，`--private-chunks` 仅在忽略目录生成完整原始文本分片。已验证的文档与定位数据可跨会话直接读取；未审查逻辑仍需真实源码。不得将原始分片或上下文作为公共 CI 日志、制品或仓库文件发布。保留原始文件，不要求重复上传。
