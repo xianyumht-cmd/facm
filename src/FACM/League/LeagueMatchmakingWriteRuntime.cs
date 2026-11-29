@@ -74,7 +74,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMissionWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -175,6 +175,35 @@ namespace FACM.League
             if (expected == null || !TryBuildMissionRequest(action, id, group, out path, out body))
                 return Task.FromResult<LeagueClientWriteResponse>(null);
             return SendAllowedAsync("PUT", path, body, token, expected);
+        }
+
+        internal static bool TryBuildMassRequest(LeagueLootRecipe plan, out string body)
+        {
+            body = null;
+            if (plan == null || plan.Type != "MASS_DISENCHANT" || plan.MaxRepeat != 1 || plan.MassEntries == null ||
+                plan.MassEntries.Length == 0 || plan.MassEntries.Length > LeagueRewardsOverviewService.MaxCraftRepeat ||
+                plan.Inputs == null || plan.Outputs == null) return false;
+            var entries = plan.MassEntries;
+            if (entries.Any(x => x == null || !LeagueLobbyRoomService.SafeSegment(x.LootId) ||
+                !LeagueLobbyRoomService.SafeSegment(x.LootName) || !LeagueLobbyRoomService.SafeSegment(x.RecipeName) ||
+                !LeagueLobbyRoomService.SafeSegment(x.CurrencyId) || x.Repeat <= 0 || x.Repeat > LeagueRewardsOverviewService.MaxCraftRepeat ||
+                x.UnitValue <= 0 || x.UnitValue > int.MaxValue || x.LootId == x.CurrencyId) ||
+                entries.Sum(x => x.Repeat) > LeagueRewardsOverviewService.MaxCraftRepeat ||
+                entries.Select(x => x.LootName).Distinct(StringComparer.Ordinal).Count() != entries.Length ||
+                entries.Select(x => x.LootId).Distinct(StringComparer.Ordinal).Count() != entries.Length ||
+                plan.Inputs.Count != entries.Length || entries.Any(x => !plan.Inputs.TryGetValue(x.LootId, out var n) || n != x.Repeat) ||
+                plan.Outputs.Keys.Any(plan.Inputs.ContainsKey)) return false;
+            var gains = entries.GroupBy(x => x.CurrencyId, StringComparer.Ordinal).ToDictionary(x => x.Key, x => x.Sum(y => y.UnitValue * y.Repeat));
+            if (gains.Count != plan.Outputs.Count || gains.Any(x => !plan.Outputs.TryGetValue(x.Key, out var n) || n != x.Value || n > int.MaxValue)) return false;
+            body = new JavaScriptSerializer().Serialize(entries.Select(x => new { recipeName = x.RecipeName,
+                lootNames = new[] { x.LootName }, repeat = x.Repeat }).ToArray());
+            return true;
+        }
+
+        public Task<LeagueClientWriteResponse> TryMassDisenchantAsync(LeagueLootRecipe plan, LeagueClientSession expected, CancellationToken token)
+        {
+            if (expected == null || !TryBuildMassRequest(plan, out var body)) return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", "/lol-loot/v1/craft/mass", body, token, expected);
         }
 
         internal static bool TryBuildCraftRequest(LeagueLootRecipe recipe, int repeat, out string path, out string body)
