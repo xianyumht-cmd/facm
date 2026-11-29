@@ -1,3 +1,7 @@
+## 2026-11-30 — Reversible lobby appearance (WP7 candidate)
+
+The existing native repair service exposes frame and alpha-only controls on the validated unique lobby window. LeagueWindowAttributeChange records original/last observed values and keeps uncertain writes fenced; explicit appearance reset/full reset and disposal use the same restoration logic. Only system frame bits and layered alpha are changed, incompatible class/attribute modes are refused. No new worker, third-party module, process injection or client file write. Native and Glass reuse existing repair commands. Actual CEF rendering and field compatibility remain unverified.
+
 ## 2026-11-30 — Local lobby placement and scale (WP7 candidate)
 
 LeagueLobbyWindowPlacement validates a bounded local record (monitor device name, relative travel ratios, physical width/height). LeagueGameRepairService captures it only on explicit save, checks actual settings commit and restores only on explicit command using current monitor work area. Proportional outer-window resizing and restore share the same identity, geometry readback and manual-change rollback gate. The monitor fallback uses the current screen rather than an obsolete absolute desktop position. AppSettings exposes a boolean save outcome while retaining existing Save callers. No cloud transfer, new poller or injected code.

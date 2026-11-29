@@ -115,6 +115,14 @@ namespace FACM.League
                 LeagueGameRepairUiText.WindowSavePlacementHint, () => ManageWindowAsync("window-save-placement"), FacmButtonTone.Secondary));
             _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowLoadPlacement,
                 LeagueGameRepairUiText.WindowLoadPlacementHint, () => ManageWindowAsync("window-load-placement"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowBorderless,
+                LeagueGameRepairUiText.WindowBorderlessHint, () => ManageWindowAsync("window-borderless"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowOpacity85,
+                LeagueGameRepairUiText.WindowOpacity85Hint, () => ManageWindowAsync("window-opacity-85"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowOpacity70,
+                LeagueGameRepairUiText.WindowOpacity70Hint, () => ManageWindowAsync("window-opacity-70"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowAppearanceReset,
+                LeagueGameRepairUiText.WindowAppearanceResetHint, () => ManageWindowAsync("window-appearance-reset"), FacmButtonTone.Secondary));
             _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowReset,
                 LeagueGameRepairUiText.WindowResetHint, () => ManageWindowAsync("window-reset"), FacmButtonTone.Secondary));
 

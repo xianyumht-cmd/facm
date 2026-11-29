@@ -10,6 +10,7 @@ namespace FACM.League
             LeagueGameRepairLayout.ValidateForSmokeTest();
             ValidateQueueWindowPolicy();
             ValidateLobbyPlacement();
+            ValidateWindowAttributeChanges();
             Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
                 LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
                 "Only explicit lobby window actions may reach the native owner.");
@@ -63,6 +64,44 @@ namespace FACM.League
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateWindowAttributeChanges()
+        {
+            var state = new LeagueWindowAttributeChange();
+            var fixture = new AttributeFixture { Value = -1 };
+            Require(state.Apply(217, fixture.Read, fixture.Write, out var changed) && changed && state.Pending &&
+                state.Apply(179, fixture.Read, fixture.Write, out changed) && changed &&
+                state.Restore(fixture.Read, fixture.Write, out changed) && changed && fixture.Value == -1 && !state.Pending,
+                "Repeated alpha changes restore the original ordinary window, not an arbitrary 100% layer.");
+            fixture.Value = 240;
+            Require(state.Apply(217, fixture.Read, fixture.Write, out _) && state.Pending &&
+                state.Restore(fixture.Read, fixture.Write, out _) && fixture.Value == 240, "Existing alpha is preserved.");
+            Require(state.Apply(217, fixture.Read, fixture.Write, out _), "Second alpha change failed.");
+            fixture.Value = 200;
+            Require(state.Restore(fixture.Read, fixture.Write, out changed) && !changed && fixture.Value == 200 && !state.Pending,
+                "External alpha change takes precedence over an obsolete restore.");
+            fixture.Value = -1; fixture.FailReadAfterWrite = true;
+            Require(!state.Apply(217, fixture.Read, fixture.Write, out _) && state.Pending,
+                "Unreadable readback keeps the possible mutation restorable.");
+            fixture.FailReadAfterWrite = false; fixture.ReadBlocked = false;
+            Require(state.Restore(fixture.Read, fixture.Write, out _) && fixture.Value == -1 && !state.Pending,
+                "Later observed desired alpha can restore the original state.");
+            fixture.Value = 7; fixture.RejectWrite = true;
+            Require(!state.Apply(0, fixture.Read, fixture.Write, out _) && !state.Pending && fixture.Value == 7,
+                "Rejected frame write leaves the original intact.");
+        }
+
+        private sealed class AttributeFixture
+        {
+            internal int Value;
+            internal bool ReadBlocked, FailReadAfterWrite, RejectWrite;
+            internal bool Read(out int value) { value = Value; return !ReadBlocked; }
+            internal bool Write(int value)
+            {
+                if (RejectWrite) return false;
+                Value = value; ReadBlocked = FailReadAfterWrite; return true;
+            }
         }
 
         private static void ValidateLobbyPlacement()

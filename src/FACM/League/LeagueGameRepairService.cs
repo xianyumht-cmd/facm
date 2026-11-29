@@ -179,6 +179,8 @@ namespace FACM.League
         private LeagueWindowNative.WindowIdentity _managedWindow;
         private Rectangle? _originalBounds, _appliedBounds;
         private bool? _originalTopMost, _appliedTopMost;
+        private readonly LeagueWindowAttributeChange _frameChange = new LeagueWindowAttributeChange();
+        private readonly LeagueWindowAttributeChange _opacityChange = new LeagueWindowAttributeChange();
         private long _windowChangeGeneration;
         private readonly AppSettings _settings;
         private readonly Func<LeagueDashboardPhaseState> _phase;
@@ -250,7 +252,9 @@ namespace FACM.League
         {
             return action == "window-pin" || action == "window-unpin" || action == "window-center" ||
                 action == "window-next-monitor" || action == "window-reset" || action == "window-smaller" ||
-                action == "window-larger" || action == "window-save-placement" || action == "window-load-placement";
+                action == "window-larger" || action == "window-save-placement" || action == "window-load-placement" ||
+                action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70" ||
+                action == "window-appearance-reset";
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -279,8 +283,13 @@ namespace FACM.League
                     if (target == null) return Result(false, false, "no-client", "未找到唯一的英雄联盟客户端窗口", "window=missing-or-ambiguous");
                     if (_managedWindow != null && !_managedWindow.Same(target))
                     {
-                        if (!_managedWindow.IsGone() && !RestorePinLocked())
-                            return Result(false, false, "window-unverified", "原大厅置顶还原未确认，请重试", "previous-window-unverified");
+                        if (!_managedWindow.IsGone())
+                        {
+                            var pinRestored = RestorePinLocked();
+                            var appearanceRestored = RestoreAppearanceLocked(_managedWindow, out _);
+                            if (!pinRestored || !appearanceRestored)
+                                return Result(false, false, "window-unverified", "原大厅窗口外观还原未确认，请重试", "previous-window-unverified");
+                        }
                         ClearManagedWindow();
                     }
                     if (action == "window-reset")
@@ -288,9 +297,17 @@ namespace FACM.League
                         if (_managedWindow == null) return Result(true, false, "healthy", "没有需要还原的窗口设置", "no-owned-changes");
                         return RestoreWindowLocked(target);
                     }
+                    if (action == "window-appearance-reset")
+                    {
+                        var restored = RestoreAppearanceLocked(target, out var changed);
+                        return Result(restored, changed, restored ? "success" : "window-unverified",
+                            restored ? "大厅外观已还原，保留手动变更" : "大厅外观还原未确认", "appearance-restore");
+                    }
                     if (LeagueWindowNative.IsMinimized(target.Handle) || LeagueWindowNative.IsMaximized(target.Handle))
                         return Result(false, false, "window-state", "请先将大厅恢复为普通窗口", "not-normal");
                     _managedWindow = target;
+                    if (action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70")
+                        return ApplyAppearanceLocked(target, action);
                     if (action == "window-pin" || action == "window-unpin")
                     {
                         var desired = action == "window-pin";
@@ -394,6 +411,37 @@ namespace FACM.League
         {
             _managedWindow = null; _originalBounds = _appliedBounds = null;
             _originalTopMost = _appliedTopMost = null;
+            _frameChange.Clear(); _opacityChange.Clear();
+        }
+
+        private LeagueGameRepairResult ApplyAppearanceLocked(LeagueWindowNative.WindowIdentity owner, string action)
+        {
+            if (!owner.IsCurrent() || !LeagueWindowNative.Responsive(owner.Handle))
+                return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive");
+            SuppressWindowRepairLocked();
+            bool ok, changed;
+            if (action == "window-borderless")
+                ok = _frameChange.Apply(0, owner.TryReadFrame, owner.SetFrame, out changed);
+            else
+                ok = _opacityChange.Apply(action == "window-opacity-85" ? 217 : 179,
+                    owner.TryReadOpacity, owner.SetOpacity, out changed);
+            return Result(ok, changed, ok ? "success" : "window-unverified",
+                ok ? (action == "window-borderless" ? "大厅无边框状态已确认" : "大厅不透明度已调整") :
+                    "大厅外观不支持此操作或状态未确认，可尝试还原", "appearance-readback");
+        }
+
+        private bool RestoreAppearanceLocked(LeagueWindowNative.WindowIdentity owner, out bool changed)
+        {
+            changed = false;
+            if (!_frameChange.Pending && !_opacityChange.Pending) return true;
+            if (owner == null) return false;
+            if (owner.IsGone()) { _frameChange.Clear(); _opacityChange.Clear(); return true; }
+            if (!owner.IsCurrent(false) || !LeagueWindowNative.Responsive(owner.Handle)) return false;
+            SuppressWindowRepairLocked();
+            var opacity = _opacityChange.Restore(owner.TryReadOpacity, owner.SetOpacity, out var opacityChanged);
+            var frame = _frameChange.Restore(owner.TryReadFrame, owner.SetFrame, out var frameChanged);
+            changed = opacityChanged || frameChanged;
+            return opacity && frame;
         }
 
         private bool RestorePinLocked()
@@ -415,7 +463,7 @@ namespace FACM.League
         private LeagueGameRepairResult RestoreWindowLocked(LeagueWindowNative.WindowIdentity owner)
         {
             var pin = RestorePinLocked();
-            var changed = false;
+            var appearance = RestoreAppearanceLocked(owner, out var changed);
             if (_originalBounds.HasValue && _appliedBounds.HasValue)
             {
                 if (!owner.IsCurrent() || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
@@ -440,9 +488,9 @@ namespace FACM.League
                 }
                 _originalBounds = _appliedBounds = null;
             }
-            if (pin) ClearManagedWindow();
-            return Result(pin, changed, pin ? "success" : "window-unverified",
-                pin ? "已还原窗口设置，保留手动调整" : "置顶还原未确认", "owned-restore");
+            if (pin && appearance) ClearManagedWindow();
+            return Result(pin && appearance, changed, pin && appearance ? "success" : "window-unverified",
+                pin && appearance ? "已还原窗口设置，保留手动调整" : "大厅置顶或外观还原未确认", "owned-restore");
         }
 
         public async Task<LeagueGameRepairResult> RepairWindowAsync(CancellationToken cancellationToken)
@@ -667,6 +715,8 @@ namespace FACM.League
                 StopAutoLocked();
                 _queueWindow.Observe(false, null);
                 RestorePinLocked();
+                if (!RestoreAppearanceLocked(_managedWindow, out _))
+                    AppLog.Info("League lobby appearance restoration unverified.");
                 ClearManagedWindow();
             }
         }
@@ -716,6 +766,69 @@ namespace FACM.League
                 internal long Started;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+
+                internal bool TryReadFrame(out int value)
+                {
+                    value = 0;
+                    if (!IsCurrent(false) || !TryReadStyle(Handle, -16, out var style)) return false;
+                    value = style & FrameMask;
+                    return true;
+                }
+
+                internal bool SetFrame(int value)
+                {
+                    if ((value & ~FrameMask) != 0 || !IsCurrent(false) ||
+                        !TryReadStyle(Handle, -16, out var before)) return false;
+                    if ((before & FrameMask) == value) return true;
+                    if (!TryWriteStyle(Handle, -16, (before & ~FrameMask) | value)) return false;
+                    if (IsCurrent(false) && RefreshFrame(Handle)) return true;
+                    // Restore only the frame bits we just changed; do not overwrite unrelated flags.
+                    if (IsCurrent(false) && TryReadStyle(Handle, -16, out var after) && (after & FrameMask) == value)
+                    {
+                        TryWriteStyle(Handle, -16, (after & ~FrameMask) | (before & FrameMask));
+                        RefreshFrame(Handle);
+                    }
+                    return false;
+                }
+
+                internal bool TryReadOpacity(out int value)
+                {
+                    value = -1; // Original ordinary window, not a 100% alpha layered window.
+                    if (!IsCurrent(false) || !TryReadStyle(Handle, -20, out var style)) return false;
+                    if ((style & LayeredStyle) == 0) return true;
+                    if (!GetLayeredWindowAttributes(Handle, out _, out var alpha, out var flags) || flags != 2) return false;
+                    value = alpha;
+                    return true;
+                }
+
+                internal bool SetOpacity(int value)
+                {
+                    if (value < -1 || value > 255 || !IsCurrent(false) || !TryReadOpacity(out var before) ||
+                        !TryReadStyle(Handle, -20, out var style)) return false;
+                    if (value == before) return true;
+                    if (value == -1)
+                    {
+                        if (!TryWriteStyle(Handle, -20, style & ~LayeredStyle)) return false;
+                        if (IsCurrent(false)) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0485);
+                        return true;
+                    }
+                    var added = before == -1;
+                    if (added)
+                    {
+                        SetLastError(0);
+                        var classStyle = GetClassLong(Handle, -26);
+                        if ((classStyle == 0 && Marshal.GetLastWin32Error() != 0) || (classStyle & 0xE0) != 0) return false;
+                        if (!IsCurrent(false) || !TryWriteStyle(Handle, -20, style | LayeredStyle)) return false;
+                    }
+                    if (IsCurrent(false) && SetLayeredWindowAttributes(Handle, 0, (byte)value, 2)) return true;
+                    // A newly layered window must not be left without valid alpha attributes.
+                    if (added && IsCurrent(false) && TryReadStyle(Handle, -20, out var after) && (after & LayeredStyle) != 0)
+                    {
+                        TryWriteStyle(Handle, -20, after & ~LayeredStyle);
+                        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0485);
+                    }
+                    return false;
+                }
                 bool ILeagueQueueWindow.Current => IsCurrent();
                 bool ILeagueQueueWindow.Minimized => IsIconic(Handle);
                 bool ILeagueQueueWindow.Normal => IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle);
@@ -791,13 +904,47 @@ namespace FACM.League
             internal static bool IsMinimized(IntPtr hwnd) { return IsIconic(hwnd); }
             internal static bool IsMaximized(IntPtr hwnd) { return IsZoomed(hwnd); }
             internal static bool IsChildOf(IntPtr root, IntPtr child) => GetAncestor(child, GaRoot) == root && ClassEquals(child, "CefBrowserWindow");
-            internal static bool TryGetTopMost(IntPtr hwnd, out bool value)
+            private const int FrameMask = 0x00C40000;
+            private const int LayeredStyle = 0x00080000;
+            private static bool TryReadStyle(IntPtr hwnd, int index, out int value)
             {
                 SetLastError(0);
-                var style = GetWindowLong(hwnd, -20);
-                value = (style & 8) != 0;
-                return style != 0 || Marshal.GetLastWin32Error() == 0;
+                value = GetWindowLong(hwnd, index);
+                return value != 0 || Marshal.GetLastWin32Error() == 0;
             }
+            private static bool TryWriteStyle(IntPtr hwnd, int index, int value)
+            {
+                SetLastError(0);
+                var previous = SetWindowLong(hwnd, index, value);
+                return previous != 0 || Marshal.GetLastWin32Error() == 0;
+            }
+            private static bool RefreshFrame(IntPtr hwnd) => SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                SwpNoActivate | SwpNoZOrder | 0x0001 | 0x0002 | 0x0020);
+
+            internal static bool TryGetTopMost(IntPtr hwnd, out bool value)
+            {
+                var ok = TryReadStyle(hwnd, -20, out var style);
+                value = (style & 8) != 0;
+                return ok;
+            }
+
+            [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+            private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+            [DllImport("user32.dll", EntryPoint = "GetClassLongW", SetLastError = true)]
+            private static extern uint GetClassLong(IntPtr hwnd, int index);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+
+            [DllImport("user32.dll", SetLastError = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool RedrawWindow(IntPtr hwnd, IntPtr updateRect, IntPtr updateRegion, uint flags);
             internal static bool Responsive(IntPtr hwnd) =>
                 SendMessageTimeout(hwnd, 0, IntPtr.Zero, IntPtr.Zero, 0x0002 | 0x0001, 200, out _) != IntPtr.Zero;
 

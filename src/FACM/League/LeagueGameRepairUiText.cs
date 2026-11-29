@@ -25,6 +25,14 @@ namespace FACM.League
         public const string WindowSavePlacementHint = "保存当前显示器、窗口位置和尺寸，仅存于本机。";
         public const string WindowLoadPlacement = "恢复记忆位置";
         public const string WindowLoadPlacementHint = "按当前显示器工作区恢复保存的窗口位置和尺寸。";
+        public const string WindowBorderless = "大厅无边框";
+        public const string WindowBorderlessHint = "移除大厅系统窗口边框，保留其他窗口样式。";
+        public const string WindowOpacity85 = "大厅不透明度 85%";
+        public const string WindowOpacity85Hint = "仅调整大厅窗口的整体不透明度。";
+        public const string WindowOpacity70 = "大厅不透明度 70%";
+        public const string WindowOpacity70Hint = "降低大厅窗口的整体不透明度。";
+        public const string WindowAppearanceReset = "还原大厅外观";
+        public const string WindowAppearanceResetHint = "恢复本次会话修改的边框及不透明度。";
         public const string WindowReset = "还原大厅窗口设置";
         public const string WindowResetHint = "还原本次会话的置顶及位置调整，保留手动变更。";
         public const string FixNow = "立即修复窗口";
