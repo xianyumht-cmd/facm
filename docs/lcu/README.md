@@ -3,6 +3,8 @@
 本目录是从本机国服客户端（`D:\WeGameApps\英雄联盟`，`LeagueClient 16.23 Tencent`）实测逆向得到的
 完整能力面。所有结论都带实测证据；标注「推导」的部分只从函数名解析，未逐条验证。
 
+原始客户端 JS 研究资产：[固定来源和本地解压方式](bundles/README.md)。索引和提取脚本并不替代实际 JS 调用链分析。
+
 数据来源：
 
 - `GET /help`（245 KB）→ 1452 functions / 692 events / 3569 types

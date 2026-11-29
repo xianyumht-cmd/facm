@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD archive lost from active branch, not from repository
+
+The owner uploaded the original 16.23 plugin ZIP to the old champion-select branch after the new HLMD task branch was created. Repeated checks of main and the active branch alone incorrectly treated absent source on those branches as absent evidence. The original commit is bb7451e98199d68f3763919c7c28e172ced695bf, ZIP blob ae94f171d251ee7877e50a4d2c34a58623e49be8. Check canonical pinned provenance and relevant refs/history before declaring missing research; synchronize the existing Git blob, not unrelated old branch changes. Text-only connector inability to read binary archives is an access limitation; use an extraction-capable worktree and record actual member-level analysis rather than inferring client fields from public older schemas. No new requests for an already verified upload.
+
 ## 2026-11-29 — Milestone configuration is not claim eligibility
 
 The milestone catalog provides configured thresholds and rewards, while actual counter and claim progress are separate resources. An active group does not establish a claimable tier. Preserve unknown eligibility and do not infer the current counter from a target or issue a claim on that basis. Public 26.20 metadata also leaves the list response type unspecified; array and coherent keyed projections are candidate support, not proven Tencent format.

@@ -1,3 +1,7 @@
+## 2026-11-29 — HLMD source-first completion
+
+The owner requires the original Tencent 16.23 plugin JS to be used before stopping work on a supposedly unknown client contract. The archive was uploaded after the active branch was created, on an older branch; [canonical provenance and local extraction](lcu/bundles/README.md) prevent repetition of this mistake. Audit previously partial/unknown/read-only candidates against the actual plugin call chains; implement coherent business modules, not isolated endpoint slices, and retain the original feature scope. Do not ask for a repeat upload of a verified existing asset. A tool that cannot read ZIP bytes must be identified as such, not equated with absence of research. Source analysis and final consolidated live acceptance remain separate.
+
 ## 2026-11-29 — Deep execution budget (owner preference)
 
 Aim for approximately 18–20 minutes of substantive per-turn engineering when the task warrants it and the platform allows: evidence review, implementation, integration, independent regression review, tests and commit verification. Do not self-impose token/time savings or stop after the first working operation while related grounded work remains. Do not pad time or claim a guaranteed runtime; platform execution and tool limits still apply. Record blockers and actual tests, not elapsed time or line count as a substitute for quality.

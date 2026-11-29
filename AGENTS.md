@@ -89,3 +89,7 @@ Do not create `*-v2.md`, `final-notes.md`, dated handoff duplicates, or parallel
 - Update `AGENTS.md` itself only when a new long-lived mandatory rule is discovered.
 
 The goal is that a future AI session can enter the repository, read the canonical files, inspect live repository state, and continue safely **without relying on the user to remember previous instructions or retell project history**.
+
+## HLMD original-source preflight (2026-11-29)
+
+For HLMD work, resolve the canonical archive `docs/lcu/bundles/plugin-bundles-16.23-tencent.zip` and [its provenance](docs/lcu/bundles/README.md) before treating a contract as unknown. Original upload `bb7451e98199d68f3763919c7c28e172ced695bf`, Git blob `ae94f171d251ee7877e50a4d2c34a58623e49be8`. Verify actual archive identity and extract locally in an ignored research directory when the task needs client JS; do not distribute or package the client resources. If not on the active branch, check the pinned source and relevant branch history instead of asking for repeat upload. A binary-inaccessible tool is an access limitation, not missing evidence. Audit partial implementations against the recovered 16.23 client logic before declaring an unsupported mechanism; distinguish source-derived, CI-verified, and runtime-verified evidence. Preserve exclusions and separate production release authorization.
