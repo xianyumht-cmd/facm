@@ -888,7 +888,12 @@ namespace FACM.League
             {
                 var config = await ReadMilestoneResource(LeagueRewardsOverviewService.CurrencyConfigurationPath, token).ConfigureAwait(false);
                 result.BlueWalletMode = LeagueRewardsOverviewService.ReadBlueWalletMode(config);
-                if (result.BlueWalletMode == true)
+                if (config != null && config.Length > 0 && !result.BlueWalletMode.HasValue)
+                {
+                    result.WalletBalanceUnavailable = true;
+                    result.LootCounts = null; result.LootKinds = null; result.LootUnits = null;
+                }
+                else if (result.BlueWalletMode == true)
                 {
                     var wallet = await ReadMilestoneResource(LeagueRewardsOverviewService.BlueWalletPath, token).ConfigureAwait(false);
                     if (!LeagueRewardsOverviewService.ApplyBlueWallet(result, wallet))
@@ -1490,6 +1495,7 @@ namespace FACM.League
             {
                 var id = ReadString(row, "recipeName", 128);
                 if (!LeagueLobbyRoomService.SafeSegment(id) || !seen.Add(id)) { duplicate = true; continue; }
+                if (recipes.Count >= 100) { limited = true; continue; }
                 var name = ReadString(row, "contextMenuText", 160) ?? ReadString(row, "description", 160) ?? id;
                 var type = ReadString(row, "type", 64);
                 object raw;

@@ -872,6 +872,14 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "recipe-unavailable" && result.Rewards.WalletBalanceUnavailable && result.Rewards.LootCounts == null,
                 "Configured but unavailable wallet must not authorize spending.");
+            api.BlueWallet = 10; api.CurrencyConfig = "{\"currenciesUsingCapWallets\":false}";
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Recipes, api.Snapshot().Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            // The selected row belongs to a different snapshot, so this must not even start a transaction.
+            Require(result.State == "stale" && api.Writes == 1, "Reject a selection from another snapshot.");
+            expected = api.Snapshot();
+            result = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "recipe-unavailable" && result.Rewards.WalletBalanceUnavailable && api.Writes == 1,
+                "Malformed nonempty currency configuration must not silently fall back to stale balances.");
         }
 
         private static void ValidateCraftReceiptsAndMap()
