@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 lobby scale and local monitor placement (PR #370)
+
+Head 8e965099 passed Windows 46280375366, Glass 46280375389, UI Text 46280375385, Mayhem 46280375502 and HLMD Index 46280375488. Candidate adds proportional actual lobby outer-window resize (90%/110%, bounded 16:9 and working area), explicit save/restore of last monitor-relative position and dimensions across process restarts, safe fallback to current monitor if unavailable, exact geometry readback, local INI/recovery support and persisted-success check. Both presentations reuse the repair owner. No new poller, cloud setting, runtime dependency or client binary change. Explicit restore rather than automatic startup movement; saved monitor is Windows device name, not persistent physical EDID. Actual DPI/CEF layout, opacity/borderless and tray hiding remain open. CI pending.
+
 ## 2026-11-29 — WP7 second-pass queue window lifecycle (PR #370)
 
 Window management baseline 2900d0a0 passed Windows 46279701009, Glass 46279700981, UI Text 46279701028, Mayhem 46279701007 and HLMD Index 46279701003. Queue follow-up reads the latest shared Gameflow state under the native owner, skips a busy lock rather than delaying the monitor, bounds missing-window discovery at three existing observations per queue episode, preserves a manually maximized window, and logs request/observed/rejected transitions without falsely confirming ShowWindowAsync. Add local setting to settings recovery key list and extend deterministic fixtures. Exact-head CI and actual field verification pending.

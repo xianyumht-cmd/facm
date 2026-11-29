@@ -17,6 +17,14 @@ namespace FACM.League
         public const string WindowCenterHint = "在当前显示器工作区内居中，不改变窗口大小。";
         public const string WindowNextMonitor = "移动到下一显示器";
         public const string WindowNextMonitorHint = "保持窗口大小，移动到下一显示器工作区。";
+        public const string WindowSmaller = "缩小大厅";
+        public const string WindowSmallerHint = "在当前显示器内按比例缩小实际大厅窗口。";
+        public const string WindowLarger = "放大大厅";
+        public const string WindowLargerHint = "在当前显示器内按比例放大实际大厅窗口。";
+        public const string WindowSavePlacement = "记住大厅位置";
+        public const string WindowSavePlacementHint = "保存当前显示器、窗口位置和尺寸，仅存于本机。";
+        public const string WindowLoadPlacement = "恢复记忆位置";
+        public const string WindowLoadPlacementHint = "按当前显示器工作区恢复保存的窗口位置和尺寸。";
         public const string WindowReset = "还原大厅窗口设置";
         public const string WindowResetHint = "还原本次会话的置顶及位置调整，保留手动变更。";
         public const string FixNow = "立即修复窗口";

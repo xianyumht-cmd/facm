@@ -9,6 +9,7 @@ namespace FACM.League
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
             ValidateQueueWindowPolicy();
+            ValidateLobbyPlacement();
             Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
                 LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
                 "Only explicit lobby window actions may reach the native owner.");
@@ -62,6 +63,33 @@ namespace FACM.League
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateLobbyPlacement()
+        {
+            var left = new Rectangle(-1920, 0, 1920, 1040);
+            var saved = LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-1600, 160, 1280, 720), left);
+            Require(saved != null && LeagueLobbyWindowPlacement.Parse(saved.Encode()).Resolve(left) == new Rectangle(-1600, 160, 1280, 720),
+                "Local placement round-trips negative-coordinate monitor bounds.");
+            var small = new Rectangle(0, 0, 960, 600);
+            var fitted = saved.Resolve(small);
+            Require(fitted.HasValue && small.Contains(fitted.Value) && fitted.Value.Width == 960 && fitted.Value.Height == 540,
+                "Remembered geometry fits a changed monitor while preserving aspect.");
+            Require(saved.Resolve(new Rectangle(0, 0, 600, 350)) == null &&
+                LeagueLobbyWindowPlacement.Parse("DISPLAY2|10001|0|1280|720") == null &&
+                LeagueLobbyWindowPlacement.Parse("DISPLAY2|0|0|2147483647|720") == null &&
+                LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-2100, 0, 1280, 720), left) == null,
+                "Invalid saved geometry and inaccessible monitors are rejected.");
+            var original = new Rectangle(-1600, 160, 1280, 720);
+            var bigger = LeagueLobbyWindowPlacement.Scale(original, left, true);
+            var smaller = LeagueLobbyWindowPlacement.Scale(original, left, false);
+            Require(bigger.HasValue && bigger.Value.Size == new Size(1408, 792) && left.Contains(bigger.Value) &&
+                smaller.HasValue && smaller.Value.Size == new Size(1152, 648), "Resize only proportionally within the working area.");
+            var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=" + saved.Encode() });
+            Require(settings.LeagueLobbyWindowPlacement == saved.Encode() &&
+                Array.IndexOf(settings.BuildLines(), "LeagueLobbyWindowPlacement=" + saved.Encode()) >= 0 &&
+                FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=bad" }).LeagueLobbyWindowPlacement == string.Empty,
+                "Placement survives local settings round-trip and malformed records are cleared.");
         }
 
         private static void ValidateQueueWindowPolicy()

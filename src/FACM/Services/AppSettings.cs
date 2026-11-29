@@ -50,6 +50,7 @@ namespace FACM.Services
         public bool LeagueAutoMatchmakingRoomNotices { get; set; } = false;
         public bool LeagueAutoAcceptEnabled { get; set; } = false;
         public bool LeagueQueueMinimizeEnabled { get; set; } = false;
+        public string LeagueLobbyWindowPlacement { get; set; } = string.Empty;
         public bool LeagueAutoHandleInvitationsEnabled { get; set; } = false;
         public bool LeagueSkipInvitationsWhenAway { get; set; } = false;
         public string LeagueInvitationStrategies { get; set; } = "{}";
@@ -126,7 +127,9 @@ namespace FACM.Services
             return result;
         }
 
-        public void Save()
+        public void Save() { TrySave(); }
+
+        internal bool TrySave()
         {
             var committed = false;
             try
@@ -143,14 +146,15 @@ namespace FACM.Services
             {
                 AppLog.Error("Failed to save settings", exception);
             }
-            if (!committed) return;
+            if (!committed) return false;
             var saved = Saved;
-            if (saved == null) return;
+            if (saved == null) return true;
             try { saved(this); }
             catch (Exception error)
             {
                 AppLog.Info("Settings saved, notification deferred: " + error.GetType().Name);
             }
+            return true;
         }
 
         internal static AppSettings ParseLines(IEnumerable<string> lines)
@@ -190,6 +194,7 @@ namespace FACM.Services
                 "LeagueAutoMatchmakingRoomNotices=" + LeagueAutoMatchmakingRoomNotices,
                 "LeagueAutoAcceptEnabled=" + LeagueAutoAcceptEnabled,
                 "LeagueQueueMinimizeEnabled=" + LeagueQueueMinimizeEnabled,
+                "LeagueLobbyWindowPlacement=" + (FACM.League.LeagueLobbyWindowPlacement.Parse(LeagueLobbyWindowPlacement)?.Encode() ?? string.Empty),
                 "LeagueAutoHandleInvitationsEnabled=" + LeagueAutoHandleInvitationsEnabled,
                 "LeagueSkipInvitationsWhenAway=" + LeagueSkipInvitationsWhenAway,
                 "LeagueInvitationStrategies=" + LeagueInvitationPolicies.NormalizeJson(LeagueInvitationStrategies),
@@ -453,6 +458,7 @@ namespace FACM.Services
             else if (key.Equals("LeagueAutoMatchmakingRoomNotices", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingRoomNotices = flag;
             else if (key.Equals("LeagueAutoAcceptEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoAcceptEnabled = flag;
             else if (key.Equals("LeagueQueueMinimizeEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueQueueMinimizeEnabled = flag;
+            else if (key.Equals("LeagueLobbyWindowPlacement", StringComparison.OrdinalIgnoreCase)) result.LeagueLobbyWindowPlacement = FACM.League.LeagueLobbyWindowPlacement.Parse(value)?.Encode() ?? string.Empty;
             else if (key.Equals("LeagueAutoHandleInvitationsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHandleInvitationsEnabled = flag;
             else if (key.Equals("LeagueSkipInvitationsWhenAway", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueSkipInvitationsWhenAway = flag;
             else if (key.Equals("LeagueInvitationStrategies", StringComparison.OrdinalIgnoreCase) && value.Length <= 800) result.LeagueInvitationStrategies = LeagueInvitationPolicies.NormalizeJson(value);

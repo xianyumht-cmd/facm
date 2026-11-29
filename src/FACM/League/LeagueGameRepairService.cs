@@ -249,7 +249,8 @@ namespace FACM.League
         internal static bool IsWindowAction(string action)
         {
             return action == "window-pin" || action == "window-unpin" || action == "window-center" ||
-                action == "window-next-monitor" || action == "window-reset";
+                action == "window-next-monitor" || action == "window-reset" || action == "window-smaller" ||
+                action == "window-larger" || action == "window-save-placement" || action == "window-load-placement";
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -267,6 +268,7 @@ namespace FACM.League
         public Task<LeagueGameRepairResult> ManageWindowAsync(string action, CancellationToken token)
         {
             if (!IsWindowAction(action)) return Task.FromResult(Result(false, false, "invalid", "窗口操作无效", "invalid-action"));
+            if (action == "window-save-placement") return SavePlacementAsync(token);
             return Task.Run(() =>
             {
                 lock (_sync)
@@ -318,22 +320,68 @@ namespace FACM.League
                         if (screens.Length < 2 || index < 0) return Result(false, false, "no-monitor", "没有可切换的其他显示器", "monitor-unavailable");
                         screen = screens[(index + 1) % screens.Length];
                     }
-                    var bounds = CenterWindow(before, screen.WorkingArea);
-                    if (!bounds.HasValue) return Result(false, false, "no-fit", "目标显示器空间不足，请先调整大厅尺寸", "window-does-not-fit");
-                    if (bounds.Value == before) return Result(true, false, "healthy", "大厅已居中", "unchanged");
+                    Rectangle? bounds;
+                    if (action == "window-load-placement")
+                    {
+                        var saved = LeagueLobbyWindowPlacement.Parse(_settings?.LeagueLobbyWindowPlacement);
+                        if (saved == null) return Result(false, false, "no-placement", "没有有效的大厅位置记录", "placement-unavailable");
+                        screen = screens.FirstOrDefault(x => string.Equals(x.DeviceName, saved.Display, StringComparison.OrdinalIgnoreCase)) ?? screen;
+                        bounds = saved.Resolve(screen.WorkingArea);
+                    }
+                    else if (action == "window-smaller" || action == "window-larger")
+                        bounds = LeagueLobbyWindowPlacement.Scale(before, screen.WorkingArea, action == "window-larger");
+                    else bounds = CenterWindow(before, screen.WorkingArea);
+                    if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
+                    if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
                     if (!_originalBounds.HasValue || _appliedBounds != before) _originalBounds = before;
                     SuppressWindowRepairLocked();
                     if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle))
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive");
-                    var moved = LeagueWindowNative.Move(target.Handle, bounds.Value.Location);
+                    var requested = bounds.Value;
+                    var moved = requested.Size == before.Size ? LeagueWindowNative.Move(target.Handle, requested.Location) :
+                        LeagueWindowNative.SetBounds(target.Handle, requested.Left, requested.Top, requested.Width, requested.Height, SwpNoZOrder | SwpNoActivate);
                     if (!target.IsCurrent() || !LeagueWindowNative.TryGetBounds(target.Handle, out var after))
                         return Result(false, false, "window-unverified", "大厅位置未确认", "move-unverified");
                     if (after != before) _appliedBounds = after;
                     if (!moved || !ConfirmWindowPosition(after, bounds.Value, screen.WorkingArea))
                         return Result(false, after != before, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
-                    return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" : "大厅已移动到目标显示器", "bounds-confirmed");
+                    return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :
+                        action == "window-next-monitor" ? "大厅已移动到目标显示器" :
+                        action == "window-load-placement" ? "已恢复记忆的大厅位置和尺寸" : "大厅尺寸已调整", "bounds-confirmed");
                 }
             }, token);
+        }
+
+        private async Task<LeagueGameRepairResult> SavePlacementAsync(CancellationToken token)
+        {
+            if (_settings == null) return Result(false, false, "unavailable", "本机窗口设置不可用", "settings-unavailable");
+            var saved = await Task.Run(() =>
+            {
+                lock (_sync)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (_disposed) return null;
+                    var owner = LeagueWindowNative.TryFindUniqueWindow();
+                    if (owner == null || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
+                        !LeagueWindowNative.TryGetBounds(owner.Handle, out var bounds)) return null;
+                    var screen = Screen.FromHandle(owner.Handle);
+                    if (!owner.IsCurrent() || !LeagueWindowNative.TryGetBounds(owner.Handle, out var observed) || observed != bounds) return null;
+                    return LeagueLobbyWindowPlacement.Capture(screen.DeviceName, bounds, screen.WorkingArea)?.Encode();
+                }
+            }, token);
+            if (saved == null) return Result(false, false, "no-placement", "请先将大厅恢复为完整可见的普通窗口", "capture-unavailable");
+            string previous;
+            lock (_sync)
+            {
+                token.ThrowIfCancellationRequested();
+                if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                previous = _settings.LeagueLobbyWindowPlacement;
+                _settings.LeagueLobbyWindowPlacement = saved;
+            }
+            if (_settings.TrySave()) return Result(true, previous != saved, "success", "已记住本机大厅位置和尺寸", "placement-saved");
+            lock (_sync)
+                if (_settings.LeagueLobbyWindowPlacement == saved) _settings.LeagueLobbyWindowPlacement = previous;
+            return Result(false, false, "settings-write-failed", "保存大厅位置失败", "settings-write-failed");
         }
 
         private void SuppressWindowRepairLocked()

@@ -1,3 +1,7 @@
+## 2026-11-30 — Local lobby placement and scale (WP7 candidate)
+
+LeagueLobbyWindowPlacement validates a bounded local record (monitor device name, relative travel ratios, physical width/height). LeagueGameRepairService captures it only on explicit save, checks actual settings commit and restores only on explicit command using current monitor work area. Proportional outer-window resizing and restore share the same identity, geometry readback and manual-change rollback gate. The monitor fallback uses the current screen rather than an obsolete absolute desktop position. AppSettings exposes a boolean save outcome while retaining existing Save callers. No cloud transfer, new poller or injected code.
+
 ## 2026-11-29 — Queue window lifecycle (WP7 candidate)
 
 LeagueGameRepairModule depends on existing Settings and Dashboard modules and subscribes to their existing change events. LeagueGameRepairService shares its unique native window identity and lock with the queue policy, drives asynchronous nonactivating minimize/restore only when explicitly enabled and Gameflow is in Matchmaking, releases manual or replaced windows and unsubscribes on disposal. The setting is device-local, default off; no independent poller, LCU write or tray hiding. Actual field verification remains open.
