@@ -1058,8 +1058,7 @@ namespace FACM.League
                     var visible = series.Take(capacity).ToArray();
                     fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
                     var scoped = new List<LeagueRewardDetail>();
-                    var scopedBySeries = new Dictionary<string, List<LeagueRewardDetail>>(StringComparer.Ordinal);
-                    var shown = new HashSet<string>((fresh.GroupedMissionRows ?? missionRows).Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
+                    var scopedBySeries = new Dictionary<string, LeagueRewardDetail[]>(StringComparer.Ordinal);
                     // Query the bounded first page even if additional series exist. The count and limited flag
                     // describe the full observed catalog; only grouped objectives can authorize mission writes.
                     var detailRows = visible.Take(LeagueRewardsOverviewService.MaxSeriesDetails).ToArray();
@@ -1072,14 +1071,7 @@ namespace FACM.League
                         {
                             var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(batch[i], details[i]);
                             if (children == null) { fresh.SeriesCatalogLimited = true; continue; }
-                            var group = new List<LeagueRewardDetail>();
-                            foreach (var child in children)
-                            {
-                                if (!shown.Add(child.SeriesMissionId)) continue;
-                                if (scoped.Count >= capacity - visible.Length) { fresh.SeriesCatalogLimited = true; break; }
-                                scoped.Add(child); group.Add(child);
-                            }
-                            scopedBySeries[batch[i].SeriesId] = group;
+                            scopedBySeries[batch[i].SeriesId] = children;
                         }
                     }
                     if (visible.Length > 0)
@@ -1099,8 +1091,20 @@ namespace FACM.League
                             var stable = visible.Where(x => byId.TryGetValue(x.SeriesId, out var latest) && SameSeriesIdentity(x, latest)).ToArray();
                             if (stable.Length != visible.Length || current.Length != series.Length) fresh.SeriesCatalogLimited = true;
                             visible = stable; fresh.SeriesCount = current.Length;
-                            scoped = visible.Where(x => scopedBySeries.ContainsKey(x.SeriesId)).SelectMany(x => scopedBySeries[x.SeriesId]).ToList();
-                            foreach (var row in visible) ApplySeriesOptState(row, events);
+                            // Deduplicate and allocate display capacity only after unstable series have been discarded.
+                            var shown = new HashSet<string>((fresh.GroupedMissionRows ?? missionRows)
+                                .Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
+                            foreach (var row in visible)
+                            {
+                                ApplySeriesOptState(row, events);
+                                if (!scopedBySeries.TryGetValue(row.SeriesId, out var children)) continue;
+                                foreach (var child in children)
+                                {
+                                    if (!shown.Add(child.SeriesMissionId)) continue;
+                                    if (scoped.Count >= capacity - visible.Length) { fresh.SeriesCatalogLimited = true; break; }
+                                    scoped.Add(child);
+                                }
+                            }
                         }
                     }
                     fresh.Missions = missionRows.Concat(visible).Concat(scoped).ToArray();

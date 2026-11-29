@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 second-pass series projection and asset browser coverage (PR #370)
+
+Review of a35a2cbb and c64e19c5 found that deduplication before the final series identity check could suppress a valid later shared child. Candidate allocates child display capacity and deduplicates after discarding unstable series, with an exact two-series race fixture. Browser asset fixture now asserts known and unknown collection counts in the rendered rows. Exact-head CI and live verification pending; no new mutation or release change.
+
 ## 2026-11-29 — WP6 explicit collection asset counts (PR #370)
 
 Candidate extends the explicit read-only asset overview to seven additional source-defined permanent collection types, deduplicating owned item IDs and preserving per-type unknown/zero, with batches of four and unchanged ordinary loot refresh. Both UI surfaces already use shared asset rows; service fixtures cover distinct ownership, rental exclusion, partial malformed data and refresh isolation. Exact-head CI and live verification pending. No new storefront or mutation.

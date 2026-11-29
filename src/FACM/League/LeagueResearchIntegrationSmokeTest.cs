@@ -890,6 +890,14 @@ namespace FACM.League
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.Rewards.SeriesCatalogLimited && result.Rewards.Missions.All(x => x.SeriesId == null && x.SeriesMissionId == null),
                 "Grouped objectives retain their own authority without publishing changed series data.");
+            var twoSeries = catalog.Substring(0, catalog.Length - 1) + ",{\"id\":\"series2\",\"internalName\":\"event_two\"}]";
+            api.SeriesBody = twoSeries;
+            api.StoreBodies[LeagueRewardsOverviewService.SeriesMissionsPath + "event_two"] = missions;
+            api.SeriesBodyAfterChild = twoSeries.Replace("event_one", "event_changed");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.Missions.Single(x => x.SeriesMissionId == "scoped_a").Category == "event_two" &&
+                result.Rewards.Missions.Any(x => x.SeriesId == "series2") && result.Rewards.Missions.All(x => x.SeriesId != "series1"),
+                "A removed unstable series cannot consume the stable series' duplicate child or display capacity.");
             api.SeriesBody = catalog;
             api.TftEventsBodyAfterRead = "{\"subNavTabs\":[]}";
             result = service.ApplyAsync(data, LeagueLootAction.SeriesOpt, selected, CancellationToken.None).GetAwaiter().GetResult();
