@@ -1717,6 +1717,16 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.seriesPage)&&
+       Number.isInteger(rewardDetails.seriesPages)&&rewardDetails.seriesPage>=1&&rewardDetails.seriesPage<=rewardDetails.seriesPages&&rewardDetails.seriesPages>1){
+      var seriesNav=document.createElement("div"),seriesPrev=document.createElement("button"),seriesNext=document.createElement("button"),seriesPage=document.createElement("span");
+      seriesPrev.dataset.seriesPage="previous";seriesNext.dataset.seriesPage="next";
+      seriesPrev.textContent="上一页";seriesNext.textContent="下一页";seriesPage.textContent=rewardDetails.seriesPage+"/"+rewardDetails.seriesPages;
+      seriesPrev.disabled=rewardDetails.seriesPrevious!==true||rewardDetails.seriesPage<=1;
+      seriesNext.disabled=rewardDetails.seriesNext!==true||rewardDetails.seriesPage>=rewardDetails.seriesPages;
+      seriesPrev.onclick=function(){applyLoot("series-previous",0);};seriesNext.onclick=function(){applyLoot("series-next",0);};
+      seriesNav.append(seriesPrev,seriesPage,seriesNext);list.appendChild(seriesNav);
+    }
     if(store&&indexed.length>pageSize){
       var nav=document.createElement("div"),prev=document.createElement("button"),next=document.createElement("button"),page=document.createElement("span");
       prev.textContent="上一页";next.textContent="下一页";page.textContent=(storePage+1)+"/"+Math.ceil(indexed.length/pageSize);
@@ -1806,6 +1816,11 @@ function applyLoot(action,index,repeat){
       Number(rewardDetails.missionClaimBatchCount)>8))return;
   if(action==="asset-overview"&&index!==0)return;
   if(action==="series-catalog"&&index!==0)return;
+  if(action==="series-previous"||action==="series-next"){
+    var page=rewardDetails.seriesPage,pages=rewardDetails.seriesPages;
+    if(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||!Number.isInteger(page)||
+       !Number.isInteger(pages)||page<1||page>pages||(action==="series-previous"?rewardDetails.seriesPrevious!==true||page<=1:rewardDetails.seriesNext!==true||page>=pages))return;
+  }
   if(action==="series-details"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
       !(rewardDetails.seriesDetailIndices||[]).includes(index)))return;
   if(action==="series-opt"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||

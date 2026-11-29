@@ -198,7 +198,10 @@ namespace FACM.League
             }
         }
         internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
-        internal int SeriesCount;
+        internal int SeriesCount, SeriesPage, SeriesPageCount;
+        internal bool SeriesDetailPaged;
+        internal bool CanPageSeries(int direction) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded && Missions != null &&
+            SeriesPage > 0 && SeriesPage <= SeriesPageCount && (direction == -1 && SeriesPage > 1 || direction == 1 && SeriesPage < SeriesPageCount); }
         internal bool CanInspectSeries(LeagueRewardDetail row) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded &&
             row != null && Missions != null && Missions.Contains(row) && LeagueLobbyRoomService.SafeSegment(row.SeriesId) &&
             LeagueLobbyRoomService.SafeSegment(row.SeriesName); }
@@ -301,6 +304,7 @@ namespace FACM.League
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
+                    (SeriesPageCount > 1 ? (SeriesDetailPaged ? " · 系列明细 " : " · 系列目录 ") + SeriesPage + "/" + SeriesPageCount + " 页" : "") +
                     (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
@@ -323,7 +327,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog, SeriesPagePrevious, SeriesPageNext }
 
     internal interface ILeagueLootWriteApi
     {
@@ -669,6 +673,14 @@ namespace FACM.League
                 if (action == LeagueLootAction.SeriesCatalog)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
                         await SeriesCatalogAsync(expected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.SeriesPagePrevious || action == LeagueLootAction.SeriesPageNext)
+                {
+                    var direction = action == LeagueLootAction.SeriesPagePrevious ? -1 : 1;
+                    if (recipeIndex != 0 || repeat != 0 || selected != null || !Current(expected) || !expected.CanPageSeries(direction)) return Result("stale");
+                    var page = expected.SeriesPage + direction;
+                    return expected.SeriesDetailPaged ? await SeriesDetailsAsync(expected, expected.Missions.FirstOrDefault(), token, page: page).ConfigureAwait(false) :
+                        await SeriesCatalogAsync(expected, token, page).ConfigureAwait(false);
+                }
                 if (action == LeagueLootAction.SeriesDetails)
                     return recipeIndex == 0 && repeat == 0 ? await SeriesDetailsAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesOpt)
@@ -803,7 +815,7 @@ namespace FACM.League
             }
         }
 
-        private async Task<LeagueLootActionResult> SeriesCatalogAsync(LeagueRewardsOverview expected, CancellationToken token)
+        private async Task<LeagueLootActionResult> SeriesCatalogAsync(LeagueRewardsOverview expected, CancellationToken token, int page = 1)
         {
             if (!Current(expected)) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -826,8 +838,10 @@ namespace FACM.League
                     if (catalog == null) return Result("series-catalog-unavailable", fresh);
                     fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = catalog.Length;
-                    fresh.SeriesCatalogLimited = catalog.Length > 500;
-                    fresh.Missions = catalog.Take(500).ToArray();
+                    fresh.SeriesPageCount = Math.Max(1, (catalog.Length + LeagueRewardsOverviewService.SeriesPageSize - 1) / LeagueRewardsOverviewService.SeriesPageSize);
+                    fresh.SeriesPage = Math.Min(page, fresh.SeriesPageCount);
+                    fresh.Missions = catalog.Skip((fresh.SeriesPage - 1) * LeagueRewardsOverviewService.SeriesPageSize)
+                        .Take(LeagueRewardsOverviewService.SeriesPageSize).ToArray();
                     foreach (var row in fresh.Missions) ApplySeriesOptState(row, events);
                     fresh.Available = true;
                     fresh.SpendingBlocked = HasPendingSpending(fresh);
@@ -838,7 +852,7 @@ namespace FACM.League
         }
 
         private async Task<LeagueLootActionResult> SeriesDetailsAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token,
-            bool reconcileRejection = false)
+            bool reconcileRejection = false, int page = 1)
         {
             if (!Current(expected) || !expected.CanInspectSeries(selected)) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -865,9 +879,17 @@ namespace FACM.League
                     ApplySeriesOptState(row, events);
                     fresh.ObjectivesLoaded = fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = catalog.Length;
-                    fresh.SeriesCatalogLimited = children == null || children.Length > 499;
-                    fresh.Missions = new[] { row }.Concat((children ?? Array.Empty<LeagueRewardDetail>()).Take(499)).ToArray();
-                    fresh.MissionViewCapacity = 0;
+                    fresh.SeriesCatalogLimited = children == null;
+                    if (children != null)
+                    {
+                        fresh.SeriesDetailPaged = true;
+                        fresh.SeriesPageCount = Math.Max(1, (children.Length + LeagueRewardsOverviewService.SeriesChildPageSize - 1) / LeagueRewardsOverviewService.SeriesChildPageSize);
+                        fresh.SeriesPage = Math.Min(page, fresh.SeriesPageCount);
+                    }
+                    fresh.Missions = new[] { row }.Concat((children ?? Array.Empty<LeagueRewardDetail>())
+                        .Skip(Math.Max(0, fresh.SeriesPage - 1) * LeagueRewardsOverviewService.SeriesChildPageSize)
+                        .Take(LeagueRewardsOverviewService.SeriesChildPageSize)).ToArray();
+                    fresh.MissionViewCapacity = fresh.MissionClaimCapacity = 0;
                     fresh.Available = true;
                     fresh.SpendingBlocked = HasPendingSpending(fresh);
                     return Result(children == null ? "series-details-unavailable" : "series-details", fresh);
@@ -2288,6 +2310,8 @@ namespace FACM.League
         internal const string SeriesOptPath = "/lol-missions/v2/player/opt";
         internal const string SeriesMissionsPath = "/lol-missions/v1/missions/series/";
         internal const int MaxSeriesDetails = 16;
+        internal const int SeriesPageSize = 500;
+        internal const int SeriesChildPageSize = SeriesPageSize - 1;
         internal const int MaxMissionBatch = 128;
         internal const int MaxMissionClaimBatch = 8;
         internal const string MilestonesPath = "/lol-loot/v1/milestones?minimizeResponse=false";

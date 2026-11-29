@@ -38,6 +38,7 @@ namespace FACM.League
             ValidateSeriesOpt();
             ValidateTargetedSeriesDetails();
             ValidateIndependentSeriesCatalog();
+            ValidateSeriesPaging();
             ValidateReadOnlyAssetOverview();
             ValidateProgressRewards();
             ValidateGenericGrantCatalog();
@@ -810,6 +811,40 @@ namespace FACM.League
             api.SeriesBody = catalog; api.ChangeAccountOnSeries = true;
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.SeriesCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Rewards == null, "Do not publish a different account's series list.");
+        }
+
+        private static void ValidateSeriesPaging()
+        {
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var api = new LootFixture { ObjectivesBody = "{}", SeriesBody = serializer.Serialize(Enumerable.Range(0, 1001)
+                .Select(i => new { id = "series_" + i.ToString("D4"), internalName = "event_" + i.ToString("D4") }).ToArray()) };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.SeriesCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 1 && data.SeriesPageCount == 3 && data.Missions.Length == 500 && !data.CanPageSeries(-1) && data.CanPageSeries(1) &&
+                !data.SeriesDetailPaged && !data.SeriesCatalogLimited, "The independent directory exposes bounded pages, not a truncated catalog.");
+            var result = service.ApplyAsync(data, LeagueLootAction.SeriesPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale", "A directory cannot page before its beginning.");
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 2 && data.Missions[0].SeriesId == "series_0500" && data.Missions.Length == 500 && data.CanPageSeries(-1), "Second page has the next exact series identities.");
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 3 && data.Missions.Length == 1 && data.Missions[0].SeriesId == "series_1000" && !data.CanPageSeries(1), "The last series is individually accessible.");
+            var route = LeagueRewardsOverviewService.SeriesMissionsPath + "event_1000";
+            api.StoreBodies[route] = serializer.Serialize(Enumerable.Range(0, 1000).Select(i => new { id = "task_" + i, status = "PENDING" }).ToArray());
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesDetails, data.Missions[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesDetailPaged && data.SeriesPage == 1 && data.SeriesPageCount == 3 && data.Missions.Length == 500 &&
+                data.Missions[0].SeriesId == "series_1000" && data.MissionClaimBatch.Length == 0 && data.MissionViewBatch.Length == 0,
+                "Scoped details preserve their series header and remain read-only.");
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 2 && data.Missions[1].SeriesMissionId == "task_499" && !data.CanClaimMission(data.Missions[1]), "Second detail page keeps scoped identity and no grouped authority.");
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesPageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 3 && data.Missions.Length == 3 && data.Missions[2].SeriesMissionId == "task_999", "All observed child rows are accessible.");
+            api.StoreBodies[route] = "[]";
+            data = service.ApplyAsync(data, LeagueLootAction.SeriesPagePrevious, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.SeriesPage == 1 && data.SeriesPageCount == 1 && data.Missions.Length == 1 && !data.CanPageSeries(-1) && !data.CanPageSeries(1), "A shrinking response clamps to its current last page.");
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.SeriesCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.ChangeAccountOnSeries = true;
+            result = service.ApplyAsync(data, LeagueLootAction.SeriesPageNext, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Paging never writes or exposes a changed account.");
         }
 
         private static void ValidateReadOnlyAssetOverview()

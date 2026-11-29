@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 complete paged series and scoped mission access (PR #370)
+
+Head 52c5b4de passed Windows 46262654662, Glass 46262654710, UI Text 46262654635, Mayhem 46262654620 and HLMD Index 46262654633. Candidate replaces the independent 500-row truncation with explicit previous/next reads in Native and Glass; selected-series detail pages retain the exact series header and 499 child rows. Page changes re-read the current catalog or exact scoped route, clamp to the current last page, preserve account/phase and revision fences, and never grant grouped mutation authority. No new endpoint, background poller or production change. Service, bridge and browser fixtures cover first/last page, selected late series, child pages, shrink and changed account. Exact-head CI and live verification pending.
+
 ## 2026-11-29 — WP6 independent series catalog and fresh rejection readback (PR #370)
 
 Candidate adds an explicit independent catalog entry in Native and Glass, using the existing observed series and TFT mapping resources without grouped-objective display capacity or child fan-out. Exact selected series details and configured participation retain existing typed requests. Explicit rejection restores a fresh action only after same identity, readable scoped missions and current event mapping; changed/missing mapping remains fenced. Service/command/browser fixtures cover both catalog and rejection paths. Existing grouped tasks unchanged; catalog display bounded at 500, live validation and exact-head CI pending.

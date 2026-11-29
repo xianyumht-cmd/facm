@@ -82,3 +82,7 @@ ALL second-pass: shared generic group fingerprints preserve typed numeric or str
 ### Independent series catalog and rejection readback
 
 The source series list (shared-components 825800–827000) is now explicitly available independently of the grouped-objectives view. This avoids ordinary mission rows consuming the presentation budget. The catalog reads series and configured TFT event mapping only after a current account check; no child fan-out. Selected detail uses the existing source route. Up to 500 series rows with explicit limited flag; no grouped claim/viewed authority. A rejected opt-in now rechecks the exact series identity, readable scoped missions and current daily-event mapping before restoring the explicit action; changed/missing state remains unresolved. No general enrollment state inferred, no new write route.
+
+### Complete paged series and scoped mission access
+
+The previously verified shared-components series and mission-by-series GETs return lists; paging is a GGman presentation bound, not an inferred server query. Independent catalog exposes 500 rows per page; selected detail retains its exact series header and up to 499 child rows per page. Explicit previous/next re-read the same source, preserve account/phase and revision fences, and clamp to the last current page if the response shrinks. A changed selected series identity returns stale. The grouped objectives view, grouped write authority, and participation request semantics are unchanged. Existing parser size/row bounds remain; no new write, network route or background polling.
