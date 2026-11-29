@@ -154,6 +154,21 @@ namespace FACM.League
                         isCustom = true
                     });
                     return true;
+                case LeagueLobbyRoomAction.CustomQueue:
+                    if (!LeagueLobbyRoomService.ValidCustomQueueValue(value)) return false;
+                    method = "POST"; path = lobby;
+                    body = new JavaScriptSerializer().Serialize(new
+                    {
+                        queueId = value / 100,
+                        isCustom = true,
+                        customGameLobby = new
+                        {
+                            lobbyName = LeagueLobbyRoomService.CustomRoomName, lobbyPassword = "",
+                            configuration = new { teamSize = value % 100 / 10,
+                                spectatorPolicy = LeagueLobbyRoomService.CustomPolicy(value % 10) }
+                        }
+                    });
+                    return true;
                 case LeagueLobbyRoomAction.CustomStart:
                     if (value != 0) return false;
                     method = "POST"; path = LeagueLobbyRoomService.CustomStartPath;

@@ -456,6 +456,9 @@ namespace FACM.Presentation.Glass
                 canQueue = snapshot != null && snapshot.CanQueue,
                 canLeave = snapshot != null && snapshot.CanLeave,
                 canCreateCustom = snapshot != null && snapshot.CanCreateCustom,
+                canCreateCustomQueue = snapshot != null && snapshot.CanCreateCustomQueue,
+                customQueues = snapshot == null || snapshot.CustomQueues == null ? new object[0] : snapshot.CustomQueues
+                    .OrderBy(x => x.Key).Select(x => new { id = x.Key, label = x.Value.Name, maxSize = x.Value.TeamSize }).ToArray(),
                 canStartCustom = snapshot != null && snapshot.CanStartCustom,
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
@@ -522,6 +525,10 @@ namespace FACM.Presentation.Glass
                 action != LeagueLobbyRoomAction.CustomStart ||
                 TryParseRoomCommand("room:apply:3:CustomCreate:6", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:3:CustomStart:1", out revision, out action, out value) ||
+                !TryParseRoomCommand("room:apply:3:CustomQueue:123453", out revision, out action, out value) ||
+                action != LeagueLobbyRoomAction.CustomQueue || value != 123453 ||
+                TryParseRoomCommand("room:apply:3:CustomQueue:123456", out revision, out action, out value) ||
+                TryParseRoomCommand("room:apply:3:CustomQueue:123463", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:3:Queue:999999", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:3:99:1", out revision, out action, out value) ||
                 TryParseRoomCommand("room:apply:0:Leave:0", out revision, out action, out value))

@@ -22,7 +22,8 @@ namespace FACM.League
         private readonly UiTextCatalog _ui;
         private readonly Button _refresh, _queue, _leave, _kick, _promote;
         private readonly ComboBox _queues, _members, _firstRole, _secondRole;
-        private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart;
+        private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart, _customQueueCreate;
+        private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
@@ -78,11 +79,25 @@ namespace FACM.League
             _promote.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.Promote, Selected(_members)); };
             _controls.Controls.Add(_description);
             _controls.Controls.Add(MakeRow(_queues, _queue, _leave));
-            _customCreate = MakeButton("创建峡谷5v5（无密码）");
+            _customCreate = MakeButton("传统峡谷5v5");
             _customStart = MakeButton("开始选人");
             _customCreate.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomCreate, 5); };
             _customStart.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomStart, 0); };
             _controls.Controls.Add(MakeRow(_customCreate, _customStart));
+            _customQueues = MakeCombo();
+            _customSize = MakeCombo(); _customSize.Width = 70;
+            _customPolicy = MakeCombo(); _customPolicy.Width = 105;
+            for (var size = 1; size <= 5; size++)
+                _customSize.Items.Add(new Option { Id = size, Label = size + "v" + size });
+            for (var policy = 1; policy <= 4; policy++)
+                _customPolicy.Items.Add(new Option { Id = policy, Label = LeagueLobbyRoomService.CustomPolicyLabel(policy) });
+            _customSize.SelectedIndex = 4; _customPolicy.SelectedIndex = 0;
+            _customQueueCreate = MakeButton("创建自定义（无密码）");
+            _customQueueCreate.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.CustomQueue, CustomValue()); };
+            foreach (var combo in new[] { _customQueues, _customSize, _customPolicy })
+                combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _controls.Controls.Add(MakeRow(_customQueues, _customSize, _customPolicy));
+            _controls.Controls.Add(_customQueueCreate);
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
@@ -149,6 +164,8 @@ namespace FACM.League
             return (edit ? Selected(_bots) * 1000000L : 0) + Selected(_botChoice) + Selected(_botTeam) * 10;
         }
 
+        private long CustomValue() { return Selected(_customQueues) * 100 + Selected(_customSize) * 10 + Selected(_customPolicy); }
+
         private void UpdateEnabled()
         {
             var idle = _request == null;
@@ -157,6 +174,8 @@ namespace FACM.League
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
             _customCreate.Enabled = idle && _snapshot != null && _snapshot.CanCreateCustom;
             _customStart.Enabled = idle && _snapshot != null && _snapshot.CanStartCustom;
+            _customQueues.Enabled = _customSize.Enabled = _customPolicy.Enabled = idle && _snapshot != null && _snapshot.CanCreateCustomQueue;
+            _customQueueCreate.Enabled = idle && _snapshot != null && _snapshot.AllowsCustomQueue(CustomValue());
             _members.Enabled = _kick.Enabled = _promote.Enabled = idle && _snapshot != null &&
                 _snapshot.CanManageMembers && _members.Items.Count > 0;
             _firstRole.Enabled = _secondRole.Enabled = idle && _snapshot != null && _snapshot.CanSetPositions;
@@ -187,6 +206,7 @@ namespace FACM.League
             _status.Text = string.IsNullOrEmpty(status) ? LeagueLobbyRoomText.CatalogStatus(snapshot) : status;
             _members.Items.Clear();
             _queues.Items.Clear();
+            _customQueues.Items.Clear();
             _friends.Items.Clear();
             _bots.Items.Clear();
             _botChoice.Items.Clear();
@@ -194,6 +214,10 @@ namespace FACM.League
             _secondRole.SelectedIndex = snapshot == null ? 0 : snapshot.SecondRole;
             if (snapshot != null)
             {
+                if (snapshot.CustomQueues != null)
+                    foreach (var entry in snapshot.CustomQueues.OrderBy(x => x.Key))
+                        _customQueues.Items.Add(new Option { Id = entry.Key, Label = entry.Value.Name });
+                if (_customQueues.Items.Count > 0) _customQueues.SelectedIndex = 0;
                 if (snapshot.QueueChoices != null)
                     foreach (var row in snapshot.QueueChoices.OrderBy(x => x.Key))
                         _queues.Items.Add(new Option { Id = row.Key, Label = row.Value });

@@ -404,6 +404,7 @@ namespace FACM.League
             ValidateDynamicRoomCatalog();
             ValidateExtendedRoomActions();
             ValidateCustomRoomLifecycle();
+            ValidateCustomQueueCatalog();
             ValidateRoomChoices();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
@@ -576,6 +577,58 @@ namespace FACM.League
                 "Changed account during catalog read must invalidate the snapshot.");
         }
 
+        private static void ValidateCustomQueueCatalog()
+        {
+            var modern = CustomQueueEntry(1234, 11, "CLASSIC", 5, "Available", true);
+            var aram = CustomQueueEntry(1235, 12, "ARAM", 3, "Available", true);
+            var legacy = CustomQueueEntry(0, 11, "CLASSIC", 5, "Available", true);
+            var hidden = CustomQueueEntry(1236, 11, "CLASSIC", 5, "Available", false);
+            var restricted = CustomQueueEntry(1237, 11, "CLASSIC", 5, "PlatformDisabled", true);
+            var practice = CustomQueueEntry(1238, 11, "PRACTICETOOL", 5, "Available", true);
+            var api = new RoomFixture { Catalog = "[" + string.Join(",", new[] {
+                QueueEntry(430, "Available", true), modern, aram, legacy, hidden, restricted, practice }) + "]" };
+            var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot.CanCreateCustomQueue && !snapshot.CanCreateCustom && snapshot.CustomQueues.Count == 2 &&
+                snapshot.QueueChoices.Count == 1 && snapshot.QueueChoices.ContainsKey(430) &&
+                !snapshot.Allows(LeagueLobbyRoomAction.Queue, 1234) &&
+                !snapshot.AllowsCustomQueue(123551) && snapshot.AllowsCustomQueue(123533) &&
+                !snapshot.AllowsCustomQueue(123651) && !snapshot.AllowsCustomQueue(123751),
+                "Modern custom queues must be separated, available, visible, ordinary and capacity bounded.");
+            string method, path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.CustomQueue, 123533,
+                out method, out path, out body) && method == "POST" && path == LeagueLiveDataService.LobbyPath &&
+                body.Contains("\"queueId\":1235") && body.Contains("\"teamSize\":3") &&
+                body.Contains("\"spectatorPolicy\":\"FriendsAllowed\"") && !body.Contains("\"mapId\""),
+                "Modern room creation must select the actual custom queue and explicit options.");
+            api.Catalog = "[" + CustomQueueEntry(1235, 12, "ARAM", 4, "Available", true) + "]";
+            var result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomQueue, 123533, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed catalog configuration must invalidate selection.");
+            api.Catalog = "[" + aram + "]";
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            api.CustomMap = 12; api.CustomMode = "ARAM";
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.CustomQueue, 123533, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.QueueId == 1235 &&
+                result.Snapshot.CustomTeamSize == 3 && result.Snapshot.SpectatorPolicy == "FriendsAllowed" &&
+                api.Writes == 1, "Confirm the selected modern room queue and all requested options.");
+            api = new RoomFixture { Catalog = "[" + legacy + "," + restricted + "]" };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(!snapshot.CanCreateCustom && !snapshot.CanCreateCustomQueue,
+                "An unavailable modern custom queue must not enable legacy fallback.");
+            api.Catalog = "[" + modern + "," + modern + "]";
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot.QueueChoices == null && !snapshot.CanCreateCustomQueue && !snapshot.CanCreateCustom,
+                "Duplicate queue identity must invalidate both catalogs.");
+        }
+
+        private static string CustomQueueEntry(int id, int map, string mode, int size, string availability, bool visible)
+        {
+            var entry = QueueEntry(id, availability, visible);
+            return entry.Substring(0, entry.Length - 1) + ",\"isCustom\":true,\"mapId\":" + map +
+                ",\"gameMode\":\"" + mode + "\",\"numPlayersPerTeam\":" + size + "}";
+        }
+
         private static void ValidateExtendedRoomActions()
         {
             var api = new RoomFixture { Phase = "Lobby", Queue = 420, Extended = true };
@@ -673,13 +726,14 @@ namespace FACM.League
             internal int Writes;
             internal int StatusCode = 204;
             internal bool Extended, Custom, Spectator, Invite, CanStart;
-            internal string CustomName = LeagueLobbyRoomService.CustomRoomName;
+            internal string CustomName = LeagueLobbyRoomService.CustomRoomName, CustomMode = "CLASSIC";
+            internal int CustomMap = 11, CustomSize = 5;
             internal int AccountReads, ChangeAccountOnRead;
             internal int FirstRole = 1, SecondRole = 2;
             internal string Policy = "NotAllowed";
             private static string Flag(bool value) { return value ? "true" : "false"; }
             internal string Catalog = "[" + string.Join(",", new[] { 420, 440, 430, 400, 450, 3270 }
-                .Select(id => QueueEntry(id, "Available", true))) + "]";
+                .Select(id => QueueEntry(id, "Available", true))) + "," + CustomQueueEntry(0, 11, "CLASSIC", 5, "Available", true) + "]";
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
@@ -701,7 +755,7 @@ namespace FACM.League
                 if (path == LeagueLiveDataService.LobbyPath && Phase == "Lobby" && Extended)
                     return Task.FromResult(Bytes("{\"partyId\":\"fixture-party\",\"canStartActivity\":" + Flag(CanStart) + ",\"gameConfig\":{\"queueId\":" + Queue +
                         ",\"showPositionSelector\":" + Flag(!Custom) + ",\"isCustom\":" + Flag(Custom) +
-                        ",\"mapId\":11,\"gameMode\":\"CLASSIC\",\"maxTeamSize\":5,\"customLobbyName\":\"" + CustomName +
+                        ",\"mapId\":" + CustomMap + ",\"gameMode\":\"" + CustomMode + "\",\"maxTeamSize\":" + CustomSize + ",\"customLobbyName\":\"" + CustomName +
                         "\",\"customTeam100\":[{\"isBot\":false}],\"customTeam200\":[{\"isBot\":false}],\"customSpectatorPolicy\":\"" + Policy +
                         "\"},\"invitations\":[],\"localMember\":{\"summonerId\":3000000001,\"isLeader\":" +
                         Flag(Leader) + ",\"isSpectator\":" + Flag(Spectator) + ",\"allowedInviteOthers\":true,\"allowedToggleInvite\":true,\"firstPositionPreference\":\"" +
@@ -725,6 +779,11 @@ namespace FACM.League
                 {
                     if (action == LeagueLobbyRoomAction.Queue) { Phase = "Lobby"; Queue = (int)value; Custom = false; }
                     if (action == LeagueLobbyRoomAction.CustomCreate) { Phase = "Lobby"; Extended = Custom = true; Queue = 0; Policy = "NotAllowed"; }
+                    if (action == LeagueLobbyRoomAction.CustomQueue)
+                    {
+                        Phase = "Lobby"; Extended = Custom = true; Queue = (int)(value / 100);
+                        CustomSize = (int)(value % 100 / 10); Policy = LeagueLobbyRoomService.CustomPolicy(value % 10);
+                    }
                     if (action == LeagueLobbyRoomAction.CustomStart) Phase = "ChampSelect";
                     if (action == LeagueLobbyRoomAction.Promote) Leader = false;
                     if (action == LeagueLobbyRoomAction.Leave) Phase = "None";

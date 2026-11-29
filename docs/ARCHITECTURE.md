@@ -1,3 +1,7 @@
+## 2026-11-29 — Custom queue classification (candidate)
+
+A single live queue catalog read produces separate matchmaking and ordinary custom projections. Positive custom rows require explicit custom classification, availability, visibility and known supported map/mode/team capacity. The typed command encodes selected queue, team size and spectator policy; the service validates against fresh catalog evidence and confirms observed game configuration. Queue-zero legacy creation is a separate explicitly evidenced action, suppressed if any positive custom queue is observed. It is not a retry strategy. Catalog state follows the existing room snapshot and account fences.
+
 ## 2026-11-29 — Custom room lifecycle (candidate)
 
 The existing LeagueLobbyRoomService owns explicit custom creation and start through the typed matchmaking writer. Normal Rift 5v5 creation is offered only without an existing party; eligibility to start must come from a fresh custom room's explicit canStartActivity and local leader/member state. Creation confirmation uses observed configuration, not HTTP success. Start has a limited same-account ChampSelect readback; ordinary room reads remain unavailable in that phase. Account identity brackets room/catalog reads. On-demand views refresh their choices after a confirmed mutation, never treating the pre-write friend/bot catalog as current. Automatic promotion keeps its no-choice read path.

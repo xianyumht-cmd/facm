@@ -1,3 +1,7 @@
+## 2026-11-29 — Modern custom queues are not matchmaking queues
+
+A legacy queue-zero custom creation fixture passing CI does not establish modern Tencent compatibility. The 2026-10-16 external implementation reports a queue-based change since 25.18. Separate explicit custom queues from the ordinary matchmaking catalog; never offer a restricted or hidden custom queue, or use a legacy write after modern rejection. Validate map/mode/capacity again before the write and confirm the exact requested settings. Historical schema and current external code are evidence, not live Tencent acceptance.
+
 ## 2026-11-29 — Room mutation and choice freshness
 
 Do not confuse ordinary queue creation with custom creation; check observed isCustom and the chosen configuration. A successful ordinary room operation previously dropped friend/bot choices, and a choice mutation copied old capabilities into the new snapshot. Refresh the visible view on demand after a confirmed operation, with no persistent background worker and no repeated write. Keep the verified result if an optional refresh fails, but clear untrusted presentation. Account/session and phase must bracket the read. Custom start readiness must be explicit, not inferred from leader status alone.
