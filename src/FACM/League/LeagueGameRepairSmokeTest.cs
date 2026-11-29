@@ -16,6 +16,11 @@ namespace FACM.League
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
                 !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),
                 "Outer geometry does not establish usable CEF content layout.");
+            Require(LeagueGameRepairService.ContentLayoutMatches(new Rectangle(-1900, 30, 1280, 720),
+                    new Rectangle(-1898, 32, 1278, 718)) &&
+                !LeagueGameRepairService.ContentLayoutMatches(new Rectangle(-1900, 30, 1280, 720),
+                    new Rectangle(-1800, 30, 1280, 720)),
+                "CEF size alone cannot confirm its position within the root client area.");
             Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
                 LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
                 "Only explicit lobby window actions may reach the native owner.");
