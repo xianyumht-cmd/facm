@@ -1725,7 +1725,7 @@ function renderRewardDetails(data){
       seriesPrev.disabled=rewardDetails.seriesPrevious!==true||rewardDetails.seriesPage<=1;
       seriesNext.disabled=rewardDetails.seriesNext!==true||rewardDetails.seriesPage>=rewardDetails.seriesPages;
       seriesPrev.onclick=function(){applyLoot("series-previous",0);};seriesNext.onclick=function(){applyLoot("series-next",0);};
-      seriesNav.append(seriesPrev,seriesPage,seriesNext);list.appendChild(seriesNav);
+      seriesNav.append(seriesPrev,seriesPage,seriesNext);list.prepend(seriesNav);
     }
     if(store&&indexed.length>pageSize){
       var nav=document.createElement("div"),prev=document.createElement("button"),next=document.createElement("button"),page=document.createElement("span");

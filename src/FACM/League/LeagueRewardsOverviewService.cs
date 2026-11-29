@@ -198,7 +198,7 @@ namespace FACM.League
             }
         }
         internal bool SeriesCatalogLoaded, SeriesCatalogLimited;
-        internal int SeriesCount, SeriesPage, SeriesPageCount;
+        internal int SeriesCount, SeriesPage, SeriesPageCount, SeriesCatalogReturnPage;
         internal bool SeriesDetailPaged;
         internal bool CanPageSeries(int direction) { return CanRefresh && ObjectivesLoaded && SeriesCatalogLoaded && Missions != null &&
             SeriesPage > 0 && SeriesPage <= SeriesPageCount && (direction == -1 && SeriesPage > 1 || direction == 1 && SeriesPage < SeriesPageCount); }
@@ -672,7 +672,7 @@ namespace FACM.League
                     return recipeIndex == 0 && repeat == 0 && selected == null ? await AssetOverviewAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesCatalog)
                     return recipeIndex == 0 && repeat == 0 && selected == null ?
-                        await SeriesCatalogAsync(expected, token).ConfigureAwait(false) : Result("stale");
+                        await SeriesCatalogAsync(expected, token, Math.Max(1, expected?.SeriesCatalogReturnPage ?? 0)).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesPagePrevious || action == LeagueLootAction.SeriesPageNext)
                 {
                     var direction = action == LeagueLootAction.SeriesPagePrevious ? -1 : 1;
@@ -880,6 +880,8 @@ namespace FACM.League
                     fresh.ObjectivesLoaded = fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = catalog.Length;
                     fresh.SeriesCatalogLimited = children == null;
+                    fresh.SeriesCatalogReturnPage = expected.SeriesCatalogReturnPage > 0 ? expected.SeriesCatalogReturnPage :
+                        !expected.SeriesDetailPaged && expected.SeriesPage > 0 ? expected.SeriesPage : 1;
                     if (children != null)
                     {
                         fresh.SeriesDetailPaged = true;

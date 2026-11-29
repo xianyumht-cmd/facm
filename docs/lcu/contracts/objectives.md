@@ -86,3 +86,5 @@ The source series list (shared-components 825800–827000) is now explicitly ava
 ### Complete paged series and scoped mission access
 
 The previously verified shared-components series and mission-by-series GETs return lists; paging is a GGman presentation bound, not an inferred server query. Independent catalog exposes 500 rows per page; selected detail retains its exact series header and up to 499 child rows per page. Explicit previous/next re-read the same source, preserve account/phase and revision fences, and clamp to the last current page if the response shrinks. A changed selected series identity returns stale. The grouped objectives view, grouped write authority, and participation request semantics are unchanged. Existing parser size/row bounds remain; no new write, network route or background polling.
+
+Second-pass: returning via the independent series directory restores the originating directory page even after an unavailable detail response. The page is re-read, not cached; a shrinking catalog still clamps to the current last page. Glass navigation precedes the result rows. Existing text search applies to the displayed page.
