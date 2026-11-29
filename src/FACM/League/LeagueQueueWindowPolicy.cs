@@ -22,7 +22,7 @@ namespace FACM.League
             ? (_restoring ? !_restoreExhausted : !_observedMinimized && _minimizeChecks < ObservationLimit)
             : !_attempted && _resolveAttempts > 0;
 
-        internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find)
+        internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find, bool followup = true)
         {
             if (!queue) { _attempted = false; _resolveAttempts = 0; }
             if (_owned != null)
@@ -43,7 +43,7 @@ namespace FACM.League
                     {
                         if (!minimized && _observedMinimized)
                         { Clear(); return "restore-state-normal"; }
-                        if (++_restoreChecks < ObservationLimit) return null;
+                        if (_restoreExhausted || !followup || ++_restoreChecks < ObservationLimit) return null;
                         if (!minimized)
                         {
                             // Neither asynchronous transition was observed. Normal is real;
@@ -58,9 +58,16 @@ namespace FACM.League
                         }
                         _restoreRequested = false;
                     }
-                    if (_restoreExhausted) return null;
+                    // Even a rejected request can be followed by a manual normal-state change.
                     if (!minimized && _observedMinimized)
                     { Clear(); return "restore-state-normal"; }
+                    if (_restoreExhausted)
+                    {
+                        if (!minimized && !_observedMinimized)
+                        { Clear(); return "restore-normal-order-unverified"; }
+                        return null;
+                    }
+                    if (_restoreAttempts != 0 && !followup) return null;
                     _restoreAttempts++;
                     _restoreChecks = 0;
                     if (_owned.Restore())
@@ -69,11 +76,11 @@ namespace FACM.League
                     { _restoreExhausted = true; return "restore-rejected"; }
                     return "restore-rejected-retry";
                 }
-                if (!minimized && ++_minimizeChecks == ObservationLimit)
+                if (!minimized && followup && _minimizeChecks < ObservationLimit && ++_minimizeChecks == ObservationLimit)
                     return "minimize-state-unverified";
                 return justMinimized ? "minimized-observed" : null;
             }
-            if (!queue || _attempted || find == null) return null;
+            if (!queue || _attempted || find == null || (_resolveAttempts > 0 && !followup)) return null;
             var target = find();
             if (target == null || !target.Current)
             {

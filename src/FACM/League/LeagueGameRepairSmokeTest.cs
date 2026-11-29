@@ -240,6 +240,27 @@ namespace FACM.League
             Require(window.MinimizeCalls == 1 && !policy.NeedsObservation, "Do not overlap a new minimize with an unresolved earlier restore.");
 
             policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window, false);
+            for (var i = 0; i < 20; i++) policy.Observe(true, () => window, false);
+            Require(policy.NeedsObservation && window.MinimizeCalls == 1, "Unrelated settings notifications do not exhaust the timed minimize budget.");
+            window.IsMinimized = true;
+            policy.Observe(false, () => window, false);
+            for (var i = 0; i < 20; i++) policy.Observe(false, () => window, false);
+            Require(policy.NeedsObservation && window.RestoreCalls == 1, "Unrelated notifications cannot accelerate the timed restoration retry.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window, true);
+            Require(window.RestoreCalls == 2, "Timed follow-ups can retry the accepted but unobserved restore.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true; window.FailRestore = true;
+            policy.Observe(false, null);
+            policy.Observe(false, null);
+            window.IsMinimized = false;
+            Require(policy.Observe(false, null) == "restore-state-normal", "Rejected restoration can later reconcile a manually restored window.");
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "A reconciled failed restore does not block a later queue episode.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
             policy.Observe(true, () => window);
             window.IsMinimized = true;
             Require(policy.Stop() == "shutdown-restore-requested-unverified" && window.RestoreCalls == 1 &&

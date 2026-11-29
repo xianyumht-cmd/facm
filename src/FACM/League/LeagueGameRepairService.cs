@@ -186,6 +186,7 @@ namespace FACM.League
         private readonly Func<LeagueDashboardPhaseState> _phase;
         private readonly LeagueQueueWindowPolicy _queueWindow = new LeagueQueueWindowPolicy();
         private readonly ThreadingTimer _queueFollowup;
+        private int _queueFollowupArmed;
         private const int QueueFollowupMs = 750;
         private readonly ILeagueClientApi _read;
         private readonly ILeaguePostGameWriteApi _postGameWrite;
@@ -249,16 +250,16 @@ namespace FACM.League
             // Gameflow emits transitions, not periodic observations. Defer a busy owner
             // instead of dropping a ready-check/exit transition.
             if (!Monitor.TryEnter(_sync)) { ScheduleQueueFollowup(); return; }
-            try { ObserveQueueWindowLocked(state); }
+            try { ObserveQueueWindowLocked(state, false); }
             finally { Monitor.Exit(_sync); }
         }
 
-        private void ObserveQueueWindowLocked(LeagueDashboardPhaseState state)
+        private void ObserveQueueWindowLocked(LeagueDashboardPhaseState state, bool followup)
         {
             if (_disposed) return;
             if (_phase != null) state = _phase();
             var transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
-                state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow());
+                state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow(), followup);
             if (transition != null) AppLog.Info("League queue window: " + transition);
             // Only arm while a local transition or target discovery is unresolved.
             if (_queueWindow.NeedsObservation) ScheduleQueueFollowup();
@@ -266,16 +267,18 @@ namespace FACM.League
 
         private void ScheduleQueueFollowup()
         {
-            try { _queueFollowup?.Change(QueueFollowupMs, Timeout.Infinite); }
-            catch (ObjectDisposedException) { }
+            if (_queueFollowup == null || Interlocked.Exchange(ref _queueFollowupArmed, 1) != 0) return;
+            try { _queueFollowup.Change(QueueFollowupMs, Timeout.Infinite); }
+            catch (ObjectDisposedException) { Interlocked.Exchange(ref _queueFollowupArmed, 0); }
         }
 
         private void QueueFollowup(object ignored)
         {
             lock (_sync)
             {
+                Interlocked.Exchange(ref _queueFollowupArmed, 0);
                 if (_disposed) return;
-                try { ObserveQueueWindowLocked(null); }
+                try { ObserveQueueWindowLocked(null, true); }
                 catch (Exception error) { AppLog.Info("League queue window follow-up failed: " + error.GetType().Name); }
             }
         }

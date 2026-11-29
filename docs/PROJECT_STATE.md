@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 queue timer second-pass (PR #370)
+
+Review of 84266bc4 found unrelated AppSettings.Saved notifications could prematurely consume local readback budgets or repeatedly postpone an armed timer; a manually recovered rejected restore could retain stale ownership. Candidate separates event observations from timed retry accounting, coalesces timer arming, reconciles manual normal state after rejected restore, and adds focused fixtures. Exact-head CI and live field acceptance pending. No tray hiding, no new network polling or release change.
+
 ## 2026-11-30 — WP7 queue transition follow-up (PR #370)
 
 Head 8f297e30 passed Windows 46285685728, Glass 46285685783, UI Text 46285685718, Mayhem 46285685719 and HLMD Index 46285685766. The shared Gameflow monitor dispatches only changed state, so queue window discovery and asynchronous ShowWindowAsync restoration could stall indefinitely without another phase transition. Candidate adds a 750 ms one-shot local follow-up only while discovery/minimize/restore observation is unresolved, bounded readback and one restore retry, explicit unverified outcomes, rapid phase-change ownership, busy-lock deferral and shutdown best-effort restore. No new LCU poller. Deterministic fixtures cover late minimize, accepted-but-unobserved restore, exhausted budget, re-entry and disposal. Exact-head CI and live Win10/Tencent focus and timing validation pending. Tray hiding remains open; no release change.
