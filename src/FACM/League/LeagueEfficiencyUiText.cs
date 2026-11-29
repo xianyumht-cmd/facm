@@ -33,6 +33,10 @@ namespace FACM.League
         public const string LootReadMilestones = "LeagueEfficiencyLootReadMilestones";
         public const string MassPreview = "LeagueEfficiencyMassPreview";
         public const string MassExecute = "LeagueEfficiencyMassExecute";
+        public const string LootOpen = "LeagueEfficiencyLootOpen";
+        public const string LootReroll = "LeagueEfficiencyLootReroll";
+        public const string LootUpgrade = "LeagueEfficiencyLootUpgrade";
+        public const string LootDisenchant = "LeagueEfficiencyLootDisenchant";
         public const string MilestoneClaim = "LeagueEfficiencyMilestoneClaim";
         public const string MilestoneClaimCount = "LeagueEfficiencyMilestoneClaimCount";
         public const string ObjectivesRead = "LeagueEfficiencyObjectivesRead";
@@ -587,6 +591,10 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.LootReadMilestones, "查看里程碑" },
             { LeagueEfficiencyUiTextKeys.MassPreview, "批量分解" },
             { LeagueEfficiencyUiTextKeys.MassExecute, "分解本组" },
+            { LeagueEfficiencyUiTextKeys.LootOpen, "开启" },
+            { LeagueEfficiencyUiTextKeys.LootReroll, "重铸" },
+            { LeagueEfficiencyUiTextKeys.LootUpgrade, "升级" },
+            { LeagueEfficiencyUiTextKeys.LootDisenchant, "分解" },
             { LeagueEfficiencyUiTextKeys.MilestoneClaim, "领取本组奖励" },
             { LeagueEfficiencyUiTextKeys.MilestoneClaimCount, "领取本组 {0} 项奖励" },
             { LeagueEfficiencyUiTextKeys.ObjectivesRead, "查看任务" },

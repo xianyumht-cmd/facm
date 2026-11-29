@@ -1559,7 +1559,8 @@ function renderRewardDetails(data){
         var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
         function update(){var n=Number(repeat.value);craft.disabled=!Number.isInteger(n)||n<1||n>Number(repeat.max);
           var costs=Array.isArray(row.costs)?row.costs:[];
-          craft.textContent=row.mass?"分解本组":craft.disabled?"合成":"合成 "+n+" 次 · 消耗 "+costs.map(function(c){return String(c.name)+" ×"+(Number(c.quantity)*n);}).join(" · ");}
+          var actionName=({OPEN:"开启",REROLL:"重铸",UPGRADE:"升级",TOKENSHARDUPGRADE:"升级",TOKENESSENCEUPGRADE:"升级",DISENCHANT:"分解"})[row.recipeType]||"合成";
+          craft.textContent=row.mass?"分解本组":craft.disabled?actionName:actionName+" "+n+" 次 · 消耗 "+costs.map(function(c){return String(c.name)+" ×"+(Number(c.quantity)*n);}).join(" · ");}
         repeat.oninput=update;craft.onclick=function(){if(!craft.disabled)applyLoot("craft",index+1,Number(repeat.value));};update();
         item.appendChild(repeat);item.appendChild(craft);
       }

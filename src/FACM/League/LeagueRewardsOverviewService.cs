@@ -917,7 +917,7 @@ namespace FACM.League
         public async Task<LeagueRewardsOverview> ReadAsync(CancellationToken cancellationToken)
         {
             var loot = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(PlayerLootMapPath, t), cancellationToken).ConfigureAwait(false);
-            if (ParseLootRows(loot) == null)
+            if (loot == null || loot.Length == 0)
                 loot = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(PlayerLootPath, t), cancellationToken).ConfigureAwait(false);
             var missions = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(MissionsPath, t), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -1347,8 +1347,7 @@ namespace FACM.League
                 var remaining = cap;
                 var candidates = inventory.LootRows.Values.Where(x => x.DisplayCategory == category &&
                     x.Count > 0 && x.IsRental == false && x.DisenchantValue > 0 &&
-                    LeagueLobbyRoomService.SafeSegment(x.LootId) && LeagueLobbyRoomService.SafeSegment(x.LootName) &&
-                    !inventory.AmbiguousLootNames.Contains(x.LootName) && !ProtectedDisenchant(x) &&
+                    LeagueLobbyRoomService.SafeSegment(x.LootId) && !ProtectedDisenchant(x) &&
                     LeagueLobbyRoomService.SafeSegment(x.DisenchantRecipe) &&
                     outputs.ContainsKey(x.DisenchantRecipe) &&
                     (x.RedeemStatus == "ALREADY_OWNED" || x.RedeemStatus == "REDEEMABLE" ||
@@ -1540,7 +1539,11 @@ namespace FACM.League
             out Dictionary<string, long> gained, out string detail)
         {
             gained = new Dictionary<string, long>(StringComparer.Ordinal); detail = null;
-            var root = ReadJson(bytes) as Dictionary<string, object>;
+            Dictionary<string, object> root;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 4 * 1024 * 1024) return false;
+            try { root = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 }.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>; }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
             if (root == null || recipe == null || !recipe.ReceiptDriven || repeat < 1 || repeat > recipe.MaxRepeat) return false;
             var receiptNames = new Dictionary<string, long>(StringComparer.Ordinal);
             var labels = new List<string>();

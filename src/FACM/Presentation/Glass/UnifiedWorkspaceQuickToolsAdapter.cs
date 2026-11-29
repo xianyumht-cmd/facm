@@ -266,7 +266,7 @@ namespace FACM.Presentation.Glass
                     .Where(x => rewards.CanRedeem(x.row)).Select(x => x.index + 1).ToArray(),
                 recipeIndices = rewards.Loot == null ? new int[0] : rewards.Loot.Select((row, index) => new { row, index })
                     .Where(x => rewards.CanInspectRecipe(x.row)).Select(x => x.index + 1).ToArray(),
-                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
+                recipes = rewards.Recipes?.Select(x => new { label = x.ToString(), mass = x.IsMass, recipeType = x.Type, maxRepeat = rewards.SpendingBlocked ? 0 : x.MaxRepeat,
                     costs = x.Inputs.Select(pair => new { name = x.MaterialNames[pair.Key], quantity = pair.Value }).ToArray() }).ToArray(),
                 missions = rewards.Missions?.Select(x => x.ToString()).ToArray(),
                 objectivesLoaded = rewards.ObjectivesLoaded,

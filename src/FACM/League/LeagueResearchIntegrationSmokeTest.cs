@@ -18,6 +18,7 @@ namespace FACM.League
             ValidateRewardDetails();
             ValidateLootActions();
             ValidateLootRecipes();
+            ValidateCraftReceiptsAndMap();
             ValidateLootRedeem();
             ValidateLootMilestones();
             ValidateMilestoneClaims();
@@ -512,8 +513,8 @@ namespace FACM.League
 
         private static void ValidateMassDisenchant()
         {
-            const string inventory = "[{\"lootId\":\"SHARD_A\",\"lootName\":\"NAME_A\",\"localizedName\":\"A\",\"count\":3,\"type\":\"CHAMPION\",\"isRental\":false,\"redeemableStatus\":\"REDEEMABLE\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_A\",\"disenchantValue\":20}," +
-                "{\"lootId\":\"SHARD_B\",\"lootName\":\"NAME_B\",\"localizedName\":\"B\",\"count\":2,\"type\":\"CHAMPION\",\"isRental\":false,\"redeemableStatus\":\"ALREADY_OWNED\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_B\",\"disenchantValue\":30}," +
+            const string inventory = "[{\"lootId\":\"SHARD_A\",\"lootName\":\"NAME_A\",\"localizedName\":\"A\",\"count\":3,\"type\":\"CHAMPION\",\"tags\":\"rarity_epic\",\"isRental\":false,\"redeemableStatus\":\"REDEEMABLE\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_A\",\"disenchantValue\":20}," +
+                "{\"lootId\":\"SHARD_B\",\"lootName\":\"NAME_B\",\"localizedName\":\"B\",\"count\":2,\"type\":\"CHAMPION\",\"tags\":\"rarity_legendary\",\"isRental\":false,\"redeemableStatus\":\"ALREADY_OWNED\",\"displayCategories\":\"CHAMPION\",\"disenchantRecipeName\":\"DE_B\",\"disenchantValue\":30}," +
                 "{\"lootId\":\"ESSENCE_ID\",\"lootName\":\"ESSENCE_NAME\",\"localizedName\":\"Essence\",\"count\":10,\"type\":\"CURRENCY\"}]";
             const string config = "{\"enabled\":true,\"maxLootItemsSizeMassCraft\":3}";
             const string recipes = "[{\"recipeName\":\"DE_A\",\"outputs\":[{\"lootName\":\"ESSENCE_NAME\"}]},{\"recipeName\":\"DE_B\",\"outputs\":[{\"lootName\":\"ESSENCE_NAME\"}]}]";
@@ -525,8 +526,8 @@ namespace FACM.League
                 plans[0].MaxRepeat == 1, "Preserve unowned last shard, enforce cap and map currency name to observed ID.");
             string body;
             Require(LeagueMatchmakingWriteApiClient.TryBuildMassRequest(plans[0], out body) &&
-                body == "[{\"recipeName\":\"DE_A\",\"lootNames\":[\"NAME_A\"],\"repeat\":2},{\"recipeName\":\"DE_B\",\"lootNames\":[\"NAME_B\"],\"repeat\":1}]",
-                "Mass uses lootName, never lootId or ordinary slot arrays.");
+                body == "[{\"recipeName\":\"DE_A\",\"lootNames\":[\"SHARD_A\"],\"repeat\":2},{\"recipeName\":\"DE_B\",\"lootNames\":[\"SHARD_B\"],\"repeat\":1}]",
+                "Mass lootNames must use the original FE inventory-map keys.");
             Require(LeagueRewardsOverviewService.ConfirmsMassCurrency(Bytes("{\"added\":[{\"deltaCount\":70,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}"), plans[0]) &&
                 !LeagueRewardsOverviewService.ConfirmsMassCurrency(Bytes("{\"added\":[{\"deltaCount\":69,\"playerLoot\":{\"lootId\":\"ESSENCE_ID\"}}]}"), plans[0]),
                 "Exact currency receipt required for confirmed response.");
@@ -802,7 +803,7 @@ namespace FACM.League
             var inventory = api.Snapshot();
             var rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(materials: "\"CHEST_1\",\"MATERIAL_2\"") + "]"),
                 inventory, "CHEST_1", out limited);
-            Require(!limited && rows.Length == 1 && rows[0].MaxRepeat == 0, "Alternative material slots must remain preview-only.");
+            Require(!limited && rows.Length == 1 && rows[0].MaxRepeat == 3 && rows[0].SlotIds[0] == "CHEST_1", "A source-compatible explicit material choice must be writable.");
             var multi = "[{\"recipeName\":\"FIXTURE_MULTI\",\"type\":\"FORGE\",\"requirementText\":\"\",\"slots\":[" +
                 "{\"slotNumber\":1,\"quantity\":1,\"lootIds\":[\"MATERIAL_1\"]}," +
                 "{\"slotNumber\":0,\"quantity\":2,\"lootIds\":[\"CHEST_1\"]}]," +
@@ -810,13 +811,13 @@ namespace FACM.League
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(multi), inventory, "CHEST_1", out limited);
             Require(!limited && rows.Length == 1 && rows[0].MaxRepeat == 3 &&
                 LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(rows[0], 2, out path, out body) &&
-                body == "[\"CHEST_1\",\"MATERIAL_1\"]", "Fixed multi-slot recipes must preserve actual slot order and material constraints.");
+                body == "[\"MATERIAL_1\",\"CHEST_1\"]", "Use wire-array order rather than sorting by slotNumber.");
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes(multi.Replace("\"slotNumber\":1", "\"slotNumber\":0")),
                 inventory, "CHEST_1", out limited);
             Require(rows[0].MaxRepeat == 0, "Ambiguous slot numbers must remain preview-only.");
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(type: "UPGRADE") + "]"),
                 inventory, "CHEST_1", out limited);
-            Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Entitlement-changing upgrades need a different readback contract.");
+            Require(rows.Length == 1 && rows[0].MaxRepeat == 1 && rows[0].ReceiptDriven, "Upgrade uses a single receipt-driven transaction.");
             rows = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(output: "LOOTTABLE_random") + "]"),
                 inventory, "CHEST_1", out limited);
             Require(rows.Length == 1 && rows[0].MaxRepeat == 0, "Random outputs must remain preview-only.");
@@ -836,6 +837,71 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 1).GetAwaiter().GetResult();
             Require(result.State == "craft-unverified" && result.Rewards == null && api.Writes == 1,
                 "A changed account after crafting must not publish another account's inventory.");
+        }
+
+        private static void ValidateCraftReceiptsAndMap()
+        {
+            const string map = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"lootName\":\"CHEST_NAME\",\"itemDesc\":\"Fixture chest\",\"count\":30,\"type\":\"CHEST\"}," +
+                "\"ALT_A\":{\"lootId\":\"ALT_A\",\"lootName\":\"A\",\"count\":2,\"type\":\"MATERIAL\"}," +
+                "\"ALT_B\":{\"lootId\":\"ALT_B\",\"lootName\":\"B\",\"count\":5,\"type\":\"MATERIAL\"}}";
+            var inventory = LeagueRewardsOverviewService.Parse(Bytes(map), Bytes("[]"));
+            Require(inventory.LootCounts["CHEST_1"] == 30 && inventory.LootRows["CHEST_1"].Name == "Fixture chest",
+                "Read official keyed loot map and its itemDesc label.");
+            Require(!LeagueRewardsOverviewService.Parse(Bytes(map.Replace("\"ALT_A\":", "\"BAD\":")), Bytes("[]")).LootAvailable,
+                "Mismatched map key cannot authorize inventory actions.");
+            const string recipe = "{\"recipeName\":\"CHEST_OPEN\",\"type\":\"OPEN\",\"requirementText\":\"\",\"singleOpen\":false," +
+                "\"slots\":[{\"slotNumber\":1,\"quantity\":1,\"lootIds\":[\"ALT_A\",\"ALT_B\"]},{\"slotNumber\":0,\"quantity\":2,\"lootIds\":[\"CHEST_1\"]}]}";
+            bool limited;
+            var options = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + recipe + "]"), inventory, "CHEST_1", out limited);
+            Require(!limited && options.Length == 2 && options[0].SlotIds.SequenceEqual(new[] { "ALT_A", "CHEST_1" }) &&
+                options[1].SlotIds.SequenceEqual(new[] { "ALT_B", "CHEST_1" }) && options[0].MaxRepeat == 2 && options[1].MaxRepeat == 5,
+                "Each explicit variable-slot choice has its own ordered body and actual material cap.");
+            string path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(options[1], 5, out path, out body) &&
+                body == "[\"ALT_B\",\"CHEST_1\"]", "Chosen slot variant must serialize unchanged.");
+            var many = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(1, "OPEN", "LOOTTABLE_random") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(many[0].MaxRepeat == 10 && many[0].ReceiptDriven, "Official open-multiple cap.");
+            var single = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(1, "OPEN").Replace("FIXTURE_FORGE", "CHEST_222_OPEN") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(single[0].MaxRepeat == 1 && !LeagueMatchmakingWriteApiClient.TryBuildCraftRequest(single[0], 2, out path, out body),
+                "Source single-open exclusion applies at transport.");
+            var reroll = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + recipe.Replace("OPEN", "REROLL") + "]"), inventory, "CHEST_1", out limited);
+            Require(reroll.Length == 2 && reroll.All(x => x.MaxRepeat == 1 && x.ReceiptDriven), "Re-roll consumes only a single explicit selection.");
+            const string receipt = "{\"added\":[{\"deltaCount\":4,\"playerLoot\":{\"lootId\":\"MATERIAL_1\",\"lootName\":\"MATERIAL_1\",\"itemDesc\":\"Actual reward\"}}]," +
+                "\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"SKIN_1\",\"lootName\":\"SKIN_1\",\"itemDesc\":\"Auto reward\"}}]}";
+            Dictionary<string, long> gained; string detail;
+            Require(LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt), many[0], 2, out gained, out detail) &&
+                gained.Count == 1 && gained["MATERIAL_1"] == 4 && detail.Contains("Auto reward") && detail.Contains("自动兑换回执") &&
+                !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes("{}"), many[0], 2, out gained, out detail) &&
+                !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt.Replace("\"deltaCount\":4", "\"deltaCount\":0")), many[0], 2, out gained, out detail),
+                "Actual added gains and auto-redeemed receipts are distinct; malformed or empty results are not confirmation.");
+            var api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture(1, "OPEN", "LOOTTABLE_random") + "]",
+                CraftReceiptBody = receipt, CraftOutputUnits = 2 };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 2).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt" && result.Message.Contains("Actual reward") &&
+                result.Rewards.LootCounts["CHEST_1"] == 3 && result.Rewards.LootCounts["MATERIAL_1"] == 4 && api.Writes == 1,
+                "Random results require actual receipt and exact inventory changes.");
+            api = new LootFixture { Count = 5, RecipeBody = "[" + RecipeFixture(1, "OPEN", "LOOTTABLE_random") + "]",
+                CraftReceiptBody = "{}", CraftOutputUnits = 2 };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            expected = service.ApplyAsync(expected, LeagueLootAction.Recipes, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.Craft, null, CancellationToken.None, 1, 2).GetAwaiter().GetResult();
+            Require(result.State == "craft-receipt-unverified" && result.Rewards.SpendingBlocked && api.Writes == 1,
+                "Input decrement without a valid reward receipt must leave spending unresolved.");
+            var reopened = api.Snapshot();
+            result = service.ApplyAsync(reopened, LeagueLootAction.Recipes, reopened.Loot.Single(x => x.LootId == "CHEST_1"), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "craft-unverified" && api.Writes == 1, "Unverified random craft cannot be replayed after reopening.");
+            var upgrade = LeagueRewardsOverviewService.ParseRecipes(Bytes("[" + RecipeFixture(1, "UPGRADE", "SKIN_1").Replace("\"quantity\":3", "\"quantity\":1") + "]"),
+                inventory, "CHEST_1", out limited);
+            Require(upgrade[0].ReceiptDriven && upgrade[0].MaxRepeat == 1 &&
+                LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes("{\"redeemed\":[{\"deltaCount\":1,\"playerLoot\":{\"lootId\":\"SKIN_1\",\"lootName\":\"SKIN_1\"}}]}"), upgrade[0], 1, out gained, out detail) &&
+                gained.Count == 0 && !LeagueRewardsOverviewService.TryReadCraftReceipt(Bytes(receipt), upgrade[0], 1, out gained, out detail),
+                "Upgrade receipt must match its declared output, and auto-redemption is not an inventory gain.");
         }
 
         private static void ValidateLootRedeem()
@@ -972,7 +1038,8 @@ namespace FACM.League
             internal int Count = 2, Writes, OutputCount, LastCraftRepeat, WriteStatus = 204;
             internal string RecipeBody, ExtraRows = "", MilestoneBody, ObjectivesBody;
             internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
-            internal string InventoryOverride, MassConfig, MassRecipes, MassCategories;
+            internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
+            internal int CraftOutputUnits;
             internal int MilestoneReads;
             internal bool ChangeAccountOnMilestones;
             private string Inventory()
@@ -1047,9 +1114,10 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && recipe.Inputs.ContainsKey("CHEST_1"),
                     "Craft transport owner or material changed.");
                 Writes++; LastCraftRepeat = repeat;
-                if (Apply) { Count -= (int)recipe.Inputs["CHEST_1"] * repeat; OutputCount += (int)recipe.Outputs["MATERIAL_1"] * repeat; }
+                if (Apply) { Count -= (int)recipe.Inputs["CHEST_1"] * repeat;
+                    OutputCount += (recipe.ReceiptDriven ? CraftOutputUnits : (int)recipe.Outputs["MATERIAL_1"]) * repeat; }
                 if (ChangeAccountOnWrite) Account = "other-account";
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = recipe.ReceiptDriven ? 200 : 204, Body = Bytes(CraftReceiptBody) });
             }
             public Task<LeagueClientWriteResponse> TryApplyLootAsync(LeagueLootAction action, string id,
                 LeagueClientSession expected, CancellationToken token)

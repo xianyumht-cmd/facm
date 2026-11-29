@@ -721,12 +721,25 @@ namespace FACM.League
             _craftRepeat.Visible = _lootCraft.Visible = _craftCost.Visible = _rewardKind.SelectedIndex == 2;
             _craftRepeat.Enabled = idle && recipe != null && !recipe.IsMass && recipe.MaxRepeat > 0;
             _craftRepeat.Visible = _rewardKind.SelectedIndex == 2 && (recipe == null || !recipe.IsMass);
-            _lootCraft.Text = T(recipe != null && recipe.IsMass ? LeagueEfficiencyUiTextKeys.MassExecute : LeagueEfficiencyUiTextKeys.LootCraft);
+            _lootCraft.Text = T(CraftActionKey(recipe));
             _lootCraft.Enabled = idle && _rewardData != null && _rewardKind.SelectedIndex == 2 &&
                 _rewardData.CanCraft(index, (int)_craftRepeat.Value);
             _craftCost.Text = recipe != null && recipe.MaxRepeat > 0 && _craftRepeat.Value <= recipe.MaxRepeat ?
                 string.Join(" · ", recipe.Inputs.Select(x => string.Format(T(LeagueEfficiencyUiTextKeys.LootCraftCost),
                     recipe.MaterialNames[x.Key], x.Value * (int)_craftRepeat.Value))) : string.Empty;
+        }
+
+        private static string CraftActionKey(LeagueLootRecipe recipe)
+        {
+            switch (recipe?.Type)
+            {
+                case "MASS_DISENCHANT": return LeagueEfficiencyUiTextKeys.MassExecute;
+                case "OPEN": return LeagueEfficiencyUiTextKeys.LootOpen;
+                case "REROLL": return LeagueEfficiencyUiTextKeys.LootReroll;
+                case "UPGRADE": case "TOKENSHARDUPGRADE": case "TOKENESSENCEUPGRADE": return LeagueEfficiencyUiTextKeys.LootUpgrade;
+                case "DISENCHANT": return LeagueEfficiencyUiTextKeys.LootDisenchant;
+                default: return LeagueEfficiencyUiTextKeys.LootCraft;
+            }
         }
 
         private async Task ExecuteLootAsync(LeagueLootAction action)
