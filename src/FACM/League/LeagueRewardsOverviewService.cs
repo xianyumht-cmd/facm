@@ -323,7 +323,7 @@ namespace FACM.League
         }
     }
 
-    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch }
+    internal enum LeagueLootAction { Refresh, Acknowledge, Recipes, Craft, Redeem, Milestones, Objectives, MissionClaim, MissionViewed, MilestoneClaim, MassPreview, MissionViewedAll, ProgressRewards, ProgressClaim, StoreCatalog, StorePreview, StorePurchase, SeriesOpt, AssetOverview, SeriesDetails, GenericGrantClaim, MissionClaimBatch, EventRewards, EventClaim, AcknowledgeBatch, SeriesCatalog }
 
     internal interface ILeagueLootWriteApi
     {
@@ -397,6 +397,8 @@ namespace FACM.League
                     case "grant-unverified": return "奖励选择结果待核对，请勿重复提交";
                     case "asset-overview": return "已读取资产总览";
                     case "asset-partial": return "部分资产数据不可用";
+                    case "series-catalog": return "已读取系列任务目录";
+                    case "series-catalog-unavailable": return "系列任务目录不可用";
                     case "series-details": return "已读取所选系列任务";
                     case "series-details-unavailable": return "系列任务明细不可用";
                     case "milestones": return "已读取里程碑";
@@ -664,6 +666,9 @@ namespace FACM.League
                         await ProgressRewardActionAsync(expected, action, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.AssetOverview)
                     return recipeIndex == 0 && repeat == 0 && selected == null ? await AssetOverviewAsync(expected, token).ConfigureAwait(false) : Result("stale");
+                if (action == LeagueLootAction.SeriesCatalog)
+                    return recipeIndex == 0 && repeat == 0 && selected == null ?
+                        await SeriesCatalogAsync(expected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesDetails)
                     return recipeIndex == 0 && repeat == 0 ? await SeriesDetailsAsync(expected, selected, token).ConfigureAwait(false) : Result("stale");
                 if (action == LeagueLootAction.SeriesOpt)
@@ -798,7 +803,42 @@ namespace FACM.League
             }
         }
 
-        private async Task<LeagueLootActionResult> SeriesDetailsAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token)
+        private async Task<LeagueLootActionResult> SeriesCatalogAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return Result("stale");
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(25));
+                var ct = deadline.Token;
+                try
+                {
+                    var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
+                    if (fresh == null) return Result("stale");
+                    MarkMissionState(fresh);
+                    var resources = await Task.WhenAll(ReadMilestoneResource(LeagueRewardsOverviewService.SeriesPath, ct),
+                        ReadMilestoneResource(LeagueRewardsOverviewService.TftEventsPath, ct)).ConfigureAwait(false);
+                    if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    var catalog = LeagueRewardsOverviewService.ParseMissionSeries(resources[0]);
+                    var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(resources[1]);
+                    fresh.ObjectivesLoaded = true;
+                    fresh.MissionViewCapacity = fresh.MissionClaimCapacity = 0;
+                    fresh.Missions = null;
+                    if (catalog == null) return Result("series-catalog-unavailable", fresh);
+                    fresh.SeriesCatalogLoaded = true;
+                    fresh.SeriesCount = catalog.Length;
+                    fresh.SeriesCatalogLimited = catalog.Length > 500;
+                    fresh.Missions = catalog.Take(500).ToArray();
+                    foreach (var row in fresh.Missions) ApplySeriesOptState(row, events);
+                    fresh.Available = true;
+                    fresh.SpendingBlocked = HasPendingSpending(fresh);
+                    return Result("series-catalog", fresh);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("series-catalog-unavailable"); }
+            }
+        }
+
+        private async Task<LeagueLootActionResult> SeriesDetailsAsync(LeagueRewardsOverview expected, LeagueRewardDetail selected, CancellationToken token,
+            bool reconcileRejection = false)
         {
             if (!Current(expected) || !expected.CanInspectSeries(selected)) return Result("stale");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -819,7 +859,10 @@ namespace FACM.League
                         Uri.EscapeDataString(row.SeriesName), ct), ReadMilestoneResource(LeagueRewardsOverviewService.TftEventsPath, ct)).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(row, resources[0]);
-                    ApplySeriesOptState(row, LeagueRewardsOverviewService.ParseDailyLoginSeries(resources[1]));
+                    var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(resources[1]);
+                    if (reconcileRejection && children != null && events != null && events.Contains(row.SeriesName))
+                        _seriesOptRequests.Remove(row.SeriesId);
+                    ApplySeriesOptState(row, events);
                     fresh.ObjectivesLoaded = fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = catalog.Length;
                     fresh.SeriesCatalogLimited = children == null || children.Length > 499;
@@ -940,8 +983,9 @@ namespace FACM.League
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("series-unverified");
                     if (response != null && new[] { 400, 401, 403, 404, 422 }.Contains(response.StatusCode))
                     {
-                        _seriesOptRequests.Remove(row.SeriesId);
-                        return Result("rejected", fresh);
+                        var rejected = (await SeriesDetailsAsync(expected, selected, ct, true).ConfigureAwait(false)).Rewards;
+                        var current = rejected?.Missions?.SingleOrDefault(x => x.SeriesId == row.SeriesId);
+                        return Result(rejected != null && rejected.CanOptSeries(current) ? "rejected" : "series-unverified", rejected);
                     }
                     var accepted = response != null && response.StatusCode >= 200 && response.StatusCode < 300;
                     _seriesOptRequests[row.SeriesId] = accepted;

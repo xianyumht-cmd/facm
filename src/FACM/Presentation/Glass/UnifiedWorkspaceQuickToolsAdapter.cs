@@ -333,6 +333,7 @@ namespace FACM.Presentation.Glass
             if (parts[2] == "refresh") return index == 0;
             if (parts[2] == "ack-batch") { action = LeagueLootAction.AcknowledgeBatch; return index == 0; }
             if (parts[2] == "asset-overview") { action = LeagueLootAction.AssetOverview; return index == 0; }
+            if (parts[2] == "series-catalog") { action = LeagueLootAction.SeriesCatalog; return index == 0; }
             if (parts[2] == "series-details") { action = LeagueLootAction.SeriesDetails; return index > 0 && index <= 500; }
             if (parts[2] == "mass-preview") { action = LeagueLootAction.MassPreview; return index == 0; }
             if (parts[2] == "milestones") { action = LeagueLootAction.Milestones; return index == 0; }
@@ -851,6 +852,9 @@ namespace FACM.Presentation.Glass
                 RecognizesLootCommand("room:loot:ack-batch:3:1") || RecognizesLootCommand("room:loot:ack-batch:3:0:1") ||
                 !TryParseLootCommand("room:loot:asset-overview:3:0", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.AssetOverview || lootIndex != 0 || RecognizesLootCommand("room:loot:asset-overview:3:1") ||
+                !TryParseLootCommand("room:loot:series-catalog:3:0", out revision, out lootAction, out lootIndex) ||
+                lootAction != LeagueLootAction.SeriesCatalog || lootIndex != 0 ||
+                RecognizesLootCommand("room:loot:series-catalog:3:1") || RecognizesLootCommand("room:loot:series-catalog:3:0:1") ||
                 !TryParseLootCommand("room:loot:series-details:3:500", out revision, out lootAction, out lootIndex) ||
                 lootAction != LeagueLootAction.SeriesDetails || lootIndex != 500 || RecognizesLootCommand("room:loot:series-details:3:0") ||
                 RecognizesLootCommand("room:loot:series-details:3:501") ||

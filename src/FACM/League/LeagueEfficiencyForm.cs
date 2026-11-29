@@ -69,7 +69,7 @@ namespace FACM.League
         private ListBox _rewardDetails;
         private Label _rewardSummary;
         private LeagueRewardsOverview _rewardData;
-        private Button _lootRefresh, _assetRead, _seriesDetails, _lootAcknowledge, _lootAcknowledgeBatch, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionClaimBatch, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _eventRead, _eventClaim, _storeRead, _storePreview, _storeBuy;
+        private Button _lootRefresh, _assetRead, _seriesRead, _seriesDetails, _lootAcknowledge, _lootAcknowledgeBatch, _lootRecipes, _lootCraft, _lootRedeem, _lootMilestones, _objectivesRead, _missionClaim, _missionClaimBatch, _missionViewed, _missionViewedAll, _seriesOpt, _milestoneClaim, _massPreview, _progressRead, _progressClaim, _eventRead, _eventClaim, _storeRead, _storePreview, _storeBuy;
         private NumericUpDown _craftRepeat, _massQuantity;
         private CheckedListBox _grantChoices;
         private Button _grantClaim;
@@ -603,6 +603,8 @@ namespace FACM.League
                         var lootActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = Padding.Empty };
                         _assetRead = CreateButton(T(LeagueEfficiencyUiTextKeys.AssetOverview), 100, FacmButtonTone.Secondary);
                         _assetRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.AssetOverview); };
+                        _seriesRead = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesCatalog), 100, FacmButtonTone.Secondary);
+                        _seriesRead.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesCatalog); };
                         _seriesDetails = CreateButton(T(LeagueEfficiencyUiTextKeys.SeriesDetails), 100, FacmButtonTone.Secondary);
                         _seriesDetails.Click += async delegate { await ExecuteLootAsync(LeagueLootAction.SeriesDetails); };
                         _lootRefresh = CreateButton(T(LeagueEfficiencyUiTextKeys.LootRefresh), 100, FacmButtonTone.Secondary);
@@ -664,6 +666,7 @@ namespace FACM.League
                         lootActions.Controls.Add(_massPreview);
                         lootActions.Controls.Add(_milestoneClaim);
                         lootActions.Controls.Add(_objectivesRead);
+                        lootActions.Controls.Add(_seriesRead);
                         lootActions.Controls.Add(_missionClaim);
                         lootActions.Controls.Add(_missionClaimBatch);
                         lootActions.Controls.Add(_missionViewed);
@@ -804,7 +807,7 @@ namespace FACM.League
             _progressClaim.Enabled = idle && _rewardKind.SelectedIndex == 4 && _rewardData != null && _rewardData.CanClaimProgress(progress);
             _progressClaim.Text = _progressClaim.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.ProgressClaimCount), progress.ProgressSelections.Length) :
                 T(LeagueEfficiencyUiTextKeys.ProgressClaim);
-            _objectivesRead.Enabled = _lootRefresh.Enabled;
+            _objectivesRead.Enabled = _seriesRead.Enabled = _lootRefresh.Enabled;
             _missionClaim.Visible = _missionClaimBatch.Visible = _missionViewed.Visible = _missionViewedAll.Visible = _rewardKind.SelectedIndex == 1;
             var claimCount = _rewardData?.MissionClaimBatch.Length ?? 0;
             _missionClaimBatch.Enabled = idle && _missionClaimBatch.Visible && claimCount > 0;
@@ -1081,7 +1084,7 @@ namespace FACM.League
                     _rewardKind.SelectedIndex = _rewardData?.Recipes != null ? 2 : 0;
                     _craftRepeat.Value = 1;
                 }
-                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.MissionClaim ||
+                if (action == LeagueLootAction.Objectives || action == LeagueLootAction.SeriesCatalog || action == LeagueLootAction.MissionClaim ||
                     action == LeagueLootAction.MissionViewed || action == LeagueLootAction.MissionViewedAll || action == LeagueLootAction.MissionClaimBatch ||
                     action == LeagueLootAction.SeriesOpt || action == LeagueLootAction.SeriesDetails)
                 {
