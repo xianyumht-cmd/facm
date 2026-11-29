@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Xml;
+
+namespace FACM.Services
+{
+    // Explicit export only. No raw events, paths, process arguments or dump memory leave this collector.
+    internal static class LeagueClientDiagnosticEvidence
+    {
+        private static readonly string[] ProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
+        private const int EventLimit = 128, ResultLimit = 24, DumpScanLimit = 128, ProcessLimit = 32;
+        private const int DumpStreamLimit = 128;
+        private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+        internal static string Capture(DateTime utcNow)
+        {
+            var output = new StringBuilder();
+            output.AppendLine("LeagueClientEvidenceSchema=1");
+            output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
+            AppendProcesses(output);
+            AppendEvents(output, utcNow);
+            try
+            {
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (string.IsNullOrEmpty(local)) output.AppendLine("DumpScan=unavailable");
+                else AppendDumps(output, Path.Combine(local, "CrashDumps"), utcNow);
+            }
+            catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
+            return output.ToString();
+        }
+
+        private static void AppendProcesses(StringBuilder output)
+        {
+            foreach (var name in ProcessNames)
+            {
+                Process[] processes = null;
+                try
+                {
+                    processes = Process.GetProcessesByName(name);
+                    output.AppendLine("ProcessGroup=" + name + ";Count=" + processes.Length.ToString(Invariant));
+                    var count = 0;
+                    foreach (var process in processes)
+                    {
+                        if (count++ >= ProcessLimit) { output.AppendLine("ProcessMetrics=limited"); break; }
+                        try
+                        {
+                            output.AppendLine("Process=" + name +
+                                ";WorkingSetBytes=" + process.WorkingSet64.ToString(Invariant) +
+                                ";PeakWorkingSetBytes=" + process.PeakWorkingSet64.ToString(Invariant) +
+                                ";PrivateBytes=" + process.PrivateMemorySize64.ToString(Invariant) +
+                                ";TotalCpuMs=" + ((long)process.TotalProcessorTime.TotalMilliseconds).ToString(Invariant) +
+                                ";UptimeMs=" + Math.Max(0L, (long)(DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds).ToString(Invariant) +
+                                ";Threads=" + process.Threads.Count.ToString(Invariant) +
+                                ";Handles=" + process.HandleCount.ToString(Invariant));
+                        }
+                        catch (Exception error) { output.AppendLine("Process=" + name + ";Metrics=unavailable_" + error.GetType().Name); }
+                    }
+                }
+                catch (Exception error) { output.AppendLine("ProcessGroup=" + name + ";State=unavailable_" + error.GetType().Name); }
+                finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
+            }
+        }
+
+        private static void AppendEvents(StringBuilder output, DateTime utcNow)
+        {
+            var scanned = 0; var included = 0;
+            try
+            {
+                const string query = "*[System[TimeCreated[timediff(@SystemTime) <= 604800000] and " +
+                    "((Provider[@Name='Application Error'] and EventID=1000) or " +
+                    "(Provider[@Name='Application Hang'] and EventID=1002) or " +
+                    "(Provider[@Name='Windows Error Reporting'] and EventID=1001))]]";
+                var watch = Stopwatch.StartNew();
+                using (var reader = new EventLogReader(new EventLogQuery("Application", PathType.LogName, query) { ReverseDirection = true }))
+                {
+                    while (scanned < EventLimit && included < ResultLimit && watch.ElapsedMilliseconds < 1500)
+                    {
+                        using (var record = reader.ReadEvent(TimeSpan.FromMilliseconds(200)))
+                        {
+                            if (record == null) { output.AppendLine("EventScan=complete"); return; }
+                            scanned++;
+                            var time = record.TimeCreated?.ToUniversalTime();
+                            if (!time.HasValue || time.Value > utcNow.AddMinutes(1) || time.Value < utcNow.AddDays(-7)) continue;
+                            var item = ProjectEvent(record.ProviderName, record.Id, record.ToXml(), time.Value);
+                            if (item == null) continue;
+                            output.AppendLine(item);
+                            included++;
+                        }
+                    }
+                }
+                output.AppendLine("EventScan=limited");
+            }
+            catch (Exception error) { output.AppendLine("EventScan=unavailable_" + error.GetType().Name); }
+            finally { output.AppendLine("EventScanned=" + scanned.ToString(Invariant) + ";EventIncluded=" + included.ToString(Invariant)); }
+        }
+
+        internal static string ProjectEvent(string provider, int id, string xml, DateTime utc)
+        {
+            var crash = provider == "Application Error" && id == 1000;
+            var hang = provider == "Application Hang" && id == 1002;
+            var wer = provider == "Windows Error Reporting" && id == 1001;
+            if ((!crash && !hang && !wer) || string.IsNullOrEmpty(xml) || xml.Length > 65536) return null;
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+            string first = null;
+            try
+            {
+                var doc = new XmlDocument { XmlResolver = null };
+                using (var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
+                    { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 65536 }))
+                    doc.Load(reader);
+                var ns = new XmlNamespaceManager(doc.NameTable);
+                ns.AddNamespace("e", "http://schemas.microsoft.com/win/2004/08/events/event");
+                var data = doc.SelectNodes("/e:Event/e:EventData/e:Data", ns);
+                if (data == null) return null;
+                foreach (XmlElement node in data)
+                {
+                    if (first == null) first = node.InnerText;
+                    var name = node.GetAttribute("Name");
+                    if (name.Length == 0) continue;
+                    if (fields.ContainsKey(name)) return null;
+                    fields.Add(name, node.InnerText);
+                }
+            }
+            catch (XmlException) { return null; }
+            var eventName = Get(fields, "EventName");
+            if (wer && eventName != "APPCRASH" && eventName != "BEX" && eventName != "BEX64" &&
+                eventName != "AppHangB1" && eventName != "AppHangXProcB1") return null;
+            var app = CanonicalExe(wer ? Get(fields, "P1") : Get(fields, "AppName") ?? Get(fields, "ExeFileName") ?? first);
+            if (app == null) return null;
+            var version = Get(fields, wer ? "P2" : "AppVersion");
+            var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
+            return "Event=" + (crash ? "crash" : hang ? "hang" : "wer_report") +
+                ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app +
+                ";Version=" + SafeVersion(version) + ";Exception=" + (exception ?? "unknown") +
+                (wer ? ";ReportType=" + eventName : string.Empty);
+        }
+
+        private static string Get(Dictionary<string, string> fields, string key) =>
+            fields.TryGetValue(key, out var value) ? value : null;
+
+        private static string CanonicalExe(string name)
+        {
+            foreach (var process in ProcessNames)
+                if (string.Equals(name, process + ".exe", StringComparison.OrdinalIgnoreCase)) return process + ".exe";
+            return null;
+        }
+
+        private static string SafeVersion(string value)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length > 32) return "unknown";
+            foreach (var ch in value) if ((ch < '0' || ch > '9') && ch != '.') return "unknown";
+            return value;
+        }
+
+        private static string SafeCode(string value)
+        {
+            if (value == null) return null;
+            if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) value = value.Substring(2);
+            if (value.Length != 8 || !uint.TryParse(value, NumberStyles.AllowHexSpecifier, Invariant, out var code)) return null;
+            return "0x" + code.ToString("X8", Invariant);
+        }
+
+        internal static string DumpApp(string fileName)
+        {
+            foreach (var process in ProcessNames)
+            {
+                var prefix = process + ".exe.";
+                if (!fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                    !fileName.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)) continue;
+                var pid = fileName.Substring(prefix.Length, fileName.Length - prefix.Length - 4);
+                if (pid.Length == 0 || pid.Length > 10) return null;
+                foreach (var ch in pid) if (ch < '0' || ch > '9') return null;
+                return process + ".exe";
+            }
+            return null;
+        }
+
+        private static void AppendDumps(StringBuilder output, string root, DateTime utcNow)
+        {
+            var scanned = 0; var included = 0;
+            try
+            {
+                if (!Directory.Exists(root)) { output.AppendLine("DumpScan=default_folder_missing"); return; }
+                // Reject redirected directories rather than following a user-controlled path.
+                for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
+                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                    { output.AppendLine("DumpScan=reparse_path_skipped"); return; }
+                var watch = Stopwatch.StartNew();
+                foreach (var path in Directory.EnumerateFiles(root, "*.dmp", SearchOption.TopDirectoryOnly))
+                {
+                    if (scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000)
+                    { output.AppendLine("DumpScan=limited"); return; }
+                    scanned++;
+                    var app = DumpApp(Path.GetFileName(path));
+                    if (app == null) continue;
+                    try
+                    {
+                        var info = new FileInfo(path);
+                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
+                            info.LastWriteTimeUtc > utcNow.AddMinutes(1)) continue;
+                        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            var evidence = InspectDump(stream);
+                            output.AppendLine("Dump=" + app + ";Utc=" + info.LastWriteTimeUtc.ToString("O", Invariant) +
+                                ";Bytes=" + stream.Length.ToString(Invariant) + ";" + evidence);
+                            included++;
+                        }
+                    }
+                    catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+                    catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+                }
+                output.AppendLine("DumpScan=complete_default_folder");
+            }
+            catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
+            finally { output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant)); }
+        }
+
+        // MINIDUMP_HEADER (32 bytes), directory entries (12 bytes), and the
+        // exception code at offset 8 of MINIDUMP_EXCEPTION_STREAM only.
+        internal static string InspectDump(Stream stream)
+        {
+            try
+            {
+                using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
+                {
+                    var size = stream.Length;
+                    if (size < 32) return "Format=unknown_or_incomplete";
+                    stream.Position = 0;
+                    if (reader.ReadUInt32() != 0x504d444d) return "Format=unknown_or_incomplete";
+                    var version = reader.ReadUInt32();
+                    if ((version & 0xffff) != 0xa793) return "Format=unsupported_minidump_version";
+                    var count = reader.ReadUInt32(); var directory = reader.ReadUInt32();
+                    if (count > DumpStreamLimit) return "Format=minidump;Directory=limited";
+                    if (directory < 32 || (long)directory + (long)count * 12 > size) return "Format=minidump;Directory=invalid";
+                    uint? exceptionRva = null;
+                    for (var i = 0; i < count; i++)
+                    {
+                        stream.Position = (long)directory + i * 12L;
+                        var type = reader.ReadUInt32(); var bytes = reader.ReadUInt32(); var rva = reader.ReadUInt32();
+                        if (type != 6) continue;
+                        if (exceptionRva.HasValue || bytes < 168 || rva < 32 || (long)rva + bytes > size ||
+                            ((long)rva < (long)directory + (long)count * 12 && (long)rva + bytes > directory))
+                            return "Format=minidump;Exception=invalid";
+                        exceptionRva = rva;
+                    }
+                    if (!exceptionRva.HasValue) return "Format=minidump;Exception=not_present";
+                    stream.Position = (long)exceptionRva.Value + 8;
+                    return "Format=minidump;Exception=0x" + reader.ReadUInt32().ToString("X8", Invariant);
+                }
+            }
+            catch (IOException) { return "Format=unavailable_or_incomplete"; }
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            const string begin = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
+            const string end = "</EventData></Event>";
+            var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+            var item = ProjectEvent("Application Error", 1000, begin +
+                "<Data Name='AppName'>LeagueClientUxRender.exe</Data><Data Name='ExceptionCode'>c0000005</Data>" +
+                "<Data Name='AppVersion'>16.23.0</Data><Data Name='AppPath'>private-path</Data>" + end, now);
+            Require(item != null && item.Contains("Event=crash") && item.Contains("Exception=0xC0000005") && !item.Contains("private-path"));
+            Require(ProjectEvent("Application Error", 1000, begin + "<Data Name='AppName'>other.exe</Data>" + end, now) == null);
+            Require(ProjectEvent("Application Hang", 1002, begin + "<Data>LeagueClient.exe</Data>" + end, now).Contains("Event=hang"));
+            Require(ProjectEvent("Windows Error Reporting", 1001, begin + "<Data Name='P1'>LeagueClient.exe</Data>" +
+                "<Data Name='EventName'>APPCRASH</Data><Data Name='P2'>secret</Data>" + end, now).Contains("Version=unknown"));
+            Require(ProjectEvent("Application Error", 1000, "<!DOCTYPE Event [<!ENTITY x SYSTEM 'file:///secret'>]>" + begin + end, now) == null);
+            Require(DumpApp("LeagueClientUx.exe.123.dmp") == "LeagueClientUx.exe" && DumpApp("LeagueClientUx.exe.private.dmp") == null &&
+                DumpApp("LeagueClientUxRender.exe.123.dmp") == "LeagueClientUxRender.exe" && DumpApp("other.exe.1.dmp") == null);
+            using (var stream = new MemoryStream(new byte[256]))
+            {
+                using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
+                {
+                    writer.Write(0x504d444du); writer.Write(0xa793u); writer.Write(1u); writer.Write(32u);
+                    stream.Position = 32; writer.Write(6u); writer.Write(168u); writer.Write(64u);
+                    stream.Position = 72; writer.Write(0xc0000005u);
+                }
+                Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005");
+                stream.Position = 40;
+                using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) writer.Write(uint.MaxValue);
+                Require(InspectDump(stream) == "Format=minidump;Exception=invalid");
+            }
+            using (var stream = new MemoryStream(new byte[8])) Require(InspectDump(stream) == "Format=unknown_or_incomplete");
+        }
+
+        private static void Require(bool condition)
+        {
+            if (!condition) throw new InvalidOperationException("League diagnostic evidence projection failed.");
+        }
+    }
+}

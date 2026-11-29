@@ -71,7 +71,7 @@ namespace FACM.Services
                 RuntimePaths.DiagnosticsDirectory,
                 DateTime.Now,
                 ResolveAppVersion(),
-                CaptureHealth());
+                CaptureHealth(), LeagueClientDiagnosticEvidence.Capture(DateTime.UtcNow));
         }
 
         internal static DiagnosticsExportReceipt Export(
@@ -79,7 +79,7 @@ namespace FACM.Services
             string outputDirectory,
             DateTime localNow,
             string appVersion,
-            string health = null)
+            string health = null, string leagueEvidence = null)
         {
             if (string.IsNullOrWhiteSpace(logsDirectory)) throw new ArgumentException("Logs directory is required.", nameof(logsDirectory));
             if (string.IsNullOrWhiteSpace(outputDirectory)) throw new ArgumentException("Diagnostics output directory is required.", nameof(outputDirectory));
@@ -145,6 +145,8 @@ namespace FACM.Services
                     using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, true))
                     {
                         WriteTextEntry(archive, "summary.txt", ScrubText(summary));
+                        if (!string.IsNullOrEmpty(leagueEvidence))
+                            WriteTextEntry(archive, "league-client-evidence.txt", ScrubText(leagueEvidence.Length <= MaxSummaryChars ? leagueEvidence : leagueEvidence.Substring(0, MaxSummaryChars)));
                         foreach (var log in selectedLogs)
                             WriteTextEntry(archive, "logs/" + log.Key, log.Value);
                     }
@@ -428,6 +430,7 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             DiagnosticsProcessTree.ValidateForSmokeTest();
+            LeagueClientDiagnosticEvidence.ValidateForSmokeTest();
             long readBytes;
             using (var oversized = new MemoryStream(new byte[9]))
                 if (ReadBoundedLog(oversized, 8, out readBytes) != null || readBytes != 9)

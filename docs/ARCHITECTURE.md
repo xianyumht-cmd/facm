@@ -1,3 +1,7 @@
+## 2026-11-30 — League diagnostic evidence (WP7 candidate)
+
+The existing explicit DiagnosticsExportService invokes LeagueClientDiagnosticEvidence once per export. A separate bounded text entry contains resource snapshots grouped by the three exact client executable names, allowlisted Windows crash/hang/WER fields and default WER minidump structure/exception code only. The collector does not retain raw event/dump data or create new dump files, background tasks, LCU sessions or registry settings. No absence-of-crash or root-cause conclusion follows from missing evidence.
+
 ## 2026-11-30 — Bounded queue window readback (WP7 candidate)
 
 The native repair owner consumes transition-only Gameflow events and uses a one-shot local timer for bounded unresolved window discovery and ShowWindowAsync state observation. It reads the latest shared phase, never creates an LCU poller, keeps the same HWND identity, avoids overlapping queue episodes and stops scheduling once the observation budget is exhausted. Disposal cancels the timer and requests best-effort nonactivating restore; no shutdown readback is implied.

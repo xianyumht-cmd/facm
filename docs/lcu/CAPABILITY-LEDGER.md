@@ -74,7 +74,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | B6 | Detailed friend activity | LeagueFriendActivityService | Partial — available presence data; actual friend-row display and privacy limits. |
 | B7 | Lobby server and queue status | LeagueQueueStatusService; LeagueLeaverBusterService; LeagueInsightService | Partial — existing estimates/restrictions; regional health and actual lobby placement open. |
 | B8 | Lobby asset overview | LeagueRewardsOverviewService; LeagueInsightService | Partial — companion Native/Glass asset overview with owned champions/skins, RP, configured blue essence, other observed currencies, loot/mission counts, explicit read-only refresh candidate. Existing supported claims retained; generic grant/series semantics and actual lobby placement remain open. |
-| B9 | League Client performance controls | HLMD performance measurements; existing PerformanceModule | Open — measure actual LeagueClient/Ux/renderer and supported performance settings. |
+| B9 | League Client performance controls | HLMD performance measurements; existing PerformanceModule | Partial — explicit diagnostics resource snapshots for actual LeagueClient/Ux/renderer; comparative CPU/latency/working-set measurements and supported performance settings remain open. |
 | B10 | Client crash recovery | LeagueGameflowReconnectController; LeagueClientUxRepairWriteRuntime | Partial — audit normal relaunch, crash versus exit and bounded recovery. |
 | B11 | One-click complete client exit | LeagueEfficiencyActions; LeagueEfficiencyHotkeys | Partial — verify actual close lifecycle and existing UX. |
 | B12 | League Client window enhancement | LeagueGameRepairService; LeagueLobbyWindowPlacement; LeagueWindowAttributeChange; Native/Glass repair pages | Partial — actual Win32 pin/unpin, center, next monitor, session restore, proportional outer-window resizing, explicit persisted monitor-relative placement, guarded system-frame and alpha changes; unsupported window styles, physical-monitor identity and live DPI/CEF/focus/restore verification open. |
@@ -120,7 +120,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | I6 | Prevent mandatory League Client updates | Owner excluded | No implementation or substitute project. |
 | I7 | League Client resource customization | AppearanceShard; HLMD resource research | Open — actual supported League Client resource customization; GGman skins not parity. |
 | I8 | Unowned cosmetic client-side preview | ProfileCustomizationShard; existing cosmetic catalog services | Open — actual visual-only lobby preview and entitlement distinction. |
-| I9 | League Client crash dump analysis | DiagnosticsExportService; HLMD crash incident reports | Partial — existing GGman diagnostics; actual client-generated crash evidence and redaction. |
+| I9 | League Client crash dump analysis | DiagnosticsExportService; HLMD crash incident reports | Partial — explicit sanitized Windows Application Error/Hang/WER and default local minidump structure/exception code evidence plus GGman diagnostics; custom client dump locations, stack/symbol analysis and field validation remain open. |
 
 ## Additional L1 groups
 
