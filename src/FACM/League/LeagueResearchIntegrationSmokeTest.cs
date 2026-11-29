@@ -2099,7 +2099,12 @@ namespace FACM.League
                 CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0 && api.LegacyLootReads == 0,
                 "Malformed nonempty map identities must not authorize a legacy-list write.");
-            api.LootMapOverride = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"count\":2,\"isNew\":false}}";
+            api.LootMapOverride = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"type\":\"MATERIAL\",\"count\":2,\"isNew\":true}}";
+            result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && api.LegacyLootReads == 0,
+                "Changed loot type invalidates the selected identity even at the same quantity.");
+            api.LootMapOverride = "{\"CHEST_1\":{\"lootId\":\"CHEST_1\",\"type\":\"Chest\",\"count\":2,\"isNew\":false}}";
             result = service.ApplyAsync(expected, LeagueLootAction.Acknowledge, expected.Loot[0],
                 CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "already" && api.Writes == 0 && api.LegacyLootReads == 0,
@@ -2162,6 +2167,17 @@ namespace FACM.League
             Require(result.State == "marks-batch-confirmed" && api.Writes == 8 && result.Rewards.LootMarkBatch.Length == 1, "Remaining mark is available for another click.");
             result = service.ApplyAsync(result.Rewards, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "marks-batch-confirmed" && api.Writes == 9 && result.Rewards.LootMarkBatch.Length == 0, "Continuation clears the remaining mark.");
+
+            api = new LootFixture { UseLootMap = true, InventoryOverride = "[" + string.Join(",", Enumerable.Range(1, 501).Select(i =>
+                "{\"lootId\":\"item_" + i.ToString("D3") + "\",\"localizedName\":\"item_" + i.ToString("D3") +
+                "\",\"count\":1,\"isNew\":" + (i == 501 ? "true" : "false") + "}")) + "]" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = api.Snapshot();
+            Require(expected.LootDetailsLimited && expected.Loot.All(x => x.LootId != "item_501") &&
+                expected.LootMarkBatch.Single().LootId == "item_501", "Counted batch is not truncated to the display list.");
+            result = service.ApplyAsync(expected, LeagueLootAction.AcknowledgeBatch, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "marks-batch-confirmed" && api.Writes == 1 && result.Rewards.LootUnits == 501 &&
+                result.Rewards.LootMarkBatch.Length == 0, "Clear the explicitly counted hidden row without consuming inventory.");
         }
 
         private static string RecipeFixture(int cost = 2, string type = "FORGE", string output = "MATERIAL_1",

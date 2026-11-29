@@ -1,6 +1,6 @@
 ## 2026-11-29 — WP6 mark reconciliation second-pass (PR #370)
 
-Counted batch candidate 83227248 committed. Follow-up unifies single-item identity/readback with batch, verifies explicit rejection against fresh unchanged state, reuses all verified full inventory reads to reconcile pending marks (ordinary snapshots only project), exposes pending count, and rechecks confirmed marks at final read to prevent false all-clear on contradictory same-count flags. New mid-batch mutation, final regression and rejected account-transition fixtures. Exact-head CI and live verification pending.
+Counted batch candidate 83227248 committed. Follow-up unifies single-item identity/readback with batch, verifies explicit rejection against fresh unchanged state, reuses all verified full inventory reads to reconcile pending marks (ordinary snapshots only project), exposes pending count, and rechecks confirmed marks at final read to prevent false all-clear on contradictory same-count flags. New mid-batch mutation, final regression and rejected account-transition fixtures. Map fixture retains source-equivalent type for already-cleared readback; tests also cover changed type and the counted batch beyond the 500-row display cap. Exact-head CI and live verification pending.
 
 ## 2026-11-29 — WP6 counted loot mark clearing (PR #370)
 
