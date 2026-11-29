@@ -428,6 +428,8 @@ var quantityBuy=rewardList.querySelector('[data-store-purchase="3"]');
 rewardPass=rewardPass&&!!quantityBuy&&quantityBuy.textContent==='购买 · 60 玉石商城代币 · 3 件';
 if(quantityBuy)quantityBuy.click();
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:35:3'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:36,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Jade icon · 可购买','Jade SKU · 需在大厅核对支付方式','Special reward · 含特殊奖励选择'],storePreviewIndices:[1]}});
+rewardPass=rewardPass&&!!rewardList.querySelector('[data-store-preview="1"]')&&!rewardList.querySelector('[data-store-preview="2"]')&&!rewardList.querySelector('[data-store-preview="3"]')&&!rewardList.querySelector('[data-store-purchase]')&&rewardList.textContent.includes('需在大厅核对支付方式');
 sendFixture({type:'quick-insights',rewardDetails:{revision:33,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon pending'],storePurchaseLabels:[null]}});
 rewardPass=rewardPass&&!rewardList.querySelector('[data-store-purchase]')&&!storeRead.disabled;
 sendFixture({type:'quick-insights',rewardDetails:{revision:19,canRefresh:true,loot:[]}});

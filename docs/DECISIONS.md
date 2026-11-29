@@ -1,3 +1,7 @@
+## 2026-11-29 — Wallet-only Jade and metadata routing
+
+Use source-provided row/slot SKU and chase tags rather than inferring payment type from displayed price. Do not send ordinary wallet requests for SKU-tagged entries until their separate payment/fallback contract is implemented. Keep unresolved server prerequisites read-only; source-defined non-expiring ordinary offers may be quoted, but malformed dates are unavailable. Check Jade champion IDs with the source-defined 60000 offset and retain numeric parent-skin ownership. Preserve all prior quantity and receipt fences.
+
 ## 2026-11-29 — Distinct quantity and entitlement reconciliation
 
 Implement Jade rune/page count rules as a separate purchase shape rather than allowing repeated permanent-entitlement writes. Use selected count in the direct Jade body and total cost in each explicit quantity/payment row. Three free pages count toward page capacity; missing or zero quantity follows the original client fallback. Require full inventory count readback after terminal success, keep unresolved writes fenced and never retry automatically. Bound candidate quote enumeration to 5000 rows; this is a local engineering limit, not a source limit. Do not treat generic Jade fiat or special bundle contracts as equivalent.

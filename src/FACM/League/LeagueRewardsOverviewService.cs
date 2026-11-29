@@ -804,7 +804,18 @@ namespace FACM.League
             if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             var offer = LeagueStoreCatalogSource.ParseCatalog(pair[0], selected.Store)?.SingleOrDefault(x =>
                 x.StoreId == selected.StoreId && x.Id == selected.Id && x.ItemType == selected.ItemType && x.ItemInstance == selected.ItemInstance);
-            if (offer == null || !LeagueStoreCatalogSource.CanPreview(offer)) return fresh;
+            if (offer == null) return fresh;
+            if (!LeagueStoreCatalogSource.CanPreview(offer))
+            {
+                var unavailable = LeagueStoreCatalogSource.ToRow(offer,
+                    new Dictionary<string, long?>(StringComparer.Ordinal),
+                    new Dictionary<string, HashSet<string>>(StringComparer.Ordinal),
+                    LeagueStoreCatalogSource.ParseVelocity(pair[1]), DateTimeOffset.UtcNow);
+                unavailable.Status += " · 当前不可购买";
+                fresh.StoreCatalog = new[] { unavailable };
+                fresh.Available = true;
+                return fresh;
+            }
             var group = new[] { offer }.Concat(offer.Prerequisites).ToArray();
             var game = new Dictionary<string, LeagueStoreGameItem>(StringComparer.Ordinal);
             for (int i = 0; i < group.Length; i += 4)

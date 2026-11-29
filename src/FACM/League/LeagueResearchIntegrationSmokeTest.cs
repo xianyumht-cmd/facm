@@ -35,6 +35,7 @@ namespace FACM.League
             ValidateStorePurchase();
             ValidateStorePrerequisites();
             ValidateJadeQuantityPurchase();
+            ValidateJadeEntitlementPurchase();
             Require(typeof(ILeagueLobbyCustomWriteApi).IsAssignableFrom(typeof(FACM.AppHost.Modules.LeagueClientModule)),
                 "Production client module must forward the custom room writer, not just the transport and fixtures.");
             var fixture = new FakeClient();
@@ -879,6 +880,75 @@ namespace FACM.League
                 x.StorePlan.Lines[0].CountBefore == 1), "Source-default quintessence cap and missing quantity fallback are preserved.");
             Require(LeagueStoreCatalogSource.ParseQuantityInventory(Bytes("[{\"itemId\":1001,\"quantity\":-1}]")) == null,
                 "Malformed inventory quantity must not become free capacity.");
+        }
+
+        private static LootFixture JadeEntitlementFixture()
+        {
+            var api = StorePurchaseFixture();
+            var mythic = LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP");
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("JADE_SHOP")] = api.StoreBodies[mythic];
+            api.StoreBodies[mythic] = "[]";
+            return api;
+        }
+
+        private static void ValidateJadeEntitlementPurchase()
+        {
+            var api = JadeEntitlementFixture();
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var path = LeagueStoreCatalogSource.CatalogPath("JADE_SHOP");
+            var raw = api.StoreBodies[path].Replace(",\"endTime\":\"2099-01-01T00:00:00Z\"", "");
+            api.StoreBodies[path] = raw;
+            var preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 2 && preview.StoreCatalog.All(x => preview.CanBuyStore(x)),
+                "Active untagged Jade entitlements with no configured expiry have explicit wallet quotes.");
+            var rp = preview.StoreCatalog.Single(x => x.StorePlan.Price.Key == "rp_option");
+            api.StoreBodies[path] = raw.Replace("\"catalogEntries\":", "\"displayMetadata\":{\"rowMetadata\":{\"entry_a\":{\"tags\":[\"sku:fixture\"]}}},\"catalogEntries\":");
+            var result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.StorePurchaseWrites == 0 &&
+                result.Rewards.StoreCatalog.All(x => !result.Rewards.CanBuyStore(x)), "A newly tagged SKU cannot use the stale wallet quote.");
+            api.StoreBodies[path] = raw.Replace("\"catalogEntries\":", "\"displayMetadata\":{\"slotMetadata\":[{\"rowMetadata\":{\"entry_a\":{\"tags\":[\"sku:fixture\"]}}}]},\"catalogEntries\":");
+            var catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(catalog.StoreCatalog.Where(x => x.StoreOffer != null).All(x => !catalog.CanPreviewStore(x) && x.StoreOffer.HasSku),
+                "Slot row SKU tags use the same non-wallet routing.");
+            api.StoreBodies[path] = raw.Replace("\"catalogEntries\":", "\"displayMetadata\":{\"rowMetadata\":{\"entry_a\":{\"tags\":[\"chase:fixture\"]}}},\"catalogEntries\":");
+            catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(catalog.StoreCatalog.Where(x => x.StoreOffer != null).All(x => !catalog.CanPreviewStore(x) && x.StoreOffer.HasChaseTag),
+                "Special choice rewards do not become ordinary wallet items.");
+            api.StoreBodies[path] = raw.Replace("\"prerequisites\":[]", "\"prerequisites\":[{\"status\":\"NOT_SATISFIED\"}]");
+            catalog = service.ApplyAsync(api.Snapshot(), LeagueLootAction.StoreCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(catalog.StoreCatalog.Where(x => x.StoreOffer != null).All(x => !catalog.CanPreviewStore(x)),
+                "Unresolved server prerequisite stays unavailable.");
+            api.StoreBodies[path] = raw;
+            preview = OpenStorePreview(api, service);
+            rp = preview.StoreCatalog.Single(x => x.StorePlan.Price.Key == "rp_option");
+            result = service.ApplyAsync(preview, LeagueLootAction.StorePurchase, rp, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "store-purchased" && api.StorePurchaseWrites == 1 && !result.Rewards.SpendingBlocked,
+                "Ordinary Jade purchase shares the existing receipt and inventory reconciliation.");
+
+            api = StorePrerequisiteFixture();
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            raw = api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")];
+            api.StoreBodies[LeagueStoreCatalogSource.CatalogPath("MYTHIC_SHOP")] = "[]";
+            api.StoreBodies[path] = raw.Replace("[{\"catalogEntryId\":\"skin_entry\"},{\"catalogEntryId\":\"champ_entry\"}]", "[]");
+            api.StoreBodies[LeagueStoreCatalogSource.GameDataPath("chroma_a")] = @"{""gipName"":""Jade Chroma"",""id"":60103002,""parentSkinId"":60103001}";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = @"[{""ownershipType"":""OWNED"",""uuid"":""classic_champion"",""itemId"":103}]";
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN")] = @"[{""ownershipType"":""OWNED"",""uuid"":""jade_skin"",""itemId"":60103001}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.Length == 1 && preview.CanBuyStore(preview.StoreCatalog[0]),
+                "Jade skin champion ownership accepts the exact 60000 source offset and still requires the parent skin.");
+            api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("CHAMPION")] = @"[{""ownershipType"":""OWNED"",""uuid"":""wrong_champion"",""itemId"":104}]";
+            preview = OpenStorePreview(api, service);
+            Require(preview.StoreCatalog.All(x => !preview.CanBuyStore(x)), "The offset does not authorize an unrelated champion.");
+
+            var extra = new[] { "f559e052-8ce5-4b09-baa8-dc36b296842b", "2a858302-542f-454c-8bfc-5dbddbc7ff8b",
+                "87753db8-162d-4238-9299-ff35aae4b790", "a093c683-eb2d-499c-a381-3ae50ddfe3c0" };
+            foreach (var type in extra)
+            {
+                var body = JadeEntitlementFixture().StoreBodies[path].Replace("bb69c4a5-35a6-423c-a61a-a1eb4ca1aae7", type);
+                Require(LeagueStoreCatalogSource.CanPreview(LeagueStoreCatalogSource.ParseCatalog(Bytes(body), "JADE_SHOP").Single()) &&
+                    LeagueStoreCatalogSource.CanPreview(LeagueStoreCatalogSource.ParseCatalog(Bytes(body), "MYTHIC_SHOP").Single()),
+                    "Source-defined ordinary title, finisher, portrait and banner use entitlement checkout.");
+            }
         }
 
         private static void ValidateProgressRewards()

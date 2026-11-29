@@ -1,3 +1,7 @@
+## 2026-11-29 — Jade wallet and special-payment separation
+
+The storefront projection identifies SKU and chase-tagged entries from source-defined row and slot metadata across active store records. Ordinary untagged Jade entitlements share the existing quote, scoped writer and ownership reconciliation; quantity, tagged SKU, choice rewards and pass/bundle fulfillment remain distinct purchase shapes. A fresh catalog whose routing changed invalidates a previously selected quote, preserving a read-only row with status rather than silently changing the payment path. Jade champion identity offset is checked during numeric ownership validation. No new dependency or background refresh.
+
 ## 2026-11-29 — Quantity-based Jade checkout
 
 The shared store purchase line now retains an explicit quantity, unit price, observed numeric content count and ownership cap for quantity-based products. Jade rune/page counts come from the source-defined inventory types, not UUID entitlement ownership. The existing selected-row/revision transport remains unchanged; only freshly generated quote rows can be submitted. The receipt fence retains the expected purchased line counts and reconciles a complete count increase, independently of receipt retention. No recurring poll or new UI/runtime dependency.

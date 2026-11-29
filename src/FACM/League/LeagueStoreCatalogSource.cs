@@ -19,7 +19,8 @@ namespace FACM.League
         internal LeagueStorePrice[] Prices;
         internal string[] Rules;
         internal DateTimeOffset? End;
-        internal bool HasPrerequisites, Complex, PurchaseShapeKnown;
+        internal bool HasPrerequisites, Complex, PurchaseShapeKnown, HasSku, HasChaseTag, TagsKnown;
+        internal string[] PrerequisiteStates;
         internal long? Delta, MaxOwned;
         internal DateTimeOffset? Start;
         internal int? MaxQuantity;
@@ -49,6 +50,8 @@ namespace FACM.League
                 Offer.Delta == other.Offer.Delta && Offer.Start == other.Offer.Start && Offer.End == other.Offer.End &&
                 Quantity == other.Quantity && CountBefore == other.CountBefore && OwnedContentId == other.OwnedContentId && OwnedLimit == other.OwnedLimit &&
                 Offer.Rules.SequenceEqual(other.Offer.Rules) && Offer.PrerequisiteIds.SequenceEqual(other.Offer.PrerequisiteIds) &&
+                Offer.PrerequisiteStates.SequenceEqual(other.Offer.PrerequisiteStates) && Offer.HasSku == other.Offer.HasSku &&
+                Offer.HasChaseTag == other.Offer.HasChaseTag &&
                 Price.Key == other.Price.Key && Price.Currency == other.Price.Currency && Price.Cost == other.Price.Cost &&
                 Name == other.Name;
         }
@@ -194,6 +197,33 @@ namespace FACM.League
             return result.ToArray();
         }
 
+        private static HashSet<string> TaggedEntries(Dictionary<string, object> metadata, string prefix)
+        {
+            var result = new HashSet<string>(StringComparer.Ordinal);
+            if (metadata == null) return result;
+            var slotsRaw = Field(metadata, "slotMetadata");
+            var slots = slotsRaw == null ? Array.Empty<object>() : slotsRaw as object[];
+            if (slots == null || slots.Length > 512 || slots.Any(x => x != null && Obj(x) == null)) return null;
+            foreach (var raw in new[] { Field(metadata, "rowMetadata") }.Concat(slots.Select(x => Field(Obj(x), "rowMetadata"))))
+            {
+                if (raw == null) continue;
+                var rows = Obj(raw);
+                if (rows == null) return null;
+                foreach (var row in rows)
+                {
+                    var rowMetadata = Obj(row.Value);
+                    if (row.Value != null && rowMetadata == null) return null;
+                    var tagsRaw = Field(rowMetadata, "tags");
+                    if (tagsRaw == null) continue;
+                    var tags = tagsRaw as object[];
+                    if (tags == null || tags.Any(x => !(x is string))) return null;
+                    if (tags.Cast<string>().Any(x => x.StartsWith(prefix, StringComparison.Ordinal)))
+                        result.Add(row.Key);
+                }
+            }
+            return result;
+        }
+
         internal static LeagueStoreOffer[] ParseCatalog(byte[] bytes, string store)
         {
             if (!Stores.Contains(store)) return null;
@@ -201,6 +231,18 @@ namespace FACM.League
             if (stores == null) return null;
             var result = new List<LeagueStoreOffer>();
             var identities = new HashSet<string>(StringComparer.Ordinal);
+            var skuIds = new HashSet<string>(StringComparer.Ordinal);
+            var chaseIds = new HashSet<string>(StringComparer.Ordinal);
+            bool tagsKnown = true;
+            foreach (var record in stores)
+            {
+                var raw = Field(record, "displayMetadata");
+                var display = Obj(raw);
+                var skus = TaggedEntries(display, "sku:");
+                var chase = TaggedEntries(display, "chase:");
+                if (raw != null && display == null || skus == null || chase == null) tagsKnown = false;
+                else { skuIds.UnionWith(skus); chaseIds.UnionWith(chase); }
+            }
             foreach (var record in stores)
             {
                 var storeId = Id(Field(record, "id"));
@@ -210,7 +252,9 @@ namespace FACM.League
                 if (storeId == null || entries == null || prerequisites == null || result.Count + entries.Length > MaxEntries ||
                     entries.Length + prerequisites.Length > MaxEntries) return null;
                 var recordOffers = new List<LeagueStoreOffer>();
-                var metadata = Obj(Field(Obj(Field(record, "displayMetadata")), "shoppefront"));
+                var display = Obj(Field(record, "displayMetadata"));
+                var metadata = Obj(Field(display, "shoppefront"));
+
                 var overrides = Obj(Field(metadata, "dataByCatalogEntry"));
                 foreach (var entry in entries.Concat(prerequisites))
                 {
@@ -229,6 +273,8 @@ namespace FACM.League
                     var prereqRaw = Field(entry, "prerequisites");
                     var prereqs = prereqRaw == null ? Array.Empty<Dictionary<string, object>>() : Rows(prereqRaw, MaxPrerequisites);
                     var prereqIds = prereqs?.Select(x => Id(Field(x, "catalogEntryId"))).ToArray();
+                    var prereqStates = prereqs?.Select(x => Field(x, "status") == null ? "" : Text(Field(x, "status"), 64)).ToArray();
+                    if (prereqStates != null && prereqStates.Any(x => x == null || x != "" && x != "SATISFIED" && x != "NOT_SATISFIED")) prereqIds = null;
                     if (prereqIds != null && (prereqIds.Any(x => x == null || x == id) || prereqIds.Distinct().Count() != prereqIds.Length)) prereqIds = null;
                     var multi = Obj(Field(Obj(Field(Obj(Field(entry, "displayMetadata")), "shoppefront")), "multiPurchase"));
                     var maximum = Field(multi, "enabled") is bool && (bool)Field(multi, "enabled") ? Count(Field(multi, "maxQuantity")) : null;
@@ -238,8 +284,9 @@ namespace FACM.League
                     var hasStart = DateTimeOffset.TryParse(Text(startRaw), CultureInfo.InvariantCulture,
                         DateTimeStyles.AssumeUniversal, out start);
                     var delta = Field(fulfillment, "delta") == null ? 1L : Count(Field(fulfillment, "delta"));
+                    var endRaw = Field(entry, "endTime");
                     DateTimeOffset end;
-                    var hasEnd = DateTimeOffset.TryParse(Text(Field(entry, "endTime")), CultureInfo.InvariantCulture,
+                    var hasEnd = DateTimeOffset.TryParse(Text(endRaw), CultureInfo.InvariantCulture,
                         DateTimeStyles.AssumeUniversal, out end);
                     recordOffers.Add(new LeagueStoreOffer
                     {
@@ -251,11 +298,13 @@ namespace FACM.League
                         HasPrerequisites = prereqs != null && prereqs.Length > 0,
                         Start = hasStart ? (DateTimeOffset?)start : null, Delta = delta,
                         MaxOwned = Field(fulfillment, "maxQuantity") == null ? null : Count(Field(fulfillment, "maxQuantity")),
-                        PrerequisiteIds = prereqIds,
+                        PrerequisiteIds = prereqIds, PrerequisiteStates = prereqStates,
+                        TagsKnown = tagsKnown, HasSku = skuIds.Contains(id), HasChaseTag = chaseIds.Contains(id),
                         PurchaseShapeKnown = units != null && units.Length == 1 && prereqIds != null &&
-                            (rules != null && ruleIds != null || Field(entry, "purchaseLimits") == null) && (startRaw == null || hasStart) && hasEnd &&
+                            (rules != null && ruleIds != null || Field(entry, "purchaseLimits") == null) && (startRaw == null || hasStart) && (endRaw == null || hasEnd) &&
                             (Field(fulfillment, "maxQuantity") == null || Count(Field(fulfillment, "maxQuantity")).HasValue) &&
                             Field(shopMetadata, "bundleType") == null && Field(fulfillment, "currencyId") == null &&
+                            Field(fulfillment, "dropTableId") == null && Field(fulfillment, "progressionCounterId") == null &&
                             !new[] { "LOOT_LOOT_SERVER", "LOL_TRANSFER_SERVICE" }.Contains(Field(fulfillment, "target") as string),
                         Complex = units == null || units.Length != 1 || Field(entry, "prerequisites") != null && prereqs == null,
                         MaxQuantity = maximum > 1 ? (int?)maximum.Value : null
@@ -361,17 +410,19 @@ namespace FACM.League
         private static bool QuantityOffer(LeagueStoreOffer offer)
         {
             return offer != null && offer.Store == "JADE_SHOP" && IsJadeQuantityType(offer.ItemType) &&
-                offer.PurchaseShapeKnown && !offer.Complex && offer.ItemInstance != null && offer.Prerequisites != null &&
+                offer.PurchaseShapeKnown && !offer.Complex && offer.TagsKnown && !offer.HasSku && !offer.HasChaseTag && offer.ItemInstance != null && offer.Prerequisites != null &&
                 offer.Prerequisites.Length == 0 && offer.Rules != null && offer.Prices != null && offer.Prices.Length > 0 &&
                 QuantityCap(offer) > 0;
         }
 
         private static bool BasicOffer(LeagueStoreOffer offer)
         {
-            return offer != null && offer.Store == "MYTHIC_SHOP" && offer.PurchaseShapeKnown && !offer.Complex &&
-                offer.Delta == 1 && !offer.MaxQuantity.HasValue && offer.ItemInstance != null && offer.Rules != null &&
+            return offer != null && (offer.Store == "MYTHIC_SHOP" || offer.Store == "JADE_SHOP") &&
+                offer.PurchaseShapeKnown && !offer.Complex && offer.TagsKnown && !offer.HasSku && !offer.HasChaseTag &&
+                offer.Delta == 1 && !offer.MaxQuantity.HasValue && !(offer.MaxOwned > 1) && offer.ItemInstance != null && offer.Rules != null &&
                 offer.Prices != null && offer.Prices.Length > 0 && offer.PrerequisiteIds != null &&
-                new[] { "SUMMONER_ICON", "EMOTE", "WARD_SKIN", "CHAMPION", "CHAMPION_SKIN" }.Contains(offer.ItemType);
+                new[] { "SUMMONER_ICON", "EMOTE", "WARD_SKIN", "CHAMPION", "CHAMPION_SKIN",
+                    "ACHIEVEMENT_TITLE", "NEXUS_FINISHER", "PORTRAIT", "REGALIA_BANNER" }.Contains(offer.ItemType);
         }
 
         internal static bool CanPreview(LeagueStoreOffer offer)
@@ -394,7 +445,7 @@ namespace FACM.League
 
         private static bool Active(LeagueStoreOffer offer, Dictionary<string, object> velocity, DateTimeOffset now)
         {
-            return offer.End.HasValue && offer.End > now && (!offer.Start.HasValue || offer.Start <= now) &&
+            return (!offer.End.HasValue || offer.End > now) && (!offer.Start.HasValue || offer.Start <= now) &&
                 offer.Rules.All(id => Count(Field(Obj(Field(velocity, id)), "availableTokens")) > 0);
         }
 
@@ -449,8 +500,10 @@ namespace FACM.League
                 var item = game[skin.ItemInstance];
                 if (!(item.Id > 0) || !content.TryGetValue("CHAMPION", out var champions) || champions == null) return none;
                 var champion = item.Id.Value / 1000;
-                if (champion <= 0 || !champions.Contains(champion) &&
-                    !needed.Any(x => x.ItemType == "CHAMPION" && game[x.ItemInstance].Id == champion)) return none;
+                var jadeBaseChampion = skin.Store == "JADE_SHOP" && champion >= 60000 ? champion - 60000 : champion;
+                if (champion <= 0 || !champions.Contains(champion) && !champions.Contains(jadeBaseChampion) &&
+                    !needed.Any(x => x.ItemType == "CHAMPION" && (game[x.ItemInstance].Id == champion ||
+                        game[x.ItemInstance].Id == jadeBaseChampion))) return none;
                 if (item.ParentSkin.HasValue)
                 {
                     if (!content.TryGetValue("CHAMPION_SKIN", out var skins) || skins == null) return none;
@@ -533,6 +586,9 @@ namespace FACM.League
                 else parts.Add("拥有状态未知");
             }
             if (offer.HasPrerequisites) parts.Add("含前置商品");
+            if (!offer.TagsKnown) parts.Add("支付类型待核对");
+            else if (offer.HasSku) parts.Add("需在大厅核对支付方式");
+            if (offer.HasChaseTag) parts.Add("含特殊奖励选择");
             if (offer.Complex) parts.Add("组合商品");
             if (offer.Rules == null) parts.Add("限额未知");
             else if (offer.Rules.Length > 0)
