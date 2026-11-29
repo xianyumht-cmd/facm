@@ -1,6 +1,6 @@
 ## 2026-11-29 — HLMD index generation and verification
 
-Start at [HLMD source index](lcu/source-index/README.md). Run `python docs/lcu/tools-hlmd-index.py --check-recorded` and `--verify-archive` in a source-capable worktree. `--scan` generates per-member JSON under ignored artifacts; review and copy metadata only into source-index/locations, then run `--check-locations`. The HLMD Source Index workflow verifies pinned archive and committed metadata, or emits bounded text-only metadata during initial bootstrap. `--private-chunks` is local-only and not uploaded. On version changes update pinned identity and historical inventory deliberately, regenerate and compare before committing. No auto-push, raw source artifact upload or production publication.
+Start at [HLMD source index](lcu/source-index/README.md). Run `python docs/lcu/tools-hlmd-index.py --check-recorded` and `--verify-archive` in a source-capable worktree. `--scan` generates per-member JSON under ignored artifacts; review and copy metadata only into source-index/locations, then run `--check-locations`. The HLMD Source Index workflow requires exact pinned archive and committed metadata equality; on locator failure it emits bounded refreshed metadata for review, without turning a failed check into success. `--private-chunks` is local-only and not uploaded. On version changes update pinned identity and historical inventory deliberately, regenerate and compare before committing. No auto-push, raw source artifact upload or production publication.
 
 ## 2026-11-28 — GGman 3.5.91 release execution
 

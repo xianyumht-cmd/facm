@@ -38,10 +38,8 @@ jobs:
           python3 docs/lcu/tools-hlmd-index.py --self-test
           python3 docs/lcu/tools-hlmd-index.py --check-recorded
       - name: Verify archive and source locations
-        run: |
-          if test -d docs/lcu/source-index/locations; then
-            python3 docs/lcu/tools-hlmd-index.py --check-locations
-          else
-            python3 docs/lcu/tools-hlmd-index.py --scan --emit
-            echo "Bootstrap metadata generated; commit reviewed locator files before marking the text index complete."
-          fi
+        id: locations
+        run: python3 docs/lcu/tools-hlmd-index.py --check-locations
+      - name: Emit refreshed metadata for review if locator verification fails
+        if: steps.locations.outcome == 'failure'
+        run: python3 docs/lcu/tools-hlmd-index.py --scan --emit
