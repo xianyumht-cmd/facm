@@ -889,6 +889,12 @@ namespace FACM.League
             }
         }
 
+        private static bool SameSeriesIdentity(LeagueRewardDetail first, LeagueRewardDetail second)
+        {
+            return first != null && second != null && first.SeriesId == second.SeriesId &&
+                first.SeriesName == second.SeriesName && first.SeriesNumericId == second.SeriesNumericId;
+        }
+
         private async Task<LeagueLootActionResult> SeriesCatalogAsync(LeagueRewardsOverview expected, CancellationToken token, int page = 1)
         {
             if (!Current(expected)) return Result("stale");
@@ -941,16 +947,28 @@ namespace FACM.League
                     var catalog = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
                         LeagueRewardsOverviewService.SeriesPath, ct).ConfigureAwait(false));
                     var row = catalog?.SingleOrDefault(x => x.SeriesId == selected.SeriesId);
-                    if (row == null || row.SeriesName != selected.SeriesName || row.SeriesNumericId != selected.SeriesNumericId)
-                        return Result("stale");
+                    if (!SameSeriesIdentity(row, selected)) return Result("stale");
                     var resources = await Task.WhenAll(ReadMilestoneResource(LeagueRewardsOverviewService.SeriesMissionsPath +
                         Uri.EscapeDataString(row.SeriesName), ct), ReadMilestoneResource(LeagueRewardsOverviewService.TftEventsPath, ct)).ConfigureAwait(false);
+                    // Re-resolve the source identity after the scoped read; the internal name is the resource key.
+                    var latest = await Task.WhenAll(ReadMilestoneResource(LeagueRewardsOverviewService.SeriesPath, ct),
+                        ReadMilestoneResource(LeagueRewardsOverviewService.TftEventsPath, ct)).ConfigureAwait(false);
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
+                    catalog = LeagueRewardsOverviewService.ParseMissionSeries(latest[0]);
+                    var current = catalog?.SingleOrDefault(x => x.SeriesId == selected.SeriesId);
+                    if (!SameSeriesIdentity(row, current)) return Result("stale");
+                    row = current;
                     var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(row, resources[0]);
                     var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(resources[1]);
+                    var currentEvents = LeagueRewardsOverviewService.ParseDailyLoginSeries(latest[1]);
+                    if (events != null && currentEvents != null) events.IntersectWith(currentEvents);
+                    else events = null;
                     if (reconcileRejection && children != null && events != null && events.Contains(row.SeriesName))
                         _seriesOptRequests.Remove(row.SeriesId);
                     ApplySeriesOptState(row, events);
+                    // Unavailable child data does not establish a fresh participation preview.
+                    if (children == null && row.SeriesOptAvailable)
+                    { row.SeriesOptAvailable = false; row.Status = "参与状态未知"; }
                     fresh.ObjectivesLoaded = fresh.SeriesCatalogLoaded = true;
                     fresh.SeriesCount = catalog.Length;
                     fresh.SeriesCatalogLimited = children == null;
@@ -1032,6 +1050,7 @@ namespace FACM.League
                     var visible = series.Take(capacity).ToArray();
                     fresh.SeriesCatalogLimited = series.Length > capacity || series.Length > LeagueRewardsOverviewService.MaxSeriesDetails;
                     var scoped = new List<LeagueRewardDetail>();
+                    var scopedBySeries = new Dictionary<string, List<LeagueRewardDetail>>(StringComparer.Ordinal);
                     var shown = new HashSet<string>((fresh.GroupedMissionRows ?? missionRows).Where(x => x.MissionId != null).Select(x => x.MissionId), StringComparer.Ordinal);
                     // Query the bounded first page even if additional series exist. The count and limited flag
                     // describe the full observed catalog; only grouped objectives can authorize mission writes.
@@ -1045,22 +1064,39 @@ namespace FACM.League
                         {
                             var children = LeagueRewardsOverviewService.ParseSeriesMissionDetails(batch[i], details[i]);
                             if (children == null) { fresh.SeriesCatalogLimited = true; continue; }
+                            var group = new List<LeagueRewardDetail>();
                             foreach (var child in children)
                             {
                                 if (!shown.Add(child.SeriesMissionId)) continue;
                                 if (scoped.Count >= capacity - visible.Length) { fresh.SeriesCatalogLimited = true; break; }
-                                scoped.Add(child);
+                                scoped.Add(child); group.Add(child);
                             }
+                            scopedBySeries[batch[i].SeriesId] = group;
                         }
                     }
                     if (visible.Length > 0)
                     {
                         var events = LeagueRewardsOverviewService.ParseDailyLoginSeries(await ReadMilestoneResource(
                             LeagueRewardsOverviewService.TftEventsPath, token).ConfigureAwait(false));
-                        foreach (var row in visible) ApplySeriesOptState(row, events);
+                        var current = LeagueRewardsOverviewService.ParseMissionSeries(await ReadMilestoneResource(
+                            LeagueRewardsOverviewService.SeriesPath, token).ConfigureAwait(false));
+                        if (current == null)
+                        {
+                            fresh.SeriesCatalogLoaded = false; fresh.SeriesCatalogLimited = true;
+                            visible = Array.Empty<LeagueRewardDetail>(); scoped.Clear();
+                        }
+                        else
+                        {
+                            var byId = current.ToDictionary(x => x.SeriesId, StringComparer.Ordinal);
+                            var stable = visible.Where(x => byId.TryGetValue(x.SeriesId, out var latest) && SameSeriesIdentity(x, latest)).ToArray();
+                            if (stable.Length != visible.Length || current.Length != series.Length) fresh.SeriesCatalogLimited = true;
+                            visible = stable; fresh.SeriesCount = current.Length;
+                            scoped = visible.Where(x => scopedBySeries.ContainsKey(x.SeriesId)).SelectMany(x => scopedBySeries[x.SeriesId]).ToList();
+                            foreach (var row in visible) ApplySeriesOptState(row, events);
+                        }
                     }
                     fresh.Missions = missionRows.Concat(visible).Concat(scoped).ToArray();
-                    fresh.Available = true;
+                    fresh.Available = fresh.Available || fresh.SeriesCatalogLoaded;
                 }
                 if (!await ContextAsync(expected, token).ConfigureAwait(false)) return null;
             }

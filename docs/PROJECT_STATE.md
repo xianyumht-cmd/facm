@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 series identity and participation race review (PR #370)
+
+Head ad731194 passed Windows 46276436041, Glass 46276436120, UI Text 46276436055, Mayhem 46276436078 and HLMD Index 46276436069. Candidate rechecks selected series identity and current daily-event mapping after scoped mission reads; prevents unavailable child lists or stale mappings authorizing opt-in, retains rejection fences, and excludes changed series/children from the mixed grouped objectives view. New deterministic race fixtures. Exact-head CI and live verification pending; no release change.
+
 ## 2026-11-29 — WP6 event detail partial-data and product review (PR #370)
 
 Second-pass on 24f2c0fd uses the original Event Hub title and description fields (62620 and adjacent computation); preserves known reward options in malformed/limited read-only collections, labels unknown state and missing relevant progress, and retains unresolved event claim status in detail without treating track selection as a receipt. Native hides claim controls in the read-only view. Added focused parser and pending-state regressions. Exact-head CI and live verification pending. No new mutation or release change.

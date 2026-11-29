@@ -42,6 +42,7 @@ namespace FACM.League
             ValidateMissionSeriesCatalog();
             ValidateSeriesOpt();
             ValidateTargetedSeriesDetails();
+            ValidateSeriesIdentityRaces();
             ValidateIndependentSeriesCatalog();
             ValidateSeriesPaging();
             ValidateReadOnlyAssetOverview();
@@ -865,6 +866,47 @@ namespace FACM.League
             api.SeriesBody = api.SeriesBody.Replace("event_17", "changed_17");
             result = service.ApplyAsync(expected, LeagueLootAction.SeriesDetails, selected, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "A changed series identity cannot select another resource.");
+        }
+
+        private static void ValidateSeriesIdentityRaces()
+        {
+            const string catalog = "[{\"id\":\"series1\",\"internalName\":\"event_one\"}]";
+            const string config = "{\"subNavTabs\":[{\"dailyLoginSeriesId\":\"event_one\"}]}";
+            const string missions = "[{\"id\":\"scoped_a\",\"status\":\"PENDING\"}]";
+            var api = new LootFixture { ObjectivesBody = ObjectivesFixture(), SeriesBody = catalog,
+                SeriesMissionsBody = missions, TftEventsBody = config };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.SeriesCatalog, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var selected = data.Missions.Single(x => x.SeriesId == "series1");
+            api.SeriesBodyAfterChild = catalog.Replace("event_one", "event_changed");
+            var result = service.ApplyAsync(data, LeagueLootAction.SeriesDetails, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0,
+                "An internal-name change during child reads cannot publish old series details.");
+            api.SeriesBody = catalog;
+            api.SeriesBodyAfterChild = catalog.Replace("event_one", "event_changed");
+            result = service.ApplyAsync(data, LeagueLootAction.SeriesOpt, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Changed identity during preflight cannot opt in.");
+            api.SeriesBody = catalog; api.SeriesBodyAfterChild = catalog.Replace("event_one", "event_changed");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Objectives, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.SeriesCatalogLimited && result.Rewards.Missions.All(x => x.SeriesId == null && x.SeriesMissionId == null),
+                "Grouped objectives retain their own authority without publishing changed series data.");
+            api.SeriesBody = catalog;
+            api.TftEventsBodyAfterRead = "{\"subNavTabs\":[]}";
+            result = service.ApplyAsync(data, LeagueLootAction.SeriesOpt, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && !result.Rewards.CanOptSeries(result.Rewards.Missions[0]),
+                "Event mapping removal during preflight invalidates opt-in.");
+            api.TftEventsBody = config; api.SeriesMissionsBody = "{}";
+            result = service.ApplyAsync(data, LeagueLootAction.SeriesOpt, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0 && !result.Rewards.CanOptSeries(result.Rewards.Missions[0]),
+                "Unavailable scoped mission list cannot authorize participation.");
+            api.SeriesMissionsBody = missions; api.WriteStatus = 403;
+            api.SeriesBodyAfterWrite = catalog.Replace("event_one", "event_changed");
+            result = service.ApplyAsync(data, LeagueLootAction.SeriesOpt, selected, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "series-unverified" && result.Rewards == null && api.Writes == 1,
+                "Changed identity after explicit rejection cannot release the participation fence.");
+            api.SeriesBody = catalog;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.SeriesCatalog, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanOptSeries(result.Rewards.Missions[0]), "Returning identity remains fenced after ambiguous rejection readback.");
         }
 
         private static void ValidateIndependentSeriesCatalog()
@@ -3461,6 +3503,7 @@ namespace FACM.League
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
+            internal string SeriesBodyAfterChild, SeriesBodyAfterWrite, TftEventsBodyAfterRead;
             internal string ExpectedMissionGroup = "first";
             internal string[] ExpectedClaimMissionIds;
             internal int MissionApplyLimit = int.MaxValue;
@@ -3535,14 +3578,23 @@ namespace FACM.League
                 }
                 if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
-                if (path == LeagueRewardsOverviewService.TftEventsPath) return Task.FromResult(Bytes(TftEventsBody));
+                if (path == LeagueRewardsOverviewService.TftEventsPath)
+                {
+                    var body = Bytes(TftEventsBody);
+                    if (TftEventsBodyAfterRead != null) { TftEventsBody = TftEventsBodyAfterRead; TftEventsBodyAfterRead = null; }
+                    return Task.FromResult(body);
+                }
                 if (path == LeagueRewardsOverviewService.SeriesPath)
                 {
                     if (ChangeAccountOnSeries) Account = "other-account";
                     return Task.FromResult(Bytes(SeriesBody));
                 }
                 if (path == LeagueRewardsOverviewService.SeriesMissionsPath + "event_one")
-                { SeriesReads++; return Task.FromResult(Bytes(SeriesMissionsBody)); }
+                {
+                    SeriesReads++;
+                    if (SeriesBodyAfterChild != null) { SeriesBody = SeriesBodyAfterChild; SeriesBodyAfterChild = null; }
+                    return Task.FromResult(Bytes(SeriesMissionsBody));
+                }
                 if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
@@ -3629,6 +3681,7 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(expected, Owner) && id == "series1" && !numeric, "Exact observed series identity required.");
                 Writes++;
                 if (ChangeEventOnSeriesWrite) TftEventsBody = "{\"subNavTabs\":[]}";
+                if (SeriesBodyAfterWrite != null) { SeriesBody = SeriesBodyAfterWrite; SeriesBodyAfterWrite = null; }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });
             }
