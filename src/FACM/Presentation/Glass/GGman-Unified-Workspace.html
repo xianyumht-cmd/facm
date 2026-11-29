@@ -1406,7 +1406,7 @@ function renderSocial(state){
         action==="RemoveGroup"&&row&&row.canGroupRemove||
         action==="ToggleGroup"&&row&&row.canToggle||
         action==="MoveFriend"&&kind==="friend"&&row.canMove&&group.value!==""&&Number(group.value)!==Number(row.group)||
-        action==="SetNote"&&kind==="friend"&&row.canMove&&value!==(row.note||"")||
+        action==="SetNote"&&kind==="friend"&&row.canNote&&text.value.length<=128&&text.value!==(row.note||"")||
         action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||
         action==="Unblock"&&kind==="blocked";
       button.disabled=!allowed;
@@ -1415,6 +1415,7 @@ function renderSocial(state){
   function selectSocialRow(){
     var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
     text.value=row&&row.kind==="friend"?String(row.note||""):"";
+    group.selectedIndex=-1;
     if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
     update();
   }
@@ -1755,7 +1756,7 @@ document.addEventListener("click",function(event){
     if(action==="read"){socialLoading();post("room:social:read");return;}
     if(socialRevision>0&&socialState){
       var command={Revision:socialRevision,Action:action,Index:Number(get("socialTarget").value)||0,
-        Group:get("socialGroup").value===""?-1:Number(get("socialGroup").value),Text:get("socialText").value.trim()};
+        Group:get("socialGroup").value===""?-1:Number(get("socialGroup").value),Text:action==="SetNote"?get("socialText").value:get("socialText").value.trim()};
       socialLoading();post("room:social:apply:"+JSON.stringify(command));
     }return;
   }

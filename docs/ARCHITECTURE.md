@@ -1,3 +1,7 @@
+## 2026-11-29 — Social group selection contract (candidate)
+
+Selectable group display order is independent of the immutable indexed command roster. Both native and Glass use the same observed priority projection, with unknown priority last; selection clears rather than substituting a default destination if the current group is unavailable. A note mutation preserves raw editor whitespace and requires a known selectable paired group. Rename readback checks the paired group fields and phase as well as identity.
+
 ## 2026-11-29 — Conversation management (candidate)
 
 LeagueConversationService owns existing conversation list and active ID, on-demand selected history/participants and typed mutations. Account/session/phase checks surround the read, selected identity/type is rechecked, and native/WebView presentation uses snapshot indices rather than arbitrary request paths. Active ID is a separate resource; clear is DELETE active, never DELETE history. Manual chat uses the existing normalized quick-message contract and scoped transport; preset selection only fills the editor. Readback compares new explicit self-authored nonhistorical message IDs. Unavailable history is not empty. No persistent chat storage, new Shard or polling. In-memory unresolved sends retain a body fingerprint and baseline IDs, not raw draft text. Changing the selected target clears unsent draft and history; typing updates controls without rebuilding message DOM. Chat body transport is cancellation-aware.

@@ -154,6 +154,17 @@ namespace FACM.League
                 Blocked = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"blocked-1\",\"puuid\":\"blocked-puuid\",\"gameName\":\"Blocked\"}]"), "blocked") };
             string method, path, body;
             Require(snapshot.Rows.Count() == 6, "Social roster projection failed.");
+            Require(snapshot.SelectableGroups().Select(x => x.Group.Value).SequenceEqual(new[] { 2, 0 }) &&
+                snapshot.At(4).Group == 0 && snapshot.At(5).Group == 2, "Group display order must not change command indices.");
+            Require(snapshot.CanEditNote(snapshot.At(1)), "Existing group must allow note edits.");
+            snapshot.At(1).Group = 42;
+            Require(!snapshot.CanEditNote(snapshot.At(1)) &&
+                !LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.SetNote, 1, -1, "new", out method, out path, out body) &&
+                !LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.MoveFriend, 1, -1, "", out method, out path, out body),
+                "Missing original group must not select an implicit move target or authorize note edits.");
+            snapshot.At(1).Group = 0;
+            Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.SetNote, 1, -1, " new ", out method, out path, out body) &&
+                body.Contains("\"note\":\" new \""), "Explicit note whitespace must be preserved.");
             Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.Request, 0, -1, "New#CN1", out method, out path, out body) &&
                 method == "POST" && path == LeagueSocialManagementService.RequestsPath && body.Contains("\"tagLine\":\"CN1\""),
                 "Friend request must use explicit Riot ID.");
@@ -187,6 +198,17 @@ namespace FACM.League
             Require(LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.ToggleGroup, 5, -1, "", out method, out path, out body) &&
                 body.Contains("\"collapsed\":true") && body.Contains("\"priority\":1"),
                 "Group toggle must preserve name and priority.");
+            observed.Groups = new List<LeagueSocialRow> { new LeagueSocialRow { Id = "2", Name = "New name",
+                Meta = false, Localized = false, Collapsed = false, Priority = 2 } };
+            Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.RenameGroup, 5, -1, "New name"),
+                "Rename must not confirm when the paired priority changed.");
+            observed.Groups[0].Priority = 1;
+            Require(LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.RenameGroup, 5, -1, "New name"),
+                "Rename must confirm the exact name and preserved fields.");
+            observed.Phase = "Lobby";
+            Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.RenameGroup, 5, -1, "New name"),
+                "Changed phase must not confirm social mutation.");
+            observed.Phase = "None";
             observed.Requests = new List<LeagueSocialRow>();
             observed.Friends.Add(new LeagueSocialRow { Kind = "friend", Id = "request-out", Puuid = "request-out" });
             Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.Cancel, 3, -1, ""),

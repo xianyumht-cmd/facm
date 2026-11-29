@@ -1,3 +1,7 @@
+## 2026-11-29 — Avoid implicit group destinations
+
+A missing current group must not silently select the first or last previously selected destination. Reset the destination on every target change, then restore only an observed matching selectable group. Keep display ordering independent of command indices. A group rename is not confirmed if another paired field changed; note whitespace must not cause an untouched editor to become a mutation.
+
 ## 2026-11-29 — UI text and conversation evidence
 
 The UI text gate failed e6a2d9aa on a direct native Text assignment. Fix the registered default and use UiTextRuntime.Text; do not weaken the guard. A route inventory does not establish a conversation creation type/body: current external schema and HLMD support list, messages, participants and active ID operations, but group creation details remain unproven. See https://lcu.kebs.dev/ and https://github.com/WordlessMeteor/LoL-DIY-Programs. Do not report message delivery from HTTP success or restore historical messages as new sends. Request disappearance is ambiguous if it became a friend. Clear private presentation data when the view or gameflow context changes; never carry drafts to a different selected recipient. Account change must be rejected before reading the old target's data. A delayed observed message must resolve the earlier same-text send without emitting a new request.

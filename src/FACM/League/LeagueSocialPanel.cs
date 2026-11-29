@@ -51,6 +51,7 @@ namespace FACM.League
             _target.SelectedIndexChanged += delegate
             {
                 var row = _snapshot?.At(Selected(_target, 0));
+                _group.SelectedIndex = -1;
                 if (row != null && row.Kind == "friend")
                 {
                     _text.Text = row.Note ?? string.Empty;
@@ -106,6 +107,7 @@ namespace FACM.League
             var choice = combo.SelectedItem as Choice;
             return choice == null ? fallback : choice.Index;
         }
+        private string InputFor(LeagueSocialAction action) { return action == LeagueSocialAction.SetNote ? _text.Text : _text.Text.Trim(); }
         private void UpdateEnabled()
         {
             var idle = _request == null;
@@ -115,7 +117,7 @@ namespace FACM.League
             {
                 string method, path, body;
                 action.Value.Enabled = idle && LeagueSocialManagementService.TryBuild(_snapshot, action.Key,
-                    Selected(_target, 0), Selected(_group, -1), _text.Text.Trim(), out method, out path, out body);
+                    Selected(_target, 0), Selected(_group, -1), InputFor(action.Key), out method, out path, out body);
             }
         }
         private void Render(LeagueSocialSnapshot snapshot, string status)
@@ -126,11 +128,10 @@ namespace FACM.League
             {
                 var index = 0;
                 foreach (var row in snapshot.Rows) _target.Items.Add(new Choice { Index = ++index, Label = row.Label });
-                if (snapshot.Groups != null)
-                    foreach (var row in snapshot.Groups.Where(x => x.Meta == false && x.Group.HasValue))
-                        _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
+                foreach (var row in snapshot.SelectableGroups())
+                    _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
             }
-            if (_group.Items.Count > 0) _group.SelectedIndex = 0;
+            _group.SelectedIndex = -1;
             if (_target.Items.Count > 0) _target.SelectedIndex = 0;
             _status.Text = status ?? (snapshot == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) :
                 "好友 " + (snapshot.Friends == null ? "—" : snapshot.Friends.Count.ToString()) +
@@ -148,7 +149,7 @@ namespace FACM.League
                 if (action.HasValue)
                 {
                     var result = await _module.ApplySocialAsync(_snapshot, action.Value, Selected(_target, 0),
-                        Selected(_group, -1), _text.Text.Trim(), source.Token);
+                        Selected(_group, -1), InputFor(action.Value), source.Token);
                     if (Current(source)) { _text.Clear(); Render(result.Snapshot, LeagueSocialManagementService.Status(result.State)); }
                 }
                 else

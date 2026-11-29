@@ -48,6 +48,16 @@ namespace FACM.League
             }
         }
         internal LeagueSocialRow At(int index) { return index <= 0 ? null : Rows.Skip(index - 1).FirstOrDefault(); }
+        internal IEnumerable<LeagueSocialRow> SelectableGroups()
+        {
+            return (Groups ?? new List<LeagueSocialRow>()).Where(x => x.Meta == false && x.Group.HasValue)
+                .OrderBy(x => !x.Priority.HasValue).ThenBy(x => x.Priority).ThenBy(x => x.Group);
+        }
+        internal bool CanEditNote(LeagueSocialRow row)
+        {
+            return row != null && row.Kind == "friend" && row.Group.HasValue && row.Note != null &&
+                SelectableGroups().Any(x => x.Group == row.Group);
+        }
         internal string Fingerprint()
         {
             return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
@@ -58,7 +68,7 @@ namespace FACM.League
         }
         internal bool SameOwner(LeagueSocialSnapshot next)
         {
-            return next != null && Self == next.Self && LeagueEncounterReplayService.SessionMatches(Owner, next.Owner);
+            return next != null && Self == next.Self && Phase == next.Phase && LeagueEncounterReplayService.SessionMatches(Owner, next.Owner);
         }
     }
 
@@ -228,7 +238,7 @@ namespace FACM.League
                     if (row.Kind != "friend" || !row.Group.HasValue || row.Note == null || snapshot.Groups == null) return false;
                     var nextGroup = action == LeagueSocialAction.MoveFriend ? group : row.Group.Value;
                     var nextNote = action == LeagueSocialAction.SetNote ? text : row.Note;
-                    if (!snapshot.Groups.Any(x => x.Group == nextGroup && x.Meta == false) ||
+                    if (!snapshot.SelectableGroups().Any(x => x.Group == nextGroup) ||
                         !Text(nextNote, action == LeagueSocialAction.SetNote ? 128 : 512, true) ||
                         nextGroup == row.Group && nextNote == row.Note) return false;
                     method = "PUT"; path = FriendsPath + "/" + segment;
@@ -274,7 +284,8 @@ namespace FACM.League
                     return row.Collapsed.HasValue && after.Groups != null && after.Groups.Any(x => x.Id == row.Id &&
                         x.Name == row.Name && x.Priority == row.Priority && x.Collapsed == !row.Collapsed.Value);
                 case LeagueSocialAction.RenameGroup:
-                    return after.Groups != null && after.Groups.Any(x => x.Id == row.Id && x.Name == text);
+                    return row.Priority.HasValue && row.Collapsed.HasValue && after.Groups != null && after.Groups.Any(x => x.Id == row.Id &&
+                        x.Name == text && x.Priority == row.Priority && x.Collapsed == row.Collapsed && x.Meta == row.Meta && x.Localized == row.Localized);
                 case LeagueSocialAction.RemoveGroup:
                     return after.Groups != null && after.Groups.All(x => x.Id != row.Id);
                 case LeagueSocialAction.MoveFriend:

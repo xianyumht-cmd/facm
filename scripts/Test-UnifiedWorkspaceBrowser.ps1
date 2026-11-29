@@ -324,11 +324,17 @@ sendFixture({type:'conversation-reset'});
 chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent;
 document.querySelector('[data-social-action="read"]').click();
 sendFixture({type:'social-state',revision:5,available:true,canRequest:true,canCreate:true,
- rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true},
- {index:2,label:'Group',kind:'group',canToggle:true,canGroupEdit:true,canGroupRemove:true}],
+ rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true,canNote:true},
+ {index:2,label:'Group',kind:'group',canToggle:true,canGroupEdit:true,canGroupRemove:true},
+ {index:3,label:'Missing group',kind:'friend',group:42,note:' preserved ',canMove:true,canNote:false}],
  groups:[{id:0,label:'Default'},{id:2,label:'Group'}]});
 var socialTarget=document.querySelector('#socialTarget'),socialText=document.querySelector('#socialText');
 var socialPass=socialText.value==='old'&&document.querySelector('[data-social-action="SetNote"]').disabled;
+socialTarget.value='3';socialTarget.dispatchEvent(new Event('change'));
+var socialGroup=document.querySelector('#socialGroup'),moveFriend=document.querySelector('[data-social-action="MoveFriend"]');
+socialPass=socialPass&&socialGroup.value===''&&moveFriend.disabled&&document.querySelector('[data-social-action="SetNote"]').disabled;
+socialGroup.value='2';socialGroup.dispatchEvent(new Event('change'));socialPass=socialPass&&!moveFriend.disabled;
+socialTarget.value='1';socialTarget.dispatchEvent(new Event('change'));socialPass=socialPass&&socialGroup.value==='0'&&moveFriend.disabled;
 socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
 var toggleGroup=document.querySelector('[data-social-action="ToggleGroup"]');
 socialPass=socialPass&&!toggleGroup.disabled&&socialText.value==='';

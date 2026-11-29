@@ -425,13 +425,14 @@ namespace FACM.Presentation.Glass
                     canGroupEdit = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false &&
                         x.Collapsed.HasValue && x.Priority.HasValue,
                     canMove = x.Kind == "friend" && x.Group.HasValue && x.Note != null && snapshot.Groups != null,
+                    canNote = snapshot.CanEditNote(x),
                     canGroupRemove = x.Kind == "group" && x.Group > 0 && x.Meta == false && x.Localized == false &&
                         snapshot.Friends != null && !snapshot.Friends.Any(f => !f.Group.HasValue || f.Group == x.Group),
                     canBlock = (x.Kind == "friend" || x.Kind == "request") && LeagueSocialManagementService.SafeId(x.Puuid) &&
                         snapshot.Blocked != null && !snapshot.Blocked.Any(b => b.Id == x.Puuid || b.Puuid == x.Puuid)
                 }).ToArray(),
-                groups = snapshot == null || snapshot.Groups == null ? new object[0] : snapshot.Groups
-                    .Where(x => x.Meta == false && x.Group.HasValue).Select(x => new { id = x.Group, label = x.Name }).ToArray()
+                groups = snapshot == null ? new object[0] : snapshot.SelectableGroups()
+                    .Select(x => new { id = x.Group, label = x.Name }).ToArray()
             }));
         }
 
