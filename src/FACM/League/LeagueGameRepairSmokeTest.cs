@@ -11,6 +11,10 @@ namespace FACM.League
             ValidateQueueWindowPolicy();
             ValidateLobbyPlacement();
             ValidateWindowAttributeChanges();
+            Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
+                !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
+                !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),
+                "Outer geometry does not establish usable CEF content layout.");
             Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
                 LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
                 "Only explicit lobby window actions may reach the native owner.");
@@ -87,6 +91,12 @@ namespace FACM.League
             fixture.FailReadAfterWrite = false; fixture.ReadBlocked = false;
             Require(state.Restore(fixture.Read, fixture.Write, out _) && fixture.Value == -1 && !state.Pending,
                 "Later observed desired alpha can restore the original state.");
+            fixture.Value = -1; fixture.PartialWrite = true;
+            Require(!state.Apply(217, fixture.Read, fixture.Write, out changed) && changed && state.Pending && fixture.Value == -2,
+                "A failed alpha initialization remains owned and recoverable.");
+            fixture.PartialWrite = false;
+            Require(state.Restore(fixture.Read, fixture.Write, out changed) && changed && fixture.Value == -1 && !state.Pending,
+                "Restoring an owned incomplete layer removes it rather than forcing an arbitrary alpha.");
             fixture.Value = 7; fixture.RejectWrite = true;
             Require(!state.Apply(0, fixture.Read, fixture.Write, out _) && !state.Pending && fixture.Value == 7,
                 "Rejected frame write leaves the original intact.");
@@ -95,11 +105,12 @@ namespace FACM.League
         private sealed class AttributeFixture
         {
             internal int Value;
-            internal bool ReadBlocked, FailReadAfterWrite, RejectWrite;
+            internal bool ReadBlocked, FailReadAfterWrite, RejectWrite, PartialWrite;
             internal bool Read(out int value) { value = Value; return !ReadBlocked; }
             internal bool Write(int value)
             {
                 if (RejectWrite) return false;
+                if (PartialWrite) { Value = -2; return false; }
                 Value = value; ReadBlocked = FailReadAfterWrite; return true;
             }
         }

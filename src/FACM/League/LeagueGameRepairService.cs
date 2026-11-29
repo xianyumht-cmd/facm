@@ -222,12 +222,20 @@ namespace FACM.League
         {
             if (_settings == null || _phase == null)
                 return Result(false, false, "unavailable", "排队窗口功能不可用", "settings-unavailable");
+            bool previous;
             lock (_sync)
             {
                 if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                previous = _settings.LeagueQueueMinimizeEnabled;
                 _settings.LeagueQueueMinimizeEnabled = enabled;
             }
-            _settings.Save();
+            if (!_settings.TrySave())
+            {
+                lock (_sync)
+                    if (_settings.LeagueQueueMinimizeEnabled == enabled) _settings.LeagueQueueMinimizeEnabled = previous;
+                ObserveQueueWindow(_phase());
+                return Result(false, false, "settings-write-failed", "保存排队窗口设置失败", "settings-write-failed");
+            }
             ObserveQueueWindow(_phase());
             return Result(true, true, "success", enabled ? "已启用排队自动最小化" : "已关闭排队自动最小化", "queue-window-setting");
         }
@@ -269,6 +277,12 @@ namespace FACM.League
             return observed == requested && workingArea.Contains(observed);
         }
 
+        internal static bool ContentSizeMatches(Size client, Size content)
+        {
+            return client.Width > 0 && client.Height > 0 && content.Width > 0 && content.Height > 0 &&
+                Math.Abs((long)client.Width - content.Width) <= 6 && Math.Abs((long)client.Height - content.Height) <= 6;
+        }
+
         public Task<LeagueGameRepairResult> ManageWindowAsync(string action, CancellationToken token)
         {
             if (!IsWindowAction(action)) return Task.FromResult(Result(false, false, "invalid", "窗口操作无效", "invalid-action"));
@@ -292,6 +306,8 @@ namespace FACM.League
                         }
                         ClearManagedWindow();
                     }
+                    // Preserve native transition ownership for the same HWND across explicit commands.
+                    target = _managedWindow ?? target;
                     if (action == "window-reset")
                     {
                         if (_managedWindow == null) return Result(true, false, "healthy", "没有需要还原的窗口设置", "no-owned-changes");
@@ -352,8 +368,10 @@ namespace FACM.League
                     if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
                     if (!_originalBounds.HasValue || _appliedBounds != before) _originalBounds = before;
                     SuppressWindowRepairLocked();
-                    if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle))
-                        return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive");
+                    if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle) || !target.IsCurrent() ||
+                        LeagueWindowNative.IsMinimized(target.Handle) || LeagueWindowNative.IsMaximized(target.Handle) ||
+                        !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
+                        return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
                     var requested = bounds.Value;
                     var moved = requested.Size == before.Size ? LeagueWindowNative.Move(target.Handle, requested.Location) :
                         LeagueWindowNative.SetBounds(target.Handle, requested.Left, requested.Top, requested.Width, requested.Height, SwpNoZOrder | SwpNoActivate);
@@ -362,6 +380,8 @@ namespace FACM.League
                     if (after != before) _appliedBounds = after;
                     if (!moved || !ConfirmWindowPosition(after, bounds.Value, screen.WorkingArea))
                         return Result(false, after != before, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
+                    if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
+                        return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
                     return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :
                         action == "window-next-monitor" ? "大厅已移动到目标显示器" :
                         action == "window-load-placement" ? "已恢复记忆的大厅位置和尺寸" : "大厅尺寸已调整", "bounds-confirmed");
@@ -764,6 +784,7 @@ namespace FACM.League
                 internal IntPtr Handle;
                 internal uint ProcessId;
                 internal long Started;
+                private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
 
@@ -795,8 +816,16 @@ namespace FACM.League
                 {
                     value = -1; // Original ordinary window, not a 100% alpha layered window.
                     if (!IsCurrent(false) || !TryReadStyle(Handle, -20, out var style)) return false;
-                    if ((style & LayeredStyle) == 0) return true;
-                    if (!GetLayeredWindowAttributes(Handle, out _, out var alpha, out var flags) || flags != 2) return false;
+                    if ((style & LayeredStyle) == 0) { _ownsUninitializedLayer = false; return true; }
+                    if (!GetLayeredWindowAttributes(Handle, out _, out var alpha, out var flags))
+                    {
+                        // Only the exact instance that added the layer may identify an incomplete alpha initialization.
+                        if (!_ownsUninitializedLayer || !IsCurrent(false)) return false;
+                        value = -2;
+                        return true;
+                    }
+                    _ownsUninitializedLayer = false;
+                    if (flags != 2) return false;
                     value = alpha;
                     return true;
                 }
@@ -808,8 +837,9 @@ namespace FACM.League
                     if (value == before) return true;
                     if (value == -1)
                     {
-                        if (!TryWriteStyle(Handle, -20, style & ~LayeredStyle)) return false;
+                        if (!IsCurrent(false) || !TryWriteStyle(Handle, -20, style & ~LayeredStyle)) return false;
                         if (IsCurrent(false)) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0485);
+                        // Readback clears ownership once the ordinary style is observed.
                         return true;
                     }
                     var added = before == -1;
@@ -819,10 +849,18 @@ namespace FACM.League
                         var classStyle = GetClassLong(Handle, -26);
                         if ((classStyle == 0 && Marshal.GetLastWin32Error() != 0) || (classStyle & 0xE0) != 0) return false;
                         if (!IsCurrent(false) || !TryWriteStyle(Handle, -20, style | LayeredStyle)) return false;
+                        _ownsUninitializedLayer = true;
                     }
-                    if (IsCurrent(false) && SetLayeredWindowAttributes(Handle, 0, (byte)value, 2)) return true;
-                    // A newly layered window must not be left without valid alpha attributes.
-                    if (added && IsCurrent(false) && TryReadStyle(Handle, -20, out var after) && (after & LayeredStyle) != 0)
+                    if (IsCurrent(false) && SetLayeredWindowAttributes(Handle, 0, (byte)value, 2))
+                    {
+                        _ownsUninitializedLayer = false;
+                        return true;
+                    }
+                    // Roll back only an incomplete layer installed by this owner. If rollback fails,
+                    // the ledger can observe -2 and retry restoration on the same window.
+                    if (_ownsUninitializedLayer && IsCurrent(false) && TryReadOpacity(out var partial) && partial == -2 &&
+                        TryReadStyle(Handle, -20, out var after) && (after & LayeredStyle) != 0 &&
+                        IsCurrent(false))
                     {
                         TryWriteStyle(Handle, -20, after & ~LayeredStyle);
                         RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0485);
@@ -889,6 +927,24 @@ namespace FACM.League
                     }, IntPtr.Zero);
                 }
                 return result;
+            }
+
+            internal static bool ConfirmContentLayout(WindowIdentity owner)
+            {
+                if (owner == null || !owner.IsCurrent()) return false;
+                IntPtr child = IntPtr.Zero;
+                bool ambiguous = false;
+                EnumChildWindows(owner.Handle, delegate(IntPtr hwnd, IntPtr state)
+                {
+                    if (!IsWindowVisible(hwnd) || !IsChildOf(owner.Handle, hwnd)) return true;
+                    if (child != IntPtr.Zero) { ambiguous = true; return false; }
+                    child = hwnd;
+                    return true;
+                }, IntPtr.Zero);
+                if (ambiguous || child == IntPtr.Zero || !owner.IsCurrent() || !IsChildOf(owner.Handle, child) ||
+                    !GetClientRect(owner.Handle, out var client) || !TryGetBounds(child, out var content)) return false;
+                return ContentSizeMatches(new Size(client.Right - client.Left, client.Bottom - client.Top), content.Size) &&
+                    owner.IsCurrent() && IsChildOf(owner.Handle, child);
             }
 
             internal static bool BelongsToLeagueClientWindow(IntPtr hwnd)
@@ -1048,6 +1104,10 @@ namespace FACM.League
             [DllImport("user32.dll")]
             [return: MarshalAs(UnmanagedType.Bool)]
             private static extern bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
 
             [DllImport("user32.dll")]
             [return: MarshalAs(UnmanagedType.Bool)]
