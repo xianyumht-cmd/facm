@@ -1537,6 +1537,15 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "grant-submitted" && api.Writes == 1 && api.LastGenericChoices.SequenceEqual(new[] { "reward_x", "reward_z" }) && api.ProgressRegistrations == 4,
                 "Observe exact selected IDs and pending fulfillment; do not register again or claim ownership.");
+            var followup = result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果");
+            Require(followup.Name == "Event choice" && followup.Status == "奖励发放中" && followup.Reward == "First ×1 · Third ×3" &&
+                !result.Rewards.CanChooseGeneric(followup), "The submitted grant stays visible with only the explicitly selected rewards.");
+            var submittedGrants = api.ProgressGrants;
+            api.ProgressGrants = ProgressFixture().ProgressGrants;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果").Status == "领取结果待核对",
+                "A missing grant remains visible without claiming success or enabling another write.");
+            api.ProgressGrants = submittedGrants;
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Do not replay consumed selection.");
             api.ProgressGrants = GenericChoiceFixture().ProgressGrants;
@@ -1544,6 +1553,25 @@ namespace FACM.League
             Require(result.Rewards.ProgressRewards.All(x => x.GenericChoice == null), "A transient return to selection after pending fulfillment must not reopen the grant.");
             result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, row, CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "Pending fulfillment retains its duplicate-submission fence.");
+            api.ProgressGrants = submittedGrants.Replace("PENDING_FULFILLMENT", "FULFILLED");
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果").Status == "已发放（服务端状态）",
+                "Exact terminal fulfillment remains visible in the current account session.");
+            api.ProgressGrants = GenericChoiceFixture().ProgressGrants;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果").Status.Contains("当前状态待核对") &&
+                result.Rewards.ProgressRewards.All(x => x.GenericChoice == null), "A terminal grant never reopens from transient stale pending data.");
+            api.ProgressGrants = null;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Rewards.ProgressRewards.Single(x => x.Category == "奖励结果").Status.Contains("当前状态待核对"),
+                "An unavailable grant resource does not remove previously observed terminal history.");
+            api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 403;
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            result = service.ApplyAsync(expected, LeagueLootAction.GenericGrantClaim, expected.ProgressRewards.Single(x => x.GenericChoice != null), CancellationToken.None, materialSelection: choices).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Rewards.ProgressRewards.Count(x => x.GenericChoice != null) == 1 &&
+                result.Rewards.ProgressRewards.All(x => x.Category != "奖励结果"), "A confirmed rejection restores exactly one selectable row, without a false history item.");
+
             api = GenericChoiceFixture(); api.Apply = false; api.WriteStatus = 409;
             service = new LeagueLootActionService(api, api, () => api.Owner);
             expected = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
@@ -1658,6 +1686,10 @@ namespace FACM.League
                 "Submit all eligible grants in the chosen track once and observe exact grant status changes.");
             result = service.ApplyAsync(expected, LeagueLootAction.ProgressClaim, main, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 1, "The previous track preview cannot repeat a completed selection.");
+            api.ProgressGrants = ProgressFixture().ProgressGrants;
+            result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.ProgressRewards, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[0]) &&
+                result.Rewards.CanClaimProgress(result.Rewards.ProgressRewards[1]), "A stale terminal track grant cannot reopen; unrelated tracks remain usable.");
 
             api = ProgressFixture(); api.PartialProgressClaim = true;
             service = new LeagueLootActionService(api, api, () => api.Owner);

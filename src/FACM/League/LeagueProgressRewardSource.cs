@@ -40,6 +40,13 @@ namespace FACM.League
         internal string[] SelectedIds;
     }
 
+    internal sealed class LeagueGenericGrantFollowup
+    {
+        internal LeagueProgressSelection Selection;
+        internal string Title, TerminalState;
+        internal long Order;
+    }
+
     internal sealed class LeagueGenericGrantChoice
     {
         internal string GrantId, GroupId, GroupKey, ChoiceKey;
@@ -51,7 +58,8 @@ namespace FACM.League
             if (choices == null || RewardIds == null || choices.Count < Minimum || choices.Count > Maximum ||
                 choices.Any(x => x.Key < 1 || x.Key > RewardIds.Length || x.Value != 1)) return null;
             var selection = new LeagueProgressSelection { GrantId = GrantId, GroupId = GroupId, Fingerprint = ChoiceKey,
-                RewardIds = choices.Keys.OrderBy(x => x).Select(x => RewardIds[x - 1]).ToArray() };
+                RewardIds = choices.Keys.OrderBy(x => x).Select(x => RewardIds[x - 1]).ToArray(),
+                Label = string.Join(" · ", choices.Keys.OrderBy(x => x).Select(x => Labels[x - 1]).Take(8)) };
             return LeagueProgressRewardSource.ValidSelections(new[] { selection }) ? selection : null;
         }
     }
@@ -107,7 +115,7 @@ namespace FACM.League
         {
             return Count(Json(bytes) as Dictionary<string, object>, "rewardsCount");
         }
-        internal const int MaxTracks = 16, MaxGroups = 128, MaxRewardIds = 1024;
+        internal const int MaxTracks = 16, MaxGroups = 128, MaxRewardIds = 1024, MaxObservedGrants = 10000;
         private const int MaxJsonBytes = 4 * 1024 * 1024;
 
         internal static string RegisterPath(string id) { return "/lol-reward-track/register/" + id; }
@@ -327,16 +335,37 @@ namespace FACM.League
                 rows.Sum(x => x.RewardIds.Length) <= MaxRewardIds;
         }
 
+        private static LeagueRewardDetail FollowupRow(LeagueGenericGrantFollowup entry, Dictionary<string, LeagueProgressGrant> grants)
+        {
+            LeagueProgressGrant grant = null;
+            grants?.TryGetValue(entry.Selection.GrantId, out grant);
+            var state = GenericGrantState(grant, entry.Selection);
+            var status = state == "grant-submitted" ? "奖励发放中" : "领取结果待核对";
+            if (entry.TerminalState != null)
+            {
+                status = entry.TerminalState == "grant-fulfilled" ? "已发放（服务端状态）" : "奖励发放失败";
+                if (state != entry.TerminalState) status += " · 当前状态待核对";
+            }
+            return new LeagueRewardDetail { Name = entry.Title ?? "奖励组 " + entry.Selection.GroupId,
+                Category = "奖励结果", Status = status, Progress = "已提交 " + entry.Selection.RewardIds.Length + " 项",
+                Reward = entry.Selection.Label };
+        }
+
         internal static LeagueRewardDetail[] BuildGrantCatalog(Dictionary<string, LeagueProgressGrant> grants,
             HashSet<string> trackGroups, HashSet<string> pending, int capacity, out int total,
-            Dictionary<string, LeagueGenericGrantChoice> confirmedGroups = null, bool completeTrackDiscovery = false, int remaining = 0)
+            Dictionary<string, LeagueGenericGrantChoice> confirmedGroups = null, bool completeTrackDiscovery = false, int remaining = 0,
+            Dictionary<string, LeagueGenericGrantFollowup> followups = null)
         {
-            total = 0;
-            if (grants == null) return null;
-            var matches = grants.Values.Where(x => x.Status == Pending && !trackGroups.Contains(x.GroupId))
+            var history = followups == null ? Array.Empty<LeagueGenericGrantFollowup>() : followups.Values
+                .OrderBy(x => x.TerminalState != null).ThenByDescending(x => x.Order).ToArray();
+            total = history.Length;
+            if (grants == null && history.Length == 0) return null;
+            var matches = grants == null ? Array.Empty<LeagueProgressGrant>() : grants.Values
+                .Where(x => x.Status == Pending && !trackGroups.Contains(x.GroupId) && (followups == null || !followups.ContainsKey(x.Id)))
                 .OrderBy(x => x.Title ?? x.GroupId, StringComparer.Ordinal).ThenBy(x => x.Id, StringComparer.Ordinal).ToArray();
-            total = matches.Length;
-            return matches.Take(Math.Max(0, capacity)).Select(x =>
+            total += matches.Length;
+            var rows = history.Take(Math.Max(0, capacity)).Select(x => FollowupRow(x, grants)).ToArray();
+            return rows.Concat(matches.Take(Math.Max(0, capacity - rows.Length)).Select(x =>
             {
                 var choice = !pending.Contains(x.Id) && remaining > 0 && completeTrackDiscovery && x.Choice != null &&
                     confirmedGroups != null && confirmedGroups.TryGetValue(x.GroupId, out var group) && group.GroupKey == x.Choice.GroupKey ? x.Choice : null;
@@ -348,12 +377,12 @@ namespace FACM.League
                     Progress = "奖励 " + (x.Selection == null ? "数量未知" : x.Selection.RewardIds.Length + " 项"),
                     Reward = x.Selection?.Label, GenericChoice = choice
                 };
-            }).ToArray();
+            })).ToArray();
         }
 
         internal static LeagueRewardDetail[] BuildRows(LeagueProgressTrackDefinition[] definitions,
             Dictionary<string, LeagueProgressTrackState> states, Dictionary<string, LeagueProgressGrant> grants,
-            Dictionary<string, string[]> groups, HashSet<string> pending, int remaining)
+            Dictionary<string, string[]> groups, HashSet<string> pending, int remaining, HashSet<string> settled = null)
         {
             if (definitions == null || states == null) return null;
             var reachedBoons = new HashSet<string>(states.Values.Where(x => x != null).SelectMany(x =>
@@ -377,6 +406,7 @@ namespace FACM.League
                 var awaiting = false;
                 var failed = false;
                 var invalid = false;
+                var regressed = false;
                 foreach (var milestone in state.Milestones.Where(x => x.Visible && x.Required <= state.Counter))
                 {
                     if (!seen.Add(milestone.GroupId)) { invalid = true; break; }
@@ -391,6 +421,7 @@ namespace FACM.League
                         uncertain |= grant.Status != "PENDING_FULFILLMENT" && grant.Status != "FULFILLED" && grant.Status != "FAILED";
                         continue;
                     }
+                    if (settled != null && settled.Contains(grant.Id)) { regressed = true; continue; }
                     if (grant.Selection == null || !groups.TryGetValue(milestone.GroupId, out var groupIds) || groupIds == null ||
                         !new HashSet<string>(groupIds, StringComparer.Ordinal).SetEquals(grant.Selection.RewardIds))
                     { invalid = true; break; }
@@ -399,6 +430,7 @@ namespace FACM.League
                 var selected = selections.ToArray();
                 row.Reward = selected.Length == 0 ? null : string.Join(" · ", selected.Select(x => x.Label).Take(6)) +
                     (selected.Length > 6 ? " · 另 " + (selected.Length - 6) + " 组" : "");
+                if (regressed) { row.Status = "领取结果待核对"; continue; }
                 if (invalid || selected.Length > 0 && !ValidSelections(selected)) { row.Status = "奖励明细待核对"; continue; }
                 if (selected.Length == 0)
                 {

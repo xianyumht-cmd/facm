@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 grant follow-up and terminal replay review (PR #370)
+
+Event reward candidate 11597455 committed; UI Text, Mayhem and HLMD Index passed while Windows/Glass were running. Second-pass audit found generic submitted rows vanished when no longer PENDING_SELECTION and terminal grant IDs could become actionable on stale regression. Candidate retains bounded current-account generic result rows, selected reward labels and exact terminal/missing readback, with session-scoped terminal identity tombstones shared by Kiwi and generic claims. Unrelated tracks remain actionable; no new poller. Exact-head CI and live validation pending.
+
 ## 2026-11-29 — WP6 event reward track collection (PR #370)
 
 Head 5ec74259 passed Windows 46257895550, Glass 46257895516, UI Text 46257895496, Mayhem 46257895483 and HLMD Index 46257895571. Newly reviewed original event-hub member establishes an independent reward-track claim-all operation; candidate adds explicit catalog and selected event collection in Native and Glass. Uses source-discovered event IDs/types, fresh remaining count and identity, bodyless scoped POST, zero-count observation (not item ownership), account/phase fences, partial/ambiguous protection and bounded independent reads. Added transport/service/command/browser fixtures. No purchase, top-up, pass storefront or automatic claim expansion. Exact-head CI and live acceptance pending.

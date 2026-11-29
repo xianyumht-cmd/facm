@@ -281,7 +281,7 @@ namespace FACM.League
                     (AssetOverviewLoaded ? " · " + AssetSummary : "") +
                     (LootDetailsLimited || MissionDetailsLimited || RecipeDetailsLimited || MilestoneDetailsLimited ? " · 明细受限" : "") +
                     (SeriesCatalogLoaded ? " · 系列 " + SeriesCount + " 项" + (SeriesCatalogLimited ? "（明细受限）" : "") : "") +
-                    (GrantCatalogLoaded ? " · 其他待选奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
+                    (GrantCatalogLoaded ? " · 其他奖励 " + GrantCatalogCount + " 组" + (GrantCatalogLimited ? "（明细受限）" : "") : "") +
                     (SpendingBlocked ? " · 待核对资产变化" : "") +
                     (WalletBalanceUnavailable ? " · 蓝色精萃余额不可用" : "") +
                     (Recipes != null && RecipeSource == LeagueRewardsOverviewService.MassSource ? " · 批量分解清单" :
@@ -473,6 +473,9 @@ namespace FACM.League
         private string _progressAccount;
         private readonly Dictionary<string, string> _pendingProgressClaims = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, LeagueProgressSelection> _pendingGrantSelections = new Dictionary<string, LeagueProgressSelection>(StringComparer.Ordinal);
+        private readonly HashSet<string> _settledProgressClaims = new HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, LeagueGenericGrantFollowup> _genericGrantFollowups = new Dictionary<string, LeagueGenericGrantFollowup>(StringComparer.Ordinal);
+        private long _genericGrantOrder;
         private readonly Dictionary<string, LeagueRewardDetail> _pendingEventClaims = new Dictionary<string, LeagueRewardDetail>(StringComparer.Ordinal);
 
         internal LeagueLootActionService(ILeagueClientApi reader, ILeagueLootWriteApi writer, Func<LeagueClientSession> session)
@@ -1375,6 +1378,7 @@ namespace FACM.League
         {
             if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account) return;
             _pendingProgressClaims.Clear(); _pendingGrantSelections.Clear(); _pendingEventClaims.Clear();
+            _settledProgressClaims.Clear(); _genericGrantFollowups.Clear(); _genericGrantOrder = 0;
             _progressOwner = expected.Owner; _progressAccount = expected.Account;
         }
 
@@ -1512,25 +1516,29 @@ namespace FACM.League
                         if (!_pendingGrantSelections.TryGetValue(entry.Key, out var selection)) continue;
                         var state = LeagueProgressRewardSource.GenericGrantState(grant, selection);
                         if (state != "grant-fulfilled" && state != "grant-failed") continue;
+                        _settledProgressClaims.Add(entry.Key);
+                        if (_genericGrantFollowups.TryGetValue(entry.Key, out var followup)) followup.TerminalState = state;
                         _pendingProgressClaims.Remove(entry.Key); _pendingGrantSelections.Remove(entry.Key);
                     }
+            var pending = new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal);
+            var remaining = Math.Max(0, Math.Min(LeagueProgressRewardSource.MaxGroups - pending.Count,
+                LeagueProgressRewardSource.MaxObservedGrants - pending.Count - _settledProgressClaims.Count));
             fresh.ProgressRewards = LeagueProgressRewardSource.BuildRows(definitions, states, grants, groups,
-                new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal),
-                Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
+                pending, remaining, _settledProgressClaims);
+            var knownGroups = new HashSet<string>(states.Values.Where(x => x != null)
+                .SelectMany(x => x.Milestones.Select(m => m.GroupId)), StringComparer.Ordinal);
+            var tracks = fresh.ProgressRewards ?? Array.Empty<LeagueRewardDetail>();
+            pending.UnionWith(_settledProgressClaims);
+            var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups, pending, 500 - tracks.Length, out var total,
+                LeagueProgressRewardSource.ParseGenericGroups(resources[1]), definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null),
+                remaining, _genericGrantFollowups);
             if (grants != null)
             {
-                var knownGroups = new HashSet<string>(states.Values.Where(x => x != null)
-                    .SelectMany(x => x.Milestones.Select(m => m.GroupId)), StringComparer.Ordinal);
-                var tracks = fresh.ProgressRewards ?? Array.Empty<LeagueRewardDetail>();
-                var catalog = LeagueProgressRewardSource.BuildGrantCatalog(grants, knownGroups,
-                    new HashSet<string>(_pendingProgressClaims.Keys, StringComparer.Ordinal), 500 - tracks.Length, out var total,
-                    LeagueProgressRewardSource.ParseGenericGroups(resources[1]), definitions != null && states.Count == definitions.Length && states.Values.All(x => x != null),
-                    Math.Max(0, LeagueProgressRewardSource.MaxGroups - _pendingProgressClaims.Count));
                 fresh.GrantCatalogLoaded = true;
                 fresh.GrantCatalogCount = total;
                 fresh.GrantCatalogLimited = catalog.Length != total;
-                fresh.ProgressRewards = tracks.Concat(catalog).ToArray();
             }
+            if (catalog != null) fresh.ProgressRewards = tracks.Concat(catalog).ToArray();
             fresh.Available = fresh.Available || fresh.ProgressRewards != null;
             return fresh;
         }
@@ -1552,9 +1560,17 @@ namespace FACM.League
                     var writer = _writer as ILeagueGenericGrantWriteApi;
                     if (writer == null || !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale", fresh);
                     var selection = row.GenericChoice.Select(choices);
+                    if (_genericGrantFollowups.Count >= LeagueProgressRewardSource.MaxGroups)
+                    {
+                        var oldest = _genericGrantFollowups.Values.Where(x => x.TerminalState != null).OrderBy(x => x.Order).FirstOrDefault();
+                        if (oldest == null) return Result("stale", fresh);
+                        _genericGrantFollowups.Remove(oldest.Selection.GrantId);
+                    }
                     ct.ThrowIfCancellationRequested();
                     _pendingProgressClaims.Add(selection.GrantId, selection.GroupId);
                     _pendingGrantSelections.Add(selection.GrantId, selection);
+                    _genericGrantFollowups.Add(selection.GrantId, new LeagueGenericGrantFollowup
+                    { Selection = selection, Title = row.Name, Order = ++_genericGrantOrder });
                     var response = await writer.TrySelectGrantAsync(selection, expected.Owner, ct).ConfigureAwait(false);
                     var observed = await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false);
                     LeagueProgressGrant grant = null;
@@ -1565,6 +1581,7 @@ namespace FACM.League
                         grant != null && grant.GroupId == selection.GroupId && grant.Status == LeagueProgressRewardSource.Pending && grant.SelectedIds?.Length == 0)
                     {
                         _pendingProgressClaims.Remove(selection.GrantId); _pendingGrantSelections.Remove(selection.GrantId);
+                        _genericGrantFollowups.Remove(selection.GrantId);
                         return Result("rejected", await ReadProgressRewardsAsync(expected, false, ct).ConfigureAwait(false));
                     }
                     return Result("grant-unverified", observed);
