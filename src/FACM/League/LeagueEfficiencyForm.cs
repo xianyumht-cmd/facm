@@ -827,8 +827,9 @@ namespace FACM.League
             _eventRead.Text = T((_rewardData?.EventDetailReturnPage ?? 0) > 0 ? LeagueEfficiencyUiTextKeys.GenericGrantBack : LeagueEfficiencyUiTextKeys.EventRead);
             _grantDetails.Enabled = idle && _grantDetails.Visible;
             UpdateGrantChoices(_rewardKind.SelectedIndex == 4 && _rewardData?.CanChooseGeneric(progress) == true ? progress.GenericChoice : null, idle);
-            _progressClaim.Visible = _rewardKind.SelectedIndex == 4 && _grantPlan == null && progress?.EventId == null;
-            _eventClaim.Visible = _rewardKind.SelectedIndex == 4 && progress?.EventId != null;
+            var eventDetailsOpen = (_rewardData?.EventDetailReturnPage ?? 0) > 0;
+            _progressClaim.Visible = !eventDetailsOpen && _rewardKind.SelectedIndex == 4 && _grantPlan == null && progress?.EventId == null;
+            _eventClaim.Visible = !eventDetailsOpen && _rewardKind.SelectedIndex == 4 && progress?.EventId != null;
             _eventClaim.Enabled = idle && _eventClaim.Visible && _rewardData?.CanClaimEvent(progress) == true;
             _eventClaim.Text = _eventClaim.Enabled ? string.Format(T(LeagueEfficiencyUiTextKeys.EventClaimCount), progress.EventRewardCount.Value) :
                 T(LeagueEfficiencyUiTextKeys.EventClaim);

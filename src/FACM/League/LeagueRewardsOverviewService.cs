@@ -1771,14 +1771,18 @@ namespace FACM.League
             if (catalog?.Any(x => x.EventId == row.EventId && x.EventKey == row.EventKey) != true)
                 return Result("stale", await ReadEventRewardsAsync(expected, null, token,
                     requestedPage: expected.EventDetailReturnPage > 0 ? expected.EventDetailReturnPage : expected.EventPage).ConfigureAwait(false));
-            var main = LeagueProgressRewardSource.ParseEventTrack(values[1], false);
-            var bonus = LeagueProgressRewardSource.ParseEventTrack(values[3], true);
+            var main = LeagueProgressRewardSource.ParseEventTrack(values[1], false, out var mainPartial);
+            var bonus = LeagueProgressRewardSource.ParseEventTrack(values[3], true, out var bonusPartial);
             var progress = LeagueProgressRewardSource.ParseEventTrackProgress(values[0]);
             var bonusProgress = LeagueProgressRewardSource.ParseEventTrackProgress(values[2]);
             var xp = LeagueProgressRewardSource.ParseEventTrackXp(values[4]);
             var details = (main ?? Array.Empty<LeagueRewardDetail>()).Concat(bonus ?? Array.Empty<LeagueRewardDetail>()).ToArray();
-            var partial = main == null || bonus == null || progress == null;
+            var partial = mainPartial || bonusPartial || progress == null ||
+                bonus != null && bonus.Length > 0 && bonusProgress == null ||
+                values[4] != null && values[4].Length > 0 && xp == null;
             row.Status = partial ? "奖励明细不完整" : "奖励轨道明细";
+            if (LeagueEncounterReplayService.SessionMatches(_progressOwner, expected.Owner) && _progressAccount == expected.Account &&
+                _pendingEventClaims.ContainsKey(row.EventId)) row.Status += " · 领取结果待核对";
             row.Progress = progress ?? "等级未知";
             row.Reward = string.Join(" · ", new[] { bonusProgress == null ? null : "额外 " + bonusProgress, xp }.Where(x => x != null));
             if (row.Reward.Length == 0) row.Reward = null;

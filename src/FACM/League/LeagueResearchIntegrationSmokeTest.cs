@@ -2094,15 +2094,19 @@ namespace FACM.League
         private static void ValidateEventRewardDetails()
         {
             const string events = "[{\"eventId\":\"event_a\",\"eventInfo\":{\"eventType\":\"kActivityCenterMilestones\",\"startDate\":\"2026-01-01\"}}]";
-            const string option = "{\"rewardItemType\":\"CHAMPION_SKIN_UUID\",\"rewardItemId\":\"skin_a\",\"state\":\"Unselected\"}";
+            const string option = "{\"rewardItemType\":\"CHAMPION_SKIN_UUID\",\"rewardItemId\":\"skin_a\",\"state\":\"Unselected\",\"rewardName\":\"Skin name\",\"rewardDescription\":\"Reward description\"}";
             var items = "[" + string.Join(",", Enumerable.Range(1, 101).Select(i =>
                 "{\"threshold\":" + i + ",\"rewardOptions\":[" + option + "]}")) + "]";
             Require(LeagueProgressRewardSource.EventTrackPath("../bad", "items") == null &&
                 LeagueProgressRewardSource.EventTrackPath("event_a", "claim-all") == null &&
-                LeagueProgressRewardSource.ParseEventTrack(Bytes(items), false).Length == 101 &&
-                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":1,\"rewardOptions\":[{}]}]"), false) == null &&
-                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":\"4\",\"rewardOptions\":[" + option + "]}]"), true)[0].Progress == "等级 4",
+                LeagueProgressRewardSource.ParseEventTrack(Bytes(items), false, out var complete).Length == 101 && !complete &&
+                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":1,\"rewardOptions\":[{}]}]"), false, out var malformed).Length == 0 && malformed &&
+                LeagueProgressRewardSource.ParseEventTrack(Bytes("[{\"threshold\":\"4\",\"rewardOptions\":[" + option + "]}]"), true, out var parsedPartial)[0].Progress == "等级 4" && !parsedPartial,
                 "Event details use only reviewed read routes and observed reward option identities.");
+            var mixed = LeagueProgressRewardSource.ParseEventTrack(Bytes("[null,{\"threshold\":1,\"rewardOptions\":[" + option + ",{}," +
+                option.Replace("Unselected", "Unknown").Replace("Reward description", "<b>markup</b>") + "]}]"), false, out var mixedPartial);
+            Require(mixedPartial && mixed.Length == 2 && mixed[0].Name == "Skin name" && mixed[0].Reward == "Reward description" &&
+                mixed[1].Status == "状态未知" && mixed[1].Reward == null, "Partial read-only details preserve known rewards and source names without markup.");
             var api = new LootFixture { EventCatalog = events, EventCount = 3 };
             api.EventTrackBodies["progress"] = "{\"level\":4,\"totalLevels\":101}";
             api.EventTrackBodies["items"] = items;
@@ -2127,15 +2131,21 @@ namespace FACM.League
             result = service.ApplyAsync(data, LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult();
             data = result.Rewards;
             Require(data.EventDetailReturnPage == 0 && data.EventPage == 1 && data.CanClaimEvent(data.ProgressRewards[0]), "Return restores directory authority from fresh counts.");
+            api.EventRemainingAfterWrite = 1;
+            result = service.ApplyAsync(data, LeagueLootAction.EventClaim, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
+            data = result.Rewards;
+            Require(result.State == "event-claim-unverified" && api.Writes == 1 && !data.CanClaimEvent(data.ProgressRewards[0]),
+                "Fixture establishes an unresolved event claim before inspecting it.");
             api.EventTrackBodies.Remove("bonus-items");
             result = service.ApplyAsync(data, LeagueLootAction.EventDetails, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "event-details-partial" && result.Rewards.EventDetailReturnPage == 1 &&
-                result.Rewards.ProgressRewards.Length == 101, "Unavailable bonus details preserve known main items and return path.");
+                result.Rewards.ProgressRewards.Length == 101 && result.Rewards.ProgressRewards[0].Status.Contains("领取结果待核对"),
+                "Unavailable bonus details preserve known main items, pending claim status and return path.");
             data = service.ApplyAsync(result.Rewards, LeagueLootAction.EventRewards, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
             api.EventCatalogAfterTrack = events.Replace("2026-01-01", "2026-02-01");
             result = service.ApplyAsync(data, LeagueLootAction.EventDetails, data.ProgressRewards[0], CancellationToken.None).GetAwaiter().GetResult();
-            Require(result.State == "stale" && result.Rewards.EventDetailReturnPage == 0 && api.Writes == 0,
-                "Changed event definition cannot publish previously sampled track details.");
+            Require(result.State == "stale" && result.Rewards.EventDetailReturnPage == 0 && api.Writes == 1,
+                "Changed event definition cannot publish previously sampled track details or trigger another write.");
         }
 
         private static void ValidateProgressRewards()

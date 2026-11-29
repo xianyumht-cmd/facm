@@ -125,13 +125,16 @@ namespace FACM.League
             return EventsPath + "/" + id + "/reward-track/" + resource;
         }
 
-        internal static LeagueRewardDetail[] ParseEventTrack(byte[] bytes, bool bonus)
+        internal static LeagueRewardDetail[] ParseEventTrack(byte[] bytes, bool bonus, out bool partial)
         {
-            var tiers = Rows(Json(bytes), MaxEventDetailRows);
-            if (tiers == null) return null;
+            partial = false;
+            var tiers = Json(bytes) as object[];
+            if (tiers == null) { partial = true; return null; }
             var result = new List<LeagueRewardDetail>();
-            foreach (var tier in tiers)
+            partial = tiers.Length > MaxEventDetailRows;
+            foreach (var rawTier in tiers.Take(MaxEventDetailRows))
             {
+                var tier = rawTier as Dictionary<string, object>;
                 var threshold = Count(tier, "threshold");
                 if (!threshold.HasValue)
                 {
@@ -139,21 +142,27 @@ namespace FACM.League
                     if (long.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
                         value >= 0 && value <= int.MaxValue) threshold = value;
                 }
-                var options = Rows(Field(tier, "rewardOptions"), 128);
-                if (!threshold.HasValue || options == null || options.Length == 0 ||
-                    result.Count + options.Length > MaxEventDetailRows) return null;
-                foreach (var option in options)
+                var options = Field(tier, "rewardOptions") as object[];
+                if (!threshold.HasValue || options == null || options.Length == 0) { partial = true; continue; }
+                if (options.Length > 128) partial = true;
+                foreach (var rawOption in options.Take(128))
                 {
+                    if (result.Count >= MaxEventDetailRows) { partial = true; return result.ToArray(); }
+                    var option = rawOption as Dictionary<string, object>;
                     var type = Text(option, "rewardItemType", 64);
                     var item = Id(option, "rewardItemId");
                     var number = Count(option, "rewardItemId");
                     if (item == null && number.HasValue) item = number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     var state = Text(option, "state", 32);
-                    if (type == null || item == null) return null;
-                    result.Add(new LeagueRewardDetail { Name = type + " " + item, Category = bonus ? "额外奖励" : "活动奖励",
-                        Progress = "等级 " + threshold.Value, Status = state == "Locked" ? "未解锁" :
-                        state == "Unlocked" ? "已解锁" : state == "Unselected" ? "待选择" :
-                        state == "Selected" ? "已选择（非到账证明）" : "状态未知" });
+                    if (type == null || item == null) { partial = true; continue; }
+                    var label = Text(option, "rewardName", 160) ?? type + " " + item;
+                    var description = Text(option, "rewardDescription", 480);
+                    if (description != null && (description.Contains("<") || description.Contains(">"))) description = null;
+                    var status = state == "Locked" ? "未解锁" : state == "Unlocked" ? "已解锁" : state == "Unselected" ? "待选择" :
+                        state == "Selected" ? "已选择（非到账证明）" : null;
+                    if (status == null) partial = true;
+                    result.Add(new LeagueRewardDetail { Name = label, Category = bonus ? "额外奖励" : "活动奖励",
+                        Progress = "等级 " + threshold.Value, Status = status ?? "状态未知", Reward = description });
                 }
             }
             return result.ToArray();

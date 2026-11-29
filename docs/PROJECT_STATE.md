@@ -1,3 +1,7 @@
+## 2026-11-29 — WP6 event detail partial-data and product review (PR #370)
+
+Second-pass on 24f2c0fd uses the original Event Hub title and description fields (62620 and adjacent computation); preserves known reward options in malformed/limited read-only collections, labels unknown state and missing relevant progress, and retains unresolved event claim status in detail without treating track selection as a receipt. Native hides claim controls in the read-only view. Added focused parser and pending-state regressions. Exact-head CI and live verification pending. No new mutation or release change.
+
 ## 2026-11-29 — WP6 selected event reward track inspection (PR #370)
 
 Head 5e6186ff passed Windows 46275386111, Glass 46275386067, UI Text 46275386151, Mayhem 46275386081 and HLMD Index 46275386080. Candidate adds selected non-purchase activity reward details from five original Event Hub track resources, main/bonus options and observed level/XP, bounded paged detail, explicit return, account/phase/definition revalidation and no write authority in details. Native and Glass share state. Added service/command/browser fixtures for late rows, partial bonus response, changed event and exact scoped reads. Exact-head CI and live verification pending. No storefront or release change.
