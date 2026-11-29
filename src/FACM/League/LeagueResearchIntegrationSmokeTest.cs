@@ -32,6 +32,7 @@ namespace FACM.League
             ValidateRentalRedeem();
             ValidateLootMilestones();
             ValidateMilestoneClaims();
+            ValidateMilestoneNavigation();
             ValidateMassDisenchant();
             ValidateOfficialMissions();
             ValidateMissionChoices();
@@ -2230,6 +2231,68 @@ namespace FACM.League
             Require(result.State == "mass-observed" && !result.Rewards.SpendingBlocked && api.Writes == 2, "Exact mass deltas contradict an HTTP rejection.");
         }
 
+        private static void ValidateMilestoneNavigation()
+        {
+            const string tier = @"{""id"":""tier1"",""threshold"":1,""rewards"":[{""quantity"":1,""lootItem"":{""localizedName"":""Key""}}]}";
+            const string group = @"{""id"":""group1"",""active"":true,""milestones"":[" + tier + "]}";
+            var api = new LootFixture { MilestoneBody = "[" + string.Join(",", Enumerable.Range(1, 33).Select(i => group.Replace("group1", "group_" + i))) + "]" };
+            var service = new LeagueLootActionService(api, api, () => api.Owner);
+            var data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneDirectoryKind == 1 && data.Milestones.Length == 33 && data.Milestones.All(data.CanInspectMilestone) &&
+                data.Milestones.All(x => !data.CanClaimMilestone(x)) && api.Writes == 0, "Large catalog has all group identities, without counter fan-out or inferred claim.");
+            const string target = "group_33";
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + target] = group.Replace("group1", target);
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + target + "/counter"] =
+                @"{""lootMilestonesId"":""group_33"",""counterValue"":1,""readyToClaimMilestones"":[""tier1""]}";
+            var result = service.ApplyAsync(data, LeagueLootAction.MilestoneInspect, data.Milestones.Single(x => x.MilestoneGroup == target), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestones" && result.Rewards.MilestoneGroupSource == target && result.Rewards.CanClaimMilestone(result.Rewards.Milestones.Single()),
+                "Selected late group obtains independent actual definition and counter.");
+            result = service.ApplyAsync(result.Rewards, LeagueLootAction.MilestoneClaim, result.Rewards.Milestones.Single(), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestone-claimed" && api.LastMilestoneGroup == target && api.Writes == 1 &&
+                result.Rewards.Milestones.Single().Status == "已领取", "Late group uses the exact whole-group claim and verified receipt.");
+            data = service.ApplyAsync(result.Rewards, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneDirectoryKind == 1 && data.Milestones.Length == 33, "Return to original group directory.");
+
+            var large = group.Replace(tier, string.Join(",", Enumerable.Range(1, 501).Select(i => tier.Replace("tier1", "tier_" + i))));
+            api = new LootFixture { MilestoneBody = "[" + large + "]", MilestoneDefinition = large,
+                MilestoneCounter = @"{""lootMilestonesId"":""group1"",""counterValue"":1,""readyToClaimMilestones"":[""tier_1"",""tier_501""]}" };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            data = service.ApplyAsync(data, LeagueLootAction.MilestoneInspect, data.Milestones.Single(), CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneAuthorityRows.Length == 501 && data.Milestones.Length == 500 && data.MilestonePageCount == 2 &&
+                data.CanPageMilestones(1) && data.Milestones.Single(x => x.MilestoneId == "tier_1").MilestoneClaimCount == 2, "Full group authority is not split by presentation.");
+            data = service.ApplyAsync(data, LeagueLootAction.MilestonePageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestonePage == 2 && data.Milestones.Single().MilestoneId == "tier_501" && data.Milestones.Single().MilestoneClaimCount == 2,
+                "Second page retains the full ready set.");
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + "group1"] = large;
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + "group1/counter"] = api.MilestoneCounter;
+            result = service.ApplyAsync(data, LeagueLootAction.MilestoneClaim, data.Milestones.Single(), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "milestone-claimed" && result.Rewards.MilestonePage == 2 && result.Rewards.MilestoneAuthorityRows.All(x => x.Status == "已领取") &&
+                api.Writes == 1, "Claim all exact ready tiers even when the displayed page contains only one.");
+
+            var items = Enumerable.Range(1, 501).Select(i => "item_" + i.ToString("D4")).ToArray();
+            api = new LootFixture { MilestoneBody = "null", MilestoneItems = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(items) };
+            service = new LeagueLootActionService(api, api, () => api.Owner);
+            data = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneDirectoryKind == 2 && data.MilestonePageCount == 2 && data.Milestones.Length == 500, "Every observed fallback item is accessible.");
+            data = service.ApplyAsync(data, LeagueLootAction.MilestonePageNext, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            var item = data.Milestones.Single();
+            Require(item.MilestoneItemId == "item_0501", "Late item identity is retained.");
+            api.MilestoneBodies[LeagueRewardsOverviewService.RecipePath + item.MilestoneItemId] = @"[{""lootMilestoneIds"":[""group_a"",""ignored""]},{""lootMilestoneIds"":[""group_b""]}]";
+            data = service.ApplyAsync(data, LeagueLootAction.MilestoneInspect, item, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneRootPage == 2 && data.Milestones.Select(x => x.MilestoneGroup).SequenceEqual(new[] { "group_a", "group_b" }),
+                "Use the first actual group of each selected item recipe, not arbitrary child IDs.");
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + "group_b"] = group.Replace("group1", "group_b");
+            api.MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + "group_b/counter"] =
+                @"{""lootMilestonesId"":""group_b"",""counterValue"":1,""readyToClaimMilestones"":[""tier1""]}";
+            data = service.ApplyAsync(data, LeagueLootAction.MilestoneInspect, data.Milestones.Single(x => x.MilestoneGroup == "group_b"), CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            api.MilestoneBodies[LeagueRewardsOverviewService.RecipePath + item.MilestoneItemId] = @"[{""lootMilestoneIds"":[""group_a""]}]";
+            result = service.ApplyAsync(data, LeagueLootAction.MilestoneClaim, data.Milestones.Single(), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "A changed recipe association cannot authorize a selected group claim.");
+            data = service.ApplyAsync(data, LeagueLootAction.Milestones, null, CancellationToken.None).GetAwaiter().GetResult().Rewards;
+            Require(data.MilestoneDirectoryKind == 2 && data.MilestonePage == 2, "Return to the originating item page.");
+        }
+
         private static void ValidateMilestoneClaims()
         {
             string method, path;
@@ -3284,7 +3347,8 @@ namespace FACM.League
             internal string[] LastGenericChoices;
             internal string[] ExpectedGenericChoices = new[] { "reward_x", "reward_z" };
             internal int ProgressRegistrations;
-            internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems;
+            internal string MilestoneDefinition, MilestoneCounter, MilestoneReceipt, MilestoneItems, LastMilestoneGroup;
+            internal readonly Dictionary<string, string> MilestoneBodies = new Dictionary<string, string>(StringComparer.Ordinal);
             internal string InventoryOverride, MassConfig, MassRecipes, MassCategories, CraftReceiptBody;
             internal int CraftOutputUnits;
             internal string CurrencyConfig;
@@ -3369,6 +3433,7 @@ namespace FACM.League
                     return Task.FromResult(Bytes("{\"lol_blue_essence\":" + BlueWallet + "}"));
                 if (path == LeagueRewardsOverviewService.MassRecipesPath) return Task.FromResult(Bytes(MassRecipes));
                 if (path == LeagueRewardsOverviewService.MassCategoriesPath) return Task.FromResult(Bytes(MassCategories));
+                if (MilestoneBodies.TryGetValue(path, out var milestoneBody)) return Task.FromResult(Bytes(milestoneBody));
                 if (path == LeagueRewardsOverviewService.MilestoneItemsPath) return Task.FromResult(Bytes(MilestoneItems));
                 if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1") return Task.FromResult(Bytes(MilestoneDefinition));
                 if (path == LeagueRewardsOverviewService.MilestoneGroupPath + "group1/counter") return Task.FromResult(Bytes(MilestoneCounter));
@@ -3609,10 +3674,25 @@ namespace FACM.League
                         InventoryOverride = serializer.Serialize(rows);
                     }
                 }
-                if (Apply && action == LeagueLootAction.MilestoneClaim && id == "group1")
+                if (action == LeagueLootAction.MilestoneClaim)
                 {
-                    MilestoneCounter = "{\"lootMilestonesId\":\"group1\",\"counterValue\":20,\"readyToClaimMilestones\":[]}";
-                    MilestoneReceipt = "{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\",\"tier2\"]}";
+                    LastMilestoneGroup = id;
+                    var counterPath = LeagueRewardsOverviewService.MilestoneGroupPath + id + "/counter";
+                    if (Apply && MilestoneBodies.TryGetValue(counterPath, out var counterBody))
+                    {
+                        var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+                        var counter = (Dictionary<string, object>)serializer.DeserializeObject(counterBody);
+                        var claimed = (object[])counter["readyToClaimMilestones"];
+                        counter["readyToClaimMilestones"] = new string[0];
+                        MilestoneBodies[counterPath] = serializer.Serialize(counter);
+                        MilestoneBodies[LeagueRewardsOverviewService.MilestoneGroupPath + id + "/claimProgress"] =
+                            serializer.Serialize(new { status = "COMPLETED", claimedMilestones = claimed });
+                    }
+                    else if (Apply && id == "group1")
+                    {
+                        MilestoneCounter = "{\"lootMilestonesId\":\"group1\",\"counterValue\":20,\"readyToClaimMilestones\":[]}";
+                        MilestoneReceipt = "{\"status\":\"COMPLETED\",\"claimedMilestones\":[\"tier1\",\"tier2\"]}";
+                    }
                 }
                 if (ChangeAccountOnWrite) Account = "other-account";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = WriteStatus });

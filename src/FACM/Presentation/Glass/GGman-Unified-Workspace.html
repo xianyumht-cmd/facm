@@ -1511,6 +1511,7 @@ function renderRewardDetails(data){
   get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
   get("lootMilestones").disabled=get("objectivesRead").disabled=get("seriesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("eventRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
   get("progressRead").textContent=rewardDetails&&rewardDetails.grantDetailOpen===true?"返回奖励目录":"查看进度奖励";
+  get("lootMilestones").textContent=rewardDetails&&rewardDetails.milestoneScoped===true?"返回里程碑目录":"查看里程碑";
   kind.disabled=filter.disabled=!rewardDetails;
   var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch"),markBatch=get("lootAckBatch");
   markBatch.hidden=markBatch.disabled=true;
@@ -1601,6 +1602,10 @@ function renderRewardDetails(data){
         }
       }
       if(kind.value==="milestones"&&rewardDetails.canRefresh&&rewardDetails.milestonesLoaded){
+        if((rewardDetails.milestoneDetailIndices||[]).includes(index+1)){
+          var milestoneInspect=document.createElement("button");milestoneInspect.dataset.milestoneDetails=String(index+1);milestoneInspect.textContent="查看明细";
+          milestoneInspect.onclick=function(){applyLoot("milestone-details",index+1);};item.appendChild(milestoneInspect);
+        }
         var count=Number((rewardDetails.milestoneClaimCounts||[])[index]||0);
         if(Number.isInteger(count)&&count>0){
           var milestoneClaim=document.createElement("button");milestoneClaim.dataset.milestoneClaim=String(index+1);
@@ -1724,6 +1729,16 @@ function renderRewardDetails(data){
     });
     list.appendChild(fragment);
     if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="milestones"&&rewardDetails.canRefresh&&rewardDetails.milestonesLoaded&&Number.isInteger(rewardDetails.milestonePage)&&
+       Number.isInteger(rewardDetails.milestonePages)&&rewardDetails.milestonePage>=1&&rewardDetails.milestonePage<=rewardDetails.milestonePages&&rewardDetails.milestonePages>1){
+      var milestoneNav=document.createElement("div"),milestonePrev=document.createElement("button"),milestoneNext=document.createElement("button"),milestonePage=document.createElement("span");
+      milestonePrev.dataset.milestonePage="previous";milestoneNext.dataset.milestonePage="next";
+      milestonePrev.textContent="上一页";milestoneNext.textContent="下一页";milestonePage.textContent=rewardDetails.milestonePage+"/"+rewardDetails.milestonePages;
+      milestonePrev.disabled=rewardDetails.milestonePrevious!==true||rewardDetails.milestonePage<=1;
+      milestoneNext.disabled=rewardDetails.milestoneNext!==true||rewardDetails.milestonePage>=rewardDetails.milestonePages;
+      milestonePrev.onclick=function(){applyLoot("milestone-previous",0);};milestoneNext.onclick=function(){applyLoot("milestone-next",0);};
+      milestoneNav.append(milestonePrev,milestonePage,milestoneNext);list.prepend(milestoneNav);
+    }
     if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.recipePage)&&
        Number.isInteger(rewardDetails.recipePages)&&rewardDetails.recipePage>=1&&rewardDetails.recipePage<=rewardDetails.recipePages&&rewardDetails.recipePages>1){
       var recipeNav=document.createElement("div"),recipePrev=document.createElement("button"),recipeNext=document.createElement("button"),recipePage=document.createElement("span");
@@ -1845,6 +1860,13 @@ function applyLoot(action,index,repeat){
     if(action==="store-preview"&&!(rewardDetails.storePreviewIndices||[]).includes(index))return;
     if(action==="store-purchase"&&!(typeof (rewardDetails.storePurchaseLabels||[])[index-1]==="string"&&
        (rewardDetails.storePurchaseLabels||[])[index-1]))return;
+  }
+  if(action==="milestone-details"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
+      !(rewardDetails.milestoneDetailIndices||[]).includes(index)))return;
+  if(action==="milestone-previous"||action==="milestone-next"){
+    var milestonePage=rewardDetails.milestonePage,milestonePages=rewardDetails.milestonePages;
+    if(index!==0||get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||!Number.isInteger(milestonePage)||!Number.isInteger(milestonePages)||
+       milestonePage<1||milestonePage>milestonePages||(action==="milestone-previous"?rewardDetails.milestonePrevious!==true||milestonePage<=1:rewardDetails.milestoneNext!==true||milestonePage>=milestonePages))return;
   }
   if(action==="milestone-claim"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
       !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
