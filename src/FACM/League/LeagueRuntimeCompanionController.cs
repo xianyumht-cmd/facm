@@ -199,6 +199,7 @@ namespace FACM.League
                     _snapshot.BenchChampionIds = championIds.AsReadOnly();
                     _snapshot.TimerPhase = state == null ? null : state.TimerPhase;
                     _snapshot.TimerMillisecondsLeft = state == null ? 0 : state.TimerMillisecondsLeft;
+                    _snapshot.TimerSample = sessionAvailable ? state.TimerSample : null;
                     _snapshot.AllyBans = CopyInts(state == null ? null : state.AllyBans);
                     _snapshot.EnemyBans = CopyInts(state == null ? null : state.EnemyBans);
                     _snapshot.Players = CopyPlayers(state == null ? null : state.Players);
@@ -853,6 +854,7 @@ namespace FACM.League
                 emptyRecent.ChampionGames != 0 || emptyRecent.Wins != 0)
                 throw new InvalidOperationException("Runtime Companion zero-use recent sample did not fail closed.");
 
+            LeagueChampSelectTimerSample.ValidateForSmokeTest();
             var source = new LeagueRuntimeCompanionSnapshot
             {
                 SessionAvailable = true,

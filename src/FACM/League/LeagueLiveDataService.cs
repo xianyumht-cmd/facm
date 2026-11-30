@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -673,6 +674,8 @@ namespace FACM.League
         // introducing a second League Live service, read loop or session owner.
         internal static LeagueBenchQuickPickState ParseBenchPayload(byte[] bytes)
         {
+            var stamp = Stopwatch.GetTimestamp();
+            var observedEpoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var state = new LeagueBenchQuickPickState();
             if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return state;
             Dictionary<string, object> data;
@@ -706,6 +709,9 @@ namespace FACM.League
             var timer = ReadDictionary(data, "timer");
             state.TimerPhase = ReadString(timer, "phase");
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
+            state.TimerSample = LeagueChampSelectTimerSample.Create(state.TimerPhase,
+                ReadValue(timer, "adjustedTimeLeftInPhase"), ReadValue(timer, "internalNowInEpochMs"),
+                observedEpoch, stamp);
             if (state.IsSubsetPhase && state.LocalPlayerCellId >= 0)
             {
                 foreach (var group in EnumerateValues(ReadValue(data, "actions")))

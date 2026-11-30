@@ -186,6 +186,7 @@ namespace FACM.League
         public bool CanChoose(int id) { return QuickPickState != null && QuickPickState.CanChoose(id); }
         public string TimerPhase { get; set; }
         public int TimerMillisecondsLeft { get; set; }
+        internal LeagueChampSelectTimerSample TimerSample { get; set; }
         public IReadOnlyList<int> AllyBans { get; set; } = Array.Empty<int>();
         public IReadOnlyList<int> EnemyBans { get; set; } = Array.Empty<int>();
         public IReadOnlyList<LeagueLivePlayerRow> Players { get; set; } = Array.Empty<LeagueLivePlayerRow>();
@@ -250,6 +251,7 @@ namespace FACM.League
                 ChoiceRevision = ChoiceRevision,
                 TimerPhase = TimerPhase,
                 TimerMillisecondsLeft = TimerMillisecondsLeft,
+                TimerSample = TimerSample,
                 AllyBans = AllyBans == null ? Array.Empty<int>() : new List<int>(AllyBans).AsReadOnly(),
                 EnemyBans = EnemyBans == null ? Array.Empty<int>() : new List<int>(EnemyBans).AsReadOnly(),
                 Players = players,

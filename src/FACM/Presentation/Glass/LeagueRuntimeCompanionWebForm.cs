@@ -340,6 +340,8 @@ namespace FACM.Presentation.Glass
             var guideChanged = snapshot.LocalChampionId != _publishedGuideChampionId ||
                 !ReferenceEquals(guide, _publishedGuide);
             var augmentRows = _visualCatalog.AugmentRows;
+            var timerStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            var timerSample = snapshot.SessionAvailable ? snapshot.TimerSample : null;
             if (!Post(new
             {
                 type = "snapshot",
@@ -357,7 +359,9 @@ namespace FACM.Presentation.Glass
                 rerollLabel = Copy(LeagueRuntimeCompanionUiTextKeys.RerollShort),
                 championId = snapshot.LocalChampionId,
                 name = build == null ? string.Empty : build.ChampionName,
-                timer = Math.Max(0, snapshot.TimerMillisecondsLeft / 1000),
+                timerMs = timerSample?.RemainingAt(timerStamp),
+                timerValidForMs = timerSample?.ValidFor(timerStamp) ?? 0,
+                timerPrecise = timerSample?.Precise == true,
                 phase = snapshot.TimerPhase,
                 bench = snapshot.BenchEnabled,
                 benchSurface = snapshot.HasBenchSurface,

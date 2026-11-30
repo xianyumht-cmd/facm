@@ -189,6 +189,22 @@ function requestAssets(keys){
 const fmtPoints=x=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toFixed(1)+'%';
 let snapshot=null,filter='all',dragging=false,toastTimer=null,activeTab='build',manualTab=false;
 let benchSlots=Array(10).fill(0),benchFingerprint='',lastGuideKind=null;
+let timerStamp=0,timerTick=null;
+function renderTimer(){
+ if(timerTick!==null){clearTimeout(timerTick);timerTick=null}
+ const label=$('timer');
+ if(!snapshot||!snapshot.connected){label.textContent='--';return}
+ if(!Object.prototype.hasOwnProperty.call(snapshot,'timerMs')){
+  label.textContent=Number(snapshot.timer)>0?snapshot.timer+'s':'--';return
+ }
+ const age=Math.max(0,performance.now()-timerStamp),valid=snapshot.timerValidForMs;
+ if(!Number.isInteger(snapshot.timerMs)||snapshot.timerMs<0||!Number.isInteger(valid)||valid<=age||valid>3000){
+  label.textContent='--';return
+ }
+ const ms=Math.max(0,snapshot.timerMs-(snapshot.timerPrecise?age:0));
+ label.textContent=snapshot.timerPrecise?(Math.ceil(ms/100)/10).toFixed(1)+'s':Math.ceil(ms/1000)+'s';
+ timerTick=setTimeout(renderTimer,Math.max(1,Math.min(snapshot.timerPrecise&&ms>0?100:valid-age,valid-age)));
+}
 const panels={augments:'augmentSection',build:'buildSection',team:'teamSection',details:'detailSection'};
 function selectTab(tab,manual){
  if(!panels[tab])return;
@@ -365,7 +381,7 @@ if(activeTab==='augments')requestAssets(augmentKeys);
 }
 function render(){
 if(!snapshot)return;
-$('timer').textContent=Number(snapshot.timer)>0?snapshot.timer+'s':'--';
+renderTimer();
 $('dot').classList.toggle('on',!!snapshot.connected);
 $('status').classList.toggle('connected',!!snapshot.connected);
 $('statusText').textContent=snapshot.connected?'':'正在连接 LOL';
@@ -416,7 +432,7 @@ const m=e.data||{};
 if(m.type==='snapshot'){
  if(snapshot&&snapshot.championId!==m.championId){$('augmentSearch').value='';augmentLimit=20;openedDetails.clear();}
  if(m.guideChanged===false&&snapshot&&snapshot.championId===m.championId)m.guide=snapshot.guide;
- reconcileAssets(m.assetGeneration);snapshot=m;render()
+ reconcileAssets(m.assetGeneration);snapshot=m;timerStamp=performance.now();render()
 }
 else if(m.type==='icon'){if(m.id&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')){icons.set(m.id,m.value);if(snapshot)renderBench()}}
 else if(m.type==='assets-reset'){

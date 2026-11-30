@@ -58,6 +58,8 @@ namespace FACM.League
         private readonly UiTextCatalog _ui;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer _pollTimer;
+        private readonly System.Windows.Forms.Timer _countdownTimer;
+        private LeagueRuntimeCompanionSnapshot _timerSnapshot;
         private readonly ToolTip _toolTip;
         private readonly Dictionary<int, Bitmap> _championIcons = new Dictionary<int, Bitmap>();
 
@@ -551,6 +553,8 @@ namespace FACM.League
             _augmentNextButton.AccessibleName = CompanionText(LeagueRuntimeCompanionUiTextKeys.NextPage);
             _toolTip.SetToolTip(_pinButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Unpin));
             _toolTip.SetToolTip(_collapseButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Collapse));
+            _countdownTimer = new System.Windows.Forms.Timer { Interval = 100 };
+            _countdownTimer.Tick += delegate { RenderChampSelectTimer(_timerSnapshot); };
             _pollTimer = new System.Windows.Forms.Timer { Interval = 650 };
             _pollTimer.Tick += async delegate { await RefreshSnapshotAsync(); };
             _controller.SnapshotChanged += HandleSnapshotChanged;
@@ -640,6 +644,7 @@ namespace FACM.League
         {
             if (snapshot == null || IsDisposed) return;
 
+            _timerSnapshot = snapshot;
             RenderChampSelectTimer(snapshot);
             RenderDraftTeams(snapshot);
             RenderRecentChampion(snapshot);
@@ -705,16 +710,23 @@ namespace FACM.League
 
         private void RenderChampSelectTimer(LeagueRuntimeCompanionSnapshot snapshot)
         {
-            if (snapshot == null || !snapshot.SessionAvailable || snapshot.TimerMillisecondsLeft <= 0)
+            var sample = snapshot?.SessionAvailable == true ? snapshot.TimerSample : null;
+            var remaining = sample?.RemainingAt(System.Diagnostics.Stopwatch.GetTimestamp());
+            if (!remaining.HasValue)
             {
+                _countdownTimer.Stop();
                 _timerLabel.Text = string.Empty;
                 _toolTip.SetToolTip(_timerLabel, string.Empty);
                 return;
             }
-            var seconds = Math.Max(0, (int)Math.Ceiling(snapshot.TimerMillisecondsLeft / 1000d));
-            _timerLabel.Text = seconds.ToString(CultureInfo.InvariantCulture) + "s";
-            _timerLabel.ForeColor = seconds <= 5 ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted;
-            _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, _timerLabel.Text) + " · " + _timerLabel.Text);
+            if (!_countdownTimer.Enabled) _countdownTimer.Start();
+            var text = LeagueChampSelectTimerSample.Format(remaining.Value, sample.Precise);
+            if (_timerLabel.Text != text)
+            {
+                _timerLabel.Text = text;
+                _timerLabel.ForeColor = remaining.Value <= 5000 ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted;
+                _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, text) + " · " + text);
+            }
         }
 
         private void RenderRecentChampion(LeagueRuntimeCompanionSnapshot snapshot)
@@ -2673,6 +2685,9 @@ namespace FACM.League
         {
             _pollTimer.Stop();
             _pollTimer.Dispose();
+            _countdownTimer.Stop();
+            _countdownTimer.Dispose();
+            _timerSnapshot = null;
             _controller.SnapshotChanged -= HandleSnapshotChanged;
             try { _lifetime.Cancel(); }
             catch { }
