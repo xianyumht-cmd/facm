@@ -1,3 +1,7 @@
+## 2026-11-30 — Bounded incident text and insight layout
+
+Strict UTF-8 decode, bounded Unicode-safe plain incident labels and no interpretation of markup. Native insight value labels use literal ampersands and bounded width derived from the current scrollable viewport rather than forcing a horizontal extent; Glass retains the existing wrapping style. No additional timer, network destination or persisted incident data.
+
 ## 2026-11-30 — Source-backed service incident insight
 
 LeagueServiceStatusService owns the read-only navigation ticker candidate /lol-service-status/v1/ticker-messages. LeagueInsightService reads it as an independent bounded group alongside search and party evidence in existing applicable lobby/queue views; current account/session and phase checks remain. Native and Glass share a separate server projection. Explicit empty notice array is not a health assertion; unknown severity/shape remains partial or unknown, incident headings/messages are bounded plain text, no link navigation or persisted feed. No periodic request, in-game read or regional health/population inference.

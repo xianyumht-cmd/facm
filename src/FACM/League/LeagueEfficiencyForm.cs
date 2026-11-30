@@ -582,7 +582,7 @@ namespace FACM.League
                     row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                     row.Controls.Add(SectionLabel(T(titles[i])), 0, 0);
                     var value = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.Text,
-                        Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
+                        UseMnemonic = false, Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
                     row.Controls.Add(value, 0, 1);
                     if (keys[i] == "rewards")
                     {
@@ -733,13 +733,46 @@ namespace FACM.League
                     _insightLabels.Add(keys[i], value);
                     _insightsRoot.Controls.Add(row, 0, i + 4);
                 }
+                _insightsRoot.SizeChanged += delegate { ReflowInsightLabels(); };
                 Controls.Add(_insightsRoot);
             }
             _insightsOpen = true;
             _settingsRoot.Hide();
             _insightsRoot.Show();
             _insightsRoot.BringToFront();
+            ReflowInsightLabels();
             RefreshInsights();
+        }
+
+        private bool _reflowingInsightLabels;
+
+        private void ReflowInsightLabels()
+        {
+            var root = _insightsRoot;
+            if (_reflowingInsightLabels || root == null || root.IsDisposed || root.ClientSize.Width < 160) return;
+            _reflowingInsightLabels = true;
+            try
+            {
+                root.SuspendLayout();
+                foreach (var label in _insightLabels.Values)
+                {
+                    var row = label.Parent as TableLayoutPanel;
+                    if (row == null || label.IsDisposed) continue;
+                    var width = ResolveInsightLabelWidth(root.ClientSize.Width, root.Padding.Horizontal,
+                        SystemInformation.VerticalScrollBarWidth, row.Padding.Horizontal + row.Margin.Horizontal + label.Margin.Horizontal);
+                    if (label.MaximumSize.Width != width) label.MaximumSize = new Size(width, 0);
+                }
+            }
+            finally
+            {
+                root.ResumeLayout(true);
+                _reflowingInsightLabels = false;
+            }
+        }
+
+        internal static int ResolveInsightLabelWidth(int clientWidth, int rootPadding, int scrollbar, int rowInsets)
+        {
+            return Math.Max(1, clientWidth - rootPadding - scrollbar - rowInsets);
         }
 
         private void HandleInsightContextChanged()

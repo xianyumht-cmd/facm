@@ -18,6 +18,10 @@ namespace FACM.League
             ValidateUiContract();
             ValidateScrollContract();
             ValidateReadableSettingRows();
+            Require(LeagueEfficiencyForm.ResolveInsightLabelWidth(400, 48, 17, 14) == 321 &&
+                LeagueEfficiencyForm.ResolveInsightLabelWidth(800, 48, 17, 14) == 721 &&
+                LeagueEfficiencyForm.ResolveInsightLabelWidth(20, 48, 17, 14) == 1,
+                "Insight labels must wrap within the available client width without imposing a minimum horizontal extent.");
             Require(LeagueEfficiencyForm.RankedDisplayCoverageForSmokeTest(),
                 "Ranked choices must have localized presentation without changing saved API values.");
             LeaguePostGameAutomationSmokeTest.Validate();

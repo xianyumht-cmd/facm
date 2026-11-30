@@ -40,6 +40,7 @@ namespace FACM.League
     internal sealed class LeagueServiceStatusService
     {
         internal const string TickerPath = "/lol-service-status/v1/ticker-messages";
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private readonly ILeagueClientApi _reader;
 
         internal LeagueServiceStatusService(ILeagueClientApi reader)
@@ -62,7 +63,7 @@ namespace FACM.League
             try
             {
                 rows = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }
-                    .DeserializeObject(Encoding.UTF8.GetString(bytes)) as object[];
+                    .DeserializeObject(StrictUtf8.GetString(bytes)) as object[];
             }
             catch (ArgumentException) { return result; }
             catch (InvalidOperationException) { return result; }
@@ -99,15 +100,24 @@ namespace FACM.League
         {
             if (string.IsNullOrWhiteSpace(value) || value.IndexOf('<') >= 0 || value.IndexOf('>') >= 0) return null;
             var text = new StringBuilder();
-            foreach (var ch in value)
+            for (var index = 0; index < value.Length;)
             {
+                var ch = value[index];
+                var length = char.IsHighSurrogate(ch) && index + 1 < value.Length &&
+                    char.IsLowSurrogate(value[index + 1]) ? 2 : 1;
+                if (length == 1 && char.IsSurrogate(ch))
+                { index++; continue; }
+                var category = CharUnicodeInfo.GetUnicodeCategory(value, index);
                 if (char.IsWhiteSpace(ch))
                 {
-                    if (text.Length > 0 && text[text.Length - 1] != ' ') text.Append(' ');
+                    if (text.Length > 0 && text.Length < 80 && text[text.Length - 1] != ' ') text.Append(' ');
                 }
-                else if (!char.IsControl(ch) && char.GetUnicodeCategory(ch) != UnicodeCategory.Format && !char.IsSurrogate(ch))
-                    text.Append(ch);
-                if (text.Length > 80) return text.ToString(0, 80).TrimEnd() + "…";
+                else if (category != UnicodeCategory.Control && category != UnicodeCategory.Format)
+                {
+                    if (text.Length + length > 80) return text.ToString().TrimEnd() + "…";
+                    text.Append(value, index, length);
+                }
+                index += length;
             }
             return text.Length == 0 ? null : text.ToString().TrimEnd();
         }

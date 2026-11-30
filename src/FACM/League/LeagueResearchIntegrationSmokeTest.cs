@@ -243,6 +243,15 @@ namespace FACM.League
                 "{\"severity\":\"warn\",\"heading\":\"" + new string('a', 100) + "\"}]"), now);
             Require(markup.Available && markup.Labels[0] == "Plain notice" && markup.Labels[1].Length <= 81 &&
                 !markup.Summary.Contains("<b>"), "Unbounded or markup-bearing incident text reached presentation.");
+            var scalar = char.ConvertFromUtf32(0x20000);
+            var unicode = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"info\",\"heading\":\"A" + scalar + "\\u202eB\"}]"), now);
+            Require(unicode.Available && unicode.Labels.Single() == "A" + scalar + "B",
+                "Valid Unicode notice text was lost or directional controls escaped sanitization.");
+            var corrupt = Bytes("[{\"severity\":\"info\",\"heading\":\"X\"}]");
+            corrupt[Array.IndexOf(corrupt, (byte)'X')] = 0xff;
+            Require(!LeagueServiceStatusService.Parse(corrupt, now).Available,
+                "Invalid UTF-8 was treated as a valid notice feed.");
             var failed = new FakeClient { ServiceNoticeFailure = true };
             var result = new LeagueInsightService(failed).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
             Require(failed.ServiceNoticeReads == 1 && result.ServiceStatus == null && result.Queue.Available &&
