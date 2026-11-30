@@ -20,6 +20,7 @@ namespace FACM.League
         public const string InsightLoading = "LeagueEfficiencyInsightLoading";
         public const string InsightPenalty = "LeagueEfficiencyInsightPenalty";
         public const string InsightQueue = "LeagueEfficiencyInsightQueue";
+        public const string InsightServer = "LeagueEfficiencyInsightServer";
         public const string InsightFriends = "LeagueEfficiencyInsightFriends";
         public const string InsightRewards = "LeagueEfficiencyInsightRewards";
         public const string AssetOverview = "LeagueEfficiencyAssetOverview";
@@ -618,6 +619,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.InsightLoading, "读取中…" },
             { LeagueEfficiencyUiTextKeys.InsightPenalty, "排队限制" },
             { LeagueEfficiencyUiTextKeys.InsightQueue, "排队时间" },
+            { LeagueEfficiencyUiTextKeys.InsightServer, "服务公告" },
             { LeagueEfficiencyUiTextKeys.InsightFriends, "好友动态" },
             { LeagueEfficiencyUiTextKeys.InsightRewards, "奖励" },
             { LeagueEfficiencyUiTextKeys.AssetOverview, "资产总览" },

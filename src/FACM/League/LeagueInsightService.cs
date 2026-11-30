@@ -13,6 +13,7 @@ namespace FACM.League
     {
         public LeagueLeaverBusterStatus Leaver { get; set; }
         public LeagueQueueStatus Queue { get; set; }
+        public LeagueServiceStatus ServiceStatus { get; set; }
         public LeagueFriendActivitySnapshot Friends { get; set; }
         public int? BlockedPlayerCount { get; set; }
         public LeagueRewardsOverview Rewards { get; set; }
@@ -57,6 +58,7 @@ namespace FACM.League
             {
                 { "penalty", lobby || queue ? (data?.Leaver?.Summary ?? "排队限制状态未知") : other },
                 { "queue", lobby || queue ? (data?.Queue?.Summary ?? "队列状态未知") : other },
+                { "server", lobby || queue ? (data?.ServiceStatus?.Summary ?? UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown)) : other },
                 { "friends", lobby ? (data?.Friends?.Summary ?? "好友状态未知") +
                     (data?.BlockedPlayerCount.HasValue == true ? " · 屏蔽 " + data.BlockedPlayerCount.Value + " 人" : " · 屏蔽名单未知") : other },
                 { "rewards", lobby ? (data?.Rewards?.Summary ?? "奖励数据未知") : other },
@@ -75,6 +77,7 @@ namespace FACM.League
         private readonly LeagueEndOfGameStatsService _endOfGame;
         private readonly LeagueLeaverBusterService _restrictions;
         private readonly LeagueQueueHistory _queueHistory;
+        private readonly LeagueServiceStatusService _serviceStatus;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
         public LeagueInsightService(ILeagueClientApi reader, LeagueQueueHistory queueHistory = null)
@@ -86,6 +89,7 @@ namespace FACM.League
             _ranked = new LeagueRankedStatusService(reader);
             _endOfGame = new LeagueEndOfGameStatsService(reader);
             _restrictions = new LeagueLeaverBusterService(reader);
+            _serviceStatus = new LeagueServiceStatusService(reader);
         }
 
         internal static bool IsApplicablePhase(string phase)
@@ -115,11 +119,13 @@ namespace FACM.League
                     }, cancellationToken);
                     var roomTask = phase == "None" ? Task.FromResult<LeagueMatchmakingRoomEvidence>(null) :
                         _restrictions.ReadRoomEvidenceAsync(cancellationToken);
-                    await Task.WhenAll(searchTask, roomTask).ConfigureAwait(false);
+                    var serviceTask = ReadGroupAsync(_serviceStatus.ReadAsync, cancellationToken);
+                    await Task.WhenAll(searchTask, roomTask, serviceTask).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     var currentOwner = ReadQueueOwner(sessionSource);
                     if (KnownReplacement(queueOwner, currentOwner)) return result;
                     var room = roomTask.Result;
+                    result.ServiceStatus = serviceTask.Result;
                     var search = searchTask.Result;
                     result.Queue = LeagueQueueStatusService.ParseSearch(search?.Item1, search?.Item2);
                     result.Leaver = room?.Restriction?.Available == true ? room.Restriction :

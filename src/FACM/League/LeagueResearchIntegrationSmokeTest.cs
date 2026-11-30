@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -174,17 +175,21 @@ namespace FACM.League
             Require(invalidLocal.Available && !invalidLocal.Players[0].IsLocalPlayer,
                 "Zero summoner identity was attributed to the local player.");
 
-            var reads = new FakeClient { FriendFailure = true, BlockedBody = "[]" };
+            ValidateServiceNoticeEvidence();
+            var reads = new FakeClient { FriendFailure = true, BlockedBody = "[]",
+                ServiceNoticeBody = "[{\"severity\":\"warn\",\"heading\":\"Fixture maintenance\"}]" };
             var insights = new LeagueInsightService(reads);
             var idle = insights.ReadAsync("InProgress", CancellationToken.None).GetAwaiter().GetResult();
             Require(reads.Reads.Count == 0 && idle.Queue == null, "In-game insight loaded lobby data.");
             var overview = insights.ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
             Require(reads.SearchReads == 1 && reads.PartySearchReads == 1 && reads.LobbyReads == 2 &&
                     overview.Leaver.HasPenalty && overview.Leaver.ScopeVerified && overview.Queue.Available &&
+                    reads.ServiceNoticeReads == 1 && overview.ServiceStatus?.WarningCount == 1 &&
                     overview.Friends == null && overview.BlockedPlayerCount == 0 && overview.Rewards != null && overview.Rewards.LootAvailable,
                 "Insight aggregation repeated search or lost a healthy group after another failed.");
             var rendered = LeagueInsightPresentation.Project(overview, "Lobby");
-            Require(rendered.Count == 6 && rendered["penalty"] == overview.Leaver.Summary &&
+            Require(rendered.Count == 7 && rendered["penalty"] == overview.Leaver.Summary &&
+                    rendered["server"] == overview.ServiceStatus.Summary &&
                     rendered["postgame"] == LeagueInsightPresentation.Project(null, "Lobby")["postgame"],
                 "Shared insight projection lost a group or exposed postgame data in lobby.");
             var disconnected = LeagueInsightPresentation.Project(overview, null);
@@ -210,6 +215,40 @@ namespace FACM.League
             var ended = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":false}"));
             Require(ended.Available && !ended.InQueue, "Explicit inactive evidence was lost.");
+        }
+
+        private static void ValidateServiceNoticeEvidence()
+        {
+            var now = new DateTime(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
+            var notices = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"info\",\"heading\":\"Info\"},{\"severity\":\"warn\",\"message\":\"Maintenance\"}," +
+                "{\"severity\":\"error\",\"heading\":\"Error\"},{\"severity\":\"future\",\"heading\":\"Unknown\"}]"), now);
+            Require(notices.Available && notices.InfoCount == 1 && notices.WarningCount == 1 &&
+                notices.ErrorCount == 1 && notices.UnknownCount == 1 && notices.ObservedAtUtc == now &&
+                notices.Labels.SequenceEqual(new[] { "Error", "Maintenance" }),
+                "Client service notices lost severity order, partial evidence or sample time.");
+            var empty = LeagueServiceStatusService.Parse(Bytes("[]"), now);
+            Require(empty.Available && empty.ErrorCount == 0 && empty.WarningCount == 0 &&
+                empty.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeNone)),
+                "An empty notice feed was not distinguished from unknown service state.");
+            var invalid = LeagueServiceStatusService.Parse(Bytes("[{},null,{\"severity\":\"future\"}]"), now);
+            Require(!invalid.Available && invalid.UnknownCount == 3 &&
+                !LeagueServiceStatusService.Parse(Bytes("{}"), now).Available &&
+                !LeagueServiceStatusService.Parse(Bytes("null"), now).Available &&
+                !LeagueServiceStatusService.Parse(null, now).Available &&
+                !LeagueServiceStatusService.Parse(Bytes("[" + string.Join(",", Enumerable.Repeat("{}", 129)) + "]"), now).Available,
+                "Malformed or oversized notice feed was presented as available.");
+            var markup = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"error\",\"heading\":\"<b>unsafe</b>\",\"message\":\"Plain notice\"}," +
+                "{\"severity\":\"warn\",\"heading\":\"" + new string('a', 100) + "\"}]"), now);
+            Require(markup.Available && markup.Labels[0] == "Plain notice" && markup.Labels[1].Length <= 81 &&
+                !markup.Summary.Contains("<b>"), "Unbounded or markup-bearing incident text reached presentation.");
+            var failed = new FakeClient { ServiceNoticeFailure = true };
+            var result = new LeagueInsightService(failed).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(failed.ServiceNoticeReads == 1 && result.ServiceStatus == null && result.Queue.Available &&
+                result.Leaver.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"] ==
+                    UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown),
+                "Optional service notice failure suppressed independent matchmaking evidence.");
         }
 
         private static void ValidatePartyRestrictionEvidence()
@@ -4491,7 +4530,9 @@ namespace FACM.League
             public string BlockedBody;
             public string EogBody;
             public int SearchReads;
-            public int PartySearchReads, LobbyReads;
+            public int PartySearchReads, LobbyReads, ServiceNoticeReads;
+            public string ServiceNoticeBody;
+            public bool ServiceNoticeFailure;
             public bool ChangeParty;
             public string PartyRoomBody = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450},\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1}]}";
             public string PartyErrorBody = "{\"errors\":[{\"penalizedSummonerId\":1,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
@@ -4512,6 +4553,12 @@ namespace FACM.League
                 }
                 if (path == LeagueLeaverBusterService.PartySearchPath)
                 { PartySearchReads++; body = PartyErrorBody; }
+                if (path == LeagueServiceStatusService.TickerPath)
+                {
+                    ServiceNoticeReads++;
+                    if (ServiceNoticeFailure) throw new InvalidOperationException("Fixture notice feed failure");
+                    body = ServiceNoticeBody;
+                }
                 if (path == LeagueMatchmakingAutomationController.LobbyPath)
                 {
                     LobbyReads++;

@@ -541,7 +541,7 @@ namespace FACM.League
                 _insightsRoot = new TableLayoutPanel
                 {
                     Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1,
-                    RowCount = 10, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
+                    RowCount = 11, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
                 };
                 _insightsRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
@@ -571,9 +571,9 @@ namespace FACM.League
                 _conversationPanel = new LeagueConversationPanel(_module);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_conversationPanel, 0, 3);
-                var keys = new[] { "penalty", "queue", "friends", "rewards", "ranked", "postgame" };
+                var keys = new[] { "penalty", "queue", "server", "friends", "rewards", "ranked", "postgame" };
                 var titles = new[] { LeagueEfficiencyUiTextKeys.InsightPenalty, LeagueEfficiencyUiTextKeys.InsightQueue,
-                    LeagueEfficiencyUiTextKeys.InsightFriends, LeagueEfficiencyUiTextKeys.InsightRewards,
+                    LeagueEfficiencyUiTextKeys.InsightServer, LeagueEfficiencyUiTextKeys.InsightFriends, LeagueEfficiencyUiTextKeys.InsightRewards,
                     LeagueEfficiencyUiTextKeys.InsightRanked, LeagueEfficiencyUiTextKeys.InsightPostgame };
                 for (var i = 0; i < keys.Length; i++)
                 {

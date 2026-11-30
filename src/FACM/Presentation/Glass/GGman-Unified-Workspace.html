@@ -737,6 +737,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <div id="quickInsightRows" class="dashboard-cards" role="status" aria-live="polite">
         <div class="dashboard-card"><span class="small">排队限制</span><strong id="insightPenalty">—</strong></div>
         <div class="dashboard-card"><span class="small">排队时间</span><strong id="insightQueue">—</strong></div>
+        <div class="dashboard-card"><span class="small">服务公告</span><strong id="insightServer">—</strong></div>
         <div class="dashboard-card"><span class="small">好友动态</span><strong id="insightFriends">—</strong></div>
         <div class="dashboard-card"><span class="small">奖励</span><strong id="insightRewards">—</strong></div>
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
@@ -2022,7 +2023,7 @@ function resetQuickInsights(open){
   get("quickInsights").style.display=open?"block":"none";
   document.querySelector("[data-action=insight-open]").setAttribute("aria-pressed",String(open));
   document.querySelector("[data-action=insight-close]").setAttribute("aria-pressed",String(!open));
-  ["Penalty","Queue","Friends","Rewards","Ranked","Postgame"].forEach(function(key){get("insight"+key).textContent=open?"读取中…":"—";});
+  ["Penalty","Queue","Server","Friends","Rewards","Ranked","Postgame"].forEach(function(key){get("insight"+key).textContent=open?"读取中…":"—";});
 }
 function setMode(next,title){
   var previous=mode;
@@ -2700,7 +2701,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="quick-insights"||e.data.type==="quick-insights-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      ["Penalty","Queue","Friends","Rewards","Ranked","Postgame"].forEach(function(key){
+      ["Penalty","Queue","Server","Friends","Rewards","Ranked","Postgame"].forEach(function(key){
         get("insight"+key).textContent=e.data.type==="quick-insights-loading"?"读取中…":String(e.data[key.toLowerCase()]||"未知");
       });
       renderRewardDetails(e.data.type==="quick-insights"?e.data.rewardDetails:null);

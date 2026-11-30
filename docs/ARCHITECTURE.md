@@ -1,3 +1,7 @@
+## 2026-11-30 — Source-backed service incident insight
+
+LeagueServiceStatusService owns the read-only navigation ticker candidate /lol-service-status/v1/ticker-messages. LeagueInsightService reads it as an independent bounded group alongside search and party evidence in existing applicable lobby/queue views; current account/session and phase checks remain. Native and Glass share a separate server projection. Explicit empty notice array is not a health assertion; unknown severity/shape remains partial or unknown, incident headings/messages are bounded plain text, no link navigation or persisted feed. No periodic request, in-game read or regional health/population inference.
+
 ## 2026-11-30 — Queue snapshot timestamp and history classification
 
 Shared insight carries the search response timestamp separately from the optional room lane; visible queue text reports the sample time through the registered UI catalog. Native/Glass remain explicit/phase-driven snapshots, not a continuously refreshed countdown. Late penalty or malformed penalty invalidates an entire pending ordinary history candidate rather than contributing a misleading interrupted wait. No extra LCU request or timer, no change to the history file format.
