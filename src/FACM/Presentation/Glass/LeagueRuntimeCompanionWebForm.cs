@@ -56,9 +56,9 @@ namespace FACM.Presentation.Glass
         private string _lastIconKey;
         private int _iconGeneration;
         private int _assetGeneration;
-        private string _assetKey;
         private MayhemChampionResult _publishedGuide;
-        private readonly Dictionary<string, string> _assetReferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        private int _publishedGuideChampionId;
+        private readonly CompanionVisualCatalog _visualCatalog = new CompanionVisualCatalog();
         private readonly HashSet<string> _requestedAssets = new HashSet<string>(StringComparer.Ordinal);
         private readonly SemaphoreSlim _assetGate = new SemaphoreSlim(1, 1);
         private readonly CompanionVisualRequestScope _iconRequests = new CompanionVisualRequestScope();
@@ -329,38 +329,17 @@ namespace FACM.Presentation.Glass
             var ids = snapshot.BenchEnabled && snapshot.BenchChampionIds != null
                 ? snapshot.BenchChampionIds.Where(id => id > 0).Distinct().ToArray()
                 : new int[0];
-            var augmentRows = guide == null || guide.AugmentRows == null
-                ? new MayhemAugmentRow[0] : guide.AugmentRows.Where(x => x != null).Take(512).ToArray();
-            var assets = new List<KeyValuePair<string, string>>();
-            if (recommendation != null && recommendation.Rows != null)
+            if (_visualCatalog.Update(snapshot.LocalChampionId, guide, recommendation))
             {
-                var rows = recommendation.Rows.Take(30).ToArray();
-                for (var i = 0; i < rows.Length; i++)
-                {
-                    var references = rows[i] == null ? null : rows[i].IconReferences;
-                    if (references == null) continue;
-                    for (var j = 0; j < Math.Min(9, references.Count); j++)
-                        if (!string.IsNullOrWhiteSpace(references[j]))
-                            assets.Add(new KeyValuePair<string, string>("build:" + i + ":" + j, references[j]));
-                }
-            }
-            for (var i = 0; i < augmentRows.Length; i++)
-                if (!string.IsNullOrWhiteSpace(augmentRows[i].IconUrl))
-                    assets.Add(new KeyValuePair<string, string>("augment:" + i, augmentRows[i].IconUrl));
-            var assetKey = snapshot.LocalChampionId + "|" + string.Join("|", assets.Select(x => x.Key + ":" + x.Value));
-            if (!string.Equals(assetKey, _assetKey, StringComparison.Ordinal))
-            {
-                _assetKey = assetKey;
-                _assetReferences.Clear();
                 _requestedAssets.Clear();
-                foreach (var item in assets) _assetReferences[item.Key] = item.Value;
                 _assetGeneration++;
                 _assetRequests.Renew();
                 Post(new { type = "assets-reset", generation = _assetGeneration });
             }
-            var guideChanged = !ReferenceEquals(guide, _publishedGuide);
-            _publishedGuide = guide;
-            Post(new
+            var guideChanged = snapshot.LocalChampionId != _publishedGuideChampionId ||
+                !ReferenceEquals(guide, _publishedGuide);
+            var augmentRows = _visualCatalog.AugmentRows;
+            if (!Post(new
             {
                 type = "snapshot",
                 assetGeneration = _assetGeneration,
@@ -434,7 +413,10 @@ namespace FACM.Presentation.Glass
                 buildLoading = snapshot.BuildLoading,
                 guideError = snapshot.GuideError,
                 buildError = snapshot.BuildError
-            });
+            })) return;
+            // Only advance the delta baseline after a successful bridge post.
+            _publishedGuide = guide;
+            _publishedGuideChampionId = snapshot.LocalChampionId;
             var key = string.Join(",", ids);
             if (!string.Equals(key, _lastIconKey, StringComparison.Ordinal))
             {
@@ -492,7 +474,7 @@ namespace FACM.Presentation.Glass
             foreach (var key in parts[2].Split(',').Take(24))
             {
                 string reference;
-                if (_assetReferences.TryGetValue(key, out reference) && _requestedAssets.Add(key))
+                if (_visualCatalog.TryGetReference(key, out reference) && _requestedAssets.Add(key))
                     assets.Add(new KeyValuePair<string, string>(key, reference));
             }
             if (assets.Count == 0) return;
@@ -555,11 +537,15 @@ namespace FACM.Presentation.Glass
             return LeagueRuntimeCompanionText.Get(_ui, key);
         }
 
-        private void Post(object payload)
+        private bool Post(object payload)
         {
-            if (!_ready || IsDisposed || _unavailable || _web.CoreWebView2 == null) return;
-            try { _web.CoreWebView2.PostWebMessageAsJson(_json.Serialize(payload)); }
-            catch (InvalidOperationException) { }
+            if (!_ready || IsDisposed || _unavailable || _web.CoreWebView2 == null) return false;
+            try
+            {
+                _web.CoreWebView2.PostWebMessageAsJson(_json.Serialize(payload));
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
         }
 
         private void HandleWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)

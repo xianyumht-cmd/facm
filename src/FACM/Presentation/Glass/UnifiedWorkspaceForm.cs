@@ -686,6 +686,7 @@ namespace FACM.Presentation.Glass
             UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
             CompanionSnapshotDispatch.ValidateForSmokeTest();
             CompanionVisualRequestScope.ValidateForSmokeTest();
+            CompanionVisualCatalog.ValidateForSmokeTest();
             var roundedSize = new Size(400, 360);
             if (ResolveRoundedRegionArc(roundedSize, true, 1F) != 32 ||
                 ResolveRoundedRegionArc(roundedSize, false, 1F) != 24 ||
