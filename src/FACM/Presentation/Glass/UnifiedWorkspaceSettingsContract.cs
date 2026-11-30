@@ -9,6 +9,7 @@ namespace FACM.Presentation.Glass
     internal sealed class UnifiedMatchmakingChange
     {
         internal bool AutoSearch, AutoAccept, WaitForInvitees, RoomNotices;
+        internal bool? ReadyReminder;
         internal int MinParty, QueueDelayMs, AcceptDelayMs, StopAfterMs;
         internal string StopPolicy;
     }
@@ -41,7 +42,14 @@ namespace FACM.Presentation.Glass
             {
                 var fields = new JavaScriptSerializer { MaxJsonLength = 2048 }
                     .Deserialize<Dictionary<string, object>>(json);
-                if (fields == null || fields.Count != 9) return false;
+                if (fields == null || (fields.Count != 9 && fields.Count != 10)) return false;
+                bool? readyReminder = null;
+                if (fields.Count == 10)
+                {
+                    bool reminder;
+                    if (!Bool(fields, "readyReminder", out reminder)) return false;
+                    readyReminder = reminder;
+                }
                 bool autoSearch, autoAccept, wait, notices;
                 int minParty, queueDelay, acceptDelay, stopAfter;
                 string stop;
@@ -60,7 +68,7 @@ namespace FACM.Presentation.Glass
                 result = new UnifiedMatchmakingChange
                 {
                     AutoSearch = autoSearch, AutoAccept = autoAccept,
-                    WaitForInvitees = wait, RoomNotices = notices,
+                    WaitForInvitees = wait, RoomNotices = notices, ReadyReminder = readyReminder,
                     MinParty = minParty, QueueDelayMs = queueDelay,
                     AcceptDelayMs = acceptDelay, StopAfterMs = stopAfter,
                     StopPolicy = stop
@@ -202,6 +210,11 @@ namespace FACM.Presentation.Glass
                 parsed.MinParty != 2 || parsed.QueueDelayMs != 3000 ||
                 parsed.AutoAccept || parsed.StopPolicy != LeagueMatchmakingStopPolicyCodec.Never)
                 throw new InvalidOperationException("Matchmaking bridge rejected valid saved settings.");
+            if (parsed.ReadyReminder.HasValue ||
+                !TryParseMatchmaking(sample.Insert(1, "\"readyReminder\":true,"), out parsed) || parsed.ReadyReminder != true ||
+                TryParseMatchmaking(sample.Insert(1, "\"readyReminder\":\"true\","), out parsed) ||
+                TryParseMatchmaking(sample.Insert(1, "\"unexpected\":true,"), out parsed))
+                throw new InvalidOperationException("Ready reminder bridge did not preserve typed or legacy settings.");
             foreach (var bad in new[]
             {
                 sample.Replace("\"minParty\":2", "\"minParty\":0"),

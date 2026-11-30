@@ -1268,6 +1268,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="setting-checks">
       <label><input type="checkbox" id="queueEnabled"> 自动开始寻找对局</label>
       <label><input type="checkbox" id="acceptEnabled"> 自动接受对局</label>
+      <label><input type="checkbox" id="readyReminder"> 匹配成功提醒（桌面、声音、任务栏）</label>
       <label><input type="checkbox" id="waitInvitees"> 等待队友加入后再排队</label>
       <label><input type="checkbox" id="roomNotices"> 在组队房间提示排队状态</label>
     </div>
@@ -3859,7 +3860,7 @@ function saveAutoSelection(){
   get("selectionResult").textContent="正在保存";post("save-selection:"+JSON.stringify(payload));
 }
 function renderMatchmaking(data){
-  var fields={queueEnabled:"autoSearch",acceptEnabled:"autoAccept",waitInvitees:"waitForInvitees",roomNotices:"roomNotices"};
+  var fields={queueEnabled:"autoSearch",acceptEnabled:"autoAccept",readyReminder:"readyReminder",waitInvitees:"waitForInvitees",roomNotices:"roomNotices"};
   Object.keys(fields).forEach(function(key){document.getElementById(key).checked=!!data[fields[key]];});
   document.getElementById("minParty").value=String(data.minParty||1);
   document.getElementById("queueDelay").value=String((Number(data.queueDelayMs)||0)/1000);
@@ -3880,7 +3881,7 @@ function saveMatchmaking(){
     get("matchmakingResult").textContent="请检查人数和延迟范围";return;
   }
   var payload={autoSearch:get("queueEnabled").checked,autoAccept:get("acceptEnabled").checked,
-    waitForInvitees:get("waitInvitees").checked,roomNotices:get("roomNotices").checked,
+    waitForInvitees:get("waitInvitees").checked,roomNotices:get("roomNotices").checked,readyReminder:get("readyReminder").checked,
     minParty:Number(get("minParty").value),queueDelayMs:Math.round(Number(get("queueDelay").value)*1000),
     acceptDelayMs:Math.round(Number(get("acceptDelay").value)*1000),
     stopAfterMs:Math.round(Number(get("stopAfter").value)*1000),stopPolicy:get("stopPolicy").value};

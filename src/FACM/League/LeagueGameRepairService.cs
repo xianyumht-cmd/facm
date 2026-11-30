@@ -817,8 +817,25 @@ namespace FACM.League
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool UnhookWinEvent(IntPtr hook);
 
+        internal static void RequestReadyWindowAttention()
+        {
+            LeagueWindowNative.TryFindUniqueWindow()?.RequestAttention();
+        }
+
         private static class LeagueWindowNative
         {
+            [StructLayout(LayoutKind.Sequential)]
+            private struct FlashInfo
+            {
+                internal uint Size;
+                internal IntPtr Window;
+                internal uint Flags, Count, Timeout;
+            }
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool FlashWindowEx(ref FlashInfo info);
+
             internal sealed class WindowHandles
             {
                 public IntPtr Main;
@@ -834,6 +851,14 @@ namespace FACM.League
                 private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+
+                internal void RequestAttention()
+                {
+                    if (!IsCurrent()) return;
+                    var info = new FlashInfo { Size = (uint)Marshal.SizeOf(typeof(FlashInfo)), Window = Handle,
+                        Flags = 2, Count = 3 };
+                    FlashWindowEx(ref info);
+                }
 
                 internal bool TryReadTopMost(out bool value)
                 {

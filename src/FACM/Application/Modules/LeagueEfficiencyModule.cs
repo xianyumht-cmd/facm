@@ -65,6 +65,7 @@ namespace FACM.AppHost.Modules
         private LeagueEfficiencyActionService _actions;
         private LeaguePostGameAutomationController _postGame;
         private LeagueMatchmakingAutomationController _matchmaking;
+        private LeagueReadyReminderController _readyReminder;
         private LeagueMatchmakingStopController _matchmakingStop;
         private readonly LeagueLobbyRoomService _lobbyRoom;
         private readonly LeagueSocialManagementService _social;
@@ -115,6 +116,7 @@ namespace FACM.AppHost.Modules
         public IReadOnlyList<string> Dependencies { get { return ModuleDependencies; } }
 
         public event Action<LeagueHonorAttemptStatus> HonorStatusChanged;
+        internal event Action<Func<bool>> ReadyReminder;
         public event Action DynamicMessageContextChanged;
 
         public LeagueHonorAttemptStatus LastHonorStatus
@@ -154,6 +156,8 @@ namespace FACM.AppHost.Modules
                 (ILeagueLobbyNoticeWriteApi)_leagueClient, new LeagueMatchmakingSystemClock(),
                 () => _leagueClient.CurrentSession);
             _matchmaking.Configure(AutoMatchmakingEnabled, AutoAcceptEnabled, AutoMatchmakingMinPartySize, AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees, AutoMatchmakingRoomNotices);
+            _readyReminder = new LeagueReadyReminderController(_leagueClient, () => _leagueClient.CurrentSession,
+                () => ReadyReminderEnabled, () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
             _matchmakingStop = new LeagueMatchmakingStopController(_leagueClient, matchmakingWriter,
                 () => _leagueClient.CurrentSession);
             ConfigureMatchmakingStopController();
@@ -200,6 +204,7 @@ namespace FACM.AppHost.Modules
             {
                 _postGame.Observe(current);
                 _matchmaking.Observe(current);
+                _readyReminder.ObserveAsync(current).Forget("League ready reminder");
                 _matchmakingStop.Observe(current);
                 _reconnect.Observe(current);
                 _autoSelect.Observe(current);
@@ -228,6 +233,7 @@ namespace FACM.AppHost.Modules
         public bool AutoReturnLobbyEnabled { get { return _settingsModule.Settings.LeagueAutoReturnLobbyEnabled; } }
         public bool AutoMatchmakingEnabled { get { return _settingsModule.Settings.LeagueAutoMatchmakingEnabled; } }
         public bool AutoAcceptEnabled { get { return _settingsModule.Settings.LeagueAutoAcceptEnabled; } }
+        public bool ReadyReminderEnabled { get { return _settingsModule.Settings.LeagueReadyReminderEnabled; } }
         public bool AutoReconnectEnabled { get { return _settingsModule.Settings.LeagueAutoReconnectEnabled; } }
         public bool AutoAramTeamSideEnabled { get { return _settingsModule.Settings.LeagueAutoAramTeamSideEnabled; } }
         public bool AutoAramTeamSideVisibleToTeam { get { return _settingsModule.Settings.LeagueAutoAramTeamSideVisibleToTeam; } }
@@ -1039,7 +1045,8 @@ namespace FACM.AppHost.Modules
             string stopPolicy,
             int stopAfterMs,
             bool waitForInvitees,
-            bool roomNotices)
+            bool roomNotices,
+            bool? readyReminder = null)
         {
             ThrowIfDisposed();
             minimumPartySize = Math.Max(1, Math.Min(5, minimumPartySize));
@@ -1051,6 +1058,7 @@ namespace FACM.AppHost.Modules
             _settingsModule.Settings.LeagueAutoMatchmakingWaitForInvitees = waitForInvitees;
             _settingsModule.Settings.LeagueAutoMatchmakingRoomNotices = roomNotices;
             _settingsModule.Settings.LeagueAutoAcceptEnabled = autoAccept;
+            if (readyReminder.HasValue) _settingsModule.Settings.LeagueReadyReminderEnabled = readyReminder.Value;
             _settingsModule.Settings.LeagueAutoMatchmakingMinPartySize = minimumPartySize;
             _settingsModule.Settings.LeagueAutoMatchmakingStartDelayMs = searchStartDelayMs;
             _settingsModule.Settings.LeagueAutoAcceptDelayMs = acceptDelayMs;
@@ -1168,6 +1176,7 @@ namespace FACM.AppHost.Modules
             if (state == null || !state.Connected || state.Phase != "InProgress") _inGameMessages?.Cancel();
             if (_postGame != null) _postGame.Observe(state);
             if (_matchmaking != null) _matchmaking.Observe(state);
+            _readyReminder?.ObserveAsync(state).Forget("League ready reminder");
             if (_matchmakingStop != null) _matchmakingStop.Observe(state);
             if (_reconnect != null) _reconnect.Observe(state);
             if (_autoSelect != null) _autoSelect.Observe(state);
@@ -1346,6 +1355,8 @@ namespace FACM.AppHost.Modules
                 catch (ObjectDisposedException) { }
             }
             DynamicMessageContextChanged = null;
+            _readyReminder?.Dispose();
+            ReadyReminder = null;
             _dynamicMessages?.Dispose();
             _encounterRecorder?.Dispose();
             _autoReply?.Dispose();

@@ -1,3 +1,7 @@
+## 2026-11-30 — Ready-check notification ownership
+
+LeagueEfficiencyModule subscribes the read-only LeagueReadyReminderController to canonical Gameflow observations. Opt-in local settings are independent of auto-accept, and both presentation surfaces use UpdateMatchmakingSettings. The controller reads the source ready-check binding at most twice per phase/owner episode (900 ms deadline), accepts only positively pending response evidence and fences delayed publication by generation, phase, settings and a short monotonic observation age. ShellModule forwards the guarded event to its existing MainForm tray and system sound; LeagueGameRepairService owns unique lobby-window attention (finite taskbar flash, no activation). No new resident timer, external destination or persistent identity.
+
 ## 2026-11-30 — Bounded incident text and insight layout
 
 Strict UTF-8 decode, bounded Unicode-safe plain incident labels and no interpretation of markup. Native insight value labels use literal ampersands and bounded width derived from the current scrollable viewport rather than forcing a horizontal extent; Glass retains the existing wrapping style. No additional timer, network destination or persisted incident data.

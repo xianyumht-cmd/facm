@@ -150,7 +150,7 @@ namespace FACM.AppHost
             var mayhem = new MayhemModule(leagueClient);
             var leagueHub = new LeagueHubModule(leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, personalStats, mayhem, leagueGameRepair);
             var cleanup = new CleanupModule();
-            var shell = new ShellModule(false, settings, tools, online, pets, leagueDashboard, leaguePlayer, leagueLive, mayhem, cleanup);
+            var shell = new ShellModule(false, settings, tools, online, pets, leagueDashboard, leaguePlayer, leagueLive, mayhem, cleanup, leagueEfficiency);
 
             Require(mayhem.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId }),
                 "FACM Phase 5 Mayhem -> LeagueClient dependency contract changed unexpectedly.");

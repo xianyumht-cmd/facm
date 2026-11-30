@@ -49,6 +49,7 @@ namespace FACM.Services
         public bool LeagueAutoMatchmakingWaitForInvitees { get; set; } = true;
         public bool LeagueAutoMatchmakingRoomNotices { get; set; } = false;
         public bool LeagueAutoAcceptEnabled { get; set; } = false;
+        public bool LeagueReadyReminderEnabled { get; set; } = false;
         public bool LeagueQueueMinimizeEnabled { get; set; } = false;
         public string LeagueLobbyWindowPlacement { get; set; } = string.Empty;
         public bool LeagueAutoHandleInvitationsEnabled { get; set; } = false;
@@ -193,6 +194,7 @@ namespace FACM.Services
                 "LeagueAutoMatchmakingWaitForInvitees=" + LeagueAutoMatchmakingWaitForInvitees,
                 "LeagueAutoMatchmakingRoomNotices=" + LeagueAutoMatchmakingRoomNotices,
                 "LeagueAutoAcceptEnabled=" + LeagueAutoAcceptEnabled,
+                "LeagueReadyReminderEnabled=" + LeagueReadyReminderEnabled,
                 "LeagueQueueMinimizeEnabled=" + LeagueQueueMinimizeEnabled,
                 "LeagueLobbyWindowPlacement=" + (FACM.League.LeagueLobbyWindowPlacement.Parse(LeagueLobbyWindowPlacement)?.Encode() ?? string.Empty),
                 "LeagueAutoHandleInvitationsEnabled=" + LeagueAutoHandleInvitationsEnabled,
@@ -457,6 +459,7 @@ namespace FACM.Services
             else if (key.Equals("LeagueAutoMatchmakingWaitForInvitees", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingWaitForInvitees = flag;
             else if (key.Equals("LeagueAutoMatchmakingRoomNotices", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingRoomNotices = flag;
             else if (key.Equals("LeagueAutoAcceptEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoAcceptEnabled = flag;
+            else if (key.Equals("LeagueReadyReminderEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueReadyReminderEnabled = flag;
             else if (key.Equals("LeagueQueueMinimizeEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueQueueMinimizeEnabled = flag;
             else if (key.Equals("LeagueLobbyWindowPlacement", StringComparison.OrdinalIgnoreCase)) result.LeagueLobbyWindowPlacement = FACM.League.LeagueLobbyWindowPlacement.Parse(value)?.Encode() ?? string.Empty;
             else if (key.Equals("LeagueAutoHandleInvitationsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHandleInvitationsEnabled = flag;

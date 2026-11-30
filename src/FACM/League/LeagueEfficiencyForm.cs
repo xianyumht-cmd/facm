@@ -24,6 +24,7 @@ namespace FACM.League
         private readonly CheckBox _waitForInvitees;
         private readonly CheckBox _roomNotices;
         private readonly CheckBox _autoAccept;
+        private readonly CheckBox _readyReminder;
         private readonly CheckBox _autoReconnect;
         private readonly CheckBox _respawnOverlay;
         private readonly CheckBox _autoAramTeamSide;
@@ -515,6 +516,11 @@ namespace FACM.League
             };
             WireHelp(quickMessages, T(LeagueEfficiencyUiTextKeys.QuickMessageHint));
             root.Controls.Add(quickMessages, 0, 47);
+            root.RowStyles.Insert(48, new RowStyle(SizeType.Absolute, 82));
+            root.RowCount = root.RowStyles.Count;
+            _readyReminder = AddAutomationRow(root, 48, UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderTitle),
+                UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderHint), _module.ReadyReminderEnabled);
+            _readyReminder.CheckedChanged += MatchmakingSettingChanged;
 
             _module.HonorStatusChanged += HandleHonorStatusChanged;
             _module.DynamicMessageContextChanged += HandleInsightContextChanged;
@@ -1768,7 +1774,8 @@ namespace FACM.League
                 SelectedStopPolicy(),
                 Decimal.ToInt32(_stopAfterSeconds.Value * 1000m),
                 _waitForInvitees.Checked,
-                _roomNotices.Checked);
+                _roomNotices.Checked,
+                _readyReminder.Checked);
             _status.ForeColor = FacmDesignSystem.Success;
             _status.Text = T(LeagueEfficiencyUiTextKeys.NextGameSaved);
         }
@@ -1969,6 +1976,7 @@ namespace FACM.League
                 _waitForInvitees.Checked = _module.AutoMatchmakingWaitForInvitees;
                 _roomNotices.Checked = _module.AutoMatchmakingRoomNotices;
                 _autoAccept.Checked = _module.AutoAcceptEnabled;
+                _readyReminder.Checked = _module.ReadyReminderEnabled;
                 _minPartySize.Value = Math.Max(_minPartySize.Minimum, Math.Min(_minPartySize.Maximum, _module.AutoMatchmakingMinPartySize));
                 _matchmakingDelaySeconds.Value = Math.Max(_matchmakingDelaySeconds.Minimum,
                     Math.Min(_matchmakingDelaySeconds.Maximum, _module.AutoMatchmakingStartDelayMs / 1000m));

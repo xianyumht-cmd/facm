@@ -17,6 +17,7 @@ namespace FACM.AppHost.Modules
             OnlineModule.ModuleId,
             PetsModule.ModuleId,
             LeagueDashboardModule.ModuleId,
+            LeagueEfficiencyModule.ModuleId,
             LeaguePlayerModule.ModuleId,
             LeagueLiveModule.ModuleId,
             LeagueBuildAdvisorModule.ModuleId,
@@ -30,6 +31,7 @@ namespace FACM.AppHost.Modules
         private readonly OnlineModule _online;
         private readonly PetsModule _pets;
         private readonly LeagueDashboardModule _leagueDashboard;
+        private readonly LeagueEfficiencyModule _leagueEfficiency;
         private readonly LeaguePlayerModule _leaguePlayer;
         private readonly LeagueLiveModule _leagueLive;
         private readonly MayhemModule _mayhem;
@@ -45,7 +47,8 @@ namespace FACM.AppHost.Modules
             LeaguePlayerModule leaguePlayer,
             LeagueLiveModule leagueLive,
             MayhemModule mayhem,
-            CleanupModule cleanup)
+            CleanupModule cleanup,
+            LeagueEfficiencyModule leagueEfficiency)
         {
             _startCleanup = startCleanup;
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -53,6 +56,7 @@ namespace FACM.AppHost.Modules
             _online = online ?? throw new ArgumentNullException(nameof(online));
             _pets = pets ?? throw new ArgumentNullException(nameof(pets));
             _leagueDashboard = leagueDashboard ?? throw new ArgumentNullException(nameof(leagueDashboard));
+            _leagueEfficiency = leagueEfficiency ?? throw new ArgumentNullException(nameof(leagueEfficiency));
             _leaguePlayer = leaguePlayer ?? throw new ArgumentNullException(nameof(leaguePlayer));
             _leagueLive = leagueLive ?? throw new ArgumentNullException(nameof(leagueLive));
             _mayhem = mayhem ?? throw new ArgumentNullException(nameof(mayhem));
@@ -94,6 +98,7 @@ namespace FACM.AppHost.Modules
             MainForm.MouseDown += HandleDesktopEntryMouseDown;
             MainForm.MouseUp += HandleDesktopEntryMouseUp;
             _leagueDashboard.GameflowStateChanged += HandleGameflowStateChanged;
+            _leagueEfficiency.ReadyReminder += HandleReadyReminder;
 
             var initialState = _leagueDashboard.CurrentGameflowState;
             LeagueShellContextState.Update(initialState);
@@ -120,8 +125,14 @@ namespace FACM.AppHost.Modules
             form.ApplyGameflowState(state);
         }
 
+        private void HandleReadyReminder(Func<bool> guard)
+        {
+            MainForm?.PostReadyReminder(guard);
+        }
+
         public void Dispose()
         {
+            _leagueEfficiency.ReadyReminder -= HandleReadyReminder;
             _leagueDashboard.GameflowStateChanged -= HandleGameflowStateChanged;
             LeagueShellContextState.Clear();
 

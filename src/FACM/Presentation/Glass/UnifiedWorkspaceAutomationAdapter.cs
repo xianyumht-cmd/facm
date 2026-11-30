@@ -196,6 +196,7 @@ namespace FACM.Presentation.Glass
                 type = "matchmaking-settings",
                 autoSearch = module.AutoMatchmakingEnabled,
                 autoAccept = module.AutoAcceptEnabled,
+                readyReminder = module.ReadyReminderEnabled,
                 minParty = module.AutoMatchmakingMinPartySize,
                 queueDelayMs = module.AutoMatchmakingStartDelayMs,
                 acceptDelayMs = module.AutoAcceptDelayMs,
@@ -225,7 +226,7 @@ namespace FACM.Presentation.Glass
                 module.UpdateMatchmakingSettings(setting.AutoSearch, setting.AutoAccept,
                     setting.MinParty, setting.QueueDelayMs, setting.AcceptDelayMs,
                     setting.StopPolicy, setting.StopAfterMs,
-                    setting.WaitForInvitees, setting.RoomNotices);
+                    setting.WaitForInvitees, setting.RoomNotices, setting.ReadyReminder);
                 SyncMatchmaking();
                 PostMatchmakingResult(true, UiTextRuntime.Text(UiTextKeys.UnifiedMatchmakingSaved));
             }

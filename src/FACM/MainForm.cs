@@ -378,6 +378,27 @@ namespace FACM
             }
         }
 
+        internal void PostReadyReminder(Func<bool> guard)
+        {
+            if (IsDisposed || _exiting || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (IsDisposed || _exiting || guard == null || !guard()) return;
+                    try { _tray.ShowBalloonTip(2500, _ui.AppName, UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderMessage), ToolTipIcon.Info); }
+                    catch (Exception error) { AppLog.Info("Ready reminder tray unavailable: " + error.GetType().Name); }
+                    if (!guard()) return;
+                    try { System.Media.SystemSounds.Exclamation.Play(); }
+                    catch (Exception error) { AppLog.Info("Ready reminder audio unavailable: " + error.GetType().Name); }
+                    if (!guard()) return;
+                    try { LeagueGameRepairService.RequestReadyWindowAttention(); }
+                    catch (Exception error) { AppLog.Info("Ready reminder window unavailable: " + error.GetType().Name); }
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
         public void ApplyGameflowState(LeagueDashboardPhaseState state)
         {
             if (IsDisposed || _exiting) return;

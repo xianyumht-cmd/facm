@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using FACM.Services;
+
+namespace FACM.League
+{
+    // One bounded read per canonical observation, at most two per continuous ready episode.
+    // This observer never accepts, declines, or starts matchmaking.
+    internal sealed class LeagueReadyReminderController : IDisposable
+    {
+        internal const string ReadyPath = "/lol-matchmaking/v1/ready-check";
+        private readonly object _sync = new object();
+        private readonly ILeagueClientApi _read;
+        private readonly Func<LeagueClientSession> _session;
+        private readonly Func<bool> _enabled;
+        private readonly Func<LeagueDashboardPhaseState> _currentPhase;
+        private readonly Action<Func<bool>> _publish;
+        private LeagueClientSession _owner;
+        private bool _ready, _ownerKnown, _done, _busy, _disposed;
+        private long _generation;
+        private int _attempts;
+
+        internal LeagueReadyReminderController(ILeagueClientApi read, Func<LeagueClientSession> session,
+            Func<bool> enabled, Func<LeagueDashboardPhaseState> currentPhase, Action<Func<bool>> publish)
+        {
+            _read = read ?? throw new ArgumentNullException(nameof(read));
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _enabled = enabled ?? throw new ArgumentNullException(nameof(enabled));
+            _currentPhase = currentPhase ?? throw new ArgumentNullException(nameof(currentPhase));
+            _publish = publish ?? throw new ArgumentNullException(nameof(publish));
+        }
+
+        private static bool IsReady(LeagueDashboardPhaseState state) =>
+            state != null && state.Connected && !state.GameProcessDetected && state.Phase == "ReadyCheck";
+
+        internal async Task ObserveAsync(LeagueDashboardPhaseState state)
+        {
+            lock (_sync)
+            {
+                if (_disposed) return;
+                if (!IsReady(state))
+                {
+                    if (_ready)
+                    {
+                        _generation++;
+                        _ready = _ownerKnown = _done = false;
+                        _owner = null;
+                        _attempts = 0;
+                    }
+                    return;
+                }
+                _ready = true;
+                if (!_enabled())
+                {
+                    if (_ownerKnown) { _generation++; _ownerKnown = false; }
+                    return;
+                }
+            }
+
+            LeagueClientSession owner;
+            try { owner = _session(); }
+            catch (Exception) { owner = null; }
+            long generation;
+            lock (_sync)
+            {
+                if (_disposed || !_ready || !_enabled() || !IsReady(_currentPhase())) return;
+                if (owner == null)
+                {
+                    if (_ownerKnown) { _generation++; _ownerKnown = false; }
+                    return;
+                }
+                if (!LeagueMatchmakingAutomationController.SameOwner(_owner, owner))
+                {
+                    _generation++;
+                    _owner = owner;
+                    _done = false;
+                    _attempts = 0;
+                }
+                _ownerKnown = true;
+                if (_busy || _done || _attempts >= 2) return;
+                _busy = true;
+                _attempts++;
+                generation = _generation;
+            }
+
+            try
+            {
+                int outcome;
+                using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(900)))
+                {
+                    var bytes = await _read.TryGetBytesAsync(ReadyPath, deadline.Token).ConfigureAwait(false);
+                    if (deadline.IsCancellationRequested) return;
+                    outcome = Parse(bytes);
+                }
+                var observed = Stopwatch.StartNew();
+                var currentOwner = _session();
+                lock (_sync)
+                {
+                    if (!CurrentLocked(generation) ||
+                        !LeagueMatchmakingAutomationController.SameOwner(owner, currentOwner) ||
+                        observed.ElapsedMilliseconds > 1000) return;
+                    if (outcome == 0) return;
+                    _done = true;
+                    if (outcome != 1) return;
+                }
+                _publish(() =>
+                {
+                    lock (_sync) return CurrentLocked(generation) && observed.ElapsedMilliseconds <= 1000;
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { AppLog.Info("Ready reminder observation unavailable: " + error.GetType().Name); }
+            finally { lock (_sync) _busy = false; }
+        }
+
+        private bool CurrentLocked(long generation) =>
+            !_disposed && _ready && _ownerKnown && _generation == generation && _enabled() && IsReady(_currentPhase());
+
+        // 0 unknown, 1 positively pending, 2 explicitly not actionable.
+        internal static int Parse(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 64 * 1024) return 0;
+            try
+            {
+                var row = new JavaScriptSerializer { MaxJsonLength = 64 * 1024, RecursionLimit = 16 }
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
+                if (row == null) return 0;
+                object response, state, suppress;
+                row.TryGetValue("playerResponse", out response);
+                row.TryGetValue("state", out state);
+                if (row.TryGetValue("suppressUx", out suppress))
+                {
+                    if (!(suppress is bool)) return 0;
+                    if ((bool)suppress) return 2;
+                }
+                if (response as string == "Accepted" || response as string == "Declined") return 2;
+                return state as string == "InProgress" && response as string == "None" ? 1 : 0;
+            }
+            catch (ArgumentException) { return 0; }
+            catch (InvalidOperationException) { return 0; }
+        }
+
+        public void Dispose()
+        {
+            lock (_sync)
+            {
+                _disposed = true;
+                _generation++;
+                _owner = null;
+            }
+        }
+
+        private sealed class Fixture : ILeagueClientApi
+        {
+            internal int Reads;
+            internal string Body = "{\"state\":\"InProgress\",\"playerResponse\":\"None\",\"suppressUx\":false}";
+            internal TaskCompletionSource<byte[]> Pending;
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                if (path != ReadyPath) throw new InvalidOperationException("Unexpected ready reminder path.");
+                Reads++;
+                return Pending?.Task ?? Task.FromResult(Encoding.UTF8.GetBytes(Body));
+            }
+        }
+
+        internal static async Task ValidateForSmokeTestAsync()
+        {
+            var api = new Fixture();
+            var owner = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
+            var ready = new LeagueDashboardPhaseState { Connected = true, Phase = "ReadyCheck" };
+            var lobby = new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" };
+            var phase = lobby;
+            bool enabled = false;
+            int alerts = 0;
+            Func<bool> pendingUi = null;
+            using (var observer = new LeagueReadyReminderController(api, () => owner, () => enabled, () => phase,
+                guard => { if (guard()) alerts++; pendingUi = guard; }))
+            {
+                phase = ready;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 0) throw new InvalidOperationException("Disabled reminder read LCU.");
+                enabled = true;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Ready reminder did not deduplicate.");
+                enabled = false;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (pendingUi()) throw new InvalidOperationException("Disabled reminder could publish late.");
+                enabled = true;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Toggle repeated the same reminder.");
+
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                api.Body = "{\"state\":\"InProgress\",\"playerResponse\":\"Accepted\"}";
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 2 || alerts != 1) throw new InvalidOperationException("Answered ready check alerted.");
+
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                api.Body = "{}";
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 4 || alerts != 1) throw new InvalidOperationException("Unverified ready checks were not bounded.");
+
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                api.Pending = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var late = observer.ObserveAsync(phase);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                api.Pending.SetResult(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"None\"}"));
+                await late.ConfigureAwait(false);
+                if (api.Reads != 5 || alerts != 1) throw new InvalidOperationException("Obsolete or overlapping ready reminder published.");
+                api.Pending = null;
+                phase = ready;
+                api.Body = "{\"state\":\"InProgress\",\"playerResponse\":\"None\"}";
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (alerts != 2) throw new InvalidOperationException("New ready episode did not rearm.");
+                observer.Dispose();
+                if (pendingUi()) throw new InvalidOperationException("Disposed reminder allowed queued UI delivery.");
+            }
+            if (Parse(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"None\",\"suppressUx\":true}")) != 2 ||
+                Parse(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"None\",\"suppressUx\":\"false\"}")) != 0 ||
+                Parse(Encoding.UTF8.GetBytes("{\"state\":\"Invalid\",\"playerResponse\":\"None\"}")) != 0 ||
+                Parse(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"Declined\"}")) != 2)
+                throw new InvalidOperationException("Ready reminder accepted invalid, suppressed or final response.");
+        }
+    }
+}
