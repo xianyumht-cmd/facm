@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 UX settings CI correction (PR #370)
+
+First implementation ee0c5e4d: HLMD Index, UI Text and Mayhem passed; Windows run 46341408013 failed CS0103 because the shared bounded HTTP reader is in FACM.Mayhem; Glass run 46341408018 failed the existing nineteen-control count assertion. The browser count and command coverage are corrected in 7285e4c7; this commit qualifies the existing reader namespace without replacing the bounded transport or weakening validation. Exact-head CI pending.
+
 ## 2026-11-30 — WP7 performance settings second-pass (PR #370)
 
 Review of ee0c5e4d revalidates the selected field and platform forced restriction before the final idle-phase guard, allows at most two bounded readbacks without resubmitting PATCH, adds forced/malformed restriction and dispatch smoke fixtures, and updates the existing browser control-count and command round-trip gate for all seven new actual settings actions. No new network worker. Actual persisted effects and comparative measurements remain unverified. Exact-head CI pending.

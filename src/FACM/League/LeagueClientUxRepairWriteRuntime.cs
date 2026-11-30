@@ -156,7 +156,7 @@ namespace FACM.League
             using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
                 if (!response.IsSuccessStatusCode) return null;
-                return await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
+                return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
             }
         }
 
