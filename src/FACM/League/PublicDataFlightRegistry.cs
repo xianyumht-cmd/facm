@@ -5,9 +5,9 @@ using System.Threading.Tasks;
 
 namespace FACM.League
 {
-    // One gate per active exact URL, including its waiting callers. Idle URL
+    // One gate per active exact read key, including its waiting callers. Idle
     // entries are retired only after all holders and waiters release ownership.
-    internal sealed class PublicDataFlightRegistry
+    internal sealed class ReadFlightRegistry
     {
         private readonly object _sync = new object();
         private readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
@@ -20,11 +20,11 @@ namespace FACM.League
 
         private sealed class Lease : IDisposable
         {
-            private PublicDataFlightRegistry _owner;
+            private ReadFlightRegistry _owner;
             private readonly string _key;
             private readonly Entry _entry;
 
-            internal Lease(PublicDataFlightRegistry owner, string key, Entry entry)
+            internal Lease(ReadFlightRegistry owner, string key, Entry entry)
             {
                 _owner = owner; _key = key; _entry = entry;
             }
@@ -75,7 +75,7 @@ namespace FACM.League
 
         internal static async Task ValidateForSmokeTestAsync()
         {
-            var registry = new PublicDataFlightRegistry();
+            var registry = new ReadFlightRegistry();
             var first = await registry.EnterAsync("https://op.gg/A", CancellationToken.None).ConfigureAwait(false);
             try
             {

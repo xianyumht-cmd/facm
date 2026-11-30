@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 shared image cache miss coordination (PR #370)
+
+Generalizes the verified public-read flight registry for use by the image cache (separate instances). Concurrent misses for the same exact image reference recheck validated compressed bytes after admission, avoid duplicate successful downloads and maintain independent bitmap ownership; unrelated references proceed independently. Disk read/write loops observe cancellation in bounded chunks, and image trim only manages owned hash filenames, not unrelated .img files or reparse entries. Added deterministic concurrent image fixture (one download/write, eight peer bitmaps, canceled waiter), and unrelated-file retention. Existing memory/disk limits, public fallback, cache ages and image result shape retained. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 workspace visual request ownership (PR #370)
 
 Reuses the proven leased visual request scope for workbench augment icon batches; canceling a route/query now clears its generation without disposing the token source until queued and active users settle. Scope Clear is reusable while Stop is terminal, with fixtures covering renew-after-clear and late registration. All champion/item/augment image messages carry the query generation, and browser rejects stale, busy, or canceled data across every lane (not only ranked augment icons). Edge fixture covers old/new champion and item delivery and a late image after cancel. Existing guide data, lazy batch limits, output quality and session checks retained. Exact-head CI pending.

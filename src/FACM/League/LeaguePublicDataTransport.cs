@@ -44,7 +44,7 @@ namespace FACM.League
             "hexdata.com.cn"
         };
         private static readonly HttpClient Client = CreateClient();
-        private static readonly PublicDataFlightRegistry Flights = new PublicDataFlightRegistry();
+        private static readonly ReadFlightRegistry Flights = new ReadFlightRegistry();
         private static readonly SemaphoreSlim CacheReadGate = new SemaphoreSlim(4, 4);
         private static readonly SemaphoreSlim CacheWriteGate = new SemaphoreSlim(1, 1);
         private const int MaximumCacheEntries = 512;
@@ -184,7 +184,7 @@ namespace FACM.League
                 !IsApproved(new Uri("https://akari-api.yuru-yuri.com/config/v1/app/feature-gates")),
                 "Akari catalog transport must reject unrelated ports and paths.");
             Require(!IsApproved(new Uri("https://example.com/")), "Unknown public hosts must be rejected.");
-            PublicDataFlightRegistry.ValidateForSmokeTestAsync().GetAwaiter().GetResult();
+            ReadFlightRegistry.ValidateForSmokeTestAsync().GetAwaiter().GetResult();
             ValidateCacheForSmokeTest();
             ValidateRedirectsAsync().GetAwaiter().GetResult();
         }

@@ -27,6 +27,7 @@ namespace FACM.Mayhem
         private static readonly SemaphoreSlim DiskReadGate = new SemaphoreSlim(4, 4);
         private static readonly SemaphoreSlim DiskWriteGate = new SemaphoreSlim(1, 1);
         private static readonly SemaphoreSlim DecodeGate = new SemaphoreSlim(4, 4);
+        private static readonly ReadFlightRegistry Flights = new ReadFlightRegistry();
 
         // Keep only validated compressed bytes. Reads and replacements are O(1);
         // eviction is true least-recently-used and accounts for replacement bytes.
@@ -107,42 +108,65 @@ namespace FACM.Mayhem
             }
         }
 
-        public static async Task<Bitmap> GetAsync(
+        public static Task<Bitmap> GetAsync(
             string reference, ILeagueClientApi leagueClient, CancellationToken token)
         {
-            if (string.IsNullOrWhiteSpace(reference)) return null;
+            if (string.IsNullOrWhiteSpace(reference)) return Task.FromResult<Bitmap>(null);
+            return GetCoreAsync(reference, Cache, Flights,
+                t => ReadDiskAsync(reference, t),
+                t => RiotGameDataService.DownloadImageAsync(reference, leagueClient, t),
+                (bytes, t) => WriteDiskAsync(reference, bytes, t), token);
+        }
+
+        private static async Task<Bitmap> GetCoreAsync(
+            string reference, MemoryCache cache, ReadFlightRegistry flights,
+            Func<CancellationToken, Task<byte[]>> diskRead,
+            Func<CancellationToken, Task<byte[]>> download,
+            Func<byte[], CancellationToken, Task> diskWrite, CancellationToken token)
+        {
             token.ThrowIfCancellationRequested();
-
-            var bytes = Cache.Read(reference, DateTime.UtcNow);
-            var bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
+            var bitmap = await ReadMemoryAsync(reference, cache, token).ConfigureAwait(false);
             if (bitmap != null) return bitmap;
-            if (bytes != null) Cache.RemoveIfSame(reference, bytes);
 
-            bytes = await ReadDiskAsync(reference, token).ConfigureAwait(false);
-            bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
-            if (bitmap != null)
+            // Serialize only cache misses for the same exact reference. Different
+            // images retain independent work; each caller owns its decoded bitmap.
+            using (await flights.EnterAsync(reference, token).ConfigureAwait(false))
             {
-                Cache.Store(reference, bytes, DateTime.UtcNow);
-                return bitmap;
-            }
+                bitmap = await ReadMemoryAsync(reference, cache, token).ConfigureAwait(false);
+                if (bitmap != null) return bitmap;
+                var bytes = await diskRead(token).ConfigureAwait(false);
+                bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
+                if (bitmap != null)
+                {
+                    cache.Store(reference, bytes, DateTime.UtcNow);
+                    return bitmap;
+                }
 
-            // A corrupt disk entry must not mask a currently available source.
-            // Never delete an unrelated newer replacement based on a failed decode.
-            bytes = await RiotGameDataService.DownloadImageAsync(reference, leagueClient, token).ConfigureAwait(false);
-            bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
-            if (bitmap == null) return null;
-            try
-            {
-                Cache.Store(reference, bytes, DateTime.UtcNow);
-                await WriteDiskAsync(reference, bytes, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                return bitmap;
+                // A corrupt disk entry must not mask a currently available source.
+                bytes = await download(token).ConfigureAwait(false);
+                bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
+                if (bitmap == null) return null;
+                try
+                {
+                    cache.Store(reference, bytes, DateTime.UtcNow);
+                    await diskWrite(bytes, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return bitmap;
+                }
+                catch
+                {
+                    bitmap.Dispose();
+                    throw;
+                }
             }
-            catch
-            {
-                bitmap.Dispose();
-                throw;
-            }
+        }
+
+        private static async Task<Bitmap> ReadMemoryAsync(string reference, MemoryCache cache, CancellationToken token)
+        {
+            var bytes = cache.Read(reference, DateTime.UtcNow);
+            var bitmap = await DecodeAsync(bytes, token).ConfigureAwait(false);
+            if (bitmap == null && bytes != null) cache.RemoveIfSame(reference, bytes);
+            return bitmap;
         }
 
         private static async Task<byte[]> ReadDiskAsync(string reference, CancellationToken token)
@@ -150,7 +174,7 @@ namespace FACM.Mayhem
             await DiskReadGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => TryReadDiskFile(GetDiskPath(reference, false), DateTime.UtcNow), token)
+                return await Task.Run(() => TryReadDiskFile(GetDiskPath(reference, false), DateTime.UtcNow, token), token)
                     .ConfigureAwait(false);
             }
             finally { DiskReadGate.Release(); }
@@ -164,7 +188,7 @@ namespace FACM.Mayhem
                 await Task.Run(delegate
                 {
                     token.ThrowIfCancellationRequested();
-                    TryWriteDiskFile(GetDiskPath(reference, true), bytes);
+                    TryWriteDiskFile(GetDiskPath(reference, true), bytes, token);
                 }, token).ConfigureAwait(false);
             }
             finally { DiskWriteGate.Release(); }
@@ -217,10 +241,11 @@ namespace FACM.Mayhem
             catch { return null; }
         }
 
-        private static byte[] TryReadDiskFile(string path, DateTime now)
+        private static byte[] TryReadDiskFile(string path, DateTime now, CancellationToken token = default(CancellationToken))
         {
             try
             {
+                token.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
                 var age = now - File.GetLastWriteTimeUtc(path);
                 if (age < TimeSpan.Zero || age > DiskLifetime) return null;
@@ -234,28 +259,42 @@ namespace FACM.Mayhem
                     var offset = 0;
                     while (offset < bytes.Length)
                     {
-                        var read = stream.Read(bytes, offset, bytes.Length - offset);
+                        token.ThrowIfCancellationRequested();
+                        var read = stream.Read(bytes, offset, Math.Min(81920, bytes.Length - offset));
                         if (read == 0) return null;
                         offset += read;
                     }
+                    token.ThrowIfCancellationRequested();
                     return stream.ReadByte() == -1 ? bytes : null;
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch { return null; }
         }
 
-        private static void TryWriteDiskFile(string path, byte[] bytes)
+        private static void TryWriteDiskFile(string path, byte[] bytes, CancellationToken token = default(CancellationToken))
         {
             if (string.IsNullOrWhiteSpace(path) || !ValidLength(bytes)) return;
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                token.ThrowIfCancellationRequested();
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    stream.Write(bytes, 0, bytes.Length);
+                {
+                    for (var offset = 0; offset < bytes.Length;)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var count = Math.Min(81920, bytes.Length - offset);
+                        stream.Write(bytes, offset, count);
+                        offset += count;
+                    }
+                }
+                token.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
                 TrimDiskCache(Path.GetDirectoryName(path), DateTime.UtcNow, DiskEntryLimit, DiskByteLimit);
             }
+            catch (OperationCanceledException) { throw; }
             catch { }
             finally
             {
@@ -294,10 +333,13 @@ namespace FACM.Mayhem
             {
                 var retained = new List<FileInfo>();
                 long total = 0;
-                foreach (var file in new DirectoryInfo(directory).GetFiles("*.img"))
+                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.img"))
                 {
                     try
                     {
+                        var name = Path.GetFileNameWithoutExtension(file.Name);
+                        if (name.Length != 64 || name.Any(ch => !Uri.IsHexDigit(ch)) ||
+                            (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
                         var age = now - file.LastWriteTimeUtc;
                         if (age < TimeSpan.Zero || age > DiskLifetime ||
                             file.Length < 64 || file.Length > MaximumImageBytes)
@@ -364,7 +406,7 @@ namespace FACM.Mayhem
                 using (var decoded = Decode(png))
                     Require(decoded != null && decoded.Width == 16 && decoded.Height == 16);
                 Require(Decode(new byte[128]) == null);
-                var path = Path.Combine(directory, "one.img");
+                var path = Path.Combine(directory, Hash("one") + ".img");
                 TryWriteDiskFile(path, png);
                 var persisted = TryReadDiskFile(path, DateTime.UtcNow);
                 Require(persisted != null && persisted.SequenceEqual(png));
@@ -380,19 +422,23 @@ namespace FACM.Mayhem
                 persisted = TryReadDiskFile(path, DateTime.UtcNow);
                 Require(persisted != null && persisted.SequenceEqual(replacementPng) && !persisted.SequenceEqual(png));
                 Require(Directory.GetFiles(directory, "*.tmp").Length == 0);
-                var oversize = Path.Combine(directory, "oversize.img");
+                var oversize = Path.Combine(directory, Hash("oversize") + ".img");
                 using (var stream = File.Create(oversize)) stream.SetLength((long)MaximumImageBytes + 1);
                 Require(TryReadDiskFile(oversize, DateTime.UtcNow) == null);
-                var old = Path.Combine(directory, "old.img");
+                var old = Path.Combine(directory, Hash("old") + ".img");
                 File.WriteAllBytes(old, png);
                 File.SetLastWriteTimeUtc(old, now.AddHours(-7));
                 Require(TryReadDiskFile(old, now) == null);
-                var second = Path.Combine(directory, "second.img");
+                var second = Path.Combine(directory, Hash("second") + ".img");
                 File.WriteAllBytes(second, png);
                 File.SetLastWriteTimeUtc(path, now.AddMinutes(-2));
                 File.SetLastWriteTimeUtc(second, now.AddMinutes(-1));
+                var unrelated = Path.Combine(directory, "unrelated.img");
+                File.WriteAllBytes(unrelated, new byte[] { 7 });
                 TrimDiskCache(directory, DateTime.UtcNow, 2, png.Length);
-                Require(!File.Exists(old) && !File.Exists(oversize) && !File.Exists(path) && File.Exists(second));
+                Require(!File.Exists(old) && !File.Exists(oversize) && !File.Exists(path) && File.Exists(second) &&
+                    File.Exists(unrelated));
+                ValidateFlightAsync(png).GetAwaiter().GetResult();
                 using (var canceled = new CancellationTokenSource())
                 {
                     canceled.Cancel();
@@ -405,6 +451,59 @@ namespace FACM.Mayhem
                 }
             }
             finally { Directory.Delete(directory, true); }
+        }
+
+        private static async Task ValidateFlightAsync(byte[] png)
+        {
+            var memory = new MemoryCache(8, 1024 * 1024, TimeSpan.FromMinutes(10));
+            var flights = new ReadFlightRegistry();
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reads = 0;
+            var writes = 0;
+            Func<CancellationToken, Task<byte[]>> download = token =>
+            {
+                Interlocked.Increment(ref reads);
+                entered.TrySetResult(true);
+                return release.Task;
+            };
+            Func<CancellationToken, Task<Bitmap>> get = token => GetCoreAsync("fixture", memory, flights,
+                t => Task.FromResult<byte[]>(null), download,
+                (bytes, t) => { Interlocked.Increment(ref writes); return Task.CompletedTask; }, token);
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+            using (var canceled = new CancellationTokenSource())
+            {
+                var first = get(deadline.Token);
+                var peers = new Task<Bitmap>[8];
+                Task<Bitmap> waiting = null;
+                try
+                {
+                    if (await Task.WhenAny(entered.Task, Task.Delay(5000)).ConfigureAwait(false) != entered.Task)
+                        throw new InvalidOperationException("Image cache fixture did not start.");
+                    for (var i = 0; i < peers.Length; i++) peers[i] = get(deadline.Token);
+                    waiting = get(canceled.Token);
+                    canceled.Cancel();
+                    try
+                    {
+                        await waiting.ConfigureAwait(false);
+                        throw new InvalidOperationException("Canceled image flight waiter returned.");
+                    }
+                    catch (OperationCanceledException) { }
+                    release.TrySetResult(png);
+                    await Task.WhenAll(peers.Concat(new[] { first })).ConfigureAwait(false);
+                    Require(reads == 1 && writes == 1 && first.Result != null &&
+                        peers.All(x => x.Result != null && !ReferenceEquals(x.Result, first.Result)));
+                }
+                finally
+                {
+                    release.TrySetResult(png);
+                    var all = peers.Concat(new[] { first, waiting }).Where(x => x != null).ToArray();
+                    try { await Task.WhenAll(all).ConfigureAwait(false); }
+                    catch { }
+                    foreach (var task in all)
+                        if (task.Status == TaskStatus.RanToCompletion && task.Result != null) task.Result.Dispose();
+                }
+            }
         }
 
         private static void Require(bool valid)
