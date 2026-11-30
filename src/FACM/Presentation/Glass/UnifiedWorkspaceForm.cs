@@ -55,6 +55,8 @@ namespace FACM.Presentation.Glass
         private bool _closing;
         private bool _browserUnavailable;
         private bool _userMovedWindow;
+        private Size _roundedRegionSize;
+        private int _roundedRegionArc;
         private readonly UnifiedWorkspaceIdleBrowser _idleBrowser = new UnifiedWorkspaceIdleBrowser();
         internal event Action BrowserUnavailable;
         internal event Action WorkspaceReady;
@@ -587,6 +589,8 @@ namespace FACM.Presentation.Glass
             var original = Location;
             MinimumSize = Size.Empty;
             ClientSize = size;
+            // A route can change radius without raising Resize if dimensions match.
+            ApplyRoundedRegion();
             if (!_userMovedWindow && _ownerBall.Visible)
             {
                 _ownerBall.PositionUnifiedWorkspace(this);
@@ -597,21 +601,30 @@ namespace FACM.Presentation.Glass
                 Math.Max(area.Top + 2, Math.Min(original.Y, area.Bottom - Height - 2)));
         }
 
+        private static int ResolveRoundedRegionArc(Size size, bool home, float scale)
+        {
+            if (size.Width < 30 || size.Height < 30) return 0;
+            var radius = Math.Max(8, (int)Math.Round((home ? 16 : 12) * Math.Max(1F, scale)));
+            return Math.Min(radius * 2, Math.Min(size.Width, size.Height) / 2);
+        }
+
         private void ApplyRoundedRegion()
         {
-            if (Width < 30 || Height < 30 || IsDisposed) return;
-            var radius = Math.Max(8, (int)Math.Round((_navigation.IsHome ? 16 : 12) *
-                Math.Max(1F, DeviceDpi / 96F)));
-            var arc = Math.Min(radius * 2, Math.Min(Width, Height) / 2);
+            if (IsDisposed || _closing) return;
+            var size = Size;
+            var arc = ResolveRoundedRegionArc(size, _navigation.IsHome, DeviceDpi / 96F);
+            if (arc == 0 || (_roundedRegionSize == size && _roundedRegionArc == arc && Region != null)) return;
             using (var path = new GraphicsPath())
             {
                 path.AddArc(0, 0, arc, arc, 180, 90);
-                path.AddArc(Width - arc - 1, 0, arc, arc, 270, 90);
-                path.AddArc(Width - arc - 1, Height - arc - 1, arc, arc, 0, 90);
-                path.AddArc(0, Height - arc - 1, arc, arc, 90, 90);
+                path.AddArc(size.Width - arc - 1, 0, arc, arc, 270, 90);
+                path.AddArc(size.Width - arc - 1, size.Height - arc - 1, arc, arc, 0, 90);
+                path.AddArc(0, size.Height - arc - 1, arc, arc, 90, 90);
                 path.CloseFigure();
                 var previous = Region;
                 Region = new Region(path);
+                _roundedRegionSize = size;
+                _roundedRegionArc = arc;
                 if (previous != null) previous.Dispose();
             }
         }
@@ -663,6 +676,13 @@ namespace FACM.Presentation.Glass
             UnifiedWorkspaceNavigation.ValidateForSmokeTest();
             UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
             CompanionSnapshotDispatch.ValidateForSmokeTest();
+            var roundedSize = new Size(400, 360);
+            if (ResolveRoundedRegionArc(roundedSize, true, 1F) != 32 ||
+                ResolveRoundedRegionArc(roundedSize, false, 1F) != 24 ||
+                ResolveRoundedRegionArc(roundedSize, true, 1.5F) != 48 ||
+                ResolveRoundedRegionArc(new Size(30, 30), true, 2F) != 15 ||
+                ResolveRoundedRegionArc(new Size(29, 360), true, 1F) != 0)
+                throw new InvalidOperationException("Workspace region must follow dimensions, route and DPI.");
             UnifiedWorkspaceShardCatalog.ValidateForSmokeTest();
             UnifiedWorkspaceDashboardAdapter.ValidateForSmokeTest();
             UnifiedWorkspaceLiveAdapter.ValidateForSmokeTest();

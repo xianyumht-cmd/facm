@@ -15,6 +15,8 @@ namespace FACM.Presentation.Glass
         private readonly Func<Action, bool> _onUi;
         private readonly AppSettings _settings;
         private readonly UiTextCatalog _ui;
+        private readonly Action<EventHandler, bool> _setAccountSubscription;
+        private readonly Func<GgmanAutoSyncService> _getObserver;
         private GgmanAutoSyncService _observer;
         private bool _hooked;
         private volatile CompanionSnapshotDispatch _eventDispatch;
@@ -22,13 +24,23 @@ namespace FACM.Presentation.Glass
         private int _generation;
 
         internal UnifiedWorkspaceCloudSyncAdapter(Func<bool> canPublish, Action<string> publish,
-            Func<Action, bool> onUi, AppSettings settings, UiTextCatalog ui)
+            Func<Action, bool> onUi, AppSettings settings, UiTextCatalog ui,
+            Action<EventHandler, bool> setAccountSubscription = null,
+            Func<GgmanAutoSyncService> getObserver = null)
         {
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _onUi = onUi ?? throw new ArgumentNullException(nameof(onUi));
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+            _setAccountSubscription = setAccountSubscription ?? new Action<EventHandler, bool>(SetAccountSubscription);
+            _getObserver = getObserver ?? (() => GgmanAutoSyncService.Current);
+        }
+
+        private static void SetAccountSubscription(EventHandler handler, bool subscribe)
+        {
+            if (subscribe) GgmanAccountSession.Changed += handler;
+            else GgmanAccountSession.Changed -= handler;
         }
 
         internal void Hook()
@@ -37,14 +49,14 @@ namespace FACM.Presentation.Glass
             {
                 _eventDispatch = new CompanionSnapshotDispatch();
                 _hooked = true;
-                GgmanAccountSession.Changed += HandleChanged;
+                _setAccountSubscription(HandleChanged, true);
             }
             RefreshObserver();
         }
 
         private void RefreshObserver()
         {
-            var current = GgmanAutoSyncService.Current;
+            var current = _getObserver();
             if (ReferenceEquals(current, _observer)) return;
             if (_observer != null) _observer.StateChanged -= HandleChanged;
             _observer = current;
@@ -82,7 +94,7 @@ namespace FACM.Presentation.Glass
             _eventDispatch = null;
             if (dispatch != null) dispatch.Stop();
             _generation++;
-            GgmanAccountSession.Changed -= HandleChanged;
+            _setAccountSubscription(HandleChanged, false);
             if (_observer != null) _observer.StateChanged -= HandleChanged;
             _observer = null;
         }
@@ -242,35 +254,83 @@ namespace FACM.Presentation.Glass
             var pending = new Queue<Action>();
             var enqueueAvailable = true;
             var observations = 0;
+            var subscribed = 0;
+            var unsubscribed = 0;
+            var throwOnEnqueue = false;
+            var signalOnDrain = false;
+            EventHandler subscription = null;
             var lifecycle = new UnifiedWorkspaceCloudSyncAdapter(
-                () => { observations++; return false; }, delegate { throw new InvalidOperationException(); },
-                work => { if (!enqueueAvailable) return false; pending.Enqueue(work); return true; },
-                new AppSettings(), UiTextCatalog.Load());
+                () =>
+                {
+                    observations++;
+                    if (signalOnDrain)
+                    {
+                        signalOnDrain = false;
+                        subscription(null, EventArgs.Empty);
+                    }
+                    return false;
+                }, delegate { throw new InvalidOperationException(); },
+                work =>
+                {
+                    if (throwOnEnqueue) throw new InvalidOperationException("synthetic enqueue failure");
+                    if (!enqueueAvailable) return false;
+                    pending.Enqueue(work);
+                    return true;
+                },
+                new AppSettings(), UiTextCatalog.Load(),
+                (handler, attach) =>
+                {
+                    if (attach)
+                    {
+                        if (subscription != null) throw new InvalidOperationException("Duplicate account observer.");
+                        subscription = handler;
+                        subscribed++;
+                    }
+                    else
+                    {
+                        if (subscription != handler) throw new InvalidOperationException("Incorrect account observer removal.");
+                        subscription = null;
+                        unsubscribed++;
+                    }
+                }, () => null);
             try
             {
                 lifecycle.Hook();
                 lifecycle.Hook();
-                for (var i = 0; i < 1000; i++) lifecycle.HandleChanged(null, EventArgs.Empty);
-                if (pending.Count != 1) throw new InvalidOperationException("Cloud event burst was not coalesced.");
+                for (var i = 0; i < 1000; i++) subscription(null, EventArgs.Empty);
+                if (pending.Count != 1 || subscribed != 1)
+                    throw new InvalidOperationException("Cloud event burst was not coalesced.");
+                var previouslyCaptured = subscription;
                 lifecycle.Leave();
-                lifecycle.HandleChanged(null, EventArgs.Empty);
-                if (lifecycle._hooked || lifecycle._eventDispatch != null || pending.Count != 1)
+                previouslyCaptured(null, EventArgs.Empty);
+                if (lifecycle._hooked || lifecycle._eventDispatch != null || pending.Count != 1 ||
+                    subscription != null || unsubscribed != 1)
                     throw new InvalidOperationException("Cloud route retained an observation after leaving.");
                 lifecycle.Hook();
-                lifecycle.HandleChanged(null, EventArgs.Empty);
+                subscription(null, EventArgs.Empty);
                 if (pending.Count != 2) throw new InvalidOperationException("Cloud route did not rearm.");
                 pending.Dequeue()();
                 if (observations != 0) throw new InvalidOperationException("Old cloud activation drained into a new route.");
                 pending.Dequeue()();
-                if (observations != 1) throw new InvalidOperationException("New cloud observation did not drain.");
+                if (observations != 1 || subscribed != 2)
+                    throw new InvalidOperationException("New cloud observation did not drain.");
                 enqueueAvailable = false;
-                lifecycle.HandleChanged(null, EventArgs.Empty);
+                subscription(null, EventArgs.Empty);
                 enqueueAvailable = true;
-                lifecycle.HandleChanged(null, EventArgs.Empty);
+                throwOnEnqueue = true;
+                subscription(null, EventArgs.Empty);
+                throwOnEnqueue = false;
+                subscription(null, EventArgs.Empty);
                 if (pending.Count != 1) throw new InvalidOperationException("Rejected cloud enqueue retained its slot.");
+                signalOnDrain = true;
+                pending.Dequeue()();
+                if (observations != 2 || pending.Count != 1)
+                    throw new InvalidOperationException("Cloud state change during drain did not rearm.");
+                lifecycle.Unhook();
                 lifecycle.Unhook();
                 pending.Dequeue()();
-                if (observations != 1) throw new InvalidOperationException("Hidden cloud route published a queued observation.");
+                if (observations != 2 || unsubscribed != 2 || subscription != null)
+                    throw new InvalidOperationException("Hidden cloud route published a queued observation.");
             }
             finally { lifecycle.Unhook(); }
 
