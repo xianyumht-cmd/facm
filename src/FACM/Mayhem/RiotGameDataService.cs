@@ -126,7 +126,9 @@ namespace FACM.Mayhem
                 var local = leagueClient == null
                     ? null
                     : await leagueClient.TryGetBytesAsync(path, token).ConfigureAwait(false);
-                if (local != null && local.Length > 0) return local;
+                token.ThrowIfCancellationRequested();
+                if (local != null && local.Length > 0 &&
+                    local.Length <= CancelableHttpContentReader.DefaultImageLimitBytes) return local;
                 reference = ToPublicAssetUrl(path);
             }
 

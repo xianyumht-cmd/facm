@@ -16,6 +16,7 @@ namespace FACM.Mayhem
             try
             {
                 LeaguePublicDataTransport.ValidateForSmokeTest();
+                MayhemImageCache.ValidateForSmokeTest();
                 MayhemRankingSourceService.ValidateForSmokeTest();
                 OpggMayhemService.ValidateChampionRankingForSmokeTest();
                 OpggMayhemService.ValidateSharedRankingPagesForSmokeTest();
