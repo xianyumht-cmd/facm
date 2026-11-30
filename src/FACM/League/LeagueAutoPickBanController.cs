@@ -806,6 +806,18 @@ namespace FACM.League
                     watch.ElapsedMilliseconds);
                 return true;
             }
+            // The incoming-trade GET is a separate asynchronous observation. Recheck the
+            // enclosing draft afterwards so a reused trade id cannot authorize a stale answer.
+            var last = LeagueLiveDataService.ParseBenchPayload(
+                await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+            if (!IsCurrent(episode) || !SameBenchIdentity(current, last) ||
+                current.LocalChampionId != last.LocalChampionId ||
+                !string.Equals(current.TimerPhase, last.TimerPhase, StringComparison.OrdinalIgnoreCase))
+            {
+                CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "draft_changed_after_trade_read",
+                    watch.ElapsedMilliseconds);
+                return true;
+            }
             CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "ok", watch.ElapsedMilliseconds);
             LeagueClientSession owner;
             lock (_sync) owner = _episodeOwner;
@@ -828,9 +840,14 @@ namespace FACM.League
                     var status = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
                     if (IsCurrent(episode) &&
                         LeagueDraftSwapObservation.Confirms(status, LeagueDraftSwapKind.Champion, incoming.Id,
-                            accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline) &&
-                        (!accept || after.LocalChampionId == incoming.RequestedChampionId))
-                        outcome = "confirmed";
+                            accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline))
+                    {
+                        var verified = LeagueLiveDataService.ParseBenchPayload(
+                            await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                        if (IsCurrent(episode) && SameBenchIdentity(after, verified) &&
+                            (!accept || verified.LocalChampionId == incoming.RequestedChampionId))
+                            outcome = "confirmed";
+                    }
                 }
                 if (outcome != "confirmed") guard.BlockUncertainWrite();
             }
@@ -844,7 +861,7 @@ namespace FACM.League
             try
             {
                 var data = new JavaScriptSerializer().DeserializeObject(
-                    Encoding.UTF8.GetString(response)) as Dictionary<string, object>;
+                    new UTF8Encoding(false, true).GetString(response)) as Dictionary<string, object>;
                 if (data == null) return false;
                 if (data.Count == 0) return true;
                 var state = ReadString(data, "state");
@@ -861,14 +878,15 @@ namespace FACM.League
             try
             {
                 var data = new JavaScriptSerializer().DeserializeObject(
-                    Encoding.UTF8.GetString(response)) as Dictionary<string, object>;
+                    new UTF8Encoding(false, true).GetString(response)) as Dictionary<string, object>;
                 object initiatedByLocal;
                 if (data == null || ReadString(data, "state") != "RECEIVED" ||
                     ReadString(data, "type") != "CHAMPION" ||
                     !data.TryGetValue("initiatedByLocalPlayer", out initiatedByLocal) ||
                     !(initiatedByLocal is bool) || (bool)initiatedByLocal) return null;
-                var id = ReadInt(data, "id");
-                var champion = ReadInt(data, "requesterChampionId");
+                int id, champion;
+                if (!TryReadTypedInt(data, "id", out id) ||
+                    !TryReadTypedInt(data, "requesterChampionId", out champion)) return null;
                 return id > 0 && champion > 0 && champion <= 10000
                     ? new LeagueChampionTradeRequest { Id = id, RequestedChampionId = champion }
                     : null;
@@ -1015,15 +1033,23 @@ namespace FACM.League
             var fallback = LeagueLiveDataService.ParseBenchPayload(extra);
             if (!fallback.SessionAvailable || !fallback.BenchEnabled || fallback.ChampionIds.Count == 0 ||
                 fallback.LocalPlayerCellId != primary.LocalPlayerCellId ||
-                fallback.LocalChampionId != primary.LocalChampionId) return primary;
+                fallback.LocalChampionId != primary.LocalChampionId ||
+                HasConflictingBenchIdentity(primary, fallback) ||
+                (fallback.QueueId > 0 && primary.QueueId > 0 && fallback.QueueId != primary.QueueId) ||
+                (!string.IsNullOrWhiteSpace(fallback.TimerPhase) &&
+                 !string.Equals(primary.TimerPhase, fallback.TimerPhase, StringComparison.OrdinalIgnoreCase)))
+                return primary;
             fallback.QueueId = primary.QueueId;
             fallback.GameMode = primary.GameMode;
             fallback.AutoSelectGroup = primary.AutoSelectGroup;
             fallback.AutoSelectContext = primary.AutoSelectContext;
             if (!PreservePrimaryBenchRole(primary, fallback)) return primary;
             fallback.SwapRoute = LeagueBenchSwapRoute.TeamBuilder;
-            if (string.IsNullOrWhiteSpace(fallback.TimerPhase)) fallback.TimerPhase = primary.TimerPhase;
-            if (fallback.TimerMillisecondsLeft <= 0) fallback.TimerMillisecondsLeft = primary.TimerMillisecondsLeft;
+            if (!fallback.TimerPayloadPresent)
+            {
+                fallback.TimerPhase = primary.TimerPhase;
+                fallback.TimerMillisecondsLeft = primary.TimerMillisecondsLeft;
+            }
             return fallback;
         }
 
@@ -1090,12 +1116,21 @@ namespace FACM.League
             return 0;
         }
 
+        private static bool HasConflictingBenchIdentity(LeagueBenchQuickPickState expected,
+            LeagueBenchQuickPickState fresh)
+        {
+            return (expected.GameId > 0 && fresh.GameId > 0 && expected.GameId != fresh.GameId) ||
+                (!string.IsNullOrEmpty(expected.SelectionId) && !string.IsNullOrEmpty(fresh.SelectionId) &&
+                 !string.Equals(expected.SelectionId, fresh.SelectionId, StringComparison.Ordinal));
+        }
+
         private static bool SameBenchIdentity(LeagueBenchQuickPickState expected,
             LeagueBenchQuickPickState fresh)
         {
             return expected.SessionAvailable && fresh.SessionAvailable && fresh.BenchEnabled &&
                 expected.QueueId == fresh.QueueId && expected.GameMode == fresh.GameMode &&
                 expected.AutoSelectContext == fresh.AutoSelectContext &&
+                !HasConflictingBenchIdentity(expected, fresh) &&
                 expected.LocalPlayerCellId == fresh.LocalPlayerCellId &&
                 string.Equals(BenchAssignedRole(expected), BenchAssignedRole(fresh), StringComparison.Ordinal) &&
                 expected.SwapRoute == fresh.SwapRoute &&

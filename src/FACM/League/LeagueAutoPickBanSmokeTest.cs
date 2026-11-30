@@ -1217,6 +1217,21 @@ namespace FACM.League
                         team.Paths.FindAll(x => x == LeagueLiveDataService.TeamBuilderChampSelectSessionPath).Count == 3,
                     "Tencent Mayhem must recover the bench via its Team Builder read/write route.");
             }
+
+            var inconsistentTeam = new FakeRead
+            {
+                SessionJson = "{\"gameId\":9000000001," + BenchSession(34, "[]", 3270, true).Substring(1),
+                TeamBuilderJson = "{\"gameId\":9000000002," + BenchSession(34, "[55]", 0, true).Substring(1)
+            };
+            var inconsistentWriter = new FakeBenchWrite();
+            using (var controller = new LeagueAutoPickBanController(
+                inconsistentTeam, new FakeWrite(), inconsistentWriter, new InstantClock()))
+            {
+                controller.Configure(true, 0, false, 0, teamProfiles);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(inconsistentWriter.Calls == 0,
+                    "A Team Builder companion response from another game must not authorize a bench swap.");
+            }
         }
 
         private static async Task ValidateChampionTradesAsync()
@@ -1263,8 +1278,8 @@ namespace FACM.League
                 controller.Configure(true, 0, false, 0, profiles);
                 await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
                 Require(accepted.Calls == 1 && accepted.Id == 73 && accepted.Accept &&
-                        incoming.ActionPaths.Count == 6,
-                    "An offered higher-priority hero should be accepted after two guarded reads.");
+                        incoming.ActionPaths.Count == 7,
+                    "An offered higher-priority hero should be accepted only after the post-trade-read draft check.");
             }
 
             // Source trade handling is independent of the pick.enabled flag.
@@ -1369,6 +1384,25 @@ namespace FACM.League
                 Require(blocked.Calls == 0,
                     "A changed incoming trade ID between plan and write must cancel automation.");
             }
+
+            var draftChanged = new FakeRead {
+                SessionJson = "{\"id\":\"old-draft\"," + BenchSession(34, "[]", 450, false).Substring(1),
+                ThirdSessionJson = "{\"id\":\"new-draft\"," + BenchSession(34, "[]", 450, false).Substring(1),
+                TradeJson = Trade(75, 55) };
+            var staleAnswer = new FakeTradeWrite();
+            using (var controller = new LeagueAutoPickBanController(
+                draftChanged, new FakeWrite(), null, staleAnswer, new InstantClock()))
+            {
+                controller.Configure(true, 0, false, 0, profiles);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(staleAnswer.Calls == 0,
+                    "A draft replaced after the trade GET must not receive the old answer.");
+            }
+            Require(LeagueAutoPickBanController.ParseIncomingChampionTrade(Bytes(
+                    Trade(73, 55).Replace("\"id\":73", "\"id\":\"73\""))) == null &&
+                LeagueAutoPickBanController.ParseIncomingChampionTrade(Bytes(
+                    Trade(73, 55).Replace("\"requesterChampionId\":55", "\"requesterChampionId\":true"))) == null,
+                "Trade identity must use typed integer ids.");
 
             // A server-side 503 must not consume the trade before a later guarded tick.
             var transientTrade = new FakeRead { SessionJson = BenchSession(34, "[]", 450, false),
