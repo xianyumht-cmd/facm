@@ -190,13 +190,19 @@ namespace FACM.League
             var rendered = LeagueInsightPresentation.Project(overview, "Lobby");
             Require(rendered.Count == 7 && rendered["penalty"] == overview.Leaver.Summary &&
                     rendered["server"] == overview.ServiceStatus.Summary &&
+                    overview.Queue.LocalReadMilliseconds.HasValue && overview.Queue.LocalReadMilliseconds.Value >= 0 &&
+                    rendered["queue"].Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime,
+                        overview.Queue.LocalReadMilliseconds.Value)) &&
                     rendered["postgame"] == LeagueInsightPresentation.Project(null, "Lobby")["postgame"],
                 "Shared insight projection lost a group or exposed postgame data in lobby.");
             var disconnected = LeagueInsightPresentation.Project(overview, null);
             foreach (var value in disconnected.Values)
                 Require(value == disconnected["queue"], "Disconnected insight retained phase data.");
             var estimated = LeagueQueueStatusService.ParseSearch(Bytes("{\"isCurrentlyInQueue\":true}"));
-            Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown,
+            Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown &&
+                !estimated.LocalReadMilliseconds.HasValue &&
+                !LeagueQueueStatusService.ParseSearch(Bytes("{}"), DateTime.UtcNow, 10).LocalReadMilliseconds.HasValue &&
+                !LeagueQueueStatusService.ParseSearch(Bytes("{\"searchState\":\"Searching\"}"), DateTime.UtcNow, -1).LocalReadMilliseconds.HasValue,
                 "Missing queue durations were presented as numeric data.");
             var found = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));

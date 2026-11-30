@@ -921,6 +921,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueQueueHistoryRemainingRange, "相似已匹配历史：剩余常见 {0}–{1} 秒（{2} 次匹配 / {3} 次不确定）"),
             Pair(UiTextKeys.LeagueQueueHistoryRemainingInsufficient, "剩余时间参考不足（{0} 次匹配 / {1} 次不确定）"),
             Pair(UiTextKeys.LeagueQueueStatusObservedAt, "采样 {0}"),
+            Pair(UiTextKeys.LeagueQueueLocalReadTime, "本地读取 {0} ms（非区服延迟）"),
             Pair(UiTextKeys.LeagueReadyReminderTitle, "匹配成功提醒"),
             Pair(UiTextKeys.LeagueReadyReminderHint, "待确认时通过桌面通知、声音和任务栏提醒；与自动接受独立。"),
             Pair(UiTextKeys.LeagueReadyReminderMessage, "已找到对局，请确认。"),

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -41,6 +42,7 @@ namespace FACM.League
         public string SearchState { get; set; }
         public string HistorySummary { get; set; }
         public DateTime? ObservedAtUtc { get; set; }
+        public long? LocalReadMilliseconds { get; set; }
 
         public string Summary
         {
@@ -71,6 +73,8 @@ namespace FACM.League
                             LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
                             UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
                 if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
+                if (LocalReadMilliseconds.HasValue)
+                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
                 if (ObservedAtUtc.HasValue)
                     text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
                         ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
@@ -96,12 +100,20 @@ namespace FACM.League
 
         public async Task<LeagueQueueStatus> ReadAsync(CancellationToken cancellationToken)
         {
-            var bytes = await _reader.TryGetBytesAsync(SearchPath, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return ParseSearch(bytes, DateTime.UtcNow);
+            var sample = await ReadSampleAsync(_reader, cancellationToken).ConfigureAwait(false);
+            return ParseSearch(sample.Item1, sample.Item2, sample.Item3);
         }
 
-        internal static LeagueQueueStatus ParseSearch(byte[] bytes, DateTime? observedAtUtc = null)
+        internal static async Task<Tuple<byte[], DateTime, long>> ReadSampleAsync(ILeagueClientApi reader, CancellationToken token)
+        {
+            var watch = Stopwatch.StartNew();
+            var bytes = await reader.TryGetBytesAsync(SearchPath, token).ConfigureAwait(false);
+            watch.Stop();
+            token.ThrowIfCancellationRequested();
+            return Tuple.Create(bytes, DateTime.UtcNow, watch.ElapsedMilliseconds);
+        }
+
+        internal static LeagueQueueStatus ParseSearch(byte[] bytes, DateTime? observedAtUtc = null, long? localReadMilliseconds = null)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return LeagueQueueStatus.Unavailable;
 
@@ -150,7 +162,10 @@ namespace FACM.League
             double penalty, originalPenalty;
             var penaltyKnown = TryReadDuration(low, "penaltyTimeRemaining", out penalty);
             var originalKnown = TryReadDuration(low, "penaltyTime", out originalPenalty);
-            var lowMalformed = (lowRaw != null && low == null) ||
+            object reasonRaw;
+            var malformedReason = low != null && low.TryGetValue("reason", out reasonRaw) &&
+                reasonRaw != null && !(reasonRaw is string);
+            var lowMalformed = (lowRaw != null && low == null) || malformedReason ||
                 (HasValue(low, "penaltyTimeRemaining") && !penaltyKnown) ||
                 (HasValue(low, "penaltyTime") && !originalKnown);
             return new LeagueQueueStatus
@@ -169,7 +184,9 @@ namespace FACM.League
                     string.Equals(ReadString(low, "reason"), "QUEUE_DELAY", StringComparison.Ordinal),
                 LowPriorityMalformed = lowMalformed,
                 SearchState = searchState,
-                ObservedAtUtc = observedAtUtc
+                ObservedAtUtc = observedAtUtc,
+                LocalReadMilliseconds = observedAtUtc.HasValue && localReadMilliseconds.HasValue &&
+                    localReadMilliseconds.Value >= 0 ? localReadMilliseconds : null
             };
         }
 

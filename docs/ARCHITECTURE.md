@@ -1,3 +1,7 @@
+## 2026-11-30 — Local search response duration
+
+LeagueQueueStatusService shares the timed search sample with LeagueInsightService and the legacy restriction projection. The monotonic reader-call duration includes local transport/discovery as applicable, not actual region/game RTT; it is timestamped, only shown on a valid search response and not persisted. No extra requests.
+
 ## 2026-11-30 — Ready reminder retirement and shell dependency
 
 Shell directly consumes the Efficiency event and declares that dependency; the exact dependency contract must include the edge. Settings revision, known phase exit and confirmed LCU owner change fence delivery independently of pending transport. Unknown phase suspends, rather than fabricating a new ready episode. The UI guard checks only a nonblocking session cache (no discovery or lock wait), plus phase, settings and monotonic response age. Reminder preference is device-local and not in cloud synchronization.

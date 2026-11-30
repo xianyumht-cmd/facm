@@ -506,7 +506,11 @@ namespace FACM.League
                 delayedObserver.Observe(phase("ReadyCheck", now.AddSeconds(4)), owner, null);
                 if (delayedHistory.Summarize("HN1", 450, now, null).Completed != 0)
                     throw new InvalidOperationException("Queue delay leaked into ordinary wait history.");
-                foreach (var latePenalty in new[] { reasonOnlyPenalty, malformedPenalty })
+                var malformedReason = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                    "{\"searchState\":\"Searching\",\"timeInQueue\":12,\"queueId\":450,\"lowPriorityData\":{\"reason\":42}}"));
+                if (!malformedReason.Available || !malformedReason.LowPriorityMalformed)
+                    throw new InvalidOperationException("Malformed penalty reason was treated as ordinary queue evidence.");
+                foreach (var latePenalty in new[] { reasonOnlyPenalty, malformedPenalty, malformedReason })
                 {
                     delayedObserver.Observe(phase("Lobby", now.AddSeconds(5)), owner, null);
                     delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(10)), owner, sample(450, 10));
