@@ -183,12 +183,19 @@ namespace FACM
                     Require(processProbes == 0 && budgets.Current.Name == "desktop",
                         "Canceled Gameflow read changed process or performance observation.");
                 }
+                if (optionalSession)
+                {
+                    var recovered = await service.RefreshAsync(CancellationToken.None).ConfigureAwait(false);
+                    Require(api.SessionReads == 2 && recovered.IsRankedQueue == false,
+                        "Canceled queue evidence consumed the next eligible observation.");
+                }
             }
         }
 
         private sealed class DeferredPhaseClient : ILeagueClientApi
         {
             private readonly bool _optionalSession;
+            internal int SessionReads;
             internal readonly TaskCompletionSource<byte[]> Late =
                 new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -198,6 +205,9 @@ namespace FACM
             {
                 if (_optionalSession && path == LeagueDashboardPhaseService.PhasePath)
                     return Task.FromResult(Encoding.UTF8.GetBytes("\"ChampSelect\""));
+                if (_optionalSession && path == LeagueDashboardPhaseService.SessionPath &&
+                    Interlocked.Increment(ref SessionReads) > 1)
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameData\":{\"queue\":{\"id\":450}}}"));
                 return Late.Task;
             }
         }

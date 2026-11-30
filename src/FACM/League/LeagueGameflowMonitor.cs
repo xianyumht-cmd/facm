@@ -11,13 +11,15 @@ namespace FACM.League
         internal static int DispatchSafely(
             Action<LeagueDashboardPhaseState> handler,
             LeagueDashboardPhaseState state,
-            string scope)
+            string scope,
+            CancellationToken cancellationToken = default(CancellationToken))
         {
             if (handler == null) return 0;
 
             var failures = 0;
             foreach (var entry in handler.GetInvocationList())
             {
+                if (cancellationToken.IsCancellationRequested) break;
                 var subscriber = entry as Action<LeagueDashboardPhaseState>;
                 if (subscriber == null) continue;
                 try
@@ -142,7 +144,7 @@ namespace FACM.League
                             "; phase=" + next.Phase + "; activity=" + next.Activity + "; clientProcess=" + next.ClientProcessDetected +
                             "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown"));
                     if (_token.IsCancellationRequested) return;
-                    LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor");
+                    LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor", _token);
                 }
 
                 try
@@ -251,16 +253,20 @@ namespace FACM.League
             var published = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var reentrant = new LeagueGameflowMonitor(token => Task.FromResult(
                 new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" }));
+            var lateSubscriber = 0;
             reentrant.StateChanged += delegate
             {
                 reentrant.Dispose();
                 published.TrySetResult(true);
             };
+            reentrant.StateChanged += delegate { Interlocked.Increment(ref lateSubscriber); };
             try
             {
                 reentrant.Start();
                 await RequireCompletion(published.Task).ConfigureAwait(false);
                 await RequireCompletion(reentrant._retirement).ConfigureAwait(false);
+                if (lateSubscriber != 0)
+                    throw new InvalidOperationException("Gameflow continued dispatch after reentrant disposal.");
             }
             finally { reentrant.Dispose(); }
         }

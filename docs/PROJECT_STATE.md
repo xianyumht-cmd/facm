@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 Gameflow retirement second-pass (PR #370)
+
+Canceled optional queue reads now stage ranked evidence and per-episode probe flags until the full observation is accepted, so cancellation does not poison a reused service or consume its next eligible queue probe. Canonical monitor passes its token to the existing isolated dispatcher; reentrant disposal stops later subscribers in the same captured invocation list without affecting other dispatcher callers. Fixtures verify recovery to fresh queue evidence and no second callback after reentrant shutdown. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 canonical Gameflow monitor retirement (PR #370)
 
 Canonical monitor now owns its worker task from Start through nonblocking retirement; Dispose stops acceptance of late observations, clears the local snapshot/subscribers, cancels, and disposes the source only after cancellation and worker settlement. Caller cancellation is checked after real phase reads and optional queue reads and before process probes/budget publication, even if a transport ignores cancellation. Existing heartbeat frequency, normal event delivery, process fallback and ranked queue semantics unchanged. Deterministic fixtures cover double start/stop, late transport completion, cancel-token registration during retirement, dispose-before-start, reentrant disposal from a subscriber, and cancellation in required/optional phase reads. An already executing external subscriber is not forcibly interrupted. Exact-head CI pending.

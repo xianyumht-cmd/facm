@@ -44,24 +44,29 @@ namespace FACM.League
                 cancellationToken.ThrowIfCancellationRequested();
                 var connected = bytes != null && bytes.Length > 0;
                 var phase = connected ? ParsePhase(bytes) : null;
+                // Stage the per-episode evidence until the observation is accepted.
+                // A caller-canceled optional read must not consume the one-shot queue probe.
+                var selectionQueueChecked = _selectionQueueChecked;
+                var gameQueueChecked = _gameQueueChecked;
+                var rankedQueue = _rankedQueue;
                 if (_captureRankedQueue && (!connected || phase == "Lobby" || phase == "None" ||
                     phase == "Matchmaking" || phase == "ReadyCheck"))
                 {
-                    _selectionQueueChecked = false;
-                    _gameQueueChecked = false;
-                    _rankedQueue = null;
+                    selectionQueueChecked = false;
+                    gameQueueChecked = false;
+                    rankedQueue = null;
                 }
-                else if (_captureRankedQueue && !_rankedQueue.HasValue)
+                else if (_captureRankedQueue && !rankedQueue.HasValue)
                 {
                     var selection = phase == "ChampSelect";
                     var game = phase == "GameStart" || phase == "InProgress" || phase == "Reconnect";
-                    if ((selection && !_selectionQueueChecked) || (game && !_gameQueueChecked))
+                    if ((selection && !selectionQueueChecked) || (game && !gameQueueChecked))
                     {
-                        if (selection) _selectionQueueChecked = true;
-                        if (game) _gameQueueChecked = true;
+                        if (selection) selectionQueueChecked = true;
+                        if (game) gameQueueChecked = true;
                         try
                         {
-                            _rankedQueue = ParseRankedQueue(
+                            rankedQueue = ParseRankedQueue(
                                 await _client.TryGetBytesAsync(SessionPath, timeout.Token).ConfigureAwait(false));
                         }
                         catch (OperationCanceledException)
@@ -87,6 +92,9 @@ namespace FACM.League
                     clientProcessDetected,
                     gameProcessDetected);
                 cancellationToken.ThrowIfCancellationRequested();
+                _selectionQueueChecked = selectionQueueChecked;
+                _gameQueueChecked = gameQueueChecked;
+                _rankedQueue = rankedQueue;
                 _budgets.UpdateLeagueActivity(activity);
                 return new LeagueDashboardPhaseState
                 {
