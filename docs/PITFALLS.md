@@ -1,3 +1,7 @@
+## 2026-11-30 — Probe status and fractional percentages
+
+PR Mayhem job has continue-on-error; green workflow summary is not proof the executable ran successfully. Inspect job and stderr artifact. Empty stdout must not prevent reporting stderr/exit code. JSON fractional-to-percent multiplication can introduce IEEE-754 rounding; assert non-null and narrow numeric tolerance, not exact double equality for computed rates.
+
 ## 2026-11-30 — Guide statistics and partial build boundaries
 
 A percent-marked augment value is already in percent units. Deduplicate before ranking candidate arrays and before applying row limits. Route text must be backed by its own available metrics, not a zero substituted for missing stats. A final build row must stop before another equipment section and preserve HTML image document order, not attribute-order groups. Separate full build completeness from fields a particular fallback can recover.

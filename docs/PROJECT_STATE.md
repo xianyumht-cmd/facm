@@ -1,3 +1,7 @@
+## 2026-11-30 — 3.5.92 release preflight fixture correction
+
+Downloaded actual Mayhem diagnostic artifact 15369407066 from run 46398888700: stderr identifies ValidateAugmentIntegrityFixture, not a live-source outage. IEEE-754 normalization of 0.55 × 100 yields 55.00000000000001; test now requires non-null and absolute error ≤ 0.000001 percentage points, retaining exact explicit-percent, duplicate, missing/invalid-stat assertions. Actual versioned-head execution still required before release.
+
 ## 2026-11-30 — GGman 3.5.92 staged interim production release (PR #370)
 
 Owner expressly requests a nonforced online update now for field testing, before HLMD completeness and manual field acceptance. Stage 3.5.92, minimum 3.0.0, existing publisher/signing/verification only; no cloud policy change. Remaining WP8 measurements, WP9 ledger reconciliation and actual lobby inline/partial capabilities are not waived as development goals. Baseline 5ae93da run summaries showed five green checks but actual Mayhem job 141779884633 (run 46398888700) failed on null stdout before printing stderr or checking exit code; PR continue-on-error masks the job failure. Correct the diagnostic script to print stderr and report real exit code, reject absent stdout evidence; do not weaken the existing live assertions or required release contracts. Final versioned-head CI and actual job results required before merging; production remains 3.5.91 until signed public verification and manifest enablement.

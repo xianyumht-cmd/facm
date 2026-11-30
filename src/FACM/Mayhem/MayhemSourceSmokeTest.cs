@@ -250,7 +250,8 @@ namespace FACM.Mayhem
             var rows = MayhemRankedAugmentService.ParseOpggRowsForSmokeTest(html);
             if (rows.Count != 3 || rows[0].WinRate != 0.25 || rows[0].PickRate != 100 ||
                 rows[1].WinRate.HasValue || rows[1].PickRate.HasValue || rows[1].Rank != 0 ||
-                rows[1].Games.HasValue || rows[2].WinRate != 55)
+                rows[1].Games.HasValue || !rows[2].WinRate.HasValue ||
+                Math.Abs(rows[2].WinRate.Value - 55d) > 0.000001d)
                 throw new InvalidOperationException("Augment percentage, duplicate scoring or invalid-stat boundary failed.");
             var onlyWin = new MayhemChampionResult();
             MayhemRankedAugmentService.ApplyFromHtmlForSmokeTest(onlyWin, "{\"augments\":[" + three + "]}");
