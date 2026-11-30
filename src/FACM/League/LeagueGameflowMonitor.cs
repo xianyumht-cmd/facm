@@ -65,15 +65,23 @@ namespace FACM.League
     internal sealed class LeagueGameflowMonitor : IDisposable
     {
         private readonly object _sync = new object();
-        private readonly LeagueDashboardPhaseService _phaseService;
+        private readonly Func<CancellationToken, Task<LeagueDashboardPhaseState>> _refresh;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        private readonly CancellationToken _token;
         private LeagueDashboardPhaseState _current;
-        private bool _started;
+        private Task _worker;
+        private Task _retirement;
         private bool _disposed;
 
         public LeagueGameflowMonitor(ILeagueClientApi client, PerformanceBudgetProvider budgets)
+            : this(new LeagueDashboardPhaseService(client, budgets, true).RefreshAsync)
         {
-            _phaseService = new LeagueDashboardPhaseService(client, budgets, true);
+        }
+
+        private LeagueGameflowMonitor(Func<CancellationToken, Task<LeagueDashboardPhaseState>> refresh)
+        {
+            _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
+            _token = _lifetime.Token;
         }
 
         public event Action<LeagueDashboardPhaseState> StateChanged;
@@ -90,35 +98,37 @@ namespace FACM.League
         {
             lock (_sync)
             {
-                if (_started || _disposed) return;
-                _started = true;
+                if (_worker != null || _disposed) return;
+                // Publish worker ownership before Dispose can retire its token.
+                _worker = Task.Run(RunAsync);
             }
-            Task.Run(RunAsync);
         }
 
         private async Task RunAsync()
         {
-            while (!_lifetime.IsCancellationRequested)
+            while (!_token.IsCancellationRequested)
             {
                 LeagueDashboardPhaseState next = null;
                 try
                 {
-                    next = await _phaseService.RefreshAsync(_lifetime.Token).ConfigureAwait(false);
+                    next = await _refresh(_token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
-                    if (_lifetime.IsCancellationRequested) return;
+                    if (_token.IsCancellationRequested) return;
                 }
                 catch (Exception exception)
                 {
                     AppLog.Info("League Gameflow monitor refresh skipped: " + exception.Message);
                 }
 
+                if (_token.IsCancellationRequested) return;
                 if (next != null)
                 {
                     bool changed;
                     lock (_sync)
                     {
+                        if (_disposed) return;
                         changed = _current == null || _current.Connected != next.Connected ||
                             _current.Activity != next.Activity ||
                             !string.Equals(_current.Phase, next.Phase, StringComparison.OrdinalIgnoreCase) ||
@@ -131,12 +141,13 @@ namespace FACM.League
                         AppLog.Info("Gameflow health; connected=" + next.Connected +
                             "; phase=" + next.Phase + "; activity=" + next.Activity + "; clientProcess=" + next.ClientProcessDetected +
                             "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown"));
+                    if (_token.IsCancellationRequested) return;
                     LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor");
                 }
 
                 try
                 {
-                    await Task.Delay(ResolveDelay(next), _lifetime.Token).ConfigureAwait(false);
+                    await Task.Delay(ResolveDelay(next), _token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -164,12 +175,101 @@ namespace FACM.League
 
         public void Dispose()
         {
+            Task worker;
             lock (_sync)
             {
                 if (_disposed) return;
                 _disposed = true;
+                _current = null;
+                StateChanged = null;
+                worker = _worker;
             }
-            _lifetime.Cancel();
+            // Do not block the UI or a reentrant subscriber waiting for the worker.
+            // Keep the source alive until both cancellation and all token consumers settle.
+            try { _lifetime.Cancel(); }
+            catch (AggregateException error)
+            { AppLog.Info("League Gameflow cancellation callback failed: " + error.GetType().Name); }
+            finally
+            {
+                _retirement = (worker ?? Task.CompletedTask).ContinueWith(task =>
+                {
+                    try
+                    {
+                        if (task.IsFaulted)
+                            AppLog.Info("League Gameflow worker ended unexpectedly: " + task.Exception.GetType().Name);
+                    }
+                    finally { _lifetime.Dispose(); }
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+
+        internal static async Task ValidateLifetimeForSmokeTestAsync()
+        {
+            var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var late = new TaskCompletionSource<LeagueDashboardPhaseState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            var publications = 0;
+            CancellationToken observed = default(CancellationToken);
+            var monitor = new LeagueGameflowMonitor(token =>
+            {
+                observed = token;
+                Interlocked.Increment(ref calls);
+                started.TrySetResult(true);
+                return late.Task; // Simulate a transport completing after cancellation.
+            });
+            monitor.StateChanged += delegate { Interlocked.Increment(ref publications); };
+            try
+            {
+                monitor.Start();
+                monitor.Start();
+                await RequireCompletion(started.Task).ConfigureAwait(false);
+                monitor.Dispose();
+                monitor.Dispose();
+                monitor.Start();
+                if (!observed.IsCancellationRequested || monitor._retirement == null || monitor._retirement.IsCompleted)
+                    throw new InvalidOperationException("Gameflow disposed the source before its worker settled.");
+                // In-flight consumers may still register cancellation callbacks.
+                using (observed.Register(delegate { })) { }
+                late.TrySetResult(new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" });
+                await RequireCompletion(monitor._retirement).ConfigureAwait(false);
+                if (calls != 1 || publications != 0 || monitor.Current != null)
+                    throw new InvalidOperationException("Disposed Gameflow monitor accepted a late observation.");
+            }
+            finally
+            {
+                late.TrySetResult(null);
+                monitor.Dispose();
+            }
+
+            var neverStarted = new LeagueGameflowMonitor(token =>
+                { throw new InvalidOperationException("Disposed monitor started."); });
+            neverStarted.Dispose();
+            neverStarted.Start();
+            await RequireCompletion(neverStarted._retirement).ConfigureAwait(false);
+            if (neverStarted._worker != null) throw new InvalidOperationException("Disposed monitor worker was created.");
+
+            var published = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reentrant = new LeagueGameflowMonitor(token => Task.FromResult(
+                new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" }));
+            reentrant.StateChanged += delegate
+            {
+                reentrant.Dispose();
+                published.TrySetResult(true);
+            };
+            try
+            {
+                reentrant.Start();
+                await RequireCompletion(published.Task).ConfigureAwait(false);
+                await RequireCompletion(reentrant._retirement).ConfigureAwait(false);
+            }
+            finally { reentrant.Dispose(); }
+        }
+
+        private static async Task RequireCompletion(Task task)
+        {
+            if (task == null || await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false) != task)
+                throw new InvalidOperationException("Gameflow lifetime fixture did not settle.");
+            await task.ConfigureAwait(false);
         }
     }
 }

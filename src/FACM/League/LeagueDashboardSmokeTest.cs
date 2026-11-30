@@ -88,6 +88,8 @@ namespace FACM
                 "Queueing Gameflow cadence contract regressed.");
 
             ValidateGameflowSubscriberIsolation();
+            await LeagueGameflowMonitor.ValidateLifetimeForSmokeTestAsync().ConfigureAwait(false);
+            await ValidateCanceledPhaseReadAsync().ConfigureAwait(false);
             await ValidateRankedQueueCaptureAsync().ConfigureAwait(false);
             await ValidateGameProcessObservationAsync().ConfigureAwait(false);
             var disconnectedAt = DateTime.UtcNow;
@@ -152,6 +154,52 @@ namespace FACM
             Require(Contains(module.Dependencies, LeagueClientModule.ModuleId), "Dashboard must depend on LeagueClient.");
             Require(Contains(module.Dependencies, PerformanceModule.ModuleId), "Dashboard must depend on Performance.");
             Require(LeagueDashboardUiBridge.HasTrayAccessForSmokeTest(), "Dashboard tray bridge lost the MainForm tray contract.");
+        }
+
+        private static async Task ValidateCanceledPhaseReadAsync()
+        {
+            foreach (var optionalSession in new[] { false, true })
+            {
+                var budgets = new PerformanceBudgetProvider();
+                var api = new DeferredPhaseClient(optionalSession);
+                var processProbes = 0;
+                var service = new LeagueDashboardPhaseService(api, budgets, optionalSession, names =>
+                {
+                    processProbes++;
+                    return false;
+                });
+                using (var source = new CancellationTokenSource())
+                {
+                    var refresh = service.RefreshAsync(source.Token);
+                    source.Cancel();
+                    api.Late.TrySetResult(Encoding.UTF8.GetBytes(optionalSession ?
+                        "{\"gameData\":{\"queue\":{\"id\":420}}}" : "\"ChampSelect\""));
+                    try
+                    {
+                        await refresh.ConfigureAwait(false);
+                        throw new InvalidOperationException("Canceled Gameflow read published state.");
+                    }
+                    catch (OperationCanceledException) { }
+                    Require(processProbes == 0 && budgets.Current.Name == "desktop",
+                        "Canceled Gameflow read changed process or performance observation.");
+                }
+            }
+        }
+
+        private sealed class DeferredPhaseClient : ILeagueClientApi
+        {
+            private readonly bool _optionalSession;
+            internal readonly TaskCompletionSource<byte[]> Late =
+                new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            internal DeferredPhaseClient(bool optionalSession) { _optionalSession = optionalSession; }
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
+            {
+                if (_optionalSession && path == LeagueDashboardPhaseService.PhasePath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes("\"ChampSelect\""));
+                return Late.Task;
+            }
         }
 
         private static async Task ValidateGameProcessObservationAsync()

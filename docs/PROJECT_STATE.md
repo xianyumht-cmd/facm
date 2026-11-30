@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 canonical Gameflow monitor retirement (PR #370)
+
+Canonical monitor now owns its worker task from Start through nonblocking retirement; Dispose stops acceptance of late observations, clears the local snapshot/subscribers, cancels, and disposes the source only after cancellation and worker settlement. Caller cancellation is checked after real phase reads and optional queue reads and before process probes/budget publication, even if a transport ignores cancellation. Existing heartbeat frequency, normal event delivery, process fallback and ranked queue semantics unchanged. Deterministic fixtures cover double start/stop, late transport completion, cancel-token registration during retirement, dispose-before-start, reentrant disposal from a subscriber, and cancellation in required/optional phase reads. An already executing external subscriber is not forcibly interrupted. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 visual reset/row atomicity follow-up (PR #370)
 
 Browser review fences the interval between an advisory asset reset and its matching snapshot: tab/filter interactions cannot submit old row keys against the newer native catalog, and incoming images are ignored until snapshot generation and content are reconciled together. Extended browser fixture interleaves a tab switch and image arrival between reset and snapshot, then verifies correct new-generation requests. No extra transport messages, network work or feature changes. Exact-head CI pending.

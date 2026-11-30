@@ -36,10 +36,12 @@ namespace FACM.League
 
         public async Task<LeagueDashboardPhaseState> RefreshAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
                 var bytes = await _client.TryGetBytesAsync(PhasePath, timeout.Token).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 var connected = bytes != null && bytes.Length > 0;
                 var phase = connected ? ParsePhase(bytes) : null;
                 if (_captureRankedQueue && (!connected || phase == "Lobby" || phase == "None" ||
@@ -73,6 +75,7 @@ namespace FACM.League
                     }
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
                 // A connected LCU proves client presence, not the presence or absence of the game executable.
                 var clientProcessDetected = connected || _processProbe(ClientProcessNames) == true;
                 var gameProcessObserved = _processProbe(GameProcessNames);
@@ -83,6 +86,7 @@ namespace FACM.League
                     connected,
                     clientProcessDetected,
                     gameProcessDetected);
+                cancellationToken.ThrowIfCancellationRequested();
                 _budgets.UpdateLeagueActivity(activity);
                 return new LeagueDashboardPhaseState
                 {
