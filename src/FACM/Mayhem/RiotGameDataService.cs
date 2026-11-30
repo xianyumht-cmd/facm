@@ -18,7 +18,10 @@ namespace FACM.Mayhem
         private const string CommunityDragonBase = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/zh_cn/v1/";
         private const string CommunityDragonAssetBase = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/";
         private static readonly HttpClient PublicClient = CreatePublicClient();
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        private static JavaScriptSerializer CreateJson() => new JavaScriptSerializer
+        {
+            MaxJsonLength = CancelableHttpContentReader.DefaultTextLimitBytes
+        };
 
         public static async Task EnrichAsync(
             MayhemChampionResult result,
@@ -30,19 +33,22 @@ namespace FACM.Mayhem
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
                 var ct = timeout.Token;
+                var started = new List<Task>();
                 try
                 {
                     // Base ARAM balance is supplementary and independent from the
                     // Mayhem ranking pipeline. Start it before visual metadata so
                     // the added complete-state lookup does not extend the critical path.
                     var baseBalanceTask = OpggAramBaseBalanceService.EnrichAsync(result, ct);
+                    started.Add(baseBalanceTask);
                     await RiotDataDragonService.EnrichAsync(result, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
 
                     var needChampionFallback = string.IsNullOrWhiteSpace(result.ChampionIconUrl) ||
                                                string.IsNullOrWhiteSpace(result.ChampionSplashUrl) ||
                                                result.SkillIconUrls.Count < 4 ||
                                                result.TopTen.Any(item => string.IsNullOrWhiteSpace(item.IconUrl));
-                    var needItemFallback = result.CoreItems.Count > 0 && result.CoreItemIconUrls.Count < result.CoreItems.Count;
+                    var needItemFallback = NeedsItemFallback(result);
 
                     var championsTask = needChampionFallback
                         ? ReadGameDataAsync("champion-summary.json", leagueClient, ct)
@@ -53,7 +59,11 @@ namespace FACM.Mayhem
                     var augmentsTask = result.Augments.Count > 0
                         ? ReadGameDataAsync("cherry-augments.json", leagueClient, ct)
                         : Task.FromResult<object>(null);
+                    started.Add(championsTask);
+                    started.Add(itemsTask);
+                    started.Add(augmentsTask);
                     await Task.WhenAll(championsTask, itemsTask, augmentsTask, baseBalanceTask).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
 
                     var champions = AsArray(championsTask.Result);
                     if (champions != null)
@@ -94,6 +104,11 @@ namespace FACM.Mayhem
                 {
                     AppLog.Info("Mayhem visual metadata enrichment skipped: " + exception.Message);
                 }
+                finally
+                {
+                    await CancelableHttpContentReader.CancelAndObserveSourcesAsync(timeout, started).ConfigureAwait(false);
+                }
+                token.ThrowIfCancellationRequested();
             }
         }
 
@@ -169,7 +184,15 @@ namespace FACM.Mayhem
             var local = await TryReadLcuTextAsync(lcuPath, leagueClient, token).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(local))
             {
-                try { return Json.DeserializeObject(local); }
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    if (local.Length <= CancelableHttpContentReader.DefaultTextLimitBytes)
+                    {
+                        var parsed = CreateJson().DeserializeObject(local);
+                        if (parsed != null) return parsed;
+                    }
+                }
                 catch { }
             }
 
@@ -187,7 +210,8 @@ namespace FACM.Mayhem
                     {
                         if (!response.IsSuccessStatusCode) return null;
                         var text = await CancelableHttpContentReader.ReadStringAsync(response.Content, deadline.Token).ConfigureAwait(false);
-                        return Json.DeserializeObject(text);
+                        deadline.Token.ThrowIfCancellationRequested();
+                        return CreateJson().DeserializeObject(text);
                     }
                 }
             }
@@ -209,7 +233,9 @@ namespace FACM.Mayhem
         {
             if (leagueClient == null) return null;
             var bytes = await leagueClient.TryGetBytesAsync(path, token).ConfigureAwait(false);
-            return bytes == null ? null : Encoding.UTF8.GetString(bytes);
+            token.ThrowIfCancellationRequested();
+            return bytes == null || bytes.Length > CancelableHttpContentReader.DefaultTextLimitBytes ?
+                null : Encoding.UTF8.GetString(bytes);
         }
 
         private static Dictionary<string, object> FindChampion(object[] champions, string slug, string name)
@@ -251,10 +277,17 @@ namespace FACM.Mayhem
             }
         }
 
+        private static bool NeedsItemFallback(MayhemChampionResult result)
+        {
+            for (var i = 0; i < result.CoreItems.Count; i++)
+                if (i >= result.CoreItemIconUrls.Count || string.IsNullOrWhiteSpace(result.CoreItemIconUrls[i]))
+                    return true;
+            return false;
+        }
+
         private static void EnrichItemsFallback(MayhemChampionResult result, object[] items)
         {
-            if (result.CoreItems.Count == 0) return;
-            if (result.CoreItemIconUrls.Count >= result.CoreItems.Count) return;
+            if (!NeedsItemFallback(result)) return;
             var output = new List<string>();
             for (var i = 0; i < result.CoreItems.Count; i++)
             {
@@ -269,14 +302,44 @@ namespace FACM.Mayhem
                     continue;
                 }
                 var normalized = Normalize(result.CoreItems[i]);
-                var item = items.OfType<Dictionary<string, object>>().FirstOrDefault(candidate =>
+                var candidates = items.OfType<Dictionary<string, object>>().ToArray();
+                var item = normalized.Length == 0 ? null : candidates.FirstOrDefault(candidate =>
+                    Normalize(ReadString(candidate, "name")) == normalized);
+                if (item == null && normalized.Length > 0)
                 {
-                    var candidateName = Normalize(ReadString(candidate, "name"));
-                    return candidateName.Length > 0 && (candidateName == normalized || normalized.Contains(candidateName) || candidateName.Contains(normalized));
-                });
+                    var matches = candidates.Where(candidate =>
+                    {
+                        var name = Normalize(ReadString(candidate, "name"));
+                        return name.Length > 0 && (normalized.Contains(name) || name.Contains(normalized));
+                    }).Take(2).ToArray();
+                    if (matches.Length == 1) item = matches[0];
+                }
                 output.Add(item == null ? null : AssetReference(ReadString(item, "iconPath")));
             }
             result.CoreItemIconUrls = output;
+        }
+
+        internal static void ValidateItemFallbackForSmokeTest()
+        {
+            var result = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "First", "Boots", "Blade", "?" },
+                CoreItemIconUrls = new List<string> { "preserved", null, "", null }
+            };
+            var items = new object[] {
+                new Dictionary<string, object> { { "name", "Boots Plus" }, { "iconPath", "/wrong.png" } },
+                new Dictionary<string, object> { { "name", "Boots" }, { "iconPath", "/right.png" } },
+                new Dictionary<string, object> { { "name", "Blade One" }, { "iconPath", "/one.png" } },
+                new Dictionary<string, object> { { "name", "Blade Two" }, { "iconPath", "/two.png" } }
+            };
+            if (!NeedsItemFallback(result)) throw new InvalidOperationException("Missing item icon slots were considered complete.");
+            EnrichItemsFallback(result, items);
+            if (result.CoreItemIconUrls.Count != 4 || result.CoreItemIconUrls[0] != "preserved" ||
+                result.CoreItemIconUrls[1] != "lcu:/right.png" || result.CoreItemIconUrls[2] != null ||
+                result.CoreItemIconUrls[3] != null)
+                throw new InvalidOperationException("Item icon fallback lost alignment or selected an ambiguous identity.");
+            result.CoreItems.RemoveRange(2, 2);
+            if (NeedsItemFallback(result)) throw new InvalidOperationException("Complete item icons triggered redundant fallback.");
         }
 
         private static void EnrichAugments(MayhemChampionResult result, object[] augments)
