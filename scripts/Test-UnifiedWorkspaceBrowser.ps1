@@ -6,12 +6,11 @@ $tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
 if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
-$repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action='))
-if ($repairActions.Count -ne 42) {
-  throw 'Repair page lost its forty-two direct-action controls.'
-}
-foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow')) {
-  if (-not $source.Contains('data-repair-action="' + $action + '"')) { throw "Missing lobby window action: $action" }
+$repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-restore','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow','settlement','restart','exit')
+if ($repairActions.Count -ne $expectedRepairActions.Count -or
+    @(Compare-Object -ReferenceObject ($expectedRepairActions | Sort-Object) -DifferenceObject ($repairActions | Sort-Object) -CaseSensitive).Count) {
+  throw 'Repair direct-action allowlist mismatch.'
 }
 if (-not $source.Contains('main>section:not(#home)>h2{display:none}') -or
     $source.Contains('轻触即可进入') -or
@@ -330,7 +329,7 @@ sendFixture({type:'status',connected:false,observed:true,clientProcess:true,game
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
 sendFixture('detail:repair');
 sendFixture({type:'repair-state',available:true,auto:false});
-['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow'].forEach(function(action){
+['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow','queue-restore'].forEach(function(action){
  var button=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
  scenePass=scenePass&&!!button&&!button.disabled;
  if(button)button.click();
@@ -344,11 +343,12 @@ scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&
 queueMinimize.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:queue-minimize';
 sendFixture({type:'repair-state',available:true,busy:true});
-scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&queueMinimize.disabled;
+var queueRestore=document.querySelector('#repairPage [data-repair-action="queue-restore"]');
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&queueMinimize.disabled&&queueRestore.disabled;
 sendFixture({type:'repair-state',available:true,busy:false});
-scenePass=scenePass&&!document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled;
+scenePass=scenePass&&!document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&!queueRestore.disabled;
 sendFixture({type:'repair-state',available:false});
-scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled;
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled&&queueRestore.disabled;
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');

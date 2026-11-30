@@ -1,3 +1,7 @@
+## 2026-11-30 — Repair action allowlist and bounded queue recovery
+
+A new repair action must update the full browser route contract and exercise its native bridge, not just increment the expected button count. A lost/malformed Gameflow phase is not a positive queue exit: restore safely but retire unresolved lookup timers and preserve episode deduplication.
+
 ## 2026-11-30 — Explicit event edges and ready episode retirement
 
 When introducing a direct shell subscription, update the exact host dependency fixture with the real dependency instead of loosening the graph assertion. A temporary unavailable phase does not establish a new ReadyCheck; invalidate pending display but retain deduplication until a positive exit or owner replacement. A quick off/on must advance the generation even without a new Gameflow tick.
