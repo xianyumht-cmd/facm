@@ -14,6 +14,15 @@ namespace FACM.League
         public const string UxMotionOff = "恢复客户端动画";
         public const string UxUnloadOn = "游戏中关闭大厅";
         public const string UxUnloadOff = "游戏中保留大厅";
+        public const string UxPreviewOn = "开启英雄技能预览";
+        public const string UxPreviewOff = "关闭英雄技能预览";
+        public const string UxAudioStatus = "查询客户端音乐设置";
+        public const string UxLobbyMusicOn = "开启大厅背景音乐";
+        public const string UxLobbyMusicOff = "关闭大厅背景音乐";
+        public const string UxLoginMusicOn = "开启登录音乐";
+        public const string UxLoginMusicOff = "关闭登录音乐";
+        public const string UxSelectionMusicOn = "开启选人音乐";
+        public const string UxSelectionMusicOff = "关闭选人音乐";
         public const string QueueMinimize = "排队自动最小化";
         public const string QueueMinimizeDisable = "关闭排队自动最小化";
         public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";

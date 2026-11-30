@@ -23,7 +23,7 @@ namespace FACM.League
 
     /// <summary>
     /// Dedicated repair writer. It shares LeagueClientModule's single session provider and exposes
-    /// no arbitrary path API: writes are restricted to client UX restart and three typed local settings.
+    /// no arbitrary path API: writes are restricted to client UX restart and typed local UX/audio settings.
     /// </summary>
     internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
@@ -89,6 +89,8 @@ namespace FACM.League
         }
 
         internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
+        internal const string AudioSettingsPath = "/lol-settings/v1/local/lol-audio";
+        private const string AbilityPreviewConfigPath = "/lol-client-config/v3/client-config/lol.client_settings.champ_select.enable_ability_previews";
         private const string ReadyPath = "/lol-settings/v2/ready";
         private const string OverridesPath = "/lol-platform-config/v1/namespaces/LcuUxSettings";
         private const string PhasePath = "/lol-gameflow/v1/gameflow-phase";
@@ -104,17 +106,38 @@ namespace FACM.League
                 case "ux-motion-off": field = "motionEffectsDisabled"; break;
                 case "ux-unload-on": field = "closeLeagueClientDuringGame"; desired = true; break;
                 case "ux-unload-off": field = "closeLeagueClientDuringGame"; break;
+                case "ux-preview-on": field = "abilityPreviewsDisabled"; break;
+                case "ux-preview-off": field = "abilityPreviewsDisabled"; desired = true; break;
+                case "ux-lobby-music-on": field = "clientAmbienceMusicEnabled"; desired = true; break;
+                case "ux-lobby-music-off": field = "clientAmbienceMusicEnabled"; break;
+                case "ux-login-music-on": field = "loginMusicEnabled"; desired = true; break;
+                case "ux-login-music-off": field = "loginMusicEnabled"; break;
+                case "ux-selection-music-on": field = "championSelectionMusicEnabled"; desired = true; break;
+                case "ux-selection-music-off": field = "championSelectionMusicEnabled"; break;
+                case "ux-audio-status":
                 case "ux-status": return true;
                 default: return false;
             }
             return true;
         }
 
-        internal static Dictionary<string, object> ParseUxData(string json)
+        internal static bool IsAudioField(string field) =>
+            field == "clientAmbienceMusicEnabled" || field == "loginMusicEnabled" || field == "championSelectionMusicEnabled";
+
+        internal static bool CanModifyAudio(Dictionary<string, object> data) =>
+            ReadFlag(data, "masterSoundEnabled") == true && ReadFlag(data, "musicEnabled") == true;
+
+        internal static bool? ParseBoolean(string json)
+        {
+            var value = (json ?? "").Trim();
+            return value == "true" ? (bool?)true : value == "false" ? (bool?)false : null;
+        }
+
+        internal static Dictionary<string, object> ParseUxData(string json, int expectedSchema = 3)
         {
             var root = ParseObject(json);
             if (root == null || !root.TryGetValue("schemaVersion", out var schema) ||
-                !(schema is int version) || version != 3 ||
+                !(schema is int version) || version != expectedSchema ||
                 !root.TryGetValue("data", out var data)) return null;
             return data as Dictionary<string, object>;
         }
@@ -132,18 +155,22 @@ namespace FACM.League
 
         internal static string BuildUxPatch(string field, bool desired)
         {
-            if (field != "potatoModeEnabled" && field != "motionEffectsDisabled" && field != "closeLeagueClientDuringGame") return null;
-            return "{\"schemaVersion\":3,\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
+            var audio = IsAudioField(field);
+            if (!audio && field != "potatoModeEnabled" && field != "motionEffectsDisabled" &&
+                field != "closeLeagueClientDuringGame" && field != "abilityPreviewsDisabled") return null;
+            return "{\"schemaVersion\":" + (audio ? "5" : "3") + ",\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
         }
 
-        internal static bool CanModifyUxSetting(string field, Dictionary<string, object> overrides)
+        internal static bool CanModifyUxSetting(string field, Dictionary<string, object> overrides, bool? previewAvailable = null)
         {
             if (field == "closeLeagueClientDuringGame") return true;
+            if (field == "abilityPreviewsDisabled") return previewAvailable == true;
             if (field != "potatoModeEnabled" && field != "motionEffectsDisabled") return false;
             return overrides != null && (!overrides.ContainsKey("PotatoModeForced") ||
                 ReadFlag(overrides, "PotatoModeForced") == false);
         }
 
+        private static string PreviewStatus(bool? disabled) => StatusText(disabled.HasValue ? (bool?)!disabled.Value : null);
         private static string StatusText(bool? value) => !value.HasValue ? "未知" : value.Value ? "开启" : "关闭";
         private static LeagueGameRepairResult UxResult(bool ok, bool changed, string state, string message) =>
             new LeagueGameRepairResult { Success = ok, Changed = changed, State = state, Message = message, Diagnostic = "ux-settings:" + state };
@@ -180,37 +207,55 @@ namespace FACM.League
                     var ready = await ReadUxAsync(client, ReadyPath, ct).ConfigureAwait(false);
                     if ((ready ?? "").Trim() != "true" || !SameSession(session))
                         return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
-                    var data = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
+                    var audio = action == "ux-audio-status" || IsAudioField(field);
+                    var path = audio ? AudioSettingsPath : UxSettingsPath;
+                    var schema = audio ? 5 : 3;
+                    var data = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
                     if (data == null || !SameSession(session))
                         return UxResult(false, false, "unavailable", "无法读取当前客户端设置");
-                    var overrides = ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false));
+                    var needsOverrides = !audio && (field == null || field == "potatoModeEnabled" || field == "motionEffectsDisabled");
+                    var needsPreview = !audio && (field == null || field == "abilityPreviewsDisabled");
+                    var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false)) : null;
+                    var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
                     if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
                     var forced = ReadFlag(overrides, "PotatoModeForced");
                     var overrideKnown = overrides != null && (!overrides.ContainsKey("PotatoModeForced") || forced.HasValue);
+                    if (field == null && audio)
+                        return UxResult(true, false, "observed", "总声音：" + StatusText(ReadFlag(data, "masterSoundEnabled")) +
+                            "；总音乐：" + StatusText(ReadFlag(data, "musicEnabled")) +
+                            "；大厅：" + StatusText(ReadFlag(data, "clientAmbienceMusicEnabled")) +
+                            "；登录：" + StatusText(ReadFlag(data, "loginMusicEnabled")) +
+                            "；选人：" + StatusText(ReadFlag(data, "championSelectionMusicEnabled")) +
+                            (CanModifyAudio(data) ? "" : "；总声音或音乐未开启，子项受限"));
                     if (field == null)
                         return UxResult(true, false, "observed", "低配：" + StatusText(forced == true ? true : ReadFlag(data, "potatoModeEnabled")) +
                             "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
                             "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
+                            "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
+                                previewAvailable == false ? "不支持" : "可用性未知") +
                             (!overrideKnown ? "；强制配置未知" : forced == true ? "；低配受客户端强制配置限制" : ""));
-                    if (!CanModifyUxSetting(field, overrides))
-                        return UxResult(false, false, "restricted", "客户端低配或动画设置受限制，未修改");
+                    if (audio ? !CanModifyAudio(data) : !CanModifyUxSetting(field, overrides, previewAvailable))
+                        return UxResult(false, false, "restricted", audio ? "请先开启客户端总声音及音乐，未修改" : "客户端设置受限制，未修改");
                     var before = ReadFlag(data, field);
                     if (!before.HasValue) return UxResult(false, false, "unavailable", "当前设置值未知，未修改");
                     if (before.Value == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
                     // Revalidate the selected field and platform restriction before the final phase guard.
-                    var latest = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
+                    var latest = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
                     var latestValue = ReadFlag(latest, field);
                     if (!SameSession(session) || !latestValue.HasValue)
                         return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (audio && !CanModifyAudio(latest))
+                        return UxResult(false, false, "restricted", "客户端总声音或音乐状态已变化，未修改");
+                    if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", "客户端配置已变化，未修改");
+                    if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(await ReadUxAsync(client, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", "技能预览可用性已变化，未修改");
                     if (latestValue == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
                     if (latestValue != before) return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
-                    if (field != "closeLeagueClientDuringGame" &&
-                        !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false))))
-                        return UxResult(false, false, "restricted", "客户端配置已变化，未修改");
                     var phase = (await ReadUxAsync(client, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
                     if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
                         return UxResult(false, false, "restricted", "请在空闲大厅修改客户端设置");
-                    using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), UxSettingsPath))
+                    using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), path))
                     {
                         request.Content = new StringContent(BuildUxPatch(field, desired), Encoding.UTF8, "application/json");
                         ct.ThrowIfCancellationRequested();
@@ -231,7 +276,7 @@ namespace FACM.League
                     {
                         if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
                         if (!SameSession(session)) break;
-                        var observed = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
+                        var observed = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
                         if (!SameSession(session)) break;
                         if (ReadFlag(observed, field) == desired)
                             return UxResult(true, true, "confirmed", "已确认客户端设置更新");

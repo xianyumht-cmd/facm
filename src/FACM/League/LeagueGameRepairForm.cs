@@ -145,6 +145,24 @@ namespace FACM.League
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-unload-on"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxUnloadOff,
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-unload-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxPreviewOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-preview-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxPreviewOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-preview-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxAudioStatus,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-audio-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLobbyMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-lobby-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLobbyMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-lobby-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLoginMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-login-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLoginMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-login-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-off"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,

@@ -8,7 +8,7 @@ Source: pinned original archive blob ae94f171d251ee7877e50a4d2c34a58623e49be8, l
 | motionEffectsDisabled | General settings motion-effects switch | Same disable guard as low-spec control in the original general settings UI |
 | closeLeagueClientDuringGame | Client unload profile during game | Explicit idle-phase setting only |
 
-The shared components derive the low/high and unload/load profiles from actual settings. The general settings controller also declares abilityPreviewsDisabled, but availability is conditional on its model flag; no mutation added until its full eligibility path is reviewed.
+The shared components derive the low/high and unload/load profiles from actual settings. The general settings controller declares abilityPreviewsDisabled. Its route reads /lol-client-config/v3/client-config/lol.client_settings.champ_select.enable_ability_previews and the template renders the control only when enabled. Candidate requires explicit boolean true, including before PATCH, and inverts the user-facing enabled state. Audio controller in settings first part (around 53314) uses schema 5, local lol-audio, shared saveDefaultSetting; audio plugin part 00096000 observes /lol-settings/v1/local/lol-audio and applies music-client-ambience, music-login, music-champ-selection channel settings. Candidate uses schema-5 partial mutation for clientAmbienceMusicEnabled, loginMusicEnabled and championSelectionMusicEnabled, with explicit true masterSoundEnabled and musicEnabled as required by the template. Unknown or old schemas are not migrated. Field acceptance of the audio PATCH remains pending.
 
 Example single-field PATCH body:
 

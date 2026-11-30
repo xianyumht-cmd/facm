@@ -7,10 +7,10 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action='))
-if ($repairActions.Count -ne 26) {
-  throw 'Repair page lost its twenty-six direct-action controls.'
+if ($repairActions.Count -ne 35) {
+  throw 'Repair page lost its thirty-five direct-action controls.'
 }
-foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off')) {
+foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off')) {
   if (-not $source.Contains('data-repair-action="' + $action + '"')) { throw "Missing lobby window action: $action" }
 }
 if (-not $source.Contains('main>section:not(#home)>h2{display:none}') -or
@@ -290,7 +290,7 @@ sendFixture({type:'status',connected:false,observed:true,clientProcess:true,game
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
 sendFixture('detail:repair');
 sendFixture({type:'repair-state',available:true,auto:false});
-['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off'].forEach(function(action){
+['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off'].forEach(function(action){
  var button=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
  scenePass=scenePass&&!!button&&!button.disabled;
  if(button)button.click();

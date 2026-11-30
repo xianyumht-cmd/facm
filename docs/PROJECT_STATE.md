@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 original client preview and music settings (PR #370)
+
+Head 4062720c passed Windows 46341727029, Glass 46341727022, UI Text 46341727014, Mayhem 46341727040, HLMD Index 46341727010. Original 16.23 settings controller and template expose abilityPreviewsDisabled with explicit client-config eligibility, plus schema-5 local audio settings and parent master/music disabled guards. Audio plugin observes /lol-settings/v1/local/lol-audio and applies the selected channel state. Candidate adds native and Glass explicit controls and readback for skill preview, lobby ambience, login and champion-select music through the same scoped settings owner, with typed schema/route and guards. No custom audio asset replacement or actual performance claim. Exact-head CI and Tencent field acceptance pending.
+
 ## 2026-11-30 — WP7 UX settings CI correction (PR #370)
 
 First implementation ee0c5e4d: HLMD Index, UI Text and Mayhem passed; Windows run 46341408013 failed CS0103 because the shared bounded HTTP reader is in FACM.Mayhem; Glass run 46341408018 failed the existing nineteen-control count assertion. The browser count and command coverage are corrected in 7285e4c7; this commit qualifies the existing reader namespace without replacing the bounded transport or weakening validation. Exact-head CI pending.

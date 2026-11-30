@@ -32,7 +32,24 @@ namespace FACM.League
             restrictions["PotatoModeForced"] = false;
             Require(LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions),
                 "Explicit nonforced platform config permits motion settings.");
-            foreach (var action in new[] { "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off" })
+            Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-off", out var previewField, out var previewDisabled) &&
+                previewField == "abilityPreviewsDisabled" && previewDisabled &&
+                LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-on", out _, out var enabledDisabled) && !enabledDisabled &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null, false) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null) &&
+                LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null, true),
+                "Preview requires an explicit enabled config and inverted stored setting.");
+            Require(LeagueClientUxRepairWriteApiClient.ParseBoolean("\"true\"") == null &&
+                LeagueClientUxRepairWriteApiClient.ParseBoolean("false") == false,
+                "Do not coerce client-config data.");
+            var audio = LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":true,\"musicEnabled\":true}}", 5);
+            Require(LeagueClientUxRepairWriteApiClient.CanModifyAudio(audio) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyAudio(null) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyAudio(LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":false,\"musicEnabled\":true}}", 5)) &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{}}", 5) == null &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("clientAmbienceMusicEnabled", false) == "{\"schemaVersion\":5,\"data\":{\"clientAmbienceMusicEnabled\":false}}",
+                "Audio settings require the audio schema and enabled parent channels.");
+            foreach (var action in new[] { "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
                 Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
