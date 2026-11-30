@@ -159,23 +159,17 @@ namespace FACM.League
             Require(!IsApproved(new Uri("https://example.com/")), "Unknown public hosts must be rejected.");
             PublicDataFlightRegistry.ValidateForSmokeTestAsync().GetAwaiter().GetResult();
             ValidateCacheForSmokeTest();
+            ValidateRedirectsAsync().GetAwaiter().GetResult();
         }
 
         private static async Task<byte[]> DownloadAsync(Uri uri, TimeSpan timeout, CancellationToken cancellationToken)
         {
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
             {
                 linked.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(6) : timeout);
-                request.Headers.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7");
                 try
                 {
-                    using (var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false))
-                    {
-                        response.EnsureSuccessStatusCode();
-                        return await FACM.Mayhem.CancelableHttpContentReader.ReadBytesAsync(
-                            response.Content, linked.Token, (int)MaximumBodyBytes).ConfigureAwait(false);
-                    }
+                    return await DownloadApprovedAsync(Client, uri, linked.Token).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (linked.IsCancellationRequested &&
                     FACM.Mayhem.CancelableHttpContentReader.IsCancellationSideEffect(exception))
@@ -185,9 +179,104 @@ namespace FACM.League
             }
         }
 
+        private static async Task<byte[]> DownloadApprovedAsync(HttpClient client, Uri uri, CancellationToken token)
+        {
+            const int maximumRedirects = 5;
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            for (var redirects = 0; redirects <= maximumRedirects; redirects++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!IsApproved(uri) || !visited.Add(uri.AbsoluteUri))
+                    throw new InvalidDataException("Public source redirect is not approved or repeats.");
+                using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
+                {
+                    request.Headers.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7");
+                    using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    {
+                        var status = (int)response.StatusCode;
+                        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)
+                        {
+                            Uri next;
+                            var location = response.Headers.Location;
+                            if (redirects == maximumRedirects || location == null ||
+                                !Uri.TryCreate(uri, location, out next) || !IsApproved(next))
+                                throw new InvalidDataException("Public source redirect is not approved or exceeds the limit.");
+                            uri = next;
+                            continue;
+                        }
+                        response.EnsureSuccessStatusCode();
+                        return await FACM.Mayhem.CancelableHttpContentReader.ReadBytesAsync(
+                            response.Content, token, (int)MaximumBodyBytes).ConfigureAwait(false);
+                    }
+                }
+            }
+            throw new InvalidDataException("Public source redirect limit exceeded.");
+        }
+
+        private sealed class RedirectFixtureHandler : HttpMessageHandler
+        {
+            private readonly Func<Uri, int, HttpResponseMessage> _response;
+            internal int Calls;
+
+            internal RedirectFixtureHandler(Func<Uri, int, HttpResponseMessage> response) { _response = response; }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(_response(request.RequestUri, ++Calls));
+            }
+        }
+
+        private static HttpResponseMessage Redirect(string target)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Redirect);
+            response.Headers.Location = new Uri(target, UriKind.RelativeOrAbsolute);
+            return response;
+        }
+
+        private static async Task ValidateRedirectsAsync()
+        {
+            var origin = new Uri("https://op.gg/first");
+            using (var handler = new RedirectFixtureHandler((uri, count) => count == 1 ? Redirect("/next") :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 7 }) }))
+            using (var client = new HttpClient(handler, false))
+            {
+                var bytes = await DownloadApprovedAsync(client, origin, CancellationToken.None).ConfigureAwait(false);
+                Require(handler.Calls == 2 && bytes.SequenceEqual(new byte[] { 7 }), "Approved public redirect failed.");
+            }
+            foreach (var target in new[] { "http://op.gg/next", "https://127.0.0.1/next",
+                "https://example.com/next", "https://user:pass@op.gg/next", "https://op.gg/first",
+                "https://akari-api.yuru-yuri.com/config/v1/sgp/unknown" })
+            {
+                using (var handler = new RedirectFixtureHandler((uri, count) => Redirect(target)))
+                using (var client = new HttpClient(handler, false))
+                {
+                    try
+                    {
+                        await DownloadApprovedAsync(client, origin, CancellationToken.None).ConfigureAwait(false);
+                        throw new InvalidOperationException("Invalid public redirect accepted.");
+                    }
+                    catch (InvalidDataException) { }
+                    Require(handler.Calls == 1, "Invalid public redirect reached its destination.");
+                }
+            }
+            using (var handler = new RedirectFixtureHandler((uri, count) => Redirect("/hop-" + count)))
+            using (var client = new HttpClient(handler, false))
+            {
+                try
+                {
+                    await DownloadApprovedAsync(client, origin, CancellationToken.None).ConfigureAwait(false);
+                    throw new InvalidOperationException("Unbounded public redirect accepted.");
+                }
+                catch (InvalidDataException) { }
+                Require(handler.Calls == 6, "Public redirect limit changed.");
+            }
+        }
+
         private static bool IsApproved(Uri uri)
         {
-            if (uri == null || uri.Scheme != Uri.UriSchemeHttps || uri.IsLoopback) return false;
+            if (uri == null || !uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps || uri.IsLoopback ||
+                !string.IsNullOrEmpty(uri.UserInfo)) return false;
             var host = (uri.Host ?? string.Empty).TrimEnd('.').ToLowerInvariant();
             if (host.Length == 0 || IPAddress.TryParse(host, out _)) return false;
             if (host == "akari-api.yuru-yuri.com")
@@ -205,7 +294,8 @@ namespace FACM.League
         {
             try
             {
-                RuntimePaths.Initialize();
+                // Resolve without touching unrelated runtime directories. Only a
+                // successful download attempts to create its own cache directory.
                 return Path.Combine(RuntimePaths.CacheDirectory, "league-public", CacheKey(uri.AbsoluteUri) + ".bin");
             }
             catch { return null; }
@@ -388,6 +478,12 @@ namespace FACM.League
                 }
                 Require(ReadCache(second, FreshCacheAge, false, token).Bytes.SequenceEqual(new byte[] { 6, 7 }),
                     "Canceled write replaced valid cache.");
+                // A file occupying the parent directory is a deterministic
+                // unavailable-cache fixture that needs no permission changes.
+                var unavailable = Path.Combine(unrelated, "cache.bin");
+                WriteCache(unavailable, new byte[] { 1 }, token);
+                Require(ReadCache(unavailable, FreshCacheAge, false, token) == null,
+                    "Unavailable public cache did not behave as a cache miss.");
             }
             finally { Directory.Delete(directory, true); }
         }
@@ -407,7 +503,7 @@ namespace FACM.League
             var handler = new HttpClientHandler
             {
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-                AllowAutoRedirect = true,
+                AllowAutoRedirect = false,
                 UseCookies = false
             };
             var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };

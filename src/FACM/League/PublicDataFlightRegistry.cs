@@ -103,6 +103,30 @@ namespace FACM.League
             for (var i = 0; i < 1000; i++)
                 using (await registry.EnterAsync("fixture:" + i, CancellationToken.None).ConfigureAwait(false)) { }
             Require(registry._entries.Count == 0);
+
+            // Exercise actual concurrent holders/waiters and retire/reacquire
+            // races, with a bounded test deadline rather than an indefinite hang.
+            var active = 0;
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                var peers = new Task[16];
+                for (var i = 0; i < peers.Length; i++)
+                    peers[i] = Task.Run(async () =>
+                    {
+                        for (var j = 0; j < 32; j++)
+                        {
+                            using (await registry.EnterAsync("shared", timeout.Token).ConfigureAwait(false))
+                            {
+                                if (Interlocked.Increment(ref active) != 1)
+                                    throw new InvalidOperationException("Public request gate lost exclusion.");
+                                await Task.Yield();
+                                Interlocked.Decrement(ref active);
+                            }
+                        }
+                    });
+                await Task.WhenAll(peers).ConfigureAwait(false);
+            }
+            Require(registry._entries.Count == 0 && active == 0);
         }
 
         private static void Require(bool valid)
