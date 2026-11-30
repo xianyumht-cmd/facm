@@ -282,8 +282,8 @@ namespace FACM.League
             var recoveredSerial = await serialService.EnrichIncompleteMatchesAsync(
                 new LeaguePlayerProfile { PuuId = "target" }, serialPage, CancellationToken.None).ConfigureAwait(false);
             Require(recoveredSerial != null && recoveredSerial.Matches[0].ParticipantResolved &&
-                serialService.TryGetCachedPage() != null,
-                "Serial enrichment must recover after account evidence is restored.");
+                serialService.TryGetCachedPage() == null,
+                "Serial remote enrichment must recover without replacing the self page cache.");
 
             var collectionSgp = new Sgp
             {

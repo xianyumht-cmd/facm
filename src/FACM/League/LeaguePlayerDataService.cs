@@ -352,6 +352,13 @@ namespace FACM.League
             var session = _session?.Invoke();
             if (!SessionStillCurrent(session)) return null;
             if (localOnly && queueTag != null) return null;
+            // Calls without an explicit owner contract retain the existing
+            // fast, session-fenced cache path without waiting behind collection.
+            if (expectedOwnerPuuid == null && queueTag == null && !force)
+            {
+                var cached = TryReadRecentCache(profile.PuuId, session, startIndex, count, null, localOnly);
+                if (cached != null) return cached;
+            }
             await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -360,16 +367,10 @@ namespace FACM.League
                 if (expectedOwnerPuuid != null &&
                     !await VerifyRecentOwnerAsync(expectedOwnerPuuid, session, cancellationToken).ConfigureAwait(false))
                     return null;
-                lock (_cacheSync)
+                if (queueTag == null && !force)
                 {
-                    if (queueTag == null && !force && _cachedPage != null &&
-                        CacheSessionMatches(_cachedPageSession, session) &&
-                        string.Equals(_cachedPagePuuId, profile.PuuId, StringComparison.OrdinalIgnoreCase) &&
-                        (expectedOwnerPuuid == null || string.Equals(_cachedPage.VerifiedOwnerPuuid,
-                            expectedOwnerPuuid, StringComparison.Ordinal)) &&
-                        (!localOnly || IsLocalHistoryPage(_cachedPage)) &&
-                        _cachedPage.StartIndex == startIndex && _cachedPage.RequestedCount == count &&
-                        DateTime.UtcNow - _pageCachedUtc < TimeSpan.FromSeconds(45)) return ClonePage(_cachedPage);
+                    var cached = TryReadRecentCache(profile.PuuId, session, startIndex, count, expectedOwnerPuuid, localOnly);
+                    if (cached != null) return cached;
                 }
                 LeaguePlayerMatchPage page = null;
                 if (queueTag == null)
@@ -442,6 +443,21 @@ namespace FACM.League
             finally { _requestGate.Release(); }
         }
 
+        private LeaguePlayerMatchPage TryReadRecentCache(string target, LeagueClientSession session,
+            int startIndex, int count, string expectedOwner, bool localOnly)
+        {
+            lock (_cacheSync)
+            {
+                if (_cachedPage == null || !CacheSessionMatches(_cachedPageSession, session) ||
+                    !string.Equals(_cachedPagePuuId, target, StringComparison.OrdinalIgnoreCase) ||
+                    (expectedOwner != null && !string.Equals(_cachedPage.VerifiedOwnerPuuid, expectedOwner, StringComparison.Ordinal)) ||
+                    (localOnly && !IsLocalHistoryPage(_cachedPage)) ||
+                    _cachedPage.StartIndex != startIndex || _cachedPage.RequestedCount != count ||
+                    DateTime.UtcNow - _pageCachedUtc >= TimeSpan.FromSeconds(45)) return null;
+                return ClonePage(_cachedPage);
+            }
+        }
+
         // Called with the shared request gate already owned.
         private async Task<bool> VerifyRecentOwnerAsync(string expectedOwner, LeagueClientSession session, CancellationToken token)
         {
@@ -453,8 +469,9 @@ namespace FACM.League
                     var current = ParseProfile(await _client.TryGetBytesAsync(
                         LeagueDashboardDetailsService.SummonerPath, deadline.Token).ConfigureAwait(false));
                     deadline.Token.ThrowIfCancellationRequested();
-                    return current != null && SgpOwnerMatches(current.PuuId, current.PuuId, expectedOwner) &&
-                        SessionStillCurrent(session);
+                    if (current == null || !IsSafePuuid(current.PuuId) || !SessionStillCurrent(session)) return false;
+                    InvalidateDifferentHistoryOwner(current.PuuId, session);
+                    return SgpOwnerMatches(current.PuuId, current.PuuId, expectedOwner);
                 }
                 catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); return false; }
             }
@@ -744,8 +761,9 @@ namespace FACM.League
                     // or cache publication after an unverified account transition.
                     var owner = await ReadRosterOwnerAsync(timeout.Token).ConfigureAwait(false);
                     timeout.Token.ThrowIfCancellationRequested();
-                    if (!IsSafePuuid(owner) || !SessionStillCurrent(session) ||
-                        (page.VerifiedOwnerPuuid != null && !string.Equals(page.VerifiedOwnerPuuid, owner, StringComparison.Ordinal)))
+                    if (!IsSafePuuid(owner) || !SessionStillCurrent(session)) return null;
+                    InvalidateDifferentHistoryOwner(owner, session);
+                    if (page.VerifiedOwnerPuuid != null && !string.Equals(page.VerifiedOwnerPuuid, owner, StringComparison.Ordinal))
                         return null;
                     result.VerifiedOwnerPuuid = owner;
                     var regional = new HashSet<int>();
@@ -804,6 +822,8 @@ namespace FACM.League
                     }
                     var after = await ReadRosterOwnerAsync(timeout.Token).ConfigureAwait(false);
                     timeout.Token.ThrowIfCancellationRequested();
+                    if (IsSafePuuid(after) && SessionStillCurrent(session))
+                        InvalidateDifferentHistoryOwner(after, session);
                     if (!SgpOwnerMatches(owner, after, owner) || !SessionStillCurrent(session)) return null;
                 }
                 catch (OperationCanceledException)
@@ -2604,11 +2624,39 @@ namespace FACM.League
             return _session == null || LeagueEncounterReplayService.SessionMatches(expected, _session());
         }
 
+        private void InvalidateDifferentHistoryOwner(string owner, LeagueClientSession session)
+        {
+            if (!IsSafePuuid(owner)) return;
+            lock (_cacheSync)
+            {
+                if (_cachedProfile != null && CacheSessionMatches(_cachedProfileSession, session) &&
+                    !string.Equals(_cachedProfile.PuuId, owner, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cachedProfile = null;
+                    _cachedProfileSession = null;
+                    _profileCachedUtc = DateTime.MinValue;
+                }
+                if (_cachedPage != null && CacheSessionMatches(_cachedPageSession, session) &&
+                    !string.Equals(_cachedPage.VerifiedOwnerPuuid ?? _cachedPagePuuId, owner, StringComparison.OrdinalIgnoreCase))
+                {
+                    _cachedPage = null;
+                    _cachedPageSession = null;
+                    _cachedPagePuuId = null;
+                    _pageCachedUtc = DateTime.MinValue;
+                }
+            }
+        }
+
         private void CachePage(string puuId, LeaguePlayerMatchPage page, LeagueClientSession session)
         {
             if (string.IsNullOrWhiteSpace(puuId) || page == null || !SessionStillCurrent(session)) return;
+            // The regular cache is a self-page shortcut, not a remote history store.
+            if (page.VerifiedOwnerPuuid != null &&
+                !string.Equals(page.VerifiedOwnerPuuid, puuId, StringComparison.OrdinalIgnoreCase)) return;
             lock (_cacheSync)
             {
+                if (_cachedProfile != null && CacheSessionMatches(_cachedProfileSession, session) &&
+                    !string.Equals(_cachedProfile.PuuId, puuId, StringComparison.OrdinalIgnoreCase)) return;
                 _cachedPage = ClonePage(page);
                 _cachedPageSession = session;
                 _cachedPagePuuId = puuId;

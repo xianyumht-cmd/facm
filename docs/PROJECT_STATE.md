@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 history cache isolation second-pass (PR #370)
+
+Restores the session-fenced fast cache path for callers without an explicit owner, while explicit-owner calls retain verification and source checks. Observed valid account transitions invalidate only mismatched same-session cached profile/page evidence. Verified remote target pages are no longer eligible to replace the regular self-page cache, including later enrichment. Tests verify old cache invalidation and independent self/remote results; serial remote prefetch fixture now explicitly requires no self-cache pollution. Existing cache durations, local-first fallback and history content retained. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 recent-history cache source and owner evidence (PR #370)
 
 Recent history pages carry internal source and verified local owner evidence through clone/enrichment. Explicit owner reads revalidate the current owner before cache reuse, and local page reads revalidate before publication. A local-only request cannot reuse an SGP or mixed-source page, including an empty regional page; no new regional call in local-only mode. Native history passes its expected owner and both surfaces reject null enrichment rather than reusing a page rejected by owner/session validation. Fixtures cover regional cache provenance, local-only cache exclusion and same-session owner switch. Owner evidence is in-memory only, not logged or exported. Tradeoff: explicit owner reads include bounded owner probes even on cache hits. Exact-head CI pending.

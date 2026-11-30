@@ -2007,8 +2007,24 @@ namespace FACM.League
                 "A local-only read must not reuse a previously cached regional page or call SGP.");
             regionalApi.SecondProfile = "{\"puuid\":\"other\"}";
             Require(regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
-                expectedOwnerPuuid: "self").GetAwaiter().GetResult() == null && cachedRegional.Reads == 1,
-                "An explicit owner cannot receive a cached page after a same-session account switch.");
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult() == null && cachedRegional.Reads == 1 &&
+                regionalService.TryGetCachedPage() == null,
+                "An explicit owner cannot receive or retain a cached page after a same-session account switch.");
+            var remoteApi = new FixtureApi("{\"puuid\":\"self\"}", "", null, null, null,
+                new Dictionary<string, string>
+                {
+                    { "self", CollectionHistory(CollectionGame(802, 22)) },
+                    { "target", CollectionHistory(CollectionGame(803, 22, "target")) }
+                });
+            var remoteService = new LeaguePlayerDataService(remoteApi, new PerformanceBudgetProvider());
+            var ownPage = remoteService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            var otherPage = remoteService.LoadRecentMatchesAsync(new LeaguePlayerProfile { PuuId = "target" },
+                0, 10, false, CancellationToken.None, expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            Require(ownPage != null && otherPage != null && otherPage.Matches.Count == 1 &&
+                otherPage.Matches[0].GameId == 803 &&
+                remoteService.TryGetCachedPage().Matches[0].GameId == 802,
+                "A verified remote target must not replace the current owner's regular page cache.");
             using (var cancel = new CancellationTokenSource())
             {
                 var cancelledFallback = new FakeSgpHistory(sgpSource);
