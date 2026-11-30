@@ -115,7 +115,9 @@ namespace FACM.League
                 recommendation.Append(row.Recommendation ?? string.Empty);
             }
 
-            return snapshot.ChampionId.ToString(CultureInfo.InvariantCulture) + ":" +
+            return snapshot.GameId.ToString(CultureInfo.InvariantCulture) + ":" +
+                   (snapshot.SelectionId ?? string.Empty).Length + ":" + (snapshot.SelectionId ?? string.Empty) + ":" +
+                   snapshot.ChampionId.ToString(CultureInfo.InvariantCulture) + ":" +
                    snapshot.QueueId.ToString(CultureInfo.InvariantCulture) + ":" +
                    (snapshot.QueueType ?? string.Empty) + ":" +
                    (snapshot.Mode ?? string.Empty).Trim().ToLowerInvariant() + ":" +
@@ -251,7 +253,8 @@ namespace FACM.League
             {
                 buildResult = await _buildApply.ApplyAsync(buildPlan, cancellationToken).ConfigureAwait(false);
                 // A blocked Gate 2 recheck means the Champ Select context drifted. Do not proceed to disk.
-                if (buildResult != null && string.Equals(buildResult.Status, "blocked", StringComparison.OrdinalIgnoreCase))
+                if (buildResult != null && (buildResult.BlockReason != null ||
+                    string.Equals(buildResult.Status, "blocked", StringComparison.OrdinalIgnoreCase)))
                     return LeagueAutoApplyAttemptResult.Aggregate(true, buildResult, itemSetExpected, null);
             }
 
@@ -284,6 +287,8 @@ namespace FACM.League
             plan.ChampionName = snapshot.ChampionName;
             plan.QueueId = snapshot.QueueId;
             plan.QueueType = snapshot.QueueType;
+            plan.GameId = snapshot.GameId;
+            plan.SelectionId = snapshot.SelectionId;
             plan.Mode = snapshot.Mode;
             plan.Position = snapshot.Position;
             plan.Version = snapshot.Version;
@@ -484,6 +489,8 @@ namespace FACM.League
             var plan = new LeagueBuildApplyPlan
             {
                 ChampionId = snapshot.ChampionId,
+                GameId = snapshot.GameId,
+                SelectionId = snapshot.SelectionId,
                 QueueId = snapshot.QueueId,
                 QueueType = snapshot.QueueType,
                 PresetGroup = group,

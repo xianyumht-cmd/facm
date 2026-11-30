@@ -427,6 +427,10 @@ namespace FACM.League
                 "Recommendation change must establish a new stable fingerprint first.");
             Require(coordinator.Observe(changedRecommendation, true, t0.AddSeconds(14)).ShouldExecute,
                 "Changed recommendation content was not recognized as a new fingerprint.");
+            changedRecommendation.GameId = 9876543210L;
+            Require(!coordinator.Observe(changedRecommendation, true, t0.AddSeconds(15)).ShouldExecute &&
+                    coordinator.Observe(changedRecommendation, true, t0.AddSeconds(17)).ShouldExecute,
+                "The same champion and recommendation in a new draft must receive a new apply opportunity.");
         }
 
         private static void ValidateDisableAndPhaseContract()

@@ -94,6 +94,8 @@ namespace FACM.League
                     }
 
                     plan.ChampionId = snapshot.ChampionId;
+                    plan.GameId = snapshot.GameId;
+                    plan.SelectionId = snapshot.SelectionId;
                     plan.ChampionName = snapshot.ChampionName;
                     plan.QueueId = snapshot.QueueId;
                     plan.QueueType = snapshot.QueueType;
@@ -141,45 +143,12 @@ namespace FACM.League
                 };
 
                 var live = await _live.RefreshAsync(cancellationToken).ConfigureAwait(false);
-                var local = live == null ? null : live.Players.FirstOrDefault(row => row.IsLocalPlayer);
-                var currentChampion = LeagueBuildAdvisorDataService.ResolveChampionId(live, local);
-                if (live == null || !live.Connected || live.Activity != LeagueActivityLevel.ChampSelect)
+                result.BlockReason = ContextBlockReason(plan, live, null);
+                if (result.BlockReason != null)
                 {
                     result.Status = "blocked";
-                    result.BlockReason = "champ-select-required";
                     LogApplyResult(plan, result);
                     return result;
-                }
-                if (plan.ChampionId <= 0 || currentChampion != plan.ChampionId)
-                {
-                    result.Status = "blocked";
-                    result.BlockReason = "champion-changed";
-                    LogApplyResult(plan, result);
-                    return result;
-                }
-                if (plan.QueueId > 0 && live.QueueId > 0 && live.QueueId != plan.QueueId ||
-                    !string.IsNullOrWhiteSpace(plan.QueueType) &&
-                    !string.Equals(plan.QueueType, live.QueueType, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.Status = "blocked";
-                    result.BlockReason = "queue-changed";
-                    LogApplyResult(plan, result);
-                    return result;
-                }
-
-                if (!string.IsNullOrWhiteSpace(plan.PresetGroup))
-                {
-                    var currentGroup = LeagueChampionSpellPresets.GroupFor(
-                        live.QueueId, LeagueBuildAdvisorDataService.ResolveOpggMode(live.QueueId, live.GameMode),
-                        LeagueBuildAdvisorDataService.ResolveOpggPosition(
-                            local == null ? null : local.Position, "ranked"), live.GameMode, live.QueueType);
-                    if (!string.Equals(plan.PresetGroup, currentGroup, StringComparison.Ordinal))
-                    {
-                        result.Status = "blocked";
-                        result.BlockReason = "preset-group-changed";
-                        LogApplyResult(plan, result);
-                        return result;
-                    }
                 }
 
                 var mayhem = LeagueQueueModePolicy.IsAramMayhem(live.QueueId, live.GameMode);
@@ -188,13 +157,13 @@ namespace FACM.League
                 if (plan.HasRunes)
                 {
                     if (mayhem) result.RuneStatus = "mode-unavailable";
-                    else await ApplyRunesAsync(plan, result, cancellationToken).ConfigureAwait(false);
+                    else await ApplyRunesAsync(plan, result, live, cancellationToken).ConfigureAwait(false);
                 }
-                if (plan.HasSpells)
+                if (plan.HasSpells && result.BlockReason == null)
                 {
                     if (mayhem && (plan.Spell1Id == 3 || plan.Spell2Id == 3))
                         result.SpellStatus = "mode-unavailable";
-                    else await ApplySpellsAsync(plan, result, cancellationToken).ConfigureAwait(false);
+                    else await ApplySpellsAsync(plan, result, live, cancellationToken).ConfigureAwait(false);
                 }
 
                 var allExpectedSucceeded = (!plan.HasRunes || result.RunesApplied) &&
@@ -204,7 +173,7 @@ namespace FACM.League
                 else if (result.AnyApplied)
                     result.Status = "partial";
                 else
-                    result.Status = "failed";
+                    result.Status = result.BlockReason == null ? "failed" : "blocked";
                 LogApplyResult(plan, result);
                 return result;
             }
@@ -332,6 +301,8 @@ namespace FACM.League
                 return new LeagueBuildApplyPlan
                 {
                     ChampionId = expected.ChampionId,
+                    GameId = live.GameId,
+                    SelectionId = live.SelectionId,
                     QueueId = live.QueueId,
                     QueueType = live.QueueType,
                     Spell1Id = first,
@@ -406,6 +377,8 @@ namespace FACM.League
                 var plan = new LeagueBuildApplyPlan
                 {
                     ChampionId = expected.ChampionId,
+                    GameId = after.GameId,
+                    SelectionId = after.SelectionId,
                     QueueId = expected.QueueId,
                     QueueType = expected.QueueType,
                     PrimaryStyleId = primary,
@@ -426,7 +399,9 @@ namespace FACM.League
                 (expected.QueueId > 0 && live.QueueId != expected.QueueId) ||
                 (!string.IsNullOrWhiteSpace(expected.QueueType) &&
                  !string.Equals(expected.QueueType, live.QueueType, StringComparison.OrdinalIgnoreCase)) ||
-                (expected.GameId > 0 && live.GameId > 0 && live.GameId != expected.GameId))
+                (expected.GameId > 0 && live.GameId != expected.GameId) ||
+                (!string.IsNullOrEmpty(expected.SelectionId) &&
+                 !string.Equals(expected.SelectionId, live.SelectionId, StringComparison.Ordinal)))
                 return false;
             var expectedGroup = LeagueChampionSpellPresets.GroupFor(
                 expected.QueueId, expected.Mode, expected.Position, expected.GameMode, expected.QueueType);
@@ -498,9 +473,76 @@ namespace FACM.League
             }
         }
 
+        // Fresh Champ Select evidence is mandatory. Finite expiry is a veto,
+        // not write permission; missing/legacy or infinite timing retains phase checks.
+        internal static string DraftWindowBlockReason(long gameId, string selectionId, LeagueLiveSnapshot live)
+        {
+            if (live == null || !live.Connected || live.Activity != LeagueActivityLevel.ChampSelect)
+                return "champ-select-required";
+            if ((gameId > 0 && live.GameId != gameId) ||
+                (!string.IsNullOrEmpty(selectionId) &&
+                 !string.Equals(selectionId, live.SelectionId, StringComparison.Ordinal)))
+                return "draft-changed";
+            if (string.Equals(live.TimerPhase, "GAME_STARTING", StringComparison.OrdinalIgnoreCase) ||
+                (live.LoadoutDeadlineUtcMs.HasValue &&
+                 live.LoadoutDeadlineUtcMs.Value <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                return "selection-closed";
+            return null;
+        }
+
+        private static string ContextBlockReason(LeagueBuildApplyPlan plan, LeagueLiveSnapshot live, LeagueLiveSnapshot baseline)
+        {
+            var reason = DraftWindowBlockReason(plan.GameId, plan.SelectionId, live);
+            if (reason != null) return reason;
+            if (baseline != null)
+            {
+                reason = DraftWindowBlockReason(baseline.GameId, baseline.SelectionId, live);
+                if (reason != null) return reason;
+                var oldLocal = baseline.Players.FirstOrDefault(row => row.IsLocalPlayer);
+                var newLocal = live.Players.FirstOrDefault(row => row.IsLocalPlayer);
+                if (oldLocal != null && (newLocal == null ||
+                    (!string.IsNullOrWhiteSpace(oldLocal.PuuId) &&
+                     !string.Equals(oldLocal.PuuId, newLocal.PuuId, StringComparison.Ordinal))))
+                    return "draft-changed";
+                if (baseline.QueueId > 0 && live.QueueId != baseline.QueueId ||
+                    !string.Equals(baseline.GameMode, live.GameMode, StringComparison.OrdinalIgnoreCase) ||
+                    oldLocal != null && newLocal != null &&
+                    !string.Equals(oldLocal.Position, newLocal.Position, StringComparison.OrdinalIgnoreCase))
+                    return "queue-changed";
+            }
+            var local = live.Players.FirstOrDefault(row => row.IsLocalPlayer);
+            if (plan.ChampionId <= 0 || LeagueBuildAdvisorDataService.ResolveChampionId(live, local) != plan.ChampionId)
+                return "champion-changed";
+            if (plan.QueueId > 0 && live.QueueId > 0 && live.QueueId != plan.QueueId ||
+                !string.IsNullOrWhiteSpace(plan.QueueType) &&
+                !string.Equals(plan.QueueType, live.QueueType, StringComparison.OrdinalIgnoreCase))
+                return "queue-changed";
+            if (!string.IsNullOrWhiteSpace(plan.PresetGroup))
+            {
+                var group = LeagueChampionSpellPresets.GroupFor(
+                    live.QueueId, LeagueBuildAdvisorDataService.ResolveOpggMode(live.QueueId, live.GameMode),
+                    LeagueBuildAdvisorDataService.ResolveOpggPosition(
+                        local == null ? null : local.Position, "ranked"), live.GameMode, live.QueueType);
+                if (!string.Equals(plan.PresetGroup, group, StringComparison.Ordinal))
+                    return "preset-group-changed";
+            }
+            return null;
+        }
+
+        private async Task<bool> CheckMutationContextAsync(LeagueBuildApplyPlan plan, LeagueBuildApplyResult result,
+            LeagueLiveSnapshot baseline, CancellationToken token)
+        {
+            if (result.BlockReason != null) return false;
+            var live = await _live.RefreshAsync(token).ConfigureAwait(false);
+            result.BlockReason = ContextBlockReason(plan, live, baseline);
+            token.ThrowIfCancellationRequested();
+            return result.BlockReason == null;
+        }
+
         private async Task ApplyRunesAsync(
             LeagueBuildApplyPlan plan,
             LeagueBuildApplyResult result,
+            LeagueLiveSnapshot baseline,
             CancellationToken cancellationToken)
         {
             var inventoryBytes = await _client.TryGetBytesAsync(PerkInventoryPath, cancellationToken).ConfigureAwait(false);
@@ -539,6 +581,11 @@ namespace FACM.League
                     { "isEditable", true },
                     { "primaryStyleId", plan.PrimaryStyleId.ToString(CultureInfo.InvariantCulture) }
                 });
+                if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+                {
+                    result.RuneStatus = "context-changed";
+                    return;
+                }
                 var created = await _writer.TrySendJsonAsync(
                     "POST",
                     PerkCreatePath,
@@ -578,6 +625,11 @@ namespace FACM.League
                 { "subStyleId", plan.SecondaryStyleId },
                 { "selectedPerkIds", selected.ToArray() }
             });
+            if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+            {
+                result.RuneStatus = "context-changed";
+                return;
+            }
             var updated = await _writer.TrySendJsonAsync(
                 "PUT",
                 PerkPagesPath + "/" + pageId.ToString(CultureInfo.InvariantCulture),
@@ -589,6 +641,11 @@ namespace FACM.League
                 return;
             }
 
+            if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+            {
+                result.RuneStatus = "context-changed";
+                return;
+            }
             if (!await TrySelectRunePageAsync(pageId, cancellationToken).ConfigureAwait(false))
             {
                 result.RuneStatus = "select-failed";
@@ -602,6 +659,11 @@ namespace FACM.League
                     selected,
                     cancellationToken).ConfigureAwait(false))
             {
+                if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+                {
+                    result.RuneStatus = "context-changed";
+                    return;
+                }
                 AppLog.Warning("League rune selection did not settle after first write; pageId=" + pageId + "; retrying selection once.");
                 if (!await TrySelectRunePageAsync(pageId, cancellationToken).ConfigureAwait(false) ||
                     !await VerifyRuneSelectionSettledAsync(
@@ -617,6 +679,11 @@ namespace FACM.League
                 }
             }
 
+            if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+            {
+                result.RuneStatus = "context-changed";
+                return;
+            }
             result.RunesApplied = true;
             result.RuneStatus = reused ? "applied-reused-owned-page" : "applied";
         }
@@ -653,6 +720,7 @@ namespace FACM.League
         private async Task ApplySpellsAsync(
             LeagueBuildApplyPlan plan,
             LeagueBuildApplyResult result,
+            LeagueLiveSnapshot baseline,
             CancellationToken cancellationToken)
         {
             var beforeBytes = await _client.TryGetBytesAsync(MySelectionPath, cancellationToken).ConfigureAwait(false);
@@ -670,6 +738,11 @@ namespace FACM.League
             PreserveFlashSlot(oldSpell1, oldSpell2, ref newSpell1, ref newSpell2);
             var changed = oldSpell1 != newSpell1 || oldSpell2 != newSpell2;
 
+            if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+            {
+                result.SpellStatus = "context-changed";
+                return;
+            }
             if (changed && !await TryWriteSpellsAsync(newSpell1, newSpell2, cancellationToken).ConfigureAwait(false))
             {
                 result.SpellStatus = "write-failed";
@@ -678,6 +751,11 @@ namespace FACM.League
 
             if (!await VerifySpellsSettledAsync(newSpell1, newSpell2, cancellationToken).ConfigureAwait(false))
             {
+                if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+                {
+                    result.SpellStatus = "context-changed";
+                    return;
+                }
                 AppLog.Warning(
                     "League summoner-spell selection did not settle within verification window; expected=" +
                     newSpell1 + "/" + newSpell2 + "; retrying once.");
@@ -692,6 +770,11 @@ namespace FACM.League
                 }
             }
 
+            if (!await CheckMutationContextAsync(plan, result, baseline, cancellationToken).ConfigureAwait(false))
+            {
+                result.SpellStatus = "context-changed";
+                return;
+            }
             result.SpellsApplied = true;
             result.SpellStatus = changed ? "applied" : "already-set";
         }

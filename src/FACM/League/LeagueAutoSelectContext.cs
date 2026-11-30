@@ -98,7 +98,7 @@ namespace FACM.League
         // This is a scheduling policy, not a guarantee of server response latency.
         internal const int PhaseWriteReserveMs = 1000;
 
-        private static bool TryGetFiniteRemaining(IDictionary<string, object> timer, long nowMs, out long remaining)
+        internal static bool TryGetFiniteRemaining(IDictionary<string, object> timer, long nowMs, out long remaining)
         {
             remaining = 0;
             long adjusted, internalNow;

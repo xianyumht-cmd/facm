@@ -660,13 +660,17 @@ namespace FACM.League
 
             snapshot.GameId = ReadLong(data, "gameId");
             snapshot.QueueId = ReadInt(data, "queueId");
-            snapshot.GameId = ReadLong(data, "gameId");
+            snapshot.SelectionId = ReadString(data, "id");
             snapshot.GameMode = FirstNonEmpty(ReadString(data, "gameMode"), ReadString(data, "gameModeName"));
             snapshot.LocalPlayerCellId = ReadCellId(data, "localPlayerCellId");
 
             var timer = ReadDictionary(data, "timer");
             snapshot.TimerPhase = ReadString(timer, "phase");
             snapshot.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
+            var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long remaining;
+            if (LeagueAutoSelectContext.TryGetFiniteRemaining(timer, nowMs, out remaining))
+                snapshot.LoadoutDeadlineUtcMs = nowMs + remaining;
 
             var bans = ReadDictionary(data, "bans");
             AppendInts(snapshot.AllyBans, ReadValue(bans, "myTeamBans"));

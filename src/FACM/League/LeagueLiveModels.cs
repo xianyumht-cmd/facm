@@ -32,6 +32,8 @@ namespace FACM.League
 
         public bool SgpEnriched { get; set; }
         public long GameId { get; set; }
+        internal string SelectionId { get; set; }
+        internal long? LoadoutDeadlineUtcMs { get; set; }
         public int QueueId { get; set; }
         public string QueueName { get; set; }
         public string QueueType { get; set; }

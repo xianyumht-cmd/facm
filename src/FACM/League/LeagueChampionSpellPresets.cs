@@ -133,6 +133,7 @@ namespace FACM.League
                 Connected = live != null && live.Connected,
                 Activity = live == null ? LeagueActivityLevel.None : live.Activity,
                 GameId = live == null ? 0 : live.GameId,
+                SelectionId = live == null ? null : live.SelectionId,
                 QueueId = live == null ? 0 : live.QueueId,
                 QueueType = live == null ? null : live.QueueType,
                 ChampionId = LeagueBuildAdvisorDataService.ResolveChampionId(live, local),
@@ -193,7 +194,8 @@ namespace FACM.League
                 return new LeagueAutoApplyDecision { Reason = "inactive" };
             }
 
-            var fingerprint = snapshot.GameId + ":" + snapshot.QueueId + ":" +
+            var fingerprint = snapshot.GameId + ":" + (snapshot.SelectionId ?? string.Empty).Length + ":" +
+                (snapshot.SelectionId ?? string.Empty) + ":" + snapshot.QueueId + ":" +
                               (snapshot.QueueType ?? string.Empty) + ":" +
                               (snapshot.GameMode ?? string.Empty) + ":" +
                               (snapshot.Mode ?? string.Empty) + ":" +

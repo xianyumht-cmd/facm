@@ -577,6 +577,7 @@ namespace FACM.League
                 QueueId = live == null ? 0 : live.QueueId,
                 QueueType = live == null ? null : live.QueueType,
                 GameId = live == null ? 0 : live.GameId,
+                SelectionId = live == null ? null : live.SelectionId,
                 GameMode = live == null ? null : live.GameMode,
                 Source = "OP.GG Global",
                 UpdatedAtUtc = DateTime.UtcNow

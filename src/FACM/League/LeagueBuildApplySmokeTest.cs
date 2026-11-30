@@ -21,6 +21,7 @@ namespace FACM.League
             ValidateDelayedSpellSettlementDoesNotRetry();
             ValidateRuneCapacityFailsClosed();
             ValidateContextDriftBlocksAllWrites();
+            ValidateMutationBoundaries();
             ValidateMayhemModeRestrictions();
             ValidateRuneFalseSuccessIsRejected();
             ValidateSpellFalseSuccessIsRejected();
@@ -204,6 +205,43 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateMutationBoundaries()
+        {
+            var api = new FakeLeagueApi();
+            using (var service = CreateService(api, new FakeOpggApi()))
+            {
+                var plan = Prepare(service);
+                plan.GameId = 122;
+                var result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "draft-changed" && api.Writes.Count == 0,
+                    "A prepared loadout must not cross a game ID change.");
+                plan.GameId = 123;
+                api.TimerPhase = "GAME_STARTING";
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "selection-closed" && api.Writes.Count == 0,
+                    "GAME_STARTING must veto all loadout writes.");
+                api.TimerPhase = "FINALIZATION";
+                api.TimerRemaining = 0;
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "selection-closed" && api.Writes.Count == 0,
+                    "An observed expired finite countdown must veto all loadout writes.");
+                api.TimerRemaining = 60000;
+                api.AfterWrite = () => api.GameId = 124;
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "draft-changed" && api.Writes.Count == 1 &&
+                        api.Writes[0].Method == "POST" && !result.AnyApplied,
+                    "A draft change after rune creation must stop every subsequent write.");
+            }
+            api = new FakeLeagueApi { IgnoreCurrentPageSelection = true };
+            using (var service = CreateService(api, new FakeOpggApi()))
+            {
+                api.AfterWrite = () => { if (api.Writes.Count == 3) api.TimerPhase = "GAME_STARTING"; };
+                var result = service.ApplyAsync(Prepare(service), CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "selection-closed" && api.Writes.Count == 3 && !result.AnyApplied,
+                    "Closed selection must stop rune retry and spell writes.");
+            }
+        }
+
         private static void ValidateMayhemModeRestrictions()
         {
             foreach (var queueId in new[] { 2400, 3270 })
@@ -353,6 +391,10 @@ namespace FACM.League
             private int _pendingSpellReads;
 
             public string Phase { get; set; } = "ChampSelect";
+            public long GameId { get; set; } = 123;
+            public string TimerPhase { get; set; } = "BAN_PICK";
+            public int TimerRemaining { get; set; } = 60000;
+            public Action AfterWrite { get; set; }
             public int ChampionId { get; set; } = 157;
             public int QueueId { get; set; } = 420;
             public int Spell1Id { get; set; } = 4;
@@ -372,7 +414,7 @@ namespace FACM.League
                 ReadPaths.Add(path);
                 if (path == LeagueDashboardPhaseService.PhasePath) return Bytes("\"" + Phase + "\"");
                 if (path == LeagueLiveDataService.ChampSelectSessionPath)
-                    return Bytes("{\"gameId\":123,\"queueId\":" + QueueId + ",\"localPlayerCellId\":1,\"myTeam\":[{\"cellId\":1,\"puuid\":\"local\",\"assignedPosition\":\"MIDDLE\",\"championId\":" + ChampionId + ",\"championPickIntent\":" + ChampionId + "}],\"theirTeam\":[],\"actions\":[]}");
+                    return Bytes("{\"gameId\":" + GameId + ",\"timer\":{\"phase\":\"" + TimerPhase + "\",\"adjustedTimeLeftInPhase\":" + TimerRemaining + ",\"internalNowInEpochMs\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "},\"queueId\":" + QueueId + ",\"localPlayerCellId\":1,\"myTeam\":[{\"cellId\":1,\"puuid\":\"local\",\"assignedPosition\":\"MIDDLE\",\"championId\":" + ChampionId + ",\"championPickIntent\":" + ChampionId + "}],\"theirTeam\":[],\"actions\":[]}");
                 if (path == LeagueBuildApplyService.PerkInventoryPath) return Bytes("{\"canAddCustomPage\":" + (CanAddCustomPage ? "true" : "false") + "}");
                 if (path == LeagueBuildApplyService.MySelectionPath)
                 {
@@ -397,6 +439,7 @@ namespace FACM.League
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Writes.Add(new WriteCall { Method = method, Path = path, Json = json ?? string.Empty });
+                if (AfterWrite != null) AfterWrite();
                 if (method == "POST" && path == LeagueBuildApplyService.PerkCreatePath) return Success("{\"id\":" + CreatedPageId + "}");
                 if (method == "PUT" && path == LeagueBuildApplyService.PerkPagesPath + "/" + CreatedPageId)
                 {
