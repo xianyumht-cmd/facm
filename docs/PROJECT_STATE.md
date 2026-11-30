@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 roster refresh and derived jungle cache (PR #370)
+
+Windows run 46387111713 for 8bcf875 advanced beyond the missing-history fixture but failed ValidateJungleLoadingAsync: a preserved self page masked changed source matches. Roster snapshot refresh now explicitly refreshes self history in both serial and parallel local lanes; remote targets already cannot populate the self cache. Ordinary history cache lifetime remains 45 seconds, regional routing, phase budgets and existing timeline cache scope remain intact. The fixture now also asserts one fresh self history read, the actual new match ID and no implicit timeline fetch. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 explicit roster recovery publication fence (PR #370)
 
 Second-pass review of 8bcf875 identified a same-process account/roster transition during optional champion metadata enrichment before player-card publication. Explicit recovery now reuses the existing current-roster and signed-in-owner check before assigning recovered history, with a final cancellation and phase/session fence. The added fixture changes owner during actual metadata lookup, rejects publication, then restores the account and verifies recovery. Extra bounded roster/profile reads apply only to missing-history recovery; normal cached reads and established analysis lanes are unchanged. Exact-head CI pending.

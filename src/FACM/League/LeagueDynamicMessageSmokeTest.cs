@@ -2748,8 +2748,14 @@ namespace FACM.League
                     fake.Paths.Count(p => p.Contains("game-timelines")) == 2,
                     "ChampSelect to InProgress must preserve reusable player history without repeat timeline GETs.");
                 fake.ChangeHistory = true;
+                var historyReads = fake.Paths.Count(p => p.Contains("/self/matches?"));
                 var changedHistory = await service.LoadAsync(CancellationToken.None).ConfigureAwait(false);
-                Require(changedHistory != null && changedHistory.Players[0].JungleSamples == null,
+                Require(changedHistory != null && changedHistory.Players[0].JungleSamples == null &&
+                    changedHistory.Players[0].History != null &&
+                    changedHistory.Players[0].History.Matches.Count == 1 &&
+                    changedHistory.Players[0].History.Matches[0].GameId == 3 &&
+                    fake.Paths.Count(p => p.Contains("/self/matches?")) == historyReads + 1 &&
+                    fake.Paths.Count(p => p.Contains("game-timelines")) == 2,
                     "Changed match history reused stale cached jungle data.");
                 fake.ChangeHistory = false;
                 var recached = await service.LoadAsync(CancellationToken.None).ConfigureAwait(false);
