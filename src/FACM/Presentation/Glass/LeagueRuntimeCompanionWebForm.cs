@@ -61,6 +61,8 @@ namespace FACM.Presentation.Glass
         private readonly Dictionary<string, string> _assetReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _requestedAssets = new HashSet<string>(StringComparer.Ordinal);
         private readonly SemaphoreSlim _assetGate = new SemaphoreSlim(1, 1);
+        private readonly CompanionVisualRequestScope _iconRequests = new CompanionVisualRequestScope();
+        private readonly CompanionVisualRequestScope _assetRequests = new CompanionVisualRequestScope();
         private readonly CompanionSnapshotDispatch _snapshotDispatch = new CompanionSnapshotDispatch();
         private LeagueRuntimeCompanionApplyPreparation _pendingLoadout;
         private LeagueItemSetPlan _pendingItems;
@@ -352,7 +354,9 @@ namespace FACM.Presentation.Glass
                 _assetReferences.Clear();
                 _requestedAssets.Clear();
                 foreach (var item in assets) _assetReferences[item.Key] = item.Value;
-                Post(new { type = "assets-reset", generation = ++_assetGeneration });
+                _assetGeneration++;
+                _assetRequests.Renew();
+                Post(new { type = "assets-reset", generation = _assetGeneration });
             }
             var guideChanged = !ReferenceEquals(guide, _publishedGuide);
             _publishedGuide = guide;
@@ -435,41 +439,47 @@ namespace FACM.Presentation.Glass
             if (!string.Equals(key, _lastIconKey, StringComparison.Ordinal))
             {
                 _lastIconKey = key;
-                _ = LoadIconsAsync(ids, ++_iconGeneration);
+                _iconGeneration++;
+                _iconRequests.Renew();
+                _ = LoadIconsAsync(ids, _iconGeneration);
             }
         }
 
         private async Task LoadIconsAsync(int[] ids, int generation)
         {
-            foreach (var id in ids.Take(20))
+            using (var request = _iconRequests.Acquire())
             {
-                if (!Current(generation)) return;
-                try
+                if (request == null || !Current(generation)) return;
+                foreach (var id in ids.Take(20))
                 {
-                    var bytes = await _controller.LoadBenchChampionIconAsync(id, _lifetimeToken);
-                    if (!Current(generation) || bytes == null || bytes.Length == 0 || bytes.Length > 2097152) continue;
-                    using (var input = new MemoryStream(bytes, false))
-                    using (var original = Image.FromStream(input))
-                    using (var resized = new Bitmap(36, 36))
-                    using (var output = new MemoryStream())
+                    if (!Current(generation)) return;
+                    try
                     {
-                        using (var graphics = Graphics.FromImage(resized))
-                            graphics.DrawImage(original, new Rectangle(0, 0, 36, 36));
-                        resized.Save(output, ImageFormat.Png);
-                        if (output.Length <= 24576)
-                            Post(new { type = "icon", id, value = "data:image/png;base64," +
-                                Convert.ToBase64String(output.ToArray()) });
+                        var bytes = await _controller.LoadBenchChampionIconAsync(id, request.Token);
+                        if (!Current(generation) || bytes == null || bytes.Length == 0 || bytes.Length > 2097152) continue;
+                        using (var input = new MemoryStream(bytes, false))
+                        using (var original = Image.FromStream(input))
+                        using (var resized = new Bitmap(36, 36))
+                        using (var output = new MemoryStream())
+                        {
+                            using (var graphics = Graphics.FromImage(resized))
+                                graphics.DrawImage(original, new Rectangle(0, 0, 36, 36));
+                            resized.Save(output, ImageFormat.Png);
+                            if (output.Length <= 24576)
+                                Post(new { type = "icon", id, value = "data:image/png;base64," +
+                                    Convert.ToBase64String(output.ToArray()) });
+                        }
                     }
+                    catch (OperationCanceledException) { return; }
+                    catch (ObjectDisposedException) { return; }
+                    catch (Exception e) { AppLog.Info("Runtime Companion icon unavailable: " + e.GetType().Name); }
                 }
-                catch (OperationCanceledException) { return; }
-                catch (ObjectDisposedException) { return; }
-                catch (Exception e) { AppLog.Info("Runtime Companion icon unavailable: " + e.GetType().Name); }
             }
         }
 
         private bool CurrentAsset(int generation)
         {
-            return !IsDisposed && !_unavailable && _ready && !_lifetime.IsCancellationRequested && generation == _assetGeneration;
+            return !IsDisposed && !_unavailable && _ready && !_lifetimeToken.IsCancellationRequested && generation == _assetGeneration;
         }
 
         private async Task LoadRequestedAssetsAsync(string command)
@@ -486,48 +496,52 @@ namespace FACM.Presentation.Glass
                     assets.Add(new KeyValuePair<string, string>(key, reference));
             }
             if (assets.Count == 0) return;
-            try { await _assetGate.WaitAsync(_lifetimeToken); }
-            catch (OperationCanceledException) { return; }
-            try
+            using (var request = _assetRequests.Acquire())
             {
-            foreach (var asset in assets)
-            {
-                if (!CurrentAsset(generation)) return;
+                if (request == null || !CurrentAsset(generation)) return;
+                try { await _assetGate.WaitAsync(request.Token); }
+                catch (OperationCanceledException) { return; }
                 try
                 {
-                    using (var image = await _controller.LoadGuideAssetAsync(asset.Value, _lifetimeToken))
+                    foreach (var asset in assets)
                     {
-                        if (!CurrentAsset(generation) || image == null) continue;
-                        using (var thumb = new Bitmap(28, 28))
-                        using (var output = new MemoryStream())
+                        if (!CurrentAsset(generation)) return;
+                        try
                         {
-                            using (var graphics = Graphics.FromImage(thumb))
-                                graphics.DrawImage(image, new Rectangle(0, 0, 28, 28));
-                            thumb.Save(output, ImageFormat.Png);
-                            if (output.Length <= 22000)
-                                Post(new { type = "asset", generation, key = asset.Key,
-                                    value = "data:image/png;base64," +
-                                        Convert.ToBase64String(output.ToArray()) });
+                            using (var image = await _controller.LoadGuideAssetAsync(asset.Value, request.Token))
+                            {
+                                if (!CurrentAsset(generation) || image == null) continue;
+                                using (var thumb = new Bitmap(28, 28))
+                                using (var output = new MemoryStream())
+                                {
+                                    using (var graphics = Graphics.FromImage(thumb))
+                                        graphics.DrawImage(image, new Rectangle(0, 0, 28, 28));
+                                    thumb.Save(output, ImageFormat.Png);
+                                    if (output.Length <= 22000)
+                                        Post(new { type = "asset", generation, key = asset.Key,
+                                            value = "data:image/png;base64," +
+                                                Convert.ToBase64String(output.ToArray()) });
+                                }
+                            }
                         }
+                        catch (OperationCanceledException) { return; }
+                        catch (ObjectDisposedException) { return; }
+                        catch (Exception e) { AppLog.Info("Runtime Companion visual unavailable: " + e.GetType().Name); }
                     }
                 }
-                catch (OperationCanceledException) { return; }
-                catch (ObjectDisposedException) { return; }
-                catch (Exception e) { AppLog.Info("Runtime Companion visual unavailable: " + e.GetType().Name); }
+                finally { _assetGate.Release(); }
             }
-            }
-            finally { _assetGate.Release(); }
         }
 
         private bool Current(int generation)
         {
             return !IsDisposed && !_unavailable && _ready &&
-                !_lifetime.IsCancellationRequested && generation == _iconGeneration;
+                !_lifetimeToken.IsCancellationRequested && generation == _iconGeneration;
         }
 
         private async Task RefreshAsync()
         {
-            if (!_ready || _refreshing || IsDisposed || _unavailable || _lifetime.IsCancellationRequested) return;
+            if (!_ready || _refreshing || IsDisposed || _unavailable || _lifetimeToken.IsCancellationRequested) return;
             _refreshing = true;
             try { await _controller.RefreshAsync(_lifetimeToken); }
             catch (OperationCanceledException) { }
@@ -905,6 +919,8 @@ namespace FACM.Presentation.Glass
             _ready = false;
             _unavailable = true;
             _assetGeneration++;
+            _iconRequests.Stop();
+            _assetRequests.Stop();
             _startupTimer.Stop();
             _refreshTimer.Stop();
             _controller.SnapshotChanged -= HandleSnapshotChanged;
