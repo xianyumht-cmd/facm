@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,19 @@ using FACM.Services;
 
 namespace FACM.League
 {
+    internal static class LeagueQueueText
+    {
+        internal static string Format(string key, params object[] values)
+        {
+            try { return string.Format(CultureInfo.CurrentCulture, UiTextRuntime.Text(key), values); }
+            catch (FormatException)
+            {
+                return string.Format(CultureInfo.CurrentCulture,
+                    UiTextCatalog.DefaultEntries.First(x => x.Key == key).Value, values);
+            }
+        }
+    }
+
     internal sealed class LeagueQueueStatus
     {
         public static readonly LeagueQueueStatus Unavailable = new LeagueQueueStatus { Available = false };
@@ -21,6 +35,7 @@ namespace FACM.League
         public int QueueId { get; set; }
         public bool QueueIdMalformed { get; set; }
         public double PenaltySecondsRemaining { get; set; }
+        public bool PenaltyRemainingKnown { get; set; }
         public bool ReportedLowPriority { get; set; }
         public string SearchState { get; set; }
         public string HistorySummary { get; set; }
@@ -29,12 +44,25 @@ namespace FACM.League
         {
             get
             {
-                if (!Available) return "队列状态不可用";
-                if (!InQueue) return "未在排队" + (string.IsNullOrEmpty(HistorySummary) ? "" : " · " + HistorySummary);
+                if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                var found = SearchState == "Found";
                 var queued = (int)Math.Round(SecondsInQueue);
                 var estimate = (int)Math.Round(EstimatedSeconds);
-                var text = ElapsedKnown ? "排队中 " + queued / 60 + ":" + (queued % 60).ToString("00", CultureInfo.InvariantCulture) : "排队中";
-                text += EstimateKnown && estimate > 0 ? " · 预计 " + estimate + " 秒" : " · 预计时间未知";
+                var text = found ? UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusFound) :
+                    !InQueue ? UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusIdle) :
+                    ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusElapsed,
+                        queued / 60, (queued % 60).ToString("00", CultureInfo.InvariantCulture)) :
+                    UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusSearching);
+                if (!found && InQueue)
+                    text += " · " + (EstimateKnown && estimate > 0 ?
+                        LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
+                        UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown));
+                if ((InQueue || found) && ReportedLowPriority)
+                    text += " · " + (!PenaltyRemainingKnown ?
+                        UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityUnknown) :
+                        PenaltySecondsRemaining > 0 ?
+                            LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
+                            UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
                 if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
                 return text;
             }
@@ -75,11 +103,21 @@ namespace FACM.League
             }
             catch (ArgumentException) { return LeagueQueueStatus.Unavailable; }
             catch (InvalidOperationException) { return LeagueQueueStatus.Unavailable; }
+            if (root == null) return LeagueQueueStatus.Unavailable;
+            var searchState = ReadString(root, "searchState");
             object inQueue;
-            if (root == null || !root.TryGetValue("isCurrentlyInQueue", out inQueue) || !(inQueue is bool)) return LeagueQueueStatus.Unavailable;
-            double elapsed, estimate;
+            var hasQueueFlag = root.TryGetValue("isCurrentlyInQueue", out inQueue) && inQueue is bool;
+            if ((!hasQueueFlag && searchState != "Searching" && searchState != "Found") ||
+                (hasQueueFlag && !(bool)inQueue && searchState == "Searching")) return LeagueQueueStatus.Unavailable;
+            var active = hasQueueFlag ? (bool)inQueue : true;
+            double elapsed, estimate, alternative;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);
             var estimateKnown = TryReadDuration(root, "estimatedQueueTime", out estimate);
+            if ((!estimateKnown || estimate == 0) && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative))
+            {
+                estimate = alternative;
+                estimateKnown = true;
+            }
 
             object lowRaw;
             var low = root.TryGetValue("lowPriorityData", out lowRaw)
@@ -92,12 +130,12 @@ namespace FACM.League
             var malformedQueue = hasQueue && !queueValid;
             if (!queueValid) queueId = 0;
             double penalty, originalPenalty;
-            TryReadDuration(low, "penaltyTimeRemaining", out penalty);
+            var penaltyKnown = TryReadDuration(low, "penaltyTimeRemaining", out penalty);
             TryReadDuration(low, "penaltyTime", out originalPenalty);
             return new LeagueQueueStatus
             {
                 Available = true,
-                InQueue = (bool)inQueue,
+                InQueue = active,
                 ElapsedKnown = elapsedKnown,
                 EstimateKnown = estimateKnown,
                 EstimatedSeconds = estimate,
@@ -105,8 +143,9 @@ namespace FACM.League
                 QueueId = queueId,
                 QueueIdMalformed = malformedQueue,
                 PenaltySecondsRemaining = penalty,
+                PenaltyRemainingKnown = penaltyKnown,
                 ReportedLowPriority = penalty > 0 || originalPenalty > 0,
-                SearchState = ReadString(root, "searchState")
+                SearchState = searchState
             };
         }
 

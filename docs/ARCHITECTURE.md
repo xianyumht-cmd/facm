@@ -1,3 +1,7 @@
+## 2026-11-30 — Party-scoped queue insight (C2)
+
+Existing explicit insight separates `/lol-matchmaking/v1/search` (timing) from `/lol-lobby/v2/lobby/matchmaking/search-state` (restrictions). Optional party lane reads before/after bounded lobby scope and the intermediate error list, filters by current member identity without retaining identity in result, then provides stable queue ID for the local history projection. Search and optional party lane run independently; at most two reads in flight inside this operation, one 1.5s deadline for the party lane. Unknown/unscoped and partial restriction evidence is not presented as verified party state. No new background requests or automation mutation.
+
 ## 2026-11-30 — Queue history identity and source semantics (C5)
 
 Source-backed Searching/Found distinction and full low-priority penalty flags constrain the observer; explicit malformed mode is not replaced by unrelated room data. Mode fallback is scoped to current session and continuous search, with at most two attempts under the same 900ms optional budget. Found and ReadyCheck cannot double-count. Typed descriptive statistics are separate from configurable UI text; history is lazy until first record or explicit overview. Unobserved/unknown transitions are not treated as successful matches.

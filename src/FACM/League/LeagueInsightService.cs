@@ -73,6 +73,7 @@ namespace FACM.League
         private readonly LeagueRewardsOverviewService _rewards;
         private readonly LeagueRankedStatusService _ranked;
         private readonly LeagueEndOfGameStatsService _endOfGame;
+        private readonly LeagueLeaverBusterService _restrictions;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
         public LeagueInsightService(ILeagueClientApi reader)
@@ -82,6 +83,7 @@ namespace FACM.League
             _rewards = new LeagueRewardsOverviewService(reader);
             _ranked = new LeagueRankedStatusService(reader);
             _endOfGame = new LeagueEndOfGameStatsService(reader);
+            _restrictions = new LeagueLeaverBusterService(reader);
         }
 
         internal static bool IsApplicablePhase(string phase)
@@ -101,33 +103,25 @@ namespace FACM.League
                 var postgame = phase == "WaitingForStats" || phase == "PreEndOfGame" || phase == "EndOfGame";
                 if (lobby || queue)
                 {
-                    // Both projections consume the same matchmaking response.
                     var sessionSource = _reader as ILeagueClientAssetSessionSource;
                     var queueOwner = sessionSource?.AssetSession;
-                    var bytes = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t),
-                        cancellationToken).ConfigureAwait(false);
-                    result.Leaver = LeagueLeaverBusterService.ParseSearch(bytes);
-                    result.Queue = LeagueQueueStatusService.ParseSearch(bytes);
+                    // One live search lane and one bounded, sequential party-evidence lane.
+                    var searchTask = ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t),
+                        cancellationToken);
+                    var roomTask = phase == "None" ? Task.FromResult<LeagueMatchmakingRoomEvidence>(null) :
+                        _restrictions.ReadRoomEvidenceAsync(cancellationToken);
+                    await Task.WhenAll(searchTask, roomTask).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var room = roomTask.Result;
+                    result.Queue = LeagueQueueStatusService.ParseSearch(searchTask.Result);
+                    result.Leaver = room?.Restriction?.Available == true ? room.Restriction :
+                        LeagueLeaverBusterService.ParseSearch(searchTask.Result);
                     var platform = LeagueQueueHistory.Platform(queueOwner);
-                    if (result.Queue.Available && !result.Queue.QueueIdMalformed && platform != null &&
-                        LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
+                    if (result.Queue.Available && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
+                        platform != null && LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
                     {
-                        if (result.Queue.QueueId == 0 && phase != "None")
-                        {
-                            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-                            {
-                                deadline.CancelAfter(TimeSpan.FromMilliseconds(900));
-                                try
-                                {
-                                    var room = await _reader.TryGetBytesAsync(LeagueMatchmakingAutomationController.LobbyPath, deadline.Token).ConfigureAwait(false);
-                                    if (!deadline.IsCancellationRequested) result.Queue.QueueId = LeagueQueueHistory.ParseLobbyQueue(room);
-                                }
-                                catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); }
-                                catch (Exception) { cancellationToken.ThrowIfCancellationRequested(); }
-                            }
-                        }
-                        cancellationToken.ThrowIfCancellationRequested();
-                        if (LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
+                        if (result.Queue.QueueId == 0 && room != null) result.Queue.QueueId = room.QueueId;
+                        if (room == null || room.QueueId == 0 || room.QueueId == result.Queue.QueueId)
                             result.Queue.HistorySummary = LeagueQueueHistory.Shared.Describe(platform, result.Queue.QueueId,
                                 DateTime.UtcNow, result.Queue.InQueue && result.Queue.ElapsedKnown ? (double?)result.Queue.SecondsInQueue : null);
                     }

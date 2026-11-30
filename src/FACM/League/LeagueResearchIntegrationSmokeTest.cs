@@ -124,6 +124,7 @@ namespace FACM.League
                     !LeagueLeaverBusterService.ParseSearch(Bytes("[]")).Available &&
                     !LeagueLeaverBusterService.ParseSearch(Bytes("{\"errors\":[{}]}")).Available,
                 "Missing or malformed matchmaking errors were presented as clean.");
+            ValidatePartyRestrictionEvidence();
 
             var rewards = new LeagueRewardsOverviewService(new FakeClient())
                 .ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -178,7 +179,8 @@ namespace FACM.League
             var idle = insights.ReadAsync("InProgress", CancellationToken.None).GetAwaiter().GetResult();
             Require(reads.Reads.Count == 0 && idle.Queue == null, "In-game insight loaded lobby data.");
             var overview = insights.ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
-            Require(reads.SearchReads == 1 && overview.Leaver.HasPenalty && overview.Queue.Available &&
+            Require(reads.SearchReads == 1 && reads.PartySearchReads == 1 && reads.LobbyReads == 2 &&
+                    overview.Leaver.HasPenalty && overview.Leaver.ScopeVerified && overview.Queue.Available &&
                     overview.Friends == null && overview.BlockedPlayerCount == 0 && overview.Rewards != null && overview.Rewards.LootAvailable,
                 "Insight aggregation repeated search or lost a healthy group after another failed.");
             var rendered = LeagueInsightPresentation.Project(overview, "Lobby");
@@ -191,6 +193,40 @@ namespace FACM.League
             var estimated = LeagueQueueStatusService.ParseSearch(Bytes("{\"isCurrentlyInQueue\":true}"));
             Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown,
                 "Missing queue durations were presented as numeric data.");
+            var found = LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));
+            Require(found.Available && found.SearchState == "Found" && found.EstimateKnown &&
+                found.EstimatedSeconds == 12 && found.ReportedLowPriority && found.PenaltyRemainingKnown &&
+                found.PenaltySecondsRemaining == 0, "Queue-state or alternative estimate/penalty evidence was lost.");
+            Require(!LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Searching\",\"isCurrentlyInQueue\":false}")).Available,
+                "Conflicting active queue evidence was presented as known.");
+        }
+
+        private static void ValidatePartyRestrictionEvidence()
+        {
+            const string room = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450}," +
+                "\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1},{\"summonerId\":2}]}";
+            const string errors = "{\"errors\":[{\"penalizedSummonerId\":1,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":12.3}," +
+                "{\"penalizedSummonerId\":99,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":999}," +
+                "{\"penalizedSummonerId\":2,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":\"NaN\"}]}";
+            var scoped = LeagueLeaverBusterService.ParsePartySearch(Bytes(errors), Bytes(room));
+            Require(scoped.Available && scoped.ScopeVerified && scoped.Entries.Count == 2 &&
+                scoped.MaxSecondsRemaining == 12.3 && !scoped.Entries[1].RemainingKnown,
+                "Restrictions included unrelated members or invented a missing duration.");
+            var unknown = LeagueLeaverBusterService.ParsePartySearch(Bytes("{\"errors\":[{\"errorType\":\"QUEUE_DODGER\"}]}"), Bytes(room));
+            Require(!unknown.Available, "Unidentified penalty was presented as a clean party.");
+            var clean = LeagueLeaverBusterService.ParsePartySearch(Bytes(
+                "{\"errors\":[{\"penalizedSummonerId\":99,\"errorType\":\"QUEUE_DODGER\"}]}"), Bytes(room));
+            Require(clean.Available && clean.ScopeVerified && !clean.HasPenalty, "Unrelated penalty contaminated current party.");
+            var fixture = new FakeClient { PartyRoomBody = room, PartyErrorBody = errors, ChangeParty = true };
+            var evidence = new LeagueLeaverBusterService(fixture).ReadRoomEvidenceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(evidence == null && fixture.LobbyReads == 2 && fixture.PartySearchReads == 1,
+                "Changed party membership accepted stale restriction data.");
+            var fallback = new FakeClient { PartyRoomBody = room, PartyErrorBody = null, ChangeParty = false };
+            var overview = new LeagueInsightService(fallback).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(overview.Queue.Available && overview.Leaver.HasPenalty && !overview.Leaver.ScopeVerified,
+                "Optional party restriction failure suppressed valid search or claimed scoped fallback.");
         }
 
         private static void ValidateSocialManagement()
@@ -4395,6 +4431,10 @@ namespace FACM.League
             public string BlockedBody;
             public string EogBody;
             public int SearchReads;
+            public int PartySearchReads, LobbyReads;
+            public bool ChangeParty;
+            public string PartyRoomBody = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450},\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1}]}";
+            public string PartyErrorBody = "{\"errors\":[{\"penalizedSummonerId\":1,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
             public readonly List<string> Reads = new List<string>();
             public int Writes;
             private int _sessionReads;
@@ -4409,6 +4449,13 @@ namespace FACM.League
                 {
                     SearchReads++;
                     body = "{\"isCurrentlyInQueue\":false,\"errors\":[{\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
+                }
+                if (path == LeagueLeaverBusterService.PartySearchPath)
+                { PartySearchReads++; body = PartyErrorBody; }
+                if (path == LeagueMatchmakingAutomationController.LobbyPath)
+                {
+                    LobbyReads++;
+                    body = ChangeParty && LobbyReads > 1 ? PartyRoomBody.Replace("fixture-party", "changed-party") : PartyRoomBody;
                 }
                 if (path == LeagueBlockedPlayersService.BlockedPlayersPath) body = BlockedBody;
                 if (path == LeagueEndOfGameStatsService.StatsPath) body = EogBody;
