@@ -1,3 +1,7 @@
+## 2026-11-30 — C5 queue-duration history candidate
+
+3.5.92 signed publication completed in run 46401596788; canonical main 8f46734, enabled manifest, two identical 8,786,328-byte assets SHA-256 A59646FE07A205276B329566419987E44BDCD79B1B8147994BC2AFDE031A0B4E. PR #370 closed by the authorized interim release, not full HLMD completion. New task starts from this main. C5 adds bounded, local platform/mode queue observations from canonical Gameflow, actual search elapsed and observed ReadyCheck (interval bounded by sampling gap), separates interrupted searches; no independent worker or in-game request. Same-mode completed historical median and quartile bounds only when sample count sufficient; interruption count and exceeded-range flag, not official estimate or calibrated confidence. Shared insight presentation, read-only; no raw identities persisted. Fixture validates history persistence, sampling and duplicate suppression. Exact-head CI and live platform/queue identity, actual lobby placement and measured cost pending. No new production request.
+
 ## 2026-11-30 — 3.5.92 release preflight fixture correction
 
 Downloaded actual Mayhem diagnostic artifact 15369407066 from run 46398888700: stderr identifies ValidateAugmentIntegrityFixture, not a live-source outage. IEEE-754 normalization of 0.55 × 100 yields 55.00000000000001; test now requires non-null and absolute error ≤ 0.000001 percentage points, retaining exact explicit-percent, duplicate, missing/invalid-stat assertions. Actual versioned-head execution still required before release.

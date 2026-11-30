@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue duration observation (C5 candidate)
+
+Canonical Gameflow worker observes matching local session and bounded search duration only during Matchmaking, after dispatch of current phase; one 900ms optional deadline and at most one lobby mode fallback per episode. Observed ReadyCheck closes one sample, uncertain transitions are censored, resumed search after ReadyCheck is suppressed until phase exit. Local 14-day/256-entry/48-per-mode+platform history persists only day, platform, queue, interval and outcome. Shared insight adds descriptive historical range without replacing live official estimate. No timer, upload or game-process access; unknown platform or mode cannot enter history.
+
 ## 2026-11-30 — Runtime companion snapshot dispatch (WP8 candidate)
 
 Glass companion coalesces independent controller snapshot notifications into one outstanding UI callback. The callback reads latest controller state rather than retaining event snapshot copies; the slot is released before rendering so concurrent completions may enqueue one further callback. Explicit user action flows and backend refresh remain unchanged. Gate stops before controller disposal. No new timer or worker.

@@ -70,6 +70,7 @@ namespace FACM.League
         private readonly Func<CancellationToken, Task<LeagueDashboardPhaseState>> _refresh;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly CancellationToken _token;
+        private readonly LeagueQueueHistoryObserver _queueHistory;
         private LeagueDashboardPhaseState _current;
         private Task _worker;
         private Task _retirement;
@@ -78,6 +79,8 @@ namespace FACM.League
         public LeagueGameflowMonitor(ILeagueClientApi client, PerformanceBudgetProvider budgets)
             : this(new LeagueDashboardPhaseService(client, budgets, true).RefreshAsync)
         {
+            if (client is ILeagueClientAssetSessionSource)
+                _queueHistory = new LeagueQueueHistoryObserver(client, LeagueQueueHistory.Shared);
         }
 
         private LeagueGameflowMonitor(Func<CancellationToken, Task<LeagueDashboardPhaseState>> refresh)
@@ -111,8 +114,10 @@ namespace FACM.League
             while (!_token.IsCancellationRequested)
             {
                 LeagueDashboardPhaseState next = null;
+                LeagueClientSession queueOwner = null;
                 try
                 {
+                    queueOwner = _queueHistory?.Owner;
                     next = await _refresh(_token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -145,6 +150,12 @@ namespace FACM.League
                             "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown"));
                     if (_token.IsCancellationRequested) return;
                     LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor", _token);
+                    if (_queueHistory != null && !_token.IsCancellationRequested)
+                    {
+                        try { await _queueHistory.ObserveAsync(next, queueOwner, _token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (_token.IsCancellationRequested) { return; }
+                        catch (Exception error) { AppLog.Info("Queue history observation skipped: " + error.GetType().Name); }
+                    }
                 }
 
                 try

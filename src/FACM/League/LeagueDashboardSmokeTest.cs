@@ -87,6 +87,7 @@ namespace FACM
                 LeagueGameflowMonitor.ResolveDelay(new LeagueDashboardPhaseState { Connected = true, Activity = LeagueActivityLevel.Queueing }) == TimeSpan.FromSeconds(3),
                 "Queueing Gameflow cadence contract regressed.");
 
+            LeagueQueueHistoryObserver.ValidateForSmokeTest();
             ValidateGameflowSubscriberIsolation();
             await LeagueGameflowMonitor.ValidateLifetimeForSmokeTestAsync().ConfigureAwait(false);
             await ValidateCanceledPhaseReadAsync().ConfigureAwait(false);

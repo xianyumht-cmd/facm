@@ -21,17 +21,19 @@ namespace FACM.League
         public int QueueId { get; set; }
         public double PenaltySecondsRemaining { get; set; }
         public string SearchState { get; set; }
+        public string HistorySummary { get; set; }
 
         public string Summary
         {
             get
             {
                 if (!Available) return "队列状态不可用";
-                if (!InQueue) return "未在排队";
+                if (!InQueue) return "未在排队" + (string.IsNullOrEmpty(HistorySummary) ? "" : " · " + HistorySummary);
                 var queued = (int)Math.Round(SecondsInQueue);
                 var estimate = (int)Math.Round(EstimatedSeconds);
                 var text = ElapsedKnown ? "排队中 " + queued / 60 + ":" + (queued % 60).ToString("00", CultureInfo.InvariantCulture) : "排队中";
                 text += EstimateKnown && estimate > 0 ? " · 预计 " + estimate + " 秒" : " · 预计时间未知";
+                if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
                 return text;
             }
         }
@@ -55,17 +57,18 @@ namespace FACM.League
         public async Task<LeagueQueueStatus> ReadAsync(CancellationToken cancellationToken)
         {
             var bytes = await _reader.TryGetBytesAsync(SearchPath, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             return ParseSearch(bytes);
         }
 
         internal static LeagueQueueStatus ParseSearch(byte[] bytes)
         {
-            if (bytes == null || bytes.Length == 0) return LeagueQueueStatus.Unavailable;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return LeagueQueueStatus.Unavailable;
 
             System.Collections.Generic.Dictionary<string, object> root;
             try
             {
-                root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes))
+                root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }.DeserializeObject(Encoding.UTF8.GetString(bytes))
                     as System.Collections.Generic.Dictionary<string, object>;
             }
             catch (ArgumentException) { return LeagueQueueStatus.Unavailable; }
@@ -80,6 +83,10 @@ namespace FACM.League
             var low = root.TryGetValue("lowPriorityData", out lowRaw)
                 ? lowRaw as System.Collections.Generic.Dictionary<string, object> : null;
 
+            int queueId;
+            if (!int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) || queueId <= 0) queueId = 0;
+            double penalty;
+            TryReadDuration(low, "penaltyTimeRemaining", out penalty);
             return new LeagueQueueStatus
             {
                 Available = true,
@@ -88,8 +95,8 @@ namespace FACM.League
                 EstimateKnown = estimateKnown,
                 EstimatedSeconds = estimate,
                 SecondsInQueue = elapsed,
-                QueueId = (int)ReadDouble(root, "queueId"),
-                PenaltySecondsRemaining = ReadDouble(low, "penaltyTimeRemaining"),
+                QueueId = queueId,
+                PenaltySecondsRemaining = penalty,
                 SearchState = ReadString(root, "searchState")
             };
         }
@@ -112,13 +119,5 @@ namespace FACM.League
                 ? Convert.ToString(entry, CultureInfo.InvariantCulture) : null;
         }
 
-        private static double ReadDouble(System.Collections.Generic.Dictionary<string, object> value, string key)
-        {
-            object entry;
-            if (value == null || !value.TryGetValue(key, out entry) || entry == null) return 0;
-            double parsed;
-            return double.TryParse(Convert.ToString(entry, CultureInfo.InvariantCulture),
-                NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) ? parsed : 0;
-        }
     }
 }

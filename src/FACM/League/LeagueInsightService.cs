@@ -102,10 +102,35 @@ namespace FACM.League
                 if (lobby || queue)
                 {
                     // Both projections consume the same matchmaking response.
+                    var sessionSource = _reader as ILeagueClientAssetSessionSource;
+                    var queueOwner = sessionSource?.AssetSession;
                     var bytes = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t),
                         cancellationToken).ConfigureAwait(false);
                     result.Leaver = LeagueLeaverBusterService.ParseSearch(bytes);
                     result.Queue = LeagueQueueStatusService.ParseSearch(bytes);
+                    var platform = LeagueQueueHistory.Platform(queueOwner);
+                    if (result.Queue.Available && platform != null &&
+                        LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
+                    {
+                        if (result.Queue.QueueId == 0 && phase != "None")
+                        {
+                            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                            {
+                                deadline.CancelAfter(TimeSpan.FromMilliseconds(900));
+                                try
+                                {
+                                    var room = await _reader.TryGetBytesAsync(LeagueMatchmakingAutomationController.LobbyPath, deadline.Token).ConfigureAwait(false);
+                                    if (!deadline.IsCancellationRequested) result.Queue.QueueId = LeagueQueueHistory.ParseLobbyQueue(room);
+                                }
+                                catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); }
+                                catch (Exception) { cancellationToken.ThrowIfCancellationRequested(); }
+                            }
+                        }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
+                            result.Queue.HistorySummary = LeagueQueueHistory.Shared.Describe(platform, result.Queue.QueueId,
+                                DateTime.UtcNow, result.Queue.InQueue && result.Queue.ElapsedKnown ? (double?)result.Queue.SecondsInQueue : null);
+                    }
                 }
                 if (lobby)
                 {
