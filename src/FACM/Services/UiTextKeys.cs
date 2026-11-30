@@ -916,6 +916,12 @@ namespace FACM.Services
         public const string LeagueQueueHistoryRemainingInsufficient = "LeagueQueueHistoryRemainingInsufficient";
         public const string LeagueQueueStatusObservedAt = "LeagueQueueStatusObservedAt";
         public const string LeagueQueueLocalReadTime = "LeagueQueueLocalReadTime";
+        public const string LeagueQueueRestoreTitle = "LeagueQueueRestoreTitle";
+        public const string LeagueQueueRestoreHint = "LeagueQueueRestoreHint";
+        public const string LeagueQueueRestoreNormal = "LeagueQueueRestoreNormal";
+        public const string LeagueQueueRestorePending = "LeagueQueueRestorePending";
+        public const string LeagueQueueRestoreUnavailable = "LeagueQueueRestoreUnavailable";
+        public const string LeagueQueueRestoreUnverified = "LeagueQueueRestoreUnverified";
         public const string LeagueReadyReminderTitle = "LeagueReadyReminderTitle";
         public const string LeagueReadyReminderHint = "LeagueReadyReminderHint";
         public const string LeagueReadyReminderMessage = "LeagueReadyReminderMessage";

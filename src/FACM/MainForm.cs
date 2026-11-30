@@ -833,6 +833,19 @@ namespace FACM
                 delegate { OpenPanelThemeSelector(); });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.DesktopPet", _ui.Get(UiTextKeys.DesktopPet), 20,
                 delegate { OpenPetSelector(); });
+            ShellMenuGroups.AddMoreAction(menu, "FACM.More.QueueRestore", _ui.Get(UiTextKeys.LeagueQueueRestoreTitle), 25,
+                async delegate
+                {
+                    var service = LeagueHubUiBridge.UnifiedRepair;
+                    if (service == null || IsDisposed || _exiting) return;
+                    try
+                    {
+                        var result = await service.ManageWindowAsync("queue-restore", CancellationToken.None);
+                        if (!IsDisposed && !_exiting && result != null)
+                            _tray.ShowBalloonTip(2500, _ui.AppName, result.Message, result.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+                    }
+                    catch (Exception error) { AppLog.Info("League queue restore unavailable: " + error.GetType().Name); }
+                });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.RestoreShell", _ui.Get(UiTextKeys.RestoreFloatingBall), 30,
                 delegate { RestoreDefaultBall(); });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.ResetDesktop", _ui.Get(UiTextKeys.PetReset), 40,

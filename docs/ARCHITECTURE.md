@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue window explicit restoration
+
+The existing window owner distinguishes phase exit (rearm) from current eligibility (restore). Disabling or temporarily losing phase evidence must not cause re-minimization in the same queue. Native/Glass and the existing tray More action share the allowlisted queue-restore operation, restoring only the held HWND/process/start identity. User-triggered retry may reopen the bounded restore budget; no extra timer, no activation or hidden-window discovery.
+
 ## 2026-11-30 — Local search response duration
 
 LeagueQueueStatusService shares the timed search sample with LeagueInsightService and the legacy restriction projection. The monotonic reader-call duration includes local transport/discovery as applicable, not actual region/game RTT; it is timestamped, only shown on a valid search response and not persisted. No extra requests.

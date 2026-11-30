@@ -398,6 +398,54 @@ namespace FACM.League
             policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
             policy.Observe(true, () => window);
             window.IsMinimized = true;
+            Require(policy.RequestRestore() == "restore-requested" && window.RestoreCalls == 1,
+                "Explicit restore uses the owned window and requests nonactivating restoration.");
+            Require(policy.RequestRestore() == "restore-pending" && window.RestoreCalls == 1,
+                "Repeated explicit restore cannot duplicate an unresolved request.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(false, null, true, false);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && policy.RequestRestore() == "no-owned-window",
+                "Unknown phase or same queue must not rearm after an explicit restore.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "Positive queue exit rearms the next episode.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true; window.FailRestore = true;
+            policy.Observe(false, null, true, false);
+            policy.Observe(false, null, true, false);
+            Require(!policy.NeedsObservation && window.RestoreCalls == 2, "Automatic retry remains bounded.");
+            window.FailRestore = false;
+            Require(policy.RequestRestore() == "restore-requested" && window.RestoreCalls == 3 && policy.NeedsObservation,
+                "Explicit retry can recover a failed restoration of the same owned window.");
+            window.IsCurrent = false;
+            Require(policy.RequestRestore() == "owner-lost" && window.RestoreCalls == 3,
+                "Explicit restore must never target a replaced window.");
+            policy = new LeagueQueueWindowPolicy(); lookups = 0;
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(policy.NeedsObservation, "Unresolved lookup should receive a bounded follow-up.");
+            policy.Observe(false, null, true, false);
+            Require(!policy.NeedsObservation, "Phase loss must retire unresolved lookup, not keep a timer alive.");
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 1, "Unknown phase must not reopen unresolved lookup budget.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 2, "Confirmed exit must reopen lookup budget.");
+
+            Require(!LeagueGameRepairService.CanRearmQueueWindow(null) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "Unknown" }) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = false, Phase = "Lobby" }) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "Matchmaking" }) &&
+                LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "ReadyCheck" }) &&
+                LeagueGameRepairService.IsWindowAction("queue-restore"),
+                "Only a positive phase exit rearms the window policy; the manual route is allowlisted.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true;
             Require(policy.Stop() == "shutdown-restore-requested-unverified" && window.RestoreCalls == 1 &&
                 !policy.NeedsObservation, "Shutdown restores the same owned window best-effort, without claiming readback.");
         }

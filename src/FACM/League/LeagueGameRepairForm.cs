@@ -129,6 +129,8 @@ namespace FACM.League
             _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.QueueMinimize,
                 LeagueGameRepairUiText.QueueMinimizeHint, ToggleQueueMinimizeAsync, FacmButtonTone.Secondary,
                 delegate(Button button) { _queueMinimizeButton = button; }));
+            _windowSection.Rows.Add(CreateRow(_windowSection, UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreTitle),
+                UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreHint), () => ManageWindowAsync("queue-restore"), FacmButtonTone.Secondary));
 
             _lobbySection = CreateSection(LeagueGameRepairUiText.LobbyGroup);
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxStatus,

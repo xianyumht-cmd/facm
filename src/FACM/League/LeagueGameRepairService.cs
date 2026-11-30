@@ -258,11 +258,27 @@ namespace FACM.League
         {
             if (_disposed) return;
             if (_phase != null) state = _phase();
-            var transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
-                state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow(), followup);
+            var queue = state != null && state.Connected && state.Phase == "Matchmaking" && !state.GameProcessDetected;
+            var transition = _queueWindow.Observe(QueueMinimizeEnabled && queue,
+                () => LeagueWindowNative.TryFindUniqueWindow(), followup, CanRearmQueueWindow(state));
             if (transition != null) AppLog.Info("League queue window: " + transition);
             // Only arm while a local transition or target discovery is unresolved.
             if (_queueWindow.NeedsObservation) ScheduleQueueFollowup();
+        }
+
+        internal static bool CanRearmQueueWindow(LeagueDashboardPhaseState state)
+        {
+            if (state == null || !state.Connected) return false;
+            switch (state.Phase)
+            {
+                case "None": case "Lobby": case "ReadyCheck": case "ChampSelect":
+                case "GameStart": case "InProgress": case "Reconnect":
+                case "WaitingForStats": case "PreEndOfGame": case "EndOfGame":
+                case "TerminatedInError":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private void ScheduleQueueFollowup()
@@ -289,7 +305,8 @@ namespace FACM.League
                 action == "window-next-monitor" || action == "window-reset" || action == "window-smaller" ||
                 action == "window-larger" || action == "window-save-placement" || action == "window-load-placement" ||
                 action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70" ||
-                action == "window-appearance-reset" || LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _);
+                action == "window-appearance-reset" || action == "queue-restore" ||
+                LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _);
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -340,6 +357,26 @@ namespace FACM.League
                 {
                     token.ThrowIfCancellationRequested();
                     if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                    if (action == "queue-restore")
+                    {
+                        var transition = _queueWindow.RequestRestore();
+                        AppLog.Info("League queue window: " + transition);
+                        if (_queueWindow.NeedsObservation) ScheduleQueueFollowup();
+                        switch (transition)
+                        {
+                            case "restore-state-normal":
+                            case "manual-window-change":
+                                return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreNormal), transition);
+                            case "restore-requested":
+                            case "restore-pending":
+                                return Result(true, false, "requested", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestorePending), transition);
+                            case "no-owned-window":
+                            case "owner-lost":
+                                return Result(false, false, "unavailable", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreUnavailable), transition);
+                            default:
+                                return Result(false, false, "window-unverified", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreUnverified), transition);
+                        }
+                    }
                     if (action == "window-reset" && _managedWindow != null)
                         return RestoreWindowLocked(_managedWindow);
                     if (action == "window-appearance-reset" && _managedWindow != null)

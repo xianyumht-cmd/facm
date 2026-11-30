@@ -22,9 +22,14 @@ namespace FACM.League
             ? (_restoring ? !_restoreExhausted : !_observedMinimized && _minimizeChecks < ObservationLimit)
             : !_attempted && _resolveAttempts > 0;
 
-        internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find, bool followup = true)
+        internal string Observe(bool queue, System.Func<ILeagueQueueWindow> find, bool followup = true, bool rearm = true)
         {
-            if (!queue) { _attempted = false; _resolveAttempts = 0; }
+            if (!queue)
+            {
+                if (rearm) _attempted = false;
+                else if (_resolveAttempts > 0) _attempted = true;
+                _resolveAttempts = 0;
+            }
             if (_owned != null)
             {
                 if (!_owned.Current) { Clear(); return "owner-lost"; }
@@ -94,6 +99,19 @@ namespace FACM.League
             _owned = target;
             _observedMinimized = target.Minimized;
             return _observedMinimized ? "minimized-observed" : "minimize-requested";
+        }
+
+        internal string RequestRestore()
+        {
+            if (_owned == null) return "no-owned-window";
+            _attempted = true;
+            // A deliberate user retry may reopen an exhausted bounded restore, never a new minimize.
+            if (_restoreExhausted)
+            {
+                _restoreExhausted = _restoreRequested = false;
+                _restoreAttempts = _restoreChecks = 0;
+            }
+            return Observe(false, null, false, false) ?? "restore-pending";
         }
 
         internal string Stop()
