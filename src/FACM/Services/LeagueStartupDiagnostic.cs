@@ -20,11 +20,19 @@ namespace FACM.Services
         private const string Summoner = "/lol-summoner/v1/summoner-requests-ready";
         private static readonly string[] Paths = { Login, Config, Settings, Summoner };
         private static readonly string[] Labels = { "StartupLogin", "StartupPlatformConfig", "StartupSettings", "StartupSummoner" };
+        private static readonly string[] LauncherNames = { "RiotClientServices", "RiotClientUx", "RiotClientUxRender" };
+
+        internal static string CanonicalLauncherExe(string value)
+        {
+            foreach (var name in LauncherNames)
+                if (string.Equals(value, name + ".exe", StringComparison.OrdinalIgnoreCase)) return name + ".exe";
+            return null;
+        }
 
         internal static void AppendLauncherProcesses(StringBuilder builder)
         {
             // These are optional Riot launcher process names, not a census of Tencent launchers.
-            foreach (var name in new[] { "RiotClientServices", "RiotClientUx", "RiotClientUxRender" })
+            foreach (var name in LauncherNames)
             {
                 Process[] processes = null;
                 try
@@ -83,15 +91,23 @@ namespace FACM.Services
         {
             var results = new string[Paths.Length];
             var blocked = false;
+            var observed = 0;
             var watch = Stopwatch.StartNew();
             for (var index = 0; index < Paths.Length; index++)
             {
-                var result = blocked ? "not_run_authorization_rejected" : token.IsCancellationRequested ? "not_run_deadline" :
+                var attempted = !blocked && !token.IsCancellationRequested;
+                var started = watch.ElapsedMilliseconds;
+                var result = blocked ? "not_run_authorization_rejected" : !attempted ? "not_run_deadline" :
                     await ReadAsync(client, index, token).ConfigureAwait(false);
                 if (result == "authorization_rejected") blocked = true;
+                if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
                 builder.Append(Labels[index]).Append('=').AppendLine(result);
+                builder.Append(Labels[index]).Append("ElapsedMs=").AppendLine(attempted ?
+                    (watch.ElapsedMilliseconds - started).ToString(CultureInfo.InvariantCulture) : "unknown");
             }
+            builder.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
+                observed == Paths.Length ? "complete" : "partial");
             builder.Append("StartupAssessment=").AppendLine(Assess(results));
             builder.Append("StartupProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
         }
@@ -116,12 +132,14 @@ namespace FACM.Services
         {
             internal readonly List<string> Seen = new List<string>();
             internal bool Reject;
+            internal bool MissingConfig, OversizedLogin;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Seen.Add(request.RequestUri.AbsolutePath);
-                var response = new HttpResponseMessage(Reject ? HttpStatusCode.Unauthorized : HttpStatusCode.OK);
-                response.Content = new StringContent(Seen.Count == 1 ?
+                var response = new HttpResponseMessage(Reject ? HttpStatusCode.Unauthorized :
+                    MissingConfig && request.RequestUri.AbsolutePath == Config ? HttpStatusCode.NotFound : HttpStatusCode.OK);
+                response.Content = new StringContent(OversizedLogin && Seen.Count == 1 ? new string('x', 32769) : Seen.Count == 1 ?
                     "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
                     Seen.Count == 2 ? "false" : "true");
                 return Task.FromResult(response);
@@ -145,13 +163,24 @@ namespace FACM.Services
                 var text = output.ToString();
                 Require(handler.Seen.Count == 4 && handler.Seen[0] == Login && handler.Seen[3] == Summoner &&
                     text.Contains("StartupAssessment=platform_config_not_ready") && !text.Contains("fixture-private") &&
-                    !text.Contains("fixture-secret"));
-                handler.Seen.Clear(); handler.Reject = true; output.Clear();
+                    !text.Contains("fixture-secret") && text.Contains("StartupProbe=complete") &&
+                    text.Contains("StartupPlatformConfigElapsedMs="));
+                handler.Seen.Clear(); handler.MissingConfig = true; output.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && output.ToString().Contains("StartupPlatformConfig=endpoint_unavailable") &&
+                    output.ToString().Contains("StartupAssessment=platform_config_unconfirmed") &&
+                    output.ToString().Contains("StartupProbe=partial"));
+                handler.Seen.Clear(); handler.MissingConfig = false; handler.OversizedLogin = true; output.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && output.ToString().Contains("StartupLogin=unknown") &&
+                    output.ToString().Contains("StartupAssessment=login_unconfirmed"));
+                handler.Seen.Clear(); handler.OversizedLogin = false; handler.Reject = true; output.Clear();
                 CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
                 Require(handler.Seen.Count == 1 && output.ToString().Contains("StartupAssessment=authorization_rejected"));
                 handler.Seen.Clear(); output.Clear();
                 CaptureAsync(client, output, new CancellationToken(true)).GetAwaiter().GetResult();
-                Require(handler.Seen.Count == 0 && output.ToString().Contains("not_run_deadline"));
+                Require(handler.Seen.Count == 0 && output.ToString().Contains("not_run_deadline") &&
+                    output.ToString().Contains("StartupLoginElapsedMs=unknown"));
             }
         }
 

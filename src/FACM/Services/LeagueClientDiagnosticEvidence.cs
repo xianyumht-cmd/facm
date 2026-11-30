@@ -131,13 +131,16 @@ namespace FACM.Services
             var eventName = Get(fields, "EventName");
             if (wer && eventName != "APPCRASH" && eventName != "BEX" && eventName != "BEX64" &&
                 eventName != "AppHangB1" && eventName != "AppHangXProcB1") return null;
-            var app = CanonicalExe(wer ? Get(fields, "P1") : Get(fields, "AppName") ?? Get(fields, "ExeFileName") ?? first);
+            var rawApp = wer ? Get(fields, "P1") : Get(fields, "AppName") ?? Get(fields, "ExeFileName") ?? first;
+            var app = CanonicalExe(rawApp);
+            var launcher = app == null;
+            if (launcher) app = LeagueStartupDiagnostic.CanonicalLauncherExe(rawApp);
             if (app == null) return null;
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
             var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
             return "Event=" + (crash ? "crash" : hang ? "hang" : "wer_report") +
-                ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app +
+                ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app + (launcher ? ";Scope=riot_launcher" : "") +
                 ";Version=" + SafeVersion(version) + ";Exception=" + (exception ?? "unknown") +
                 ";Module=" + module +
                 (wer ? ";ReportType=" + eventName : string.Empty);
@@ -390,6 +393,13 @@ namespace FACM.Services
             Require(ProjectEvent("Application Error", 1000, begin + "<Data Name='AppName'>LeagueClientUx.exe</Data>" +
                 "<Data Name='ModuleName'>libcef.dll</Data>" + end, now).Contains("Module=libcef.dll"));
             Require(ProjectEvent("Application Error", 1000, begin + "<Data Name='AppName'>other.exe</Data>" + end, now) == null);
+            var launcher = ProjectEvent("Application Error", 1000, begin +
+                "<Data Name='AppName'>RiotClientServices.exe</Data><Data Name='AppPath'>fixture-private</Data>" + end, now);
+            Require(launcher != null && launcher.Contains("App=RiotClientServices.exe;Scope=riot_launcher") &&
+                !launcher.Contains("fixture-private"));
+            Require(ProjectEvent("Application Error", 1000, begin +
+                "<Data Name='AppName'>RiotClientServices-other.exe</Data>" + end, now) == null);
+            Require(DumpApp("RiotClientServices.exe.123.dmp") == null);
             Require(ProjectEvent("Application Hang", 1002, begin + "<Data>LeagueClient.exe</Data>" + end, now).Contains("Event=hang"));
             Require(ProjectEvent("Windows Error Reporting", 1001, begin + "<Data Name='P1'>LeagueClient.exe</Data>" +
                 "<Data Name='EventName'>APPCRASH</Data><Data Name='P2'>secret</Data>" + end, now).Contains("Version=unknown"));

@@ -10,3 +10,5 @@ Original pinned archive blob ae94f171d251ee7877e50a4d2c34a58623e49be8. Navigatio
 | Summoner | /lol-summoner/v1/summoner-requests-ready | true |
 
 Explicit diagnostics only; no raw body, no login or account mutation, no credentials exported. Unknown login state is classified as not succeeded, not a specific authentication error. Ordered assessment marks the first unconfirmed gate, not necessarily the root cause. Readiness can change during collection and is not visual first-frame evidence. Optional Riot process counts do not establish Tencent launcher presence. Actual field acceptance remains open.
+
+Per-gate elapsed milliseconds measure request/response observation, not time from launch or first rendered frame. Complete means all four responses yielded recognized readiness states, including a known false; partial means evidence is missing. Existing event projection also accepts RiotClientServices.exe, RiotClientUx.exe and RiotClientUxRender.exe and marks riot_launcher scope. These are optional Riot launcher names, not Tencent launcher detection or proof of incident causality. Launcher dumps remain outside the collector.

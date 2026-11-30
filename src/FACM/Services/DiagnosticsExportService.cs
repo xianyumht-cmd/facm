@@ -492,10 +492,12 @@ namespace FACM.Services
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
                 var receipt = Export(logs, output, now, "3.5.19-smoke",
                     "HealthSchema=3\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n" +
-                    "StartupLogin=succeeded\r\nStartupPlatformConfig=not_ready\r\nStartupAssessment=platform_config_not_ready\r\n",
+                    "StartupLogin=succeeded\r\nStartupPlatformConfig=not_ready\r\nStartupPlatformConfigElapsedMs=35\r\n" +
+                    "StartupProbe=complete\r\nStartupAssessment=platform_config_not_ready\r\n",
                     "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
                     "CpuGroup=LeagueClient;State=complete;MachineCpuPercent=12.50\r\n" +
-                    "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n");
+                    "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n" +
+                    "Event=crash;App=RiotClientServices.exe;Scope=riot_launcher\r\n");
                 if (!File.Exists(receipt.BundlePath) || receipt.LogFilesIncluded != 4 || receipt.LogFilesSkipped != 0)
                     throw new InvalidOperationException("Diagnostics export smoke receipt is invalid.");
                 if (receipt.BundleBytes <= 0 || receipt.BundleBytes > MaxBundleBytes)
@@ -530,6 +532,8 @@ namespace FACM.Services
                     var exported = allText.ToString();
                     if (!exported.Contains("HealthSchema=3") || !exported.Contains("LCUProbe=timeout") ||
                         !exported.Contains("StartupLogin=succeeded") || !exported.Contains("StartupAssessment=platform_config_not_ready") ||
+                        !exported.Contains("StartupPlatformConfigElapsedMs=35") || !exported.Contains("StartupProbe=complete") ||
+                        !exported.Contains("App=RiotClientServices.exe;Scope=riot_launcher") ||
                         !exported.Contains("ToolBundleIntegrity=hash_match") ||
                         !exported.Contains("LeagueClientEvidenceSchema=2") ||
                         !exported.Contains("MachineCpuPercent=12.50") ||
