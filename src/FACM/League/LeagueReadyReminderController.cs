@@ -17,20 +17,24 @@ namespace FACM.League
         private readonly object _sync = new object();
         private readonly ILeagueClientApi _read;
         private readonly Func<LeagueClientSession> _session;
+        private readonly Func<LeagueClientSession> _cachedSession;
         private readonly Func<bool> _enabled;
         private readonly Func<LeagueDashboardPhaseState> _currentPhase;
         private readonly Action<Func<bool>> _publish;
         private LeagueClientSession _owner;
-        private bool _ready, _ownerKnown, _done, _busy, _disposed;
+        private bool _ready, _ownerKnown, _done, _busy, _disposed, _configuredEnabled;
         private long _generation;
         private int _attempts;
 
         internal LeagueReadyReminderController(ILeagueClientApi read, Func<LeagueClientSession> session,
-            Func<bool> enabled, Func<LeagueDashboardPhaseState> currentPhase, Action<Func<bool>> publish)
+            Func<LeagueClientSession> cachedSession, Func<bool> enabled,
+            Func<LeagueDashboardPhaseState> currentPhase, Action<Func<bool>> publish)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _session = session ?? throw new ArgumentNullException(nameof(session));
+            _cachedSession = cachedSession ?? throw new ArgumentNullException(nameof(cachedSession));
             _enabled = enabled ?? throw new ArgumentNullException(nameof(enabled));
+            _configuredEnabled = _enabled();
             _currentPhase = currentPhase ?? throw new ArgumentNullException(nameof(currentPhase));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
         }
@@ -38,28 +42,43 @@ namespace FACM.League
         private static bool IsReady(LeagueDashboardPhaseState state) =>
             state != null && state.Connected && !state.GameProcessDetected && state.Phase == "ReadyCheck";
 
+        internal void RefreshSettings()
+        {
+            lock (_sync) SyncSettingsLocked();
+        }
+
+        private void SyncSettingsLocked()
+        {
+            if (_disposed) return;
+            var enabled = _enabled();
+            if (enabled == _configuredEnabled) return;
+            _configuredEnabled = enabled;
+            _generation++;
+            if (!enabled) _ownerKnown = false;
+        }
+
         internal async Task ObserveAsync(LeagueDashboardPhaseState state)
         {
             lock (_sync)
             {
                 if (_disposed) return;
+                SyncSettingsLocked();
                 if (!IsReady(state))
                 {
-                    if (_ready)
+                    if (_ready || _ownerKnown) _generation++;
+                    _ready = _ownerKnown = false;
+                    // An unavailable phase is not proof that the previous ready episode ended.
+                    if (state != null && state.Connected && !string.IsNullOrEmpty(state.Phase) &&
+                        state.Phase != "ReadyCheck")
                     {
-                        _generation++;
-                        _ready = _ownerKnown = _done = false;
                         _owner = null;
+                        _done = false;
                         _attempts = 0;
                     }
                     return;
                 }
                 _ready = true;
-                if (!_enabled())
-                {
-                    if (_ownerKnown) { _generation++; _ownerKnown = false; }
-                    return;
-                }
+                if (!_configuredEnabled) return;
             }
 
             LeagueClientSession owner;
@@ -91,13 +110,14 @@ namespace FACM.League
             try
             {
                 int outcome;
+                Stopwatch observed;
                 using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(900)))
                 {
                     var bytes = await _read.TryGetBytesAsync(ReadyPath, deadline.Token).ConfigureAwait(false);
                     if (deadline.IsCancellationRequested) return;
+                    observed = Stopwatch.StartNew();
                     outcome = Parse(bytes);
                 }
-                var observed = Stopwatch.StartNew();
                 var currentOwner = _session();
                 lock (_sync)
                 {
@@ -110,7 +130,13 @@ namespace FACM.League
                 }
                 _publish(() =>
                 {
-                    lock (_sync) return CurrentLocked(generation) && observed.ElapsedMilliseconds <= 1000;
+                    lock (_sync)
+                    {
+                        if (!CurrentLocked(generation) || observed.ElapsedMilliseconds > 1000) return false;
+                        // Cached ownership is nonblocking and never discovers a replacement on the UI thread.
+                        try { return LeagueMatchmakingAutomationController.SameOwner(owner, _cachedSession()); }
+                        catch (Exception) { return false; }
+                    }
                 });
             }
             catch (OperationCanceledException) { }
@@ -119,7 +145,8 @@ namespace FACM.League
         }
 
         private bool CurrentLocked(long generation) =>
-            !_disposed && _ready && _ownerKnown && _generation == generation && _enabled() && IsReady(_currentPhase());
+            !_disposed && _ready && _ownerKnown && _generation == generation &&
+            _configuredEnabled && _enabled() && IsReady(_currentPhase());
 
         // 0 unknown, 1 positively pending, 2 explicitly not actionable.
         internal static int Parse(byte[] bytes)
@@ -178,7 +205,7 @@ namespace FACM.League
             bool enabled = false;
             int alerts = 0;
             Func<bool> pendingUi = null;
-            using (var observer = new LeagueReadyReminderController(api, () => owner, () => enabled, () => phase,
+            using (var observer = new LeagueReadyReminderController(api, () => owner, () => owner, () => enabled, () => phase,
                 guard => { if (guard()) alerts++; pendingUi = guard; }))
             {
                 phase = ready;
@@ -189,11 +216,18 @@ namespace FACM.League
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Ready reminder did not deduplicate.");
                 enabled = false;
-                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                observer.RefreshSettings();
                 if (pendingUi()) throw new InvalidOperationException("Disabled reminder could publish late.");
                 enabled = true;
+                observer.RefreshSettings();
+                if (pendingUi()) throw new InvalidOperationException("A rapid off/on revived an already queued reminder.");
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Toggle repeated the same reminder.");
+                phase = null;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Unavailable phase repeated the same reminder.");
 
                 phase = lobby;
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
@@ -228,6 +262,14 @@ namespace FACM.League
                 api.Body = "{\"state\":\"InProgress\",\"playerResponse\":\"None\"}";
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (alerts != 2) throw new InvalidOperationException("New ready episode did not rearm.");
+                var original = owner;
+                owner = null;
+                if (pendingUi()) throw new InvalidOperationException("Unavailable cached owner permitted late notification.");
+                owner = new LeagueClientSession("fixture", 2, 12346, "fixture2", "https", "fixture", "HN1");
+                if (pendingUi()) throw new InvalidOperationException("Replacement cached owner permitted late notification.");
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (alerts != 3) throw new InvalidOperationException("Confirmed replacement did not start its own episode.");
+                owner = original;
                 observer.Dispose();
                 if (pendingUi()) throw new InvalidOperationException("Disposed reminder allowed queued UI delivery.");
             }

@@ -268,6 +268,14 @@ namespace FACM.League
             }
         }
 
+        // A UI publication guard must not trigger discovery or wait for a discovery lock.
+        internal LeagueClientSession TryGetCachedSession()
+        {
+            if (!Monitor.TryEnter(_sync)) return null;
+            try { return _session; }
+            finally { Monitor.Exit(_sync); }
+        }
+
         internal void ReportPhaseSuccess(LeagueClientSession expected)
         {
             lock (_sync)

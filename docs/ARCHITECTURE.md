@@ -1,3 +1,7 @@
+## 2026-11-30 — Ready reminder retirement and shell dependency
+
+Shell directly consumes the Efficiency event and declares that dependency; the exact dependency contract must include the edge. Settings revision, known phase exit and confirmed LCU owner change fence delivery independently of pending transport. Unknown phase suspends, rather than fabricating a new ready episode. The UI guard checks only a nonblocking session cache (no discovery or lock wait), plus phase, settings and monotonic response age. Reminder preference is device-local and not in cloud synchronization.
+
 ## 2026-11-30 — Ready-check notification ownership
 
 LeagueEfficiencyModule subscribes the read-only LeagueReadyReminderController to canonical Gameflow observations. Opt-in local settings are independent of auto-accept, and both presentation surfaces use UpdateMatchmakingSettings. The controller reads the source ready-check binding at most twice per phase/owner episode (900 ms deadline), accepts only positively pending response evidence and fences delayed publication by generation, phase, settings and a short monotonic observation age. ShellModule forwards the guarded event to its existing MainForm tray and system sound; LeagueGameRepairService owns unique lobby-window attention (finite taskbar flash, no activation). No new resident timer, external destination or persistent identity.

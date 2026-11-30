@@ -318,6 +318,7 @@ namespace FACM.AppHost.Modules
         }
 
         internal LeagueClientSession CurrentSession { get { return _sessions?.GetSession(); } }
+        internal LeagueClientSession CachedSession { get { return _sessions?.TryGetCachedSession(); } }
         LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => CurrentSession;
 
         Task<LeagueClientWriteResponse> ILeaguePrivateChatWriteApi.TryReplyAsync(LeagueClientSession session,

@@ -1,3 +1,7 @@
+## 2026-11-30 — Explicit event edges and ready episode retirement
+
+When introducing a direct shell subscription, update the exact host dependency fixture with the real dependency instead of loosening the graph assertion. A temporary unavailable phase does not establish a new ReadyCheck; invalidate pending display but retain deduplication until a positive exit or owner replacement. A quick off/on must advance the generation even without a new Gameflow tick.
+
 ## 2026-11-30 — Late penalty and apparent queue freshness
 
 A queue episode can initially appear ordinary before low-priority evidence arrives. Do not count its pending wait even as an ordinary interrupted observation once disqualified. Also do not present a manually/phase-refreshed insight as an advancing timer; show the timestamp of the search response rather than the aggregate completion or UI render time.

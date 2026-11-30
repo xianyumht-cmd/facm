@@ -157,7 +157,7 @@ namespace FACM.AppHost.Modules
                 () => _leagueClient.CurrentSession);
             _matchmaking.Configure(AutoMatchmakingEnabled, AutoAcceptEnabled, AutoMatchmakingMinPartySize, AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees, AutoMatchmakingRoomNotices);
             _readyReminder = new LeagueReadyReminderController(_leagueClient, () => _leagueClient.CurrentSession,
-                () => ReadyReminderEnabled, () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
+                () => _leagueClient.CachedSession, () => ReadyReminderEnabled, () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
             _matchmakingStop = new LeagueMatchmakingStopController(_leagueClient, matchmakingWriter,
                 () => _leagueClient.CurrentSession);
             ConfigureMatchmakingStopController();
@@ -955,6 +955,7 @@ namespace FACM.AppHost.Modules
         private void HandleAppSettingsSaved(AppSettings settings)
         {
             if (_disposed || _lobbyInvitations == null || !ReferenceEquals(settings, _settingsModule.Settings)) return;
+            _readyReminder?.RefreshSettings();
             var quickKeys = LeagueQuickMessageHotkeys.NormalizeJson(settings.LeagueQuickMessageHotkeys);
             if (!string.Equals(quickKeys, _appliedQuickMessageHotkeys, StringComparison.Ordinal) ||
                 !string.Equals(DynamicMessageOptionsJson, _appliedDynamicOptions, StringComparison.Ordinal))
@@ -1058,7 +1059,11 @@ namespace FACM.AppHost.Modules
             _settingsModule.Settings.LeagueAutoMatchmakingWaitForInvitees = waitForInvitees;
             _settingsModule.Settings.LeagueAutoMatchmakingRoomNotices = roomNotices;
             _settingsModule.Settings.LeagueAutoAcceptEnabled = autoAccept;
-            if (readyReminder.HasValue) _settingsModule.Settings.LeagueReadyReminderEnabled = readyReminder.Value;
+            if (readyReminder.HasValue)
+            {
+                _settingsModule.Settings.LeagueReadyReminderEnabled = readyReminder.Value;
+                _readyReminder?.RefreshSettings();
+            }
             _settingsModule.Settings.LeagueAutoMatchmakingMinPartySize = minimumPartySize;
             _settingsModule.Settings.LeagueAutoMatchmakingStartDelayMs = searchStartDelayMs;
             _settingsModule.Settings.LeagueAutoAcceptDelayMs = acceptDelayMs;

@@ -193,6 +193,7 @@ namespace FACM.AppHost
                 OnlineModule.ModuleId,
                 PetsModule.ModuleId,
                 LeagueDashboardModule.ModuleId,
+                LeagueEfficiencyModule.ModuleId,
                 LeaguePlayerModule.ModuleId,
                 LeagueLiveModule.ModuleId,
                 LeagueBuildAdvisorModule.ModuleId,
