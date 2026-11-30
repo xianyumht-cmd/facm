@@ -139,6 +139,19 @@ namespace FACM.League
                     !LeagueAutoPickBanController.IsAvailable(Bytes("[1,67]"), 22) &&
                     !LeagueAutoPickBanController.IsAvailable(Bytes("{\"ids\":[22]}"), 22),
                 "Champion availability must use the validated LCU list.");
+            Require(!LeagueAutoPickBanController.IsAvailable(Bytes("[22,\"67\"]"), 22) &&
+                !LeagueAutoPickBanController.IsAvailable(Bytes("[22,null]"), 22),
+                "A partially malformed eligibility list must not authorize any write.");
+            Require(LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"actorCellId\":0", "\"actorCellId\":\"bad\""))) == null &&
+                LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"id\":0", "\"id\":false"))) == null &&
+                LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"completed\":false", "\"completed\":\"false\""))) == null,
+                "Malformed action scalars must not be coerced to player/action zero.");
+            Require(LeagueAutoPickBanController.ParsePickIntentAction(Bytes(
+                Planning(0, 0).Replace("\"championId\":0", "\"championId\":null"))) == null,
+                "Malformed pick-intent champion cannot be interpreted as an empty choice.");
         }
 
 
@@ -629,9 +642,25 @@ namespace FACM.League
             Require(LeagueAutoSelectContext.PhaseDelay(2000, true, timer, 50000) == 1900, "Second stage did not align with twice the configured offset.");
             timer["adjustedTimeLeftInPhase"] = -100;
             Require(LeagueAutoSelectContext.PhaseDelay(2000, false, timer, 50000) == 0, "Expired phase extended the delay.");
+            Require(!LeagueAutoSelectContext.HasActionTime(timer, 50000), "Expired finite phase must veto a write.");
+            timer["totalTimeInPhase"] = 3000;
+            timer["adjustedTimeLeftInPhase"] = 1500;
+            Require(LeagueAutoSelectContext.PhaseDelay(2000, true, timer, 50000) == 500 &&
+                LeagueAutoSelectContext.HasActionTime(timer, 50000) &&
+                !LeagueAutoSelectContext.HasActionTime(timer, 51500),
+                "A delayed stage must leave a scheduling reserve and recheck finite expiry.");
             timer["isInfinite"] = true;
             Require(LeagueAutoSelectContext.PhaseDelay(2000, false, timer, 50000) == 2000 &&
                 LeagueAutoSelectContext.PhaseDelay(2000, false, null, 50000) == 2000, "Non-authoritative timer changed the configured delay.");
+            var draft = "{\"gameId\":9000000001,\"id\":\"draft-a\"," + Session("pick", 0, 0).Substring(1);
+            var flow = "{\"phase\":\"ChampSelect\",\"gameData\":{\"gameId\":9000000001,\"queue\":{\"id\":420,\"gameMode\":\"CLASSIC\",\"type\":\"RANKED_SOLO_5x5\"}}}";
+            var first = LeagueAutoPickBanController.ParseCurrentAction(
+                LeagueAutoSelectContext.Bind(Bytes(draft), Bytes(flow)));
+            var different = LeagueAutoPickBanController.ParseCurrentAction(
+                LeagueAutoSelectContext.Bind(Bytes(draft.Replace("draft-a", "draft-b")), Bytes(flow)));
+            Require(first != null && different != null && first.ContextKey != different.ContextKey &&
+                LeagueAutoSelectContext.Bind(Bytes(draft), Bytes(flow.Replace("9000000001", "9000000002"))) == null,
+                "Queue identity alone cannot bind different drafts or conflicting 64-bit game IDs.");
             var profiles = new List<LeagueAutoSelectProfile>();
             foreach (var mode in LeagueAutoSelectProfiles.Modes)
                 foreach (var role in mode == "ranked" || mode == "rift" || mode == "custom" ? LeagueAutoSelectProfiles.Roles : new[] { "default" })
@@ -1451,6 +1480,28 @@ namespace FACM.League
                     "Pick write must only target the active local action.");
                 Require(pickRead.ActionPaths.Count == 4 && pickRead.ActionPaths[1] == LeagueAutoPickBanController.PickablePath,
                     "Pick must read active session, pickable list and live preflight.");
+            }
+
+            var expired = Session("pick", 0, 0).Replace("\"phase\":\"BAN_PICK\"",
+                "\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":0,\"internalNowInEpochMs\":" +
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var expiredWrite = new FakeWrite();
+            using (var controller = new LeagueAutoPickBanController(new FakeRead {
+                SessionJson = Session("pick", 0, 0), NextSessionJson = expired }, expiredWrite, new InstantClock()))
+            {
+                controller.Configure(true, 22, false, 0);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(expiredWrite.Calls.Count == 0, "Finite expiry during preflight must prevent the pick write.");
+            }
+            var differentDraftWrite = new FakeWrite();
+            using (var controller = new LeagueAutoPickBanController(new FakeRead {
+                SessionJson = "{\"gameId\":9000000001," + Session("pick", 0, 0).Substring(1),
+                NextSessionJson = "{\"gameId\":9000000002," + Session("pick", 0, 0).Substring(1) },
+                differentDraftWrite, new InstantClock()))
+            {
+                controller.Configure(true, 22, false, 0);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(differentDraftWrite.Calls.Count == 0, "Consecutive drafts with the same action id must not share a write.");
             }
 
             var banRead = new FakeRead { SessionJson = Session("ban", 4, 0) };

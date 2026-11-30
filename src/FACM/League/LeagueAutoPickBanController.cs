@@ -395,7 +395,8 @@ namespace FACM.League
                 return;
             }
             var isPick = string.Equals(action.Type, "pick", StringComparison.Ordinal);
-            if (action.Completed || isPick && !pick || !isPick && !ban) return;
+            if (action.Completed || isPick && !pick || !isPick && !ban ||
+                !LeagueAutoSelectContext.HasActionTime(action.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) return;
             var mode = action.Group ?? LeagueAutoSelectProfiles.ModeFor(action.QueueId, action.GameMode);
             var profile = LeagueAutoSelectProfiles.ResolveStrategy(profiles, mode, action.Role);
             var candidates = LeagueAutoSelectGroupCatalog.FilterSpecials(
@@ -523,6 +524,8 @@ namespace FACM.League
         {
             var intent = ParsePickIntentAction(session);
             if (intent == null || intent.ChampionId != 0) return false;
+            if (!LeagueAutoSelectContext.HasActionTime(intent.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                return true;
             var mode = intent.Group ?? LeagueAutoSelectProfiles.ModeFor(intent.QueueId, intent.GameMode);
             var profile = LeagueAutoSelectProfiles.ResolveStrategy(profiles, mode, intent.Role);
             if (!profile.PickEnabled || !profile.ShowPickIntent) return false;
@@ -562,6 +565,7 @@ namespace FACM.League
                 fresh.QueueId != intent.QueueId || fresh.GameMode != intent.GameMode || fresh.ContextKey != intent.ContextKey ||
                 fresh.AllowSubsetPicks != intent.AllowSubsetPicks ||
                 fresh.Role != intent.Role || fresh.ChampionId != 0 ||
+                !LeagueAutoSelectContext.HasActionTime(fresh.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ||
                 ParseCurrentAction(freshBytes) != null ||
                 !profile.IgnoreTeammateIntent && fresh.TeammateIntentIds.Contains(desired))
             {
@@ -576,6 +580,7 @@ namespace FACM.League
                 var subset = await _read.TryGetBytesAsync(SubsetPath, episode.Token).ConfigureAwait(false);
                 if (!IsCurrent(episode) || !ParseAvailableIds(subset).Contains(desired)) return true;
             }
+            if (!LeagueAutoSelectContext.HasActionTime(fresh.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) return true;
             var result = await SendActionAsync(episode, intent, desired, false, true).ConfigureAwait(false);
             RecordAttempt(attempted, "intent:" + intent.Id, result);
             var settled = IsCurrent(episode) && (result == null || result.IsSuccessStatusCode)
@@ -628,7 +633,7 @@ namespace FACM.League
             try
             {
                 var root = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }
-                    .DeserializeObject(Encoding.UTF8.GetString(session)) as Dictionary<string, object>;
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(session)) as Dictionary<string, object>;
                 object groups, cell;
                 if (root == null || !root.TryGetValue("localPlayerCellId", out cell) || !(cell is int) ||
                     (int)cell != expected.LocalCellId ||
@@ -658,29 +663,29 @@ namespace FACM.League
             try
             {
                 var root = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }
-                    .DeserializeObject(Encoding.UTF8.GetString(session)) as Dictionary<string, object>;
-                if (root == null || !root.ContainsKey("localPlayerCellId")) return null;
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(session)) as Dictionary<string, object>;
+                int cell;
+                if (root == null || !TryReadTypedInt(root, "localPlayerCellId", out cell)) return null;
                 var timerPhase = ReadString(root, "timer.phase");
                 if (timerPhase != "PLANNING" && timerPhase != "BAN_PICK") return null;
-                var cell = ReadInt(root, "localPlayerCellId");
                 object groups;
                 if (cell < 0 || !root.TryGetValue("actions", out groups)) return null;
                 foreach (var group in groups as IEnumerable ?? Array.Empty<object>())
                     foreach (var value in group as IEnumerable ?? Array.Empty<object>())
                     {
                         var action = value as Dictionary<string, object>;
-                        if (action == null || !action.ContainsKey("completed") ||
-                            !action.ContainsKey("actorCellId") || !action.ContainsKey("id") ||
-                            !action.ContainsKey("championId") ||
-                            ReadBool(action, "completed") || ReadInt(action, "actorCellId") != cell ||
-                            ReadString(action, "type") != "pick") continue;
-                        var id = ReadInt(action, "id");
-                        if (id < 0) continue;
+                        int id, actor, champion;
+                        object completed;
+                        if (action == null || !action.TryGetValue("completed", out completed) || !(completed is bool) ||
+                            !TryReadTypedInt(action, "actorCellId", out actor) || actor < 0 ||
+                            !TryReadTypedInt(action, "id", out id) || id < 0 ||
+                            !TryReadTypedInt(action, "championId", out champion)) return null;
+                        if ((bool)completed || actor != cell || ReadString(action, "type") != "pick") continue;
                         var next = new LeagueAutoSelectAction
                         {
                             Id = id,
                             Type = "pick",
-                            ChampionId = ReadInt(action, "championId"),
+                            ChampionId = champion,
                             LocalCellId = cell,
                             AllowSubsetPicks = ReadBool(root, "allowSubsetChampionPicks"),
                             QueueId = ReadInt(root, "queueId"),
@@ -1117,13 +1122,15 @@ namespace FACM.League
                 fresh.QueueId != expected.QueueId || fresh.Role != expected.Role ||
                 fresh.GameMode != expected.GameMode || fresh.ContextKey != expected.ContextKey || fresh.Completed ||
                 fresh.AllowSubsetPicks != expected.AllowSubsetPicks ||
+                !LeagueAutoSelectContext.HasActionTime(fresh.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ||
                 fresh.ChampionId != 0 && fresh.ChampionId != desired ||
                 fresh.TeammateIntentIds.Contains(desired) && !ignoreTeammateIntent &&
                 (fresh.Type == "ban" || fresh.ChampionId != desired)) return false;
             if (fresh.Type == "pick" && fresh.AllowSubsetPicks && desired > 0)
             {
                 var subset = await _read.TryGetBytesAsync(SubsetPath, episode.Token).ConfigureAwait(false);
-                return IsCurrent(episode) && ParseAvailableIds(subset).Contains(desired);
+                return IsCurrent(episode) && ParseAvailableIds(subset).Contains(desired) &&
+                    LeagueAutoSelectContext.HasActionTime(fresh.Timer, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             }
             return true;
         }
@@ -1208,11 +1215,11 @@ namespace FACM.League
             try
             {
                 var json = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 };
-                var root = json.DeserializeObject(Encoding.UTF8.GetString(session)) as Dictionary<string, object>;
+                var root = json.DeserializeObject(new UTF8Encoding(false, true).GetString(session)) as Dictionary<string, object>;
                 if (root == null || !ReadString(root, "timer.phase").Equals("BAN_PICK", StringComparison.OrdinalIgnoreCase))
                     return null;
-                var myCell = ReadInt(root, "localPlayerCellId");
-                if (myCell < 0 || !root.ContainsKey("localPlayerCellId")) return null;
+                int myCell;
+                if (!TryReadTypedInt(root, "localPlayerCellId", out myCell) || myCell < 0) return null;
                 object groups;
                 if (!root.TryGetValue("actions", out groups)) return null;
                 foreach (var group in groups as IEnumerable ?? Array.Empty<object>())
@@ -1222,25 +1229,28 @@ namespace FACM.League
                     foreach (var value in group as IEnumerable ?? Array.Empty<object>())
                     {
                         var item = value as Dictionary<string, object>;
-                        if (item == null) return null;
+                        object completed;
+                        if (item == null || !item.TryGetValue("completed", out completed) || !(completed is bool)) return null;
                         actions.Add(item);
-                        if (!ReadBool(item, "completed")) completeGroup = false;
+                        if (!(bool)completed) completeGroup = false;
                     }
                     if (completeGroup) continue;
                     foreach (var action in actions)
                     {
-                        if (!action.ContainsKey("actorCellId") ||
-                            !action.ContainsKey("completed") || !action.ContainsKey("isInProgress") ||
-                            ReadInt(action, "actorCellId") != myCell || ReadBool(action, "completed") ||
-                            !ReadBool(action, "isInProgress")) continue;
+                        int actor, id, champion;
+                        object active;
+                        if (!TryReadTypedInt(action, "actorCellId", out actor) || actor < 0 ||
+                            !TryReadTypedInt(action, "id", out id) || id < 0 ||
+                            !TryReadTypedInt(action, "championId", out champion) ||
+                            !action.TryGetValue("isInProgress", out active) || !(active is bool)) return null;
+                        if (actor != myCell || ReadBool(action, "completed") || !(bool)active) continue;
                         var type = ReadString(action, "type");
-                        var id = ReadInt(action, "id");
-                        if (id < 0 || !action.ContainsKey("id") || type != "pick" && type != "ban") continue;
+                        if (type != "pick" && type != "ban") continue;
                         var localAction = new LeagueAutoSelectAction
                         {
                             Id = id,
                             Type = type,
-                            ChampionId = ReadInt(action, "championId"),
+                            ChampionId = champion,
                             Completed = false,
                             QueueId = ReadInt(root, "queueId"),
                             LocalCellId = myCell,
@@ -1290,11 +1300,13 @@ namespace FACM.League
             if (bytes == null || bytes.Length > 65536) return available;
             try
             {
-                var ids = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes)) as object[];
+                var ids = new JavaScriptSerializer().DeserializeObject(
+                    new UTF8Encoding(false, true).GetString(bytes)) as object[];
                 if (ids == null) return available;
                 foreach (var value in ids)
                 {
-                    var id = Convert.ToInt32(value, CultureInfo.InvariantCulture);
+                    if (!(value is int)) return new HashSet<int>();
+                    var id = (int)value;
                     if (id == -1 || id > 0 && id <= 10000) available.Add(id);
                 }
             }
@@ -1302,7 +1314,17 @@ namespace FACM.League
             catch (FormatException) { }
             catch (InvalidCastException) { }
             catch (OverflowException) { }
+            catch (InvalidOperationException) { }
             return available;
+        }
+
+        private static bool TryReadTypedInt(Dictionary<string, object> row, string key, out int result)
+        {
+            result = 0;
+            object value;
+            if (row == null || !row.TryGetValue(key, out value) || !(value is int)) return false;
+            result = (int)value;
+            return true;
         }
 
         private static int ReadInt(Dictionary<string, object> row, string key)

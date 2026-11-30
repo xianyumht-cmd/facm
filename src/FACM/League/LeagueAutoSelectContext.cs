@@ -46,8 +46,9 @@ namespace FACM.League
             try
             {
                 var json = new JavaScriptSerializer { MaxJsonLength = 2097152, RecursionLimit = 60 };
-                var session = json.DeserializeObject(Encoding.UTF8.GetString(selection)) as Dictionary<string, object>;
-                var flow = json.DeserializeObject(Encoding.UTF8.GetString(gameflow)) as Dictionary<string, object>;
+                var utf8 = new UTF8Encoding(false, true);
+                var session = json.DeserializeObject(utf8.GetString(selection)) as Dictionary<string, object>;
+                var flow = json.DeserializeObject(utf8.GetString(gameflow)) as Dictionary<string, object>;
                 var data = Dictionary(flow, "gameData");
                 var queue = Dictionary(data, "queue");
                 var mode = Text(queue, "gameMode");
@@ -64,32 +65,70 @@ namespace FACM.League
                     LeagueAutoSelectProfiles.LocalAssignedRole(session));
                 if (role == null || (catalogRevision != LeagueAutoSelectGroupCatalog.Revision ||
                     providerRevision != LeagueSgpServerCatalog.Revision)) return null;
+                var selectionGameId = PositiveGameId(session);
+                var flowGameId = PositiveGameId(data);
+                if (selectionGameId > 0 && flowGameId > 0 && selectionGameId != flowGameId) return null;
+                var draftId = Text(session, "id");
+                if (draftId.Length > 256) return null;
+                var gameId = selectionGameId > 0 ? selectionGameId : flowGameId;
                 session["autoSelectRole"] = role;
                 session["queueId"] = id;
                 session["gameMode"] = mode;
                 session["autoSelectGroup"] = group == "aram" && LeagueQueueModePolicy.IsAramMayhem(id, mode) ? "mayhem" : group;
                 session["autoSelectContext"] = id.ToString(CultureInfo.InvariantCulture) + ":" + mode + ":" +
                     type + ":" + custom + ":" + (sgpServerId ?? "") + ":" +
-                    role + ":" + session["autoSelectGroup"] + ":" + catalogRevision + ":" + providerRevision;
+                    role + ":" + session["autoSelectGroup"] + ":" + catalogRevision + ":" + providerRevision +
+                    ":game=" + gameId.ToString(CultureInfo.InvariantCulture) +
+                    ":draft=" + draftId.Length.ToString(CultureInfo.InvariantCulture) + ":" + draftId;
                 return Encoding.UTF8.GetBytes(json.Serialize(session));
             }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }
 
-        internal static int PhaseDelay(int configured, bool secondStage, IDictionary<string, object> timer, long nowMs)
+        private static long PositiveGameId(IDictionary<string, object> source)
         {
-            configured = Math.Max(0, Math.Min(15000, configured));
-            long adjusted, internalNow, total;
+            object value;
+            if (source == null || !source.TryGetValue("gameId", out value)) return 0;
+            long result = value is int ? (int)value : value is long ? (long)value : 0;
+            return result > 0 ? result : 0;
+        }
+
+        // Keep a one-second scheduling reserve (already used by bench/trade timing).
+        // This is a scheduling policy, not a guarantee of server response latency.
+        internal const int PhaseWriteReserveMs = 1000;
+
+        private static bool TryGetFiniteRemaining(IDictionary<string, object> timer, long nowMs, out long remaining)
+        {
+            remaining = 0;
+            long adjusted, internalNow;
             if (timer == null || Text(timer, "isInfinite").Equals("True", StringComparison.OrdinalIgnoreCase) ||
                 !long.TryParse(Text(timer, "adjustedTimeLeftInPhase"), out adjusted) ||
                 !long.TryParse(Text(timer, "internalNowInEpochMs"), out internalNow) || internalNow <= 0 ||
-                !long.TryParse(Text(timer, "totalTimeInPhase"), out total) || total <= 0 || total > 86400000 ||
                 adjusted < -86400000 || adjusted > 86400000 || internalNow < nowMs - 86400000 ||
-                internalNow > nowMs + 60000) return configured;
-            var remaining = adjusted - Math.Max(0, nowMs - internalNow);
+                internalNow > nowMs + 60000) return false;
+            remaining = adjusted - Math.Max(0, nowMs - internalNow);
+            return true;
+        }
+
+        internal static bool HasActionTime(IDictionary<string, object> timer, long nowMs)
+        {
+            long remaining;
+            // Preserve the legacy/infinite timer fallback. Only positive evidence of
+            // finite expiry vetoes the write; phase/action preflight remains mandatory.
+            return !TryGetFiniteRemaining(timer, nowMs, out remaining) || remaining > 0;
+        }
+
+        internal static int PhaseDelay(int configured, bool secondStage, IDictionary<string, object> timer, long nowMs)
+        {
+            configured = Math.Max(0, Math.Min(15000, configured));
+            long remaining, total;
+            if (!TryGetFiniteRemaining(timer, nowMs, out remaining) ||
+                !long.TryParse(Text(timer, "totalTimeInPhase"), out total) || total <= 0 || total > 86400000)
+                return configured;
             var elapsed = total - remaining;
-            return (int)Math.Max(0, Math.Min(configured, Math.Min(configured * (secondStage ? 2L : 1L) - elapsed, remaining)));
+            return (int)Math.Max(0, Math.Min(configured, Math.Min(
+                configured * (secondStage ? 2L : 1L) - elapsed, remaining - PhaseWriteReserveMs)));
         }
 
         internal static Dictionary<string, object> Dictionary(IDictionary<string, object> source, string key)
