@@ -2840,6 +2840,19 @@ namespace FACM.League
                         retry.Players[0].History == null,
                         "Failed explicit card reload must not manufacture a history.");
                     retryFake.NoLocalHistory = false;
+                    var metadataRead = false;
+                    retryFake.OnRead = path =>
+                    {
+                        if (path != LeaguePlayerDataService.ChampionSummaryPath) return;
+                        metadataRead = true;
+                        retryFake.ProfilePuuid = "replacement";
+                    };
+                    Require(!await retryService.EnsureHistoriesAsync(retry,
+                        new HashSet<string> { "self" }, CancellationToken.None).ConfigureAwait(false) &&
+                        metadataRead && retry.Players[0].History == null,
+                        "A same-session owner change during metadata enrichment must reject the recovered history.");
+                    retryFake.OnRead = null;
+                    retryFake.ProfilePuuid = "self";
                     Require(await retryService.EnsureHistoriesAsync(retry,
                         new HashSet<string> { "self" }, CancellationToken.None).ConfigureAwait(false) &&
                         retry.Players[0].History != null &&

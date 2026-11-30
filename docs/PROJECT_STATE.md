@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 explicit roster recovery publication fence (PR #370)
+
+Second-pass review of 8bcf875 identified a same-process account/roster transition during optional champion metadata enrichment before player-card publication. Explicit recovery now reuses the existing current-roster and signed-in-owner check before assigning recovered history, with a final cancellation and phase/session fence. The added fixture changes owner during actual metadata lookup, rejects publication, then restores the account and verifies recovery. Extra bounded roster/profile reads apply only to missing-history recovery; normal cached reads and established analysis lanes are unchanged. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 explicit roster history recovery (PR #370)
 
 Head ab628af compiled but Windows 46384154817 and Glass 46384154882 failed the same dynamic-message missing-history fixture; Mayhem 46384154836, UI Text 46384154895 and HLMD Index 46384154847 passed. Preserving the self cache exposed a previously incidental cache eviction dependency: explicit missing-history recovery now bypasses cached pages using the existing force-read option, keeps serialized access, and refuses canceled or null name-enrichment results before assigning history. Added a warm-cache source failure and recovery fixture without weakening the original fresh-read assertion. Existing account/source isolation remains intact. Exact-head CI pending.

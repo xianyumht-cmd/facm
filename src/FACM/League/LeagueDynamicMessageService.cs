@@ -1043,8 +1043,9 @@ namespace FACM.League
                 history.Matches.RemoveRange(count, history.Matches.Count - count);
             history = await _players.EnrichChampionNamesAsync(profile, history, token,
                 snapshot.HistoryQueueTag == null).ConfigureAwait(false);
+            if (history == null || !await IsCurrentAsync(snapshot, token).ConfigureAwait(false)) return false;
             token.ThrowIfCancellationRequested();
-            if (history == null || !Current(snapshot.Session, snapshot.Phase)) return false;
+            if (!Current(snapshot.Session, snapshot.Phase)) return false;
             player.History = history;
             player.ChampionName = history.Matches.FirstOrDefault(m => m.ChampionId == player.Player.ChampionId)?.ChampionName;
             player.JungleSamples = CachedJungle(player.Player.PuuId, history);
