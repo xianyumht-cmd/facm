@@ -1,3 +1,7 @@
+## 2026-11-30 — Late penalty and apparent queue freshness
+
+A queue episode can initially appear ordinary before low-priority evidence arrives. Do not count its pending wait even as an ordinary interrupted observation once disqualified. Also do not present a manually/phase-refreshed insight as an advancing timer; show the timestamp of the search response rather than the aggregate completion or UI render time.
+
 ## 2026-11-30 — Queue evidence gaps and reason-only delay
 
 Do not correlate a ReadyCheck with a stale queue observation across an intervening unverified search. Invalidate cached fallback mode when evidence is interrupted; recover through a new valid observation and the established continuity checks, not a stale identity. The official parties service separately recognizes QUEUE_DELAY by reason, so a missing numeric penalty must not turn that reported delay into ordinary wait history.

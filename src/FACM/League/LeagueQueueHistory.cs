@@ -382,7 +382,9 @@ namespace FACM.League
             if (_suppressResumedSearch || LeagueQueueHistory.Platform(owner) == null) return;
             if (status?.ReportedLowPriority == true || status?.LowPriorityMalformed == true)
             {
-                Finish(now, false);
+                // Late penalty evidence invalidates this ordinary-search candidate, even as a censored sample.
+                ClearPending();
+                ResetIdentity();
                 _suppressResumedSearch = true;
                 return;
             }
@@ -429,6 +431,11 @@ namespace FACM.League
             var gap = (now - _observed).TotalSeconds;
             History.Record(LeagueQueueHistory.Platform(_owner), _queue, _observed, _elapsed,
                 gap, completed && gap >= 0 && gap <= 8);
+            ClearPending();
+        }
+
+        private void ClearPending()
+        {
             _queue = 0;
             _elapsed = 0;
             _completionEvidenceInterrupted = false;
@@ -499,6 +506,22 @@ namespace FACM.League
                 delayedObserver.Observe(phase("ReadyCheck", now.AddSeconds(4)), owner, null);
                 if (delayedHistory.Summarize("HN1", 450, now, null).Completed != 0)
                     throw new InvalidOperationException("Queue delay leaked into ordinary wait history.");
+                foreach (var latePenalty in new[] { reasonOnlyPenalty, malformedPenalty })
+                {
+                    delayedObserver.Observe(phase("Lobby", now.AddSeconds(5)), owner, null);
+                    delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(10)), owner, sample(450, 10));
+                    delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(12)), owner, latePenalty);
+                    delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(14)), owner, sample(450, 14));
+                    delayedObserver.Observe(phase("ReadyCheck", now.AddSeconds(15)), owner, null);
+                }
+                var excluded = delayedHistory.Summarize("HN1", 450, now, null);
+                if (excluded.Completed != 0 || excluded.Interrupted != 0)
+                    throw new InvalidOperationException("Late or malformed penalty polluted ordinary completed or interrupted history.");
+                delayedObserver.Observe(phase("Lobby", now.AddSeconds(16)), owner, null);
+                delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(20)), owner, sample(450, 10));
+                delayedObserver.Observe(phase("ReadyCheck", now.AddSeconds(21)), owner, null);
+                if (delayedHistory.Summarize("HN1", 450, now, null).Completed != 1)
+                    throw new InvalidOperationException("Penalty suppression did not retire at the next independent search.");
 
                 var isolated = new LeagueQueueHistory(null);
                 var observer2 = new LeagueQueueHistoryObserver(null, isolated);
@@ -555,9 +578,14 @@ namespace FACM.League
             var service = new LeagueInsightService(api, history);
             var snapshot = await service.ReadAsync("Matchmaking", CancellationToken.None).ConfigureAwait(false);
             var expected = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRemainingRange, 14, 37, 5, 2);
-            if (snapshot.Queue?.HistorySummary == null ||
-                !LeagueInsightPresentation.Project(snapshot, "Matchmaking")["queue"].Contains(expected))
-                throw new InvalidOperationException("Shared queue projection omitted conditional remaining history.");
+            if (snapshot.Queue?.HistorySummary == null || !snapshot.Queue.ObservedAtUtc.HasValue ||
+                snapshot.Queue.ObservedAtUtc.Value < now || snapshot.Queue.ObservedAtUtc.Value > DateTime.UtcNow)
+                throw new InvalidOperationException("Queue projection omitted conditional remaining history or observation timestamp.");
+            var displayed = LeagueInsightPresentation.Project(snapshot, "Matchmaking")["queue"];
+            var observed = LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                snapshot.Queue.ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            if (!displayed.Contains(expected) || !displayed.Contains(observed))
+                throw new InvalidOperationException("Shared queue presentation lost the remaining reference or its snapshot time.");
             api.Search = "{\"searchState\":\"Found\",\"queueId\":450,\"timeInQueue\":35.5}";
             snapshot = await service.ReadAsync("ReadyCheck", CancellationToken.None).ConfigureAwait(false);
             if (snapshot.Queue?.HistorySummary == null || snapshot.Queue.HistorySummary.Contains(expected))

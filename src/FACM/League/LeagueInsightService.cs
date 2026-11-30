@@ -108,8 +108,11 @@ namespace FACM.League
                 if (lobby || queue)
                 {
                     // One live search lane and one bounded, sequential party-evidence lane.
-                    var searchTask = ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t),
-                        cancellationToken);
+                    var searchTask = ReadGroupAsync<Tuple<byte[], DateTime>>(async t =>
+                    {
+                        var bytes = await _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t).ConfigureAwait(false);
+                        return Tuple.Create(bytes, DateTime.UtcNow);
+                    }, cancellationToken);
                     var roomTask = phase == "None" ? Task.FromResult<LeagueMatchmakingRoomEvidence>(null) :
                         _restrictions.ReadRoomEvidenceAsync(cancellationToken);
                     await Task.WhenAll(searchTask, roomTask).ConfigureAwait(false);
@@ -117,9 +120,10 @@ namespace FACM.League
                     var currentOwner = ReadQueueOwner(sessionSource);
                     if (KnownReplacement(queueOwner, currentOwner)) return result;
                     var room = roomTask.Result;
-                    result.Queue = LeagueQueueStatusService.ParseSearch(searchTask.Result);
+                    var search = searchTask.Result;
+                    result.Queue = LeagueQueueStatusService.ParseSearch(search?.Item1, search?.Item2);
                     result.Leaver = room?.Restriction?.Available == true ? room.Restriction :
-                        LeagueLeaverBusterService.ParseSearch(searchTask.Result);
+                        LeagueLeaverBusterService.ParseSearch(search?.Item1);
                     var platform = LeagueQueueHistory.Platform(queueOwner);
                     if (result.Queue.Available && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
                         !result.Queue.LowPriorityMalformed && platform != null &&

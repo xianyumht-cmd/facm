@@ -40,6 +40,7 @@ namespace FACM.League
         public bool LowPriorityMalformed { get; set; }
         public string SearchState { get; set; }
         public string HistorySummary { get; set; }
+        public DateTime? ObservedAtUtc { get; set; }
 
         public string Summary
         {
@@ -70,6 +71,9 @@ namespace FACM.League
                             LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
                             UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
                 if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
+                if (ObservedAtUtc.HasValue)
+                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                        ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                 return text;
             }
         }
@@ -94,10 +98,10 @@ namespace FACM.League
         {
             var bytes = await _reader.TryGetBytesAsync(SearchPath, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return ParseSearch(bytes);
+            return ParseSearch(bytes, DateTime.UtcNow);
         }
 
-        internal static LeagueQueueStatus ParseSearch(byte[] bytes)
+        internal static LeagueQueueStatus ParseSearch(byte[] bytes, DateTime? observedAtUtc = null)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return LeagueQueueStatus.Unavailable;
 
@@ -164,7 +168,8 @@ namespace FACM.League
                 ReportedLowPriority = penalty > 0 || originalPenalty > 0 ||
                     string.Equals(ReadString(low, "reason"), "QUEUE_DELAY", StringComparison.Ordinal),
                 LowPriorityMalformed = lowMalformed,
-                SearchState = searchState
+                SearchState = searchState,
+                ObservedAtUtc = observedAtUtc
             };
         }
 

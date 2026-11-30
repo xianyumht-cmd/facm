@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue snapshot timestamp and history classification
+
+Shared insight carries the search response timestamp separately from the optional room lane; visible queue text reports the sample time through the registered UI catalog. Native/Glass remain explicit/phase-driven snapshots, not a continuously refreshed countdown. Late penalty or malformed penalty invalidates an entire pending ordinary history candidate rather than contributing a misleading interrupted wait. No extra LCU request or timer, no change to the history file format.
+
 ## 2026-11-30 — Queue remaining-wait reference
 
 The bounded local queue history computes an elapsed-conditioned descriptive quartile range from intervals definitively still waiting beyond the current elapsed time, not the unconditional median minus elapsed or a censored-as-completed estimate. Completed intervals straddling elapsed and all interrupted observations are counted as uncertainty. Five qualifying completions and uncertainty no greater than qualifying completions are required. Native and Glass inherit the shared insight result; only recognized Searching in Matchmaking gets a remaining reference, never Found, ReadyCheck or known low-priority data. No new network reads, timer, persistence format or model dependency.
