@@ -22,6 +22,7 @@ namespace FACM.Mayhem
                 MayhemLookupForm.ValidateQueryLifetimeForSmokeTest();
                 RiotDataDragonService.ValidateMetadataCacheForSmokeTestAsync().GetAwaiter().GetResult();
                 RiotGameDataService.ValidateItemFallbackForSmokeTest();
+                OpggAramBaseBalanceService.ValidateCacheForSmokeTestAsync().GetAwaiter().GetResult();
                 MayhemRankingSourceService.ValidateForSmokeTest();
                 OpggMayhemService.ValidateChampionRankingForSmokeTest();
                 OpggMayhemService.ValidateChampionCacheForSmokeTest();
