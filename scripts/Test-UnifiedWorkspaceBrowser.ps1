@@ -7,7 +7,7 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-restore','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow','settlement','restart','exit')
+$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-tray','queue-restore','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow','settlement','restart','exit')
 if ($repairActions.Count -ne $expectedRepairActions.Count -or
     @(Compare-Object -ReferenceObject ($expectedRepairActions | Sort-Object) -DifferenceObject ($repairActions | Sort-Object) -CaseSensitive).Count) {
   throw 'Repair direct-action allowlist mismatch.'
@@ -342,13 +342,18 @@ var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:queue-minimize';
+sendFixture({type:'repair-state',available:true,auto:false,queueMinimize:true,queueTray:true});
+var queueTray=document.querySelector('#queueTray');
+scenePass=scenePass&&queueTray.textContent==='关闭排队托盘收纳'&&!queueTray.disabled;
+queueTray.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:queue-tray';
 sendFixture({type:'repair-state',available:true,busy:true});
 var queueRestore=document.querySelector('#repairPage [data-repair-action="queue-restore"]');
-scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&queueMinimize.disabled&&queueRestore.disabled;
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&queueMinimize.disabled&&queueRestore.disabled&&queueTray.disabled;
 sendFixture({type:'repair-state',available:true,busy:false});
 scenePass=scenePass&&!document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&!queueRestore.disabled;
 sendFixture({type:'repair-state',available:false});
-scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled&&queueRestore.disabled;
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled&&queueRestore.disabled&&queueTray.disabled;
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');

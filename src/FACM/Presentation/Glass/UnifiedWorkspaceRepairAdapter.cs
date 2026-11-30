@@ -37,7 +37,8 @@ namespace FACM.Presentation.Glass
                 available = service != null,
                 busy = _repairBusy,
                 auto = service != null && service.AutoRepairEnabled,
-                queueMinimize = service != null && service.QueueMinimizeEnabled
+                queueMinimize = service != null && service.QueueMinimizeEnabled,
+                queueTray = service != null && service.QueueTrayEnabled
             }));
         }
 
@@ -46,11 +47,12 @@ namespace FACM.Presentation.Glass
             if (!_canPublish() || _repairBusy) return;
             var service = _service();
             if (service == null) { PostRepairResult("unavailable", null); return; }
-            if (action == "auto" || action == "queue-minimize")
+            if (action == "auto" || action == "queue-minimize" || action == "queue-tray")
             {
                 try
                 {
                     var updated = action == "auto" ? service.SetAutoRepairEnabled(!service.AutoRepairEnabled) :
+                        action == "queue-tray" ? service.SetQueueTrayEnabled(!service.QueueTrayEnabled) :
                         service.SetQueueMinimizeEnabled(!service.QueueMinimizeEnabled);
                     PostRepairResult(updated != null && updated.Success ? "success" : "failed",
                         updated == null ? null : updated.Message);

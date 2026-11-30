@@ -1,3 +1,7 @@
+## 2026-11-30 — Reversible queue taskbar item ownership
+
+The existing queue-window owner exposes only positively observed minimized HWND ownership to the taskbar policy. Optional default-off tray mode uses the existing one-shot follow-up worker for Shell COM and journal I/O. Durable runtime/queue-taskbar-owner.txt intent precedes DeleteTab; AddTab, known owner disappearance or explicit recovery retire the record only after successful reconciliation. An unresolved/invalid record blocks subsequent removal, and explicit retry is bounded per request. Distinguish unissued removal (retire intent without AddTab), issued-but-unverified removal (reconcile), and known gone owner (retire without touching a window). The actual window remains minimized rather than hidden. Device-local settings and existing tray recovery route serve both presentation surfaces; no new resident timer or network request.
+
 ## 2026-11-30 — Queue window explicit restoration
 
 The existing window owner distinguishes phase exit (rearm) from current eligibility (restore). Disabling or temporarily losing phase evidence must not cause re-minimization in the same queue. Native/Glass and the existing tray More action share the allowlisted queue-restore operation, restoring only the held HWND/process/start identity. User-triggered retry may reopen the bounded restore budget; no extra timer, no activation or hidden-window discovery.

@@ -64,7 +64,7 @@ namespace FACM.League
         private readonly RepairSection _windowSection;
         private readonly RepairSection _lobbySection;
         private FacmStatusTone _statusTone = FacmStatusTone.Neutral;
-        private Button _autoButton, _queueMinimizeButton;
+        private Button _autoButton, _queueMinimizeButton, _queueTrayButton;
         private bool _arranging;
 
         public LeagueGameRepairForm(LeagueGameRepairService repair, LeagueEfficiencyModule efficiency)
@@ -129,6 +129,9 @@ namespace FACM.League
             _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.QueueMinimize,
                 LeagueGameRepairUiText.QueueMinimizeHint, ToggleQueueMinimizeAsync, FacmButtonTone.Secondary,
                 delegate(Button button) { _queueMinimizeButton = button; }));
+            _windowSection.Rows.Add(CreateRow(_windowSection, UiTextRuntime.Text(UiTextKeys.LeagueQueueTrayTitle),
+                UiTextRuntime.Text(UiTextKeys.LeagueQueueTrayHint), ToggleQueueTrayAsync, FacmButtonTone.Secondary,
+                delegate(Button button) { _queueTrayButton = button; }));
             _windowSection.Rows.Add(CreateRow(_windowSection, UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreTitle),
                 UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreHint), () => ManageWindowAsync("queue-restore"), FacmButtonTone.Secondary));
 
@@ -486,8 +489,18 @@ namespace FACM.League
             return Task.CompletedTask;
         }
 
+        private Task ToggleQueueTrayAsync()
+        {
+            var result = _repair.SetQueueTrayEnabled(!_repair.QueueTrayEnabled);
+            RefreshAutoButton();
+            ShowRepairResult(result);
+            return Task.CompletedTask;
+        }
+
         private void RefreshAutoButton()
         {
+            if (_queueTrayButton != null && !_queueTrayButton.IsDisposed)
+                _queueTrayButton.Text = UiTextRuntime.Text(_repair.QueueTrayEnabled ? UiTextKeys.LeagueQueueTrayDisable : UiTextKeys.LeagueQueueTrayTitle);
             if (_queueMinimizeButton != null && !_queueMinimizeButton.IsDisposed)
                 _queueMinimizeButton.Text = _repair.QueueMinimizeEnabled ? LeagueGameRepairUiText.QueueMinimizeDisable : LeagueGameRepairUiText.QueueMinimize;
             if (_autoButton == null || _autoButton.IsDisposed) return;

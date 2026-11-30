@@ -9,6 +9,7 @@ namespace FACM.League
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
             ValidateQueueWindowPolicy();
+            LeagueQueueTaskbarPolicy.ValidateForSmokeTest();
             ValidateLobbyPlacement();
             ValidateWindowAttributeChanges();
             ValidateWindowGeometryOwnership();

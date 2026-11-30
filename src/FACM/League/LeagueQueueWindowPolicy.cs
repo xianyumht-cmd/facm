@@ -18,6 +18,9 @@ namespace FACM.League
         private int _restoreAttempts, _resolveAttempts, _minimizeChecks, _restoreChecks;
         private ILeagueQueueWindow _owned;
 
+        internal ILeagueQueueWindow OwnedMinimized =>
+            _owned != null && !_restoring && _observedMinimized && _owned.Current && _owned.Minimized ? _owned : null;
+
         internal bool NeedsObservation => _owned != null
             ? (_restoring ? !_restoreExhausted : !_observedMinimized && _minimizeChecks < ObservationLimit)
             : !_attempted && _resolveAttempts > 0;
