@@ -90,6 +90,7 @@ namespace FACM.Mayhem
                     if (cached != null) return cached;
                     var snapshot = await fetch(token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
+                    if (snapshot != null) snapshot = ForExpectedPatch(snapshot, expectedPatch);
                     if (snapshot != null && snapshot.Complete)
                     {
                         var saved = now();
@@ -188,89 +189,93 @@ namespace FACM.Mayhem
                 ct => FetchSourcesAsync(key, expectedPatch, ct), () => DateTime.UtcNow, token).ConfigureAwait(false);
         }
 
-        private static async Task<AramBaseBalanceSnapshot> FetchSourcesAsync(string key, string expectedPatch, CancellationToken token)
+        private static async Task<AramBaseBalanceSnapshot> FetchSourcesAsync(string key, string expectedPatch,
+            CancellationToken token, Func<string, string, CancellationToken, Task<AramBaseBalanceSnapshot>> read = null)
         {
             var urls = new[]
             {
                 LocalizedBaseUrl + key + "/build",
                 GlobalBaseUrl + key + "/build"
             };
-            var lastError = "unavailable";
-            AramBaseBalanceSnapshot lastPartial = null;
+            read = read ?? ReadSourceAsync;
+            AramBaseBalanceSnapshot lastUnavailable = null;
+            AramBaseBalanceSnapshot partial = null;
             AramBaseBalanceSnapshot syncing = null;
             AramBaseBalanceSnapshot unverified = null;
 
             foreach (var url in urls)
             {
                 token.ThrowIfCancellationRequested();
-                var budget = TimeSpan.FromSeconds(2.2);
-                if (!CloudRouteControl.PublicSourceAllowed(url, ref budget)) return Unavailable("maintenance");
-                using (var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                var parsed = await read(url, expectedPatch, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (parsed == null) parsed = Unavailable("missing_snapshot");
+                if (parsed.ErrorClass == "maintenance") return parsed;
+                if (parsed.Status == "syncing")
                 {
-                    requestTimeout.CancelAfter(budget);
-                    try
+                    if (syncing == null) syncing = parsed;
+                    continue;
+                }
+                if (parsed.Complete)
+                {
+                    if (parsed.CurrentPatchVerified || string.IsNullOrWhiteSpace(expectedPatch))
+                        return parsed;
+                    if (unverified == null) unverified = parsed;
+                    continue;
+                }
+                if (parsed.Changes.Count > 0 || !string.IsNullOrWhiteSpace(parsed.Patch))
+                    partial = parsed;
+                lastUnavailable = parsed;
+            }
+
+            return syncing ?? unverified ?? partial ?? lastUnavailable ?? Unavailable("unavailable");
+        }
+
+        private static async Task<AramBaseBalanceSnapshot> ReadSourceAsync(string url, string expectedPatch, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var budget = TimeSpan.FromSeconds(2.2);
+            if (!CloudRouteControl.PublicSourceAllowed(url, ref budget)) return Unavailable("maintenance");
+            using (var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                requestTimeout.CancelAfter(budget);
+                try
+                {
+                    using (var request = new HttpRequestMessage(HttpMethod.Get, url))
                     {
-                        using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+                        request.Headers.Referrer = new Uri("https://op.gg/zh-cn/lol/modes/aram");
+                        using (var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestTimeout.Token).ConfigureAwait(false))
                         {
-                            request.Headers.Referrer = new Uri("https://op.gg/zh-cn/lol/modes/aram");
-                            using (var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestTimeout.Token).ConfigureAwait(false))
+                            if (!response.IsSuccessStatusCode)
                             {
-                                if (!response.IsSuccessStatusCode)
-                                {
-                                    lastError = "http_" + (int)response.StatusCode;
-                                    AppLog.Info("Base ARAM balance source returned " + lastError + ": " + url);
-                                    continue;
-                                }
-
-                                var html = await CancelableHttpContentReader.ReadStringAsync(response.Content, requestTimeout.Token).ConfigureAwait(false);
-                                requestTimeout.Token.ThrowIfCancellationRequested();
-                                var parsed = ParsePage(html, expectedPatch);
-                                requestTimeout.Token.ThrowIfCancellationRequested();
-                                parsed.SourceUrl = url;
-                                if (parsed.Status == "syncing")
-                                {
-                                    if (syncing == null) syncing = parsed;
-                                    continue; // The other locale may already have the requested patch.
-                                }
-                                if (parsed.Complete)
-                                {
-                                    if (parsed.CurrentPatchVerified || string.IsNullOrWhiteSpace(expectedPatch))
-                                        return parsed;
-                                    if (unverified == null) unverified = parsed;
-                                    continue;
-                                }
-
-                                lastError = string.IsNullOrWhiteSpace(parsed.ErrorClass)
-                                    ? "validation_error"
-                                    : parsed.ErrorClass;
-                                lastPartial = parsed;
-                                AppLog.Info("Base ARAM balance source parse skipped: " + lastError + "; " + url);
+                                var error = "http_" + (int)response.StatusCode;
+                                AppLog.Info("Base ARAM balance source returned " + error + ": " + url);
+                                return Unavailable(error);
                             }
+
+                            var html = await CancelableHttpContentReader.ReadStringAsync(response.Content, requestTimeout.Token).ConfigureAwait(false);
+                            requestTimeout.Token.ThrowIfCancellationRequested();
+                            var parsed = ParsePage(html, expectedPatch);
+                            requestTimeout.Token.ThrowIfCancellationRequested();
+                            parsed.SourceUrl = url;
+                            if (parsed.Status == "unavailable")
+                                AppLog.Info("Base ARAM balance source parse skipped: " + parsed.ErrorClass + "; " + url);
+                            return parsed;
                         }
                     }
-                    catch (OperationCanceledException)
-                    {
-                        if (token.IsCancellationRequested) throw;
-                        lastError = "timeout";
-                        AppLog.Info("Base ARAM balance source timed out: " + url);
-                    }
-                    catch (Exception exception)
-                    {
-                        lastError = exception.GetType().Name;
-                        AppLog.Info("Base ARAM balance source request failed: " + url + "; " + exception.Message);
-                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    if (token.IsCancellationRequested) throw;
+                    AppLog.Info("Base ARAM balance source timed out: " + url);
+                    return Unavailable("timeout");
+                }
+                catch (Exception exception)
+                {
+                    token.ThrowIfCancellationRequested();
+                    AppLog.Info("Base ARAM balance source request failed: " + url + "; " + exception.GetType().Name);
+                    return Unavailable(exception.GetType().Name);
                 }
             }
-
-            token.ThrowIfCancellationRequested();
-            if (syncing != null) return syncing;
-            if (unverified != null) return unverified;
-            if (lastPartial != null)
-            {
-                lastPartial.ErrorClass = lastError;
-                return lastPartial;
-            }
-            return Unavailable(lastError);
         }
 
         private static AramBaseBalanceSnapshot ParsePage(string html, string expectedPatch)
@@ -289,7 +294,7 @@ namespace FACM.Mayhem
                 var aliases = string.Join("|", rule.Aliases.OrderByDescending(value => value.Length).Select(Regex.Escape));
                 var matches = Regex.Matches(
                     section,
-                    "(?:" + aliases + ")\\s*[:：]?\\s*(?<v>(?:[+-]\\s*)?\\d+(?:\\.\\d+)?%?|-)",
+                    "(?:" + aliases + ")\\s*[:：]?\\s*(?<v>(?:[+-]\\s*)?[0-9]+(?:\\.[0-9]+)?%?(?![0-9.,%])|-(?=\\s|$))",
                     RegexOptions.IgnoreCase);
                 if (matches.Count == 0) continue;
                 recognizedFields++;
@@ -334,6 +339,9 @@ namespace FACM.Mayhem
 
             if (recognizedFields == 0)
                 return Unavailable("balance_fields_missing", pagePatch);
+            // A single neutral row is not evidence that the entire balance card is neutral.
+            if (changes.Count == 0 && recognizedFields < 8)
+                return Unavailable("neutral_balance_incomplete", pagePatch);
 
             return ForExpectedPatch(new AramBaseBalanceSnapshot
             {
@@ -498,16 +506,18 @@ namespace FACM.Mayhem
         private static string ExtractSection(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return string.Empty;
-            var starts = SectionMarkers
-                .Select(marker => text.IndexOf(marker, StringComparison.OrdinalIgnoreCase))
-                .Where(index => index >= 0)
-                .ToArray();
-            if (starts.Length == 0) return string.Empty;
-            var start = starts.Min();
+            var heading = SectionMarkers.Select(marker => new
+                {
+                    Index = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase), Length = marker.Length
+                })
+                .Where(item => item.Index >= 0).OrderBy(item => item.Index).ThenByDescending(item => item.Length)
+                .FirstOrDefault();
+            if (heading == null) return string.Empty;
+            var start = heading.Index;
             var length = Math.Min(2200, text.Length - start);
             var section = text.Substring(start, length);
             var ends = EndMarkers
-                .Select(marker => section.IndexOf(marker, Math.Min(24, section.Length), StringComparison.OrdinalIgnoreCase))
+                .Select(marker => section.IndexOf(marker, heading.Length, StringComparison.OrdinalIgnoreCase))
                 .Where(index => index > 0)
                 .ToArray();
             return ends.Length == 0 ? section : section.Substring(0, ends.Min());
@@ -602,7 +612,7 @@ namespace FACM.Mayhem
                         throw new InvalidOperationException("Old balance cache became verified for another patch.");
                     var refreshed = await cache.ReadAsync("fixture", "26.23", fetch,
                         () => now.AddMinutes(10), deadline.Token).ConfigureAwait(false);
-                    if (!refreshed.Complete || calls != 2)
+                    if (!refreshed.Complete || !refreshed.CurrentPatchVerified || calls != 2)
                         throw new InvalidOperationException("Expired balance cache did not refresh.");
                     for (var i = 0; i < 257; i++)
                         await cache.ReadAsync("alias-" + i, null, fetch, () => now.AddMinutes(11).AddSeconds(i),
@@ -610,6 +620,74 @@ namespace FACM.Mayhem
                     if (cache.Count != 256) throw new InvalidOperationException("Balance cache exceeded its capacity.");
                 }
                 finally { release.TrySetResult(ParsePage(html, null)); }
+            }
+        }
+
+        internal static async Task ValidateSourceSelectionForSmokeTestAsync()
+        {
+            const string current = "Patch 16.23 Balance adjustment Damage Taken -10% Summoner spells";
+            const string old = "Patch 16.22 Balance adjustment Damage Taken +10% Summoner spells";
+            var calls = 0;
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                var result = await FetchSourcesAsync("fixture", "26.23", deadline.Token, (url, patch, ct) =>
+                {
+                    calls++;
+                    var parsed = ParsePage(calls == 1 ? old : current, patch);
+                    parsed.SourceUrl = url;
+                    return Task.FromResult(parsed);
+                }).ConfigureAwait(false);
+                if (calls != 2 || !result.CurrentPatchVerified || result.Status != "ok" ||
+                    result.Changes[0].Value != "-10%" || result.SourceUrl != GlobalBaseUrl + "fixture/build")
+                    throw new InvalidOperationException("Current alternate locale did not displace outdated balance data.");
+
+                calls = 0;
+                result = await FetchSourcesAsync("fixture", "26.23", deadline.Token, (url, patch, ct) =>
+                {
+                    calls++;
+                    return Task.FromResult(calls == 1 ? ParsePage(current, patch) : Unavailable("timeout"));
+                }).ConfigureAwait(false);
+                if (calls != 1 || !result.CurrentPatchVerified)
+                    throw new InvalidOperationException("Verified primary balance triggered redundant alternate read.");
+
+                calls = 0;
+                result = await FetchSourcesAsync("fixture", "26.23", deadline.Token, (url, patch, ct) =>
+                {
+                    calls++;
+                    return Task.FromResult(calls == 1 ? ParsePage(old, patch) :
+                        ParsePage(current.Replace("Patch 16.23 ", string.Empty), patch));
+                }).ConfigureAwait(false);
+                if (calls != 2 || result.Status != "syncing" || result.Complete || result.Changes.Count != 0)
+                    throw new InvalidOperationException("Unversioned alternate hid a known patch mismatch.");
+
+                calls = 0;
+                result = await FetchSourcesAsync("fixture", "26.23", deadline.Token, (url, patch, ct) =>
+                {
+                    calls++;
+                    return Task.FromResult(calls == 1 ?
+                        ParsePage("Patch 16.23 Balance adjustment Damage Taken -10% Unknown -15% Summoner spells", patch) :
+                        Unavailable("timeout"));
+                }).ConfigureAwait(false);
+                if (calls != 2 || result.Complete || result.ErrorClass != "unparsed_balance_values" ||
+                    result.Changes.Count != 1)
+                    throw new InvalidOperationException("Alternate network failure overwrote actual parser evidence.");
+            }
+            using (var canceled = new CancellationTokenSource())
+            {
+                calls = 0;
+                var observed = false;
+                try
+                {
+                    await FetchSourcesAsync("fixture", "26.23", canceled.Token, (url, patch, ct) =>
+                    {
+                        calls++;
+                        canceled.Cancel();
+                        return Task.FromResult(ParsePage(current, patch));
+                    }).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { observed = true; }
+                if (!observed || calls != 1)
+                    throw new InvalidOperationException("Canceled source read published late balance evidence.");
             }
         }
 

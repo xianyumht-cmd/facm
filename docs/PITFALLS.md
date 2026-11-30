@@ -1,3 +1,7 @@
+## 2026-11-30 — Base ARAM version and neutral evidence
+
+Cache the observed balance data, not the first caller's patch verification. On every read, project its actual page version against that caller's expected patch; a mismatch must hide modifiers and cannot set CurrentPatchVerified. Try the existing alternate locale when the first is outdated, but an unknown-version alternate is not evidence against a known mismatch. Do not equate a balance heading or a single neutral row with the full no-modifier card. Preserve a source's actual parse failure when a subsequent network read fails.
+
 ## 2026-11-30 — Ranking percent cells and cached analysis freshness
 
 Percent-marked HTML values are already percentages: 0.25% is 0.25, not 25, and 100% cannot be read as 00%. Use the shared explicit-percent parser for rank cells and keep JSON fractional metrics separate. Reject nonfinite values at the common snapshot validation boundary, including optional full lists. For roster analysis, do not depend on unrelated remote reads incidentally evicting the self cache; explicit recovery and fresh roster snapshots need deliberate freshness while ordinary history pages retain their cache policy. Exact-head CI 386dc6e passed all five gates.
