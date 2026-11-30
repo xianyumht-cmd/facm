@@ -1,3 +1,7 @@
+## 2026-12-01 — HLMD scope clarification
+
+C3 phone delivery is no longer required. Preserve desktop ready-check channels. B1 nonessential advertising reduction in the actual League Client remains an authorized experience/performance goal; use supported reversible presentation/configuration, protect required notices/functionality, and measure display suppression and avoided resource loading separately. Keep the existing execution order and retained matrix count.
+
 ## 2026-11-30 — Consolidated post-release operator acceptance
 
 The owner reiterates that final local Windows/Tencent client acceptance happens after the normal signed official online update is published. Finish implementation, second-pass review, exact-head CI, release signing and asset/manifest verification before publishing an authorized release. Do not make unavailable local gameplay, DPI, Explorer or update-installation checks a pre-release waiting condition; explicitly mark those as operator acceptance pending. This does not waive any executable CI, security or publishing gate, establish runtime success, or permit incomplete scope to be labeled complete.

@@ -79,6 +79,20 @@ namespace FACM.League
                 "{\"gameId\":123457,\"queueId\":420,\"localPlayerCellId\":1}"));
             LeagueLiveDataService.MergeObservedTimer(bench, differentTimer);
             Require(differentTimer.TimerSample == null, "Different draft received earlier timer evidence.");
+            const string identity = "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1,";
+            const string firstActions = "\"actions\":[[{\"id\":1,\"completed\":false}],[{\"id\":2,\"completed\":false}]]";
+            const string nextActions = "\"actions\":[[{\"id\":1,\"completed\":true}],[{\"id\":2,\"completed\":false}]]";
+            var earlierTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions +
+                ",\"timer\":{\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":20000}}"));
+            var sameSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions + "}"));
+            var laterSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + nextActions + "}"));
+            var invalidSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + "\"actions\":null}"));
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, sameSetTimer);
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, laterSetTimer);
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, invalidSetTimer);
+            Require(earlierTimer.TimerSample != null && ReferenceEquals(sameSetTimer.TimerSample, earlierTimer.TimerSample) &&
+                laterSetTimer.TimerSample == null && invalidSetTimer.TimerSample == null,
+                "Compatibility timer crossed a changed or explicitly malformed action set.");
             foreach (var payload in new[] { "null", "{\"phase\":\"BAN_PICK\",\"isInfinite\":true,\"adjustedTimeLeftInPhase\":10000}",
                 "{\"phase\":\"UNKNOWN\",\"adjustedTimeLeftInPhase\":10000}" })
             {

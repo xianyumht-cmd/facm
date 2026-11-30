@@ -451,8 +451,10 @@ namespace FACM.League
                 (string.IsNullOrEmpty(first.SelectionId) ||
                  !string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal))) return;
             // A later positively different action set cannot inherit an earlier countdown.
-            if (first.TimerPhase == "BAN_PICK" && first.TimerActionSet != null && second.TimerActionSet != null &&
-                second.TimerActionSet.Compare(first.TimerActionSet) != 0) return;
+            if (first.TimerPhase == "BAN_PICK" && second.TimerActionSetsPresent &&
+                (first.TimerActionSet != null || second.TimerActionSet != null) &&
+                (first.TimerActionSet == null || second.TimerActionSet == null ||
+                    second.TimerActionSet.Compare(first.TimerActionSet) != 0)) return;
             // Keep the original timestamp. A compatibility read cannot refresh earlier evidence.
             second.TimerSample = first.TimerSample;
             if (!second.TimerActionSetsPresent) second.TimerActionSet = first.TimerActionSet;
@@ -728,7 +730,8 @@ namespace FACM.League
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
             state.TimerPayloadPresent = data.ContainsKey("timer");
             state.TimerActionSetsPresent = data.ContainsKey("actions");
-            state.TimerActionSet = ParseTimerActionSet(ReadValue(data, "actions"));
+            if (state.TimerPhase == "BAN_PICK" || !state.TimerPayloadPresent)
+                state.TimerActionSet = ParseTimerActionSet(ReadValue(data, "actions"));
             var infinite = ReadValue(timer, "isInfinite");
             if (infinite == null || infinite is bool && !(bool)infinite)
                 state.TimerSample = LeagueChampSelectTimerSample.Create(state.TimerPhase,

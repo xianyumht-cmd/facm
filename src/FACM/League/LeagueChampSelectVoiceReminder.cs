@@ -38,8 +38,14 @@ namespace FACM.League
             internal int Observe(LeagueBenchQuickPickState draft, string phase, int remaining, int mask, out bool changed)
             {
                 var identity = CompareDraft(_draft, draft);
-                changed = identity > 0 || identity == 0 && _phase != phase;
-                if (identity < 0) { Suspend(); return -1; }
+                changed = false;
+                var rank = PhaseRank(phase);
+                if (identity < 0 || rank == 0 || identity == 0 && rank < PhaseRank(_phase))
+                {
+                    Suspend();
+                    return -1;
+                }
+                changed = identity > 0 || _phase != phase;
                 var actionSet = phase == "BAN_PICK" ? draft.TimerActionSet : null;
                 if (changed)
                 {
@@ -78,6 +84,18 @@ namespace FACM.League
                 }
                 _previous = remaining;
                 return digit;
+            }
+
+            private static int PhaseRank(string phase)
+            {
+                switch (phase)
+                {
+                    case "PLANNING": return 1;
+                    case "BAN_PICK": return 2;
+                    case "FINALIZATION": return 3;
+                    case "GAME_STARTING": return 4;
+                    default: return 0;
+                }
             }
 
             // A missing queue or alternate ID is not proof of a new selection.
@@ -267,8 +285,10 @@ namespace FACM.League
             var ambiguous = new LeagueBenchQuickPickState { SessionAvailable = true, SelectionId = "unknown-alternate", LocalPlayerCellId = 1 };
             if (policy.Observe(compatible, "FINALIZATION", 3100, 7, out changed) != 0 || changed ||
                 policy.Observe(ambiguous, "FINALIZATION", 2900, 7, out changed) != -1 || changed ||
+                policy.Observe(draft, "FINALIZATION", 1990, 7, out changed) != 0 || changed ||
+                policy.Observe(draft, "BAN_PICK", 3300, 7, out changed) != -1 || changed ||
                 policy.Observe(draft, "FINALIZATION", 1990, 7, out changed) != 0 || changed)
-                throw new InvalidOperationException("Unproven alternate identity rearmed a consumed speech threshold.");
+                throw new InvalidOperationException("Unproven alternate identity or regressed phase rearmed a consumed speech threshold.");
             var next = new LeagueBenchQuickPickState { SessionAvailable = true, GameId = 2, QueueId = 420, LocalPlayerCellId = 1 };
             if (policy.Observe(next, "FINALIZATION", 2900, 7, out changed) != 0 || !changed ||
                 policy.Observe(next, "FINALIZATION", 1990, 7, out changed) != 2)

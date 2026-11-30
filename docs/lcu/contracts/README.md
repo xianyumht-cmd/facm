@@ -51,3 +51,6 @@ D5 voice uses existing precise display samples and explicit local threshold pref
 
 
 D5 action-set source: original champ-select JS offsets 162000–164176 selects the first nonempty set not entirely completed, then filters active incomplete members; currentPhaseHasActions recognizes BAN_PICK and specific finalization ceremonies. The candidate uses the ordered prefix of action ID sets and strict completion evidence for BAN_PICK only. Partial simultaneous-set completion does not rearm; later set must prove earlier prefix and a fresh countdown. No mutation authority. Finalization-specific ceremony timing and actual client behavior remain open.
+
+
+Owner clarification 2026-12-01: C3 phone delivery is excluded; retain local desktop ready-check channels. The prior phone-delivery open item is superseded, not a new matrix exclusion.

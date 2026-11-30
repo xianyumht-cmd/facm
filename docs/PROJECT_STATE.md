@@ -1,3 +1,7 @@
+## 2026-12-01 — D5 timer/voice compatibility final review
+
+Reject backwards/unknown phase observations for speech without rearming consumed thresholds; cancel on ambiguous action-set/owner identity. A missing timer can inherit earlier evidence only when any positively observed action set agrees; explicit malformed action set cannot inherit a known earlier set. Restrict new action-set parsing to BAN_PICK or timer-omitting compatibility payloads. Add direct cross-route fixture. Native timer menu label excluded from window-location save-on-drag handlers. Exact-head CI pending.
+
 ## 2026-12-01 — D5 same-phase BAN_PICK action-set reminders
 
 Original champ-select JS 16.23 offsets 162000–164176 derive currentActions as first nonempty not-all-completed action set and activeActions as that set's incomplete members; currentPhaseHasActions includes BAN_PICK and specific finalization ceremonies. Parse bounded positive action IDs/completed flags and immutable completed prefix plus current set from the same payload. Re-arm voice within BAN_PICK only on exact forward prefix progression with a fresh countdown above 3.25s; partial completion, missing/contradictory IDs, delayed old group and old short timer never rearm. Unknown identity cancels outstanding speech. Compatibility timer cannot cross a positively different action set. Fixture covers simultaneous actions, next set, low old timer, duplicate IDs and regressed snapshots. Finalization-specific ceremony cycles and live timer resets remain unverified; no action writes. Exact-head CI pending.
