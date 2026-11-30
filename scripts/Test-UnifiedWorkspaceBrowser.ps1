@@ -162,6 +162,26 @@ window.__companionReceive({data:{type:'skin',id:'cloud-light',light:true,
  text:'#1A2743',muted:'#667797',accent:'#4E7EFF',border:'#D3DCEE',warning:'#EA8B39'}});
 window.__companionReceive({data:{type:'asset',key:'augment:0',value:
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+var initialBuild=document.querySelector('#recommend .rec'),initialAugment=document.querySelector('#augments .augment');
+var initialTeam=document.querySelector('#teams').firstChild;
+window.__companionReceive({data:Object.assign({},sample,{timer:13,guideChanged:false,guide:null})});
+var stablePass=document.querySelector('#recommend .rec')===initialBuild &&
+ document.querySelector('#augments .augment')===initialAugment &&
+ document.querySelector('#teams').firstChild===initialTeam &&
+ document.querySelector('#timer').textContent==='13s';
+window.__companionReceive({data:Object.assign({},sample,{timer:12,busy:true,guideChanged:false,guide:null})});
+stablePass=stablePass&&document.querySelector('#recommend .rec')===initialBuild &&
+ document.querySelector('#items').disabled;
+window.__companionReceive({data:Object.assign({},sample,{assetGeneration:2,guideChanged:false,guide:null})});
+var generationPass=!document.querySelector('#augments img');
+window.__companionReceive({data:{type:'asset',generation:0,key:'augment:0',value:
+ 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+generationPass=generationPass&&!document.querySelector('#augments img');
+var retainedBuild=document.querySelector('#recommend .rec');
+window.__companionReceive({data:{type:'asset',generation:2,key:'augment:0',value:
+ 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+generationPass=generationPass&&!!document.querySelector('#augments img')&&document.querySelector('#recommend .rec')===retainedBuild;
+window.__companionReceive({data:sample});
 var slots=Array.from(document.querySelectorAll('#bench button'));
 var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[5].offsetTop===slots[9].offsetTop && slots[5].offsetTop>slots[0].offsetTop &&
@@ -209,7 +229,7 @@ var explicitTabKept=!document.querySelector('#buildSection').hidden &&
  document.querySelector('#runes').hidden &&
  document.querySelector('#items').getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 document.querySelector('[data-tab="augments"]').click();
-var pass=morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&
