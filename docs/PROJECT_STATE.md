@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 client preview/music second-pass (PR #370)
+
+Review of ce5fa726 serializes UX restart with settings requests in the existing transport gate, invalidates the session on auth failure during bounded reads, checks the same session after final restriction reads and distinguishes persisted value from lost parent-channel/feature eligibility at confirmation. Added full direction/schema/field fixtures for all three audio controls and negative arbitrary-field tests. No new worker, no custom audio resources or field-effect claim. Exact-head CI pending.
+
 ## 2026-11-30 — WP7 original client preview and music settings (PR #370)
 
 Head 4062720c passed Windows 46341727029, Glass 46341727022, UI Text 46341727014, Mayhem 46341727040, HLMD Index 46341727010. Original 16.23 settings controller and template expose abilityPreviewsDisabled with explicit client-config eligibility, plus schema-5 local audio settings and parent master/music disabled guards. Audio plugin observes /lol-settings/v1/local/lol-audio and applies the selected channel state. Candidate adds native and Glass explicit controls and readback for skill preview, lobby ambience, login and champion-select music through the same scoped settings owner, with typed schema/route and guards. No custom audio asset replacement or actual performance claim. Exact-head CI and Tencent field acceptance pending.

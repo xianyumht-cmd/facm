@@ -49,6 +49,22 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{}}", 5) == null &&
                 LeagueClientUxRepairWriteApiClient.BuildUxPatch("clientAmbienceMusicEnabled", false) == "{\"schemaVersion\":5,\"data\":{\"clientAmbienceMusicEnabled\":false}}",
                 "Audio settings require the audio schema and enabled parent channels.");
+            foreach (var pair in new[] { new[] { "lobby", "clientAmbienceMusicEnabled" },
+                new[] { "login", "loginMusicEnabled" }, new[] { "selection", "championSelectionMusicEnabled" } })
+            {
+                Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-" + pair[0] + "-music-on", out var key, out var on) &&
+                    key == pair[1] && on && LeagueClientUxRepairWriteApiClient.IsAudioField(key) &&
+                    LeagueClientUxRepairWriteApiClient.TryUxAction("ux-" + pair[0] + "-music-off", out var offKey, out var off) &&
+                    offKey == key && !off &&
+                    LeagueClientUxRepairWriteApiClient.BuildUxPatch(key, on) == "{\"schemaVersion\":5,\"data\":{\"" + key + "\":true}}",
+                    "Every music command uses the exact local audio field and boolean direction.");
+            }
+            Require(!LeagueClientUxRepairWriteApiClient.IsAudioField("abilityPreviewsDisabled") &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("abilityPreviewsDisabled", false) == "{\"schemaVersion\":3,\"data\":{\"abilityPreviewsDisabled\":false}}" &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("musicVolume", true) == null &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("masterSoundEnabled", true) == null &&
+                !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-lobby-music-toggle", out _, out _),
+                "Never send preview to audio or allow arbitrary audio settings writes.");
             foreach (var action in new[] { "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
                 Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&

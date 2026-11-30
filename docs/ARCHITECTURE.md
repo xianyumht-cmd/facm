@@ -1,3 +1,7 @@
+## 2026-11-30 — Actual local audio and skill preview settings (WP7 candidate)
+
+The existing UX settings owner additionally accepts fixed skill-preview and three local audio-channel preferences. Preview is gated by its original client-config flag and inverted disable boolean; audio uses local schema 5, known master/music enabled state and partial single-field writes. The same gate excludes concurrent UX restart; bounded readback verifies persisted data and current eligibility separately. Native and Glass dispatch stay shared. No file replacement, custom music playback or resident monitoring.
+
 ## 2026-11-30 — Actual League UX performance settings (WP7 candidate)
 
 The existing LeagueClientModule and UX repair transport own explicit fixed single-field settings actions through the same session provider and HTTP pool. Source-backed schema-3 local settings are read only when ready; writes are restricted to idle client phase and do not bypass forced low-spec/motion overrides. A single PATCH is followed by bounded readback, not automatic repeat. Native/Glass repair use the same explicit dispatch and preserve all unrelated data. No additional polling or persistent worker. Settings readback does not prove actual rendering or performance benefit.

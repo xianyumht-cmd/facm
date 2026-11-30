@@ -31,7 +31,7 @@ namespace FACM.League
 
         private readonly LeagueClientSessionProvider _sessions;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
-        private bool _disposed;
+        private volatile bool _disposed;
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
         public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions)
@@ -41,6 +41,15 @@ namespace FACM.League
 
         public async Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return null;
+            try { return await RestartUxCoreAsync(cancellationToken).ConfigureAwait(false); }
+            finally { _settingsGate.Release(); }
+        }
+
+        private async Task<LeagueClientWriteResponse> RestartUxCoreAsync(CancellationToken cancellationToken)
+        {
+            if (_disposed) return null;
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
             if (session == null) return null;
@@ -178,10 +187,13 @@ namespace FACM.League
         private bool SameSession(LeagueClientSession expected) =>
             !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.GetSession());
 
-        private static async Task<string> ReadUxAsync(HttpClient client, string path, CancellationToken token)
+        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token)
         {
+            if (!SameSession(session)) return null;
             using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
+                if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                    _sessions.Invalidate(session);
                 if (!response.IsSuccessStatusCode) return null;
                 return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
             }
@@ -204,19 +216,19 @@ namespace FACM.League
                     deadline.CancelAfter(TimeSpan.FromSeconds(8));
                     var ct = deadline.Token;
                     var client = lease.Client;
-                    var ready = await ReadUxAsync(client, ReadyPath, ct).ConfigureAwait(false);
+                    var ready = await ReadUxAsync(client, session, ReadyPath, ct).ConfigureAwait(false);
                     if ((ready ?? "").Trim() != "true" || !SameSession(session))
                         return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
                     var audio = action == "ux-audio-status" || IsAudioField(field);
                     var path = audio ? AudioSettingsPath : UxSettingsPath;
                     var schema = audio ? 5 : 3;
-                    var data = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
+                    var data = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
                     if (data == null || !SameSession(session))
                         return UxResult(false, false, "unavailable", "无法读取当前客户端设置");
                     var needsOverrides = !audio && (field == null || field == "potatoModeEnabled" || field == "motionEffectsDisabled");
                     var needsPreview = !audio && (field == null || field == "abilityPreviewsDisabled");
-                    var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false)) : null;
-                    var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
+                    var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false)) : null;
+                    var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
                     if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
                     var forced = ReadFlag(overrides, "PotatoModeForced");
                     var overrideKnown = overrides != null && (!overrides.ContainsKey("PotatoModeForced") || forced.HasValue);
@@ -240,19 +252,20 @@ namespace FACM.League
                     if (!before.HasValue) return UxResult(false, false, "unavailable", "当前设置值未知，未修改");
                     if (before.Value == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
                     // Revalidate the selected field and platform restriction before the final phase guard.
-                    var latest = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
+                    var latest = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
                     var latestValue = ReadFlag(latest, field);
                     if (!SameSession(session) || !latestValue.HasValue)
                         return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
                     if (audio && !CanModifyAudio(latest))
                         return UxResult(false, false, "restricted", "客户端总声音或音乐状态已变化，未修改");
-                    if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false))))
+                    if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
                         return UxResult(false, false, "restricted", "客户端配置已变化，未修改");
-                    if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(await ReadUxAsync(client, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
+                    if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
                         return UxResult(false, false, "restricted", "技能预览可用性已变化，未修改");
+                    if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
                     if (latestValue == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
                     if (latestValue != before) return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
-                    var phase = (await ReadUxAsync(client, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
+                    var phase = (await ReadUxAsync(client, session, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
                     if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
                         return UxResult(false, false, "restricted", "请在空闲大厅修改客户端设置");
                     using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), path))
@@ -276,10 +289,20 @@ namespace FACM.League
                     {
                         if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
                         if (!SameSession(session)) break;
-                        var observed = ParseUxData(await ReadUxAsync(client, path, ct).ConfigureAwait(false), schema);
+                        var observed = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
                         if (!SameSession(session)) break;
-                        if (ReadFlag(observed, field) == desired)
-                            return UxResult(true, true, "confirmed", "已确认客户端设置更新");
+                        if (ReadFlag(observed, field) != desired) continue;
+                        // The stored value and the current eligibility are separate evidence.
+                        if (audio && !CanModifyAudio(observed))
+                            return UxResult(false, true, "partial", "设置已更新，但总声音或音乐已关闭");
+                        if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(
+                            await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
+                            return UxResult(false, true, "partial", "设置已更新，但技能预览当前可用性未确认");
+                        if (needsOverrides && !CanModifyUxSetting(field, ParseObject(
+                            await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
+                            return UxResult(false, true, "partial", "设置已更新，但客户端强制配置状态未确认");
+                        if (!SameSession(session)) break;
+                        return UxResult(true, true, "confirmed", "已确认客户端设置更新");
                     }
                     return UxResult(false, false, "unverified", "已请求修改，客户端设置尚未确认，请先查询设置");
                 }
