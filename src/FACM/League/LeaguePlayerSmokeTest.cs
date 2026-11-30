@@ -2154,7 +2154,7 @@ namespace FACM.League
             var detail = "{\"gameId\":20001,\"gameCreation\":1700002000000,\"gameDuration\":900,\"gameMode\":\"ARAM\",\"queueId\":450,\"participantIdentities\":[{\"participantId\":4,\"player\":{\"puuid\":\"puuid-current\",\"summonerId\":9001}}],\"participants\":[{\"participantId\":4,\"championId\":99,\"stats\":{\"kills\":11,\"deaths\":3,\"assists\":18,\"totalMinionsKilled\":55,\"neutralMinionsKilled\":2,\"win\":true}}]}";
             var details = new Dictionary<long, string> { { 20001, detail } };
             var provider = new PerformanceBudgetProvider();
-            var api = new FixtureApi("{}", "{}", details);
+            var api = new FixtureApi("{\"puuid\":\"puuid-current\"}", "{}", details);
             var service = new LeaguePlayerDataService(api, provider);
 
             var enriched = service.EnrichIncompleteMatchesAsync(profile, page, CancellationToken.None).GetAwaiter().GetResult();

@@ -235,6 +235,26 @@ namespace FACM.League
             pageSgp.OnRead = null;
             api.Changed = false;
 
+            var serialService = new LeaguePlayerDataService(api, new PerformanceBudgetProvider(),
+                null, null, () => active);
+            var serialPage = new LeaguePlayerMatchPage { ClientSession = session, StartIndex = 0, RequestedCount = 2 };
+            serialPage.Matches.Add(Sparse(135));
+            serialPage.Matches[0].ParticipantResolved = false;
+            serialPage.Matches[0].StatisticsAvailable = false;
+            api.SwitchAccount = true;
+            var rejectedSerial = await serialService.EnrichIncompleteMatchesAsync(
+                new LeaguePlayerProfile { PuuId = "target" }, serialPage, CancellationToken.None).ConfigureAwait(false);
+            Require(rejectedSerial == null && serialService.TryGetCachedPage() == null &&
+                !serialPage.Matches[0].ParticipantResolved,
+                "Serial detail prefetch must reject same-process account changes without caching staged data.");
+            api.SwitchAccount = false;
+            api.Changed = false;
+            var recoveredSerial = await serialService.EnrichIncompleteMatchesAsync(
+                new LeaguePlayerProfile { PuuId = "target" }, serialPage, CancellationToken.None).ConfigureAwait(false);
+            Require(recoveredSerial != null && recoveredSerial.Matches[0].ParticipantResolved &&
+                serialService.TryGetCachedPage() != null,
+                "Serial enrichment must recover after account evidence is restored.");
+
             var collectionSgp = new Sgp
             {
                 RequireOverlap = true,
