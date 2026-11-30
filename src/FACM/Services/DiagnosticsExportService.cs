@@ -253,6 +253,7 @@ namespace FACM.Services
                 builder.Append("ProcessMetrics=unavailable_").AppendLine(exception.GetType().Name);
             }
             DiagnosticsProcessTree.AppendWebViewMetrics(builder);
+            LeagueReadMetrics.AppendDiagnostics(builder);
             LeagueStartupDiagnostic.AppendLauncherProcesses(builder);
             builder.Append("ToolBundleIntegrity=").AppendLine(ToolBundleLoader.InspectIntegrity());
             builder.Append("ToolBundleSecurityState=").AppendLine(ToolBundleLoader.SecurityState);
@@ -455,6 +456,7 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             DiagnosticsProcessTree.ValidateForSmokeTest();
+            LeagueReadMetrics.ValidateForSmokeTest();
             LeagueClientDiagnosticEvidence.ValidateForSmokeTest();
             LeagueStartupDiagnostic.ValidateForSmokeTest();
             long readBytes;
@@ -491,8 +493,10 @@ namespace FACM.Services
                 if (ClassifyProbePhase("\"ChampSelect\"") != "ChampSelect" ||
                     ClassifyProbePhase("\"private-account-data\"") != "unknown")
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
+                var aggregates = new StringBuilder();
+                LeagueReadMetrics.AppendDiagnostics(aggregates);
                 var receipt = Export(logs, output, now, "3.5.19-smoke",
-                    "HealthSchema=3\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n" +
+                    aggregates.ToString() + "HealthSchema=3\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n" +
                     "StartupLogin=succeeded\r\nStartupPlatformConfig=not_ready\r\nStartupPlatformConfigElapsedMs=35\r\n" +
                     "StartupProbe=complete\r\nStartupAssessment=platform_config_not_ready\r\n",
                     "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
@@ -533,7 +537,10 @@ namespace FACM.Services
                         throw new InvalidOperationException("Diagnostics export lost an expected allowlisted entry.");
 
                     var exported = allText.ToString();
-                    if (!exported.Contains("HealthSchema=3") || !exported.Contains("LCUProbe=timeout") ||
+                    if (!exported.Contains("ReadAggregateSchema=1") ||
+                        !exported.Contains("ReadAggregate=shared-lcu-read;Scope=since_first_use") ||
+                        !exported.Contains("ReadAggregate=public-data-read;Scope=since_first_use") ||
+                        !exported.Contains("HealthSchema=3") || !exported.Contains("LCUProbe=timeout") ||
                         !exported.Contains("StartupLogin=succeeded") || !exported.Contains("StartupAssessment=platform_config_not_ready") ||
                         !exported.Contains("StartupPlatformConfigElapsedMs=35") || !exported.Contains("StartupProbe=complete") ||
                         !exported.Contains("App=RiotClientServices.exe;Scope=riot_launcher") ||

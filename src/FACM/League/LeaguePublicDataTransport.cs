@@ -56,6 +56,33 @@ namespace FACM.League
             CancellationToken cancellationToken,
             bool allowStale = true)
         {
+            var metrics = LeagueReadMetrics.Public;
+            var started = metrics.Begin();
+            var outcome = LeagueReadMetrics.Outcome.Unavailable;
+            var bytes = 0;
+            try
+            {
+                var result = await GetCoreAsync(url, timeout, cancellationToken, allowStale).ConfigureAwait(false);
+                if (result != null)
+                {
+                    bytes = result.Bytes == null ? 0 : result.Bytes.Length;
+                    if (bytes > 0)
+                        outcome = result.IsStale ? LeagueReadMetrics.Outcome.Stale :
+                            result.FromCache ? LeagueReadMetrics.Outcome.Fresh : LeagueReadMetrics.Outcome.Direct;
+                }
+                return result;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                outcome = LeagueReadMetrics.Outcome.Canceled;
+                throw;
+            }
+            finally { metrics.Finish(started, outcome, bytes); }
+        }
+
+        private static async Task<LeaguePublicDataResponse> GetCoreAsync(
+            string url, TimeSpan timeout, CancellationToken cancellationToken, bool allowStale)
+        {
             cancellationToken.ThrowIfCancellationRequested();
             Uri uri;
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || !IsApproved(uri))
@@ -169,7 +196,7 @@ namespace FACM.League
                 linked.CancelAfter(timeout <= TimeSpan.Zero ? TimeSpan.FromSeconds(6) : timeout);
                 try
                 {
-                    return await DownloadApprovedAsync(Client, uri, linked.Token).ConfigureAwait(false);
+                    return await DownloadApprovedAsync(Client, uri, linked.Token, LeagueReadMetrics.Public).ConfigureAwait(false);
                 }
                 catch (Exception exception) when (linked.IsCancellationRequested &&
                     FACM.Mayhem.CancelableHttpContentReader.IsCancellationSideEffect(exception))
@@ -179,7 +206,7 @@ namespace FACM.League
             }
         }
 
-        private static async Task<byte[]> DownloadApprovedAsync(HttpClient client, Uri uri, CancellationToken token)
+        private static async Task<byte[]> DownloadApprovedAsync(HttpClient client, Uri uri, CancellationToken token, LeagueReadMetrics metrics = null)
         {
             const int maximumRedirects = 5;
             var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -191,6 +218,7 @@ namespace FACM.League
                 using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
                 {
                     request.Headers.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7");
+                    if (metrics != null) metrics.HttpSend();
                     using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     {
                         var status = (int)response.StatusCode;
