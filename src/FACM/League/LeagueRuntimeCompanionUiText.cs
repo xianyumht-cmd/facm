@@ -46,6 +46,7 @@ namespace FACM.League
         public const string SwapAccept = "LeagueRuntimeCompanionSwapAccept";
         public const string SwapDecline = "LeagueRuntimeCompanionSwapDecline";
         public const string SwapCancel = "LeagueRuntimeCompanionSwapCancel";
+        public const string SwapClear = "LeagueRuntimeCompanionSwapClear";
         public const string SwapNone = "LeagueRuntimeCompanionSwapNone";
         public const string SwapConfirmed = "LeagueRuntimeCompanionSwapConfirmed";
         public const string SwapUnverified = "LeagueRuntimeCompanionSwapUnverified";
@@ -141,6 +142,7 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.SwapAccept, "接受" },
             { LeagueRuntimeCompanionUiTextKeys.SwapDecline, "拒绝" },
             { LeagueRuntimeCompanionUiTextKeys.SwapCancel, "取消" },
+            { LeagueRuntimeCompanionUiTextKeys.SwapClear, "清除记录" },
             { LeagueRuntimeCompanionUiTextKeys.SwapNone, "暂无可处理的交换请求" },
             { LeagueRuntimeCompanionUiTextKeys.SwapConfirmed, "交换操作已确认" },
             { LeagueRuntimeCompanionUiTextKeys.SwapUnverified, "交换未确认，请查看客户端" },
@@ -203,6 +205,7 @@ namespace FACM.League
         {
             return action == LeagueDraftSwapAction.Accept ? LeagueRuntimeCompanionUiTextKeys.SwapAccept :
                 action == LeagueDraftSwapAction.Decline ? LeagueRuntimeCompanionUiTextKeys.SwapDecline :
+                action == LeagueDraftSwapAction.Clear ? LeagueRuntimeCompanionUiTextKeys.SwapClear :
                 LeagueRuntimeCompanionUiTextKeys.SwapCancel;
         }
 

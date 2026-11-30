@@ -34,7 +34,7 @@ namespace FACM.League
     }
 
     internal enum LeagueDraftSwapKind { Champion, Position, PickOrder }
-    internal enum LeagueDraftSwapAction { Accept, Decline, Cancel }
+    internal enum LeagueDraftSwapAction { Accept, Decline, Cancel, Clear }
 
     internal interface ILeagueDraftSwapWriteApi
     {
@@ -56,9 +56,15 @@ namespace FACM.League
         internal int RequestedChampionId { get; private set; }
         internal bool CanAnswer { get { return State == "RECEIVED" && !LocalInitiated; } }
         internal bool CanCancel { get { return State == "SENT" && LocalInitiated; } }
+        internal bool CanClear
+        {
+            get { return State == "ACCEPTED" || State == "DECLINED" || State == "CANCELLED" ||
+                State == "CANCELED" || State == "BUSY"; }
+        }
 
         internal bool Allows(LeagueDraftSwapAction action)
         {
+            if (action == LeagueDraftSwapAction.Clear) return CanClear;
             if (action == LeagueDraftSwapAction.Cancel) return CanCancel;
             if (action == LeagueDraftSwapAction.Decline) return CanAnswer;
             return action == LeagueDraftSwapAction.Accept && CanAnswer &&
@@ -95,8 +101,26 @@ namespace FACM.League
             catch (InvalidOperationException) { return null; }
         }
 
+        internal static bool IsExplicitlyEmpty(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 32768) return false;
+            try
+            {
+                var root = new System.Web.Script.Serialization.JavaScriptSerializer()
+                    .DeserializeObject(new System.Text.UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
+                // Absence, a transport error, or an unknown payload cannot prove that
+                // the previously observed exchange has been cleared.
+                return root != null && root.Count == 0;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+        }
+
         internal static bool Confirms(byte[] bytes, LeagueDraftSwapKind kind, int id, LeagueDraftSwapAction action)
         {
+            if (id <= 0) return false;
+            if (action == LeagueDraftSwapAction.Clear)
+                return IsExplicitlyEmpty(bytes);
             var result = Parse(bytes, kind);
             if (result == null || result.Id != id) return false;
             switch (action)
@@ -157,6 +181,12 @@ namespace FACM.League
         internal static string BuildDraftSwapPath(LeagueDraftSwapKind kind, int id, LeagueDraftSwapAction action)
         {
             if (id <= 0) return string.Empty;
+            if (action == LeagueDraftSwapAction.Clear)
+            {
+                var ongoing = OngoingSwapPath(kind);
+                return ongoing.Length == 0 ? string.Empty : ongoing + "/" +
+                    id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/clear";
+            }
             string prefix;
             switch (kind)
             {

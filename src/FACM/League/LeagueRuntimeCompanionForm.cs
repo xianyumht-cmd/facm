@@ -887,7 +887,7 @@ namespace FACM.League
                 var group = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapKindKey(item.Kind)) +
                     (item.Kind == LeagueDraftSwapKind.Champion && item.RequestedChampionId > 0
                         ? " #" + item.RequestedChampionId.ToString(CultureInfo.InvariantCulture) : string.Empty));
-                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel })
+                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel, LeagueDraftSwapAction.Clear })
                 {
                     if (!item.Allows(action)) continue;
                     var choice = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapActionKey(action)));

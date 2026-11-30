@@ -20,6 +20,7 @@ namespace FACM.League
             ValidateSubsetCardAndBenchChoice();
             ValidateReroll();
             ValidateDraftSwaps();
+            ValidateDraftSwapClear();
             ValidateMasteryBenchChoice();
             ValidatePollingBudget();
             ValidateCancellation();
@@ -518,6 +519,51 @@ namespace FACM.League
                 "Terminal swap state from a read spanning draft replacement must not confirm success.");
         }
 
+        private static void ValidateDraftSwapClear()
+        {
+            var token = CancellationToken.None;
+            var api = new DraftSwapFixture();
+            var service = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(api, new PerformanceBudgetProvider(), session: () => api.Owner), api);
+            var draft = service.RefreshAsync(token).GetAwaiter().GetResult();
+            var items = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            Require(!items[1].Allows(LeagueDraftSwapAction.Clear),
+                "Active swaps must never expose a clear action.");
+            var result = service.TryHandleDraftSwapAsync(draft, items[1], LeagueDraftSwapAction.Cancel, token).GetAwaiter().GetResult();
+            Require(result.Success && api.Writes == 1, "Clear fixture must first resolve its pending request.");
+            var resolved = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult()
+                .Single(item => item.Kind == LeagueDraftSwapKind.Position);
+            Require(resolved.CanClear && !resolved.CanCancel && !resolved.CanAnswer,
+                "Terminal exchange must expose clear independently of the consumed answer.");
+            Require(LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear) ==
+                "/lol-champ-select/v1/ongoing-position-swap/2/clear" &&
+                LeagueBenchSwapWriteApiClient.BuildDraftSwapPath((LeagueDraftSwapKind)99, 2, LeagueDraftSwapAction.Clear) == "" &&
+                LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.Position, 0, LeagueDraftSwapAction.Clear) == "",
+                "Clear uses only the source-specific ongoing route and positive observed id.");
+            Require(!LeagueDraftSwapObservation.Confirms(null, LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear) &&
+                !LeagueDraftSwapObservation.Confirms(Encoding.UTF8.GetBytes("null"), LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear),
+                "Unknown transport and JSON null cannot prove a clear.");
+            result = service.TryHandleDraftSwapAsync(draft, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(result.Success && api.Writes == 2, "Clear must verify a positively empty ongoing state.");
+            result = service.TryHandleDraftSwapAsync(draft, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(!result.Success && api.Writes == 2, "An old clear menu cannot repeat the write.");
+
+            var uncertain = new DraftSwapFixture();
+            var other = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(uncertain, new PerformanceBudgetProvider(), session: () => uncertain.Owner), uncertain);
+            var current = other.RefreshAsync(token).GetAwaiter().GetResult();
+            var outgoing = other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult()[1];
+            Require(other.TryHandleDraftSwapAsync(current, outgoing, LeagueDraftSwapAction.Cancel, token).GetAwaiter().GetResult().Success,
+                "Uncertain clear fixture requires a resolved swap.");
+            resolved = other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult()
+                .Single(item => item.Kind == LeagueDraftSwapKind.Position);
+            uncertain.Apply = false;
+            result = other.TryHandleDraftSwapAsync(current, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(!result.Success && uncertain.Writes == 2 &&
+                !other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult().Any(item => item.Kind == LeagueDraftSwapKind.Position),
+                "An unverified clear must not be offered or repeated automatically.");
+        }
+
         private sealed class DraftSwapFixture : ILeagueClientApi, ILeagueBenchSwapWriteApi, ILeagueDraftSwapWriteApi
         {
             public LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
@@ -541,6 +587,7 @@ namespace FACM.League
                     if (ChangePhaseOnRead) { ChangePhaseOnRead = false; Phase = "GAME_STARTING"; }
                     if (ChangeDraftOnReceipt && Writes > 0) { ChangeDraftOnReceipt = false; GameId++; }
                     var i = (int)kind;
+                    if (_states[i] == null) return Task.FromResult(Encoding.UTF8.GetBytes("{}"));
                     var type = i == 0 ? "CHAMPION" : i == 1 ? "POSITION" : "PICK_ORDER";
                     return Task.FromResult(Encoding.UTF8.GetBytes("{\"id\":" + (i + 1) + ",\"type\":\"" + type +
                         "\",\"state\":\"" + _states[i] + "\",\"initiatedByLocalPlayer\":" + (i == 1 ? "true" : "false") +
@@ -556,7 +603,8 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(Owner, expected) && id == (int)kind + 1,
                     "Swap target or owner changed.");
                 Writes++;
-                if (Apply) _states[(int)kind] = action == LeagueDraftSwapAction.Cancel ? "CANCELLED" :
+                if (Apply) _states[(int)kind] = action == LeagueDraftSwapAction.Clear ? null :
+                    action == LeagueDraftSwapAction.Cancel ? "CANCELLED" :
                     action == LeagueDraftSwapAction.Accept ? "ACCEPTED" : "DECLINED";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }

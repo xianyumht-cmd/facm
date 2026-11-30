@@ -247,7 +247,8 @@ namespace FACM.League
         {
             return state != null && state.SessionAvailable && state.ClientSession != null &&
                 (state.GameId > 0 || !string.IsNullOrEmpty(state.SelectionId)) &&
-                (string.Equals(state.TimerPhase, "BAN_PICK", StringComparison.Ordinal) ||
+                (string.Equals(state.TimerPhase, "PLANNING", StringComparison.Ordinal) ||
+                 string.Equals(state.TimerPhase, "BAN_PICK", StringComparison.Ordinal) ||
                  string.Equals(state.TimerPhase, "FINALIZATION", StringComparison.Ordinal));
         }
 
@@ -281,9 +282,11 @@ namespace FACM.League
                 string.Equals(before.TimerPhase, after.TimerPhase, StringComparison.Ordinal);
         }
 
-        private static string SwapKey(LeagueDraftSwapObservation item)
+        private static string SwapKey(LeagueDraftSwapObservation item, LeagueDraftSwapAction action)
         {
-            return item.Kind + ":" + item.Id;
+            // Clearing a resolved transaction is independent of answering it. Neither
+            // operation authorizes repeating an uncertain write.
+            return item.Kind + ":" + item.Id + (action == LeagueDraftSwapAction.Clear ? ":clear" : ":answer");
         }
 
         internal async Task<LeagueDraftSwapObservation[]> ReadDraftSwapsAsync(LeagueBenchQuickPickState expected, CancellationToken token)
@@ -300,7 +303,10 @@ namespace FACM.League
                 foreach (var kind in new[] { LeagueDraftSwapKind.Champion, LeagueDraftSwapKind.Position, LeagueDraftSwapKind.PickOrder })
                 {
                     var item = LeagueDraftSwapObservation.Parse(await _live.ReadDraftSwapAsync(kind, fresh, token).ConfigureAwait(false), kind);
-                    if (item != null && (item.CanAnswer || item.CanCancel) && !_handledSwaps.Contains(SwapKey(item)))
+                    if (item != null &&
+                        ((item.CanAnswer || item.CanCancel) &&
+                         !_handledSwaps.Contains(SwapKey(item, LeagueDraftSwapAction.Cancel)) ||
+                         item.CanClear && !_handledSwaps.Contains(SwapKey(item, LeagueDraftSwapAction.Clear))))
                         items.Add(item);
                 }
                 // Discard a menu whose enclosing draft changed during the three reads.
@@ -325,7 +331,7 @@ namespace FACM.League
                 if (!SameSwapContext(expected, fresh) || !_live.IsQuickPickClientCurrent(fresh) ||
                     !RefreshSwapFence(fresh))
                     return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
-                var key = SwapKey(request);
+                var key = SwapKey(request, action);
                 if (_handledSwaps.Count >= MaxHandledSwapsPerDraft || _handledSwaps.Contains(key))
                     return Result(LeagueBenchSwapStatus.VerificationFailed, 0, 0, watch);
                 var current = LeagueDraftSwapObservation.Parse(

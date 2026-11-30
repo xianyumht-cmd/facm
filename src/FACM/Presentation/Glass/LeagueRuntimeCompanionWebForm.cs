@@ -828,7 +828,7 @@ namespace FACM.Presentation.Glass
                         label = Copy(LeagueRuntimeCompanionText.SwapKindKey(item.Kind)) +
                             (item.Kind == LeagueDraftSwapKind.Champion && item.RequestedChampionId > 0
                                 ? " #" + item.RequestedChampionId.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty),
-                        actions = new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel }
+                        actions = new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel, LeagueDraftSwapAction.Clear }
                             .Where(item.Allows).Select(action => new { value = (int)action,
                                 label = Copy(LeagueRuntimeCompanionText.SwapActionKey(action)) }).ToArray() }).ToArray() });
             }
