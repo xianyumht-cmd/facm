@@ -173,6 +173,13 @@ stablePass=stablePass&&document.querySelector('#recommend .rec')===initialBuild 
  document.querySelector('#items').disabled;
 window.__companionReceive({data:Object.assign({},sample,{timerMs:3300,timerPrecise:true,guideChanged:false,guide:null})});
 var timerPass=/^3\.[0-3]s$/.test(document.querySelector('#timer').textContent);
+window.__companionReceive({data:Object.assign({},sample,{canMute:true,choiceRevision:17})});
+var beforeMute=window.__companionCommands.length;
+document.querySelector('#mute').click();
+var mutePass=window.__companionCommands.slice(beforeMute).join(',')==='mute:all:17';
+window.__companionReceive({data:Object.assign({},sample,{canMute:true,choiceRevision:18,busy:true})});
+document.querySelector('#mute').click();
+mutePass=mutePass&&window.__companionCommands.slice(beforeMute).join(',')==='mute:all:17';
 window.__companionReceive({data:{type:'window',voiceLabel:'Voice fixture'}});
 var beforeVoice=window.__companionCommands.length;
 document.querySelector('#timer').click();
@@ -262,7 +269,7 @@ var explicitTabKept=!document.querySelector('#buildSection').hidden &&
  document.querySelector('#runes').hidden &&
  document.querySelector('#items').getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 document.querySelector('[data-tab="augments"]').click();
-var pass=timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&

@@ -4543,13 +4543,19 @@ namespace FACM.League
                 .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
             Require(result.Succeeded == 1 && result.Unidentified == 1 && fixture.Writes == 1,
                 "Mute did not distinguish one visible identity and one unidentified player.");
-            foreach (var mode in new[] { "changed-draft", "after-state", "owner-change", "duplicate-cell", "unknown-draft" })
+            foreach (var mode in new[] { "changed-draft", "after-state", "owner-change", "duplicate-cell", "unknown-draft",
+                "alias-conflict", "duplicate-alias", "malformed-muted", "invalid-id" })
             {
                 fixture = new ScopedMuteFixture { Owner = owner, Mode = mode };
                 result = new LeagueChampSelectMuteService(fixture, fixture)
                     .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
                 Require(result.StateUnavailable && fixture.Writes == 0, "Mute wrote across invalid scope: " + mode);
             }
+            fixture = new ScopedMuteFixture { Owner = owner, Mode = "rejected" };
+            result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.StateUnavailable && result.Failed == 1 && fixture.Writes == 1,
+                "Rejected mute did not stop the remaining batch.");
             fixture = new ScopedMuteFixture { Owner = owner, Mode = "legacy" };
             result = new LeagueChampSelectMuteService(fixture, fixture)
                 .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
@@ -4573,6 +4579,8 @@ namespace FACM.League
                 {
                     _readMute = true;
                     if (Mode == "owner-change") Owner = null;
+                    if (Mode == "alias-conflict") return Task.FromResult(Bytes("[" + First.Replace("fixture-a", "different-alias") + "]"));
+                    if (Mode == "malformed-muted") return Task.FromResult(Bytes("[" + First.Replace("\"fixture-a\"", "true") + "]"));
                     return Task.FromResult(Bytes(_muted ? "[" + First + "]" : "[]"));
                 }
                 if (path == LeagueChampSelectMuteService.SessionPath && Mode == "legacy")
@@ -4580,14 +4588,19 @@ namespace FACM.League
                 if (path == LeagueLiveDataService.ChampSelectSessionPath) LegacyReads++;
                 var game = Mode == "unknown-draft" ? 0 : Mode == "changed-draft" || Mode == "after-state" && _readMute ? 124 : 123;
                 var cell = Mode == "duplicate-cell" ? 1 : 2;
+                var first = Mode == "invalid-id" ? First.Replace("3000000001", "\"3000000001\"") : First;
+                var other = Mode == "duplicate-alias" ? ",\"summonerId\":3000000001" : Mode == "rejected" ? "," + Second.Substring(1, Second.Length - 2) : "";
+                if (Mode == "invalid-id")
+                    return Task.FromResult(Bytes("{\"gameId\":" + game + ",\"localPlayerCellId\":\"0\",\"myTeam\":[],\"theirTeam\":[]}"));
                 return Task.FromResult(Bytes("{\"gameId\":" + game + ",\"localPlayerCellId\":0,\"myTeam\":[{\"cellId\":0},{\"cellId\":1," +
-                    First.Substring(1) + "],\"theirTeam\":[{\"cellId\":" + cell + "}]}"));
+                    first.Substring(1) + "],\"theirTeam\":[{\"cellId\":" + cell + other + "}]}"));
             }
 
             public Task<LeagueClientWriteResponse> TryToggleAsync(string identityJson, LeagueClientSession expected, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
                 Writes++;
+                if (Mode == "rejected") return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 409 });
                 _muted = !_muted;
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }

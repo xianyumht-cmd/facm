@@ -1,3 +1,7 @@
+## 2026-12-01 — Do not toggle from an alias mismatch
+
+An exact four-field mute tuple missing from muted-players does not prove the target is unmuted if an observed same-field nonzero summoner ID or meaningful PUUID overlaps a different tuple. Reject ambiguous aliases, malformed/duplicate identities and stale draft/roster/owner evidence instead of guessing or retrying. A toggle HTTP success without verified readback is not completion.
+
 ## 2026-12-01 — Queue history episode identity across evidence loss
 
 An unavailable owner or unknown Gameflow phase is not a confirmed new queue episode. Preserve matched/penalized suppression until positive exit or confirmed owner replacement; interrupt pending completion evidence and re-resolve fallback queue identity, without manufacturing a completed sample from ReadyCheck alone.

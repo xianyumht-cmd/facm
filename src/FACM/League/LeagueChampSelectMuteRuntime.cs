@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -25,8 +27,9 @@ namespace FACM.League
             get
             {
                 if (NotInChampSelect) return "不在选人阶段";
-                if (StateUnavailable) return "静音状态不可用" + (Succeeded > 0 ? "，已确认静音 " + Succeeded + " 人" : "");
                 var suffix = Unidentified > 0 ? "，" + Unidentified + " 人身份不可用" : "";
+                if (StateUnavailable) return "静音状态不可用" +
+                    (Succeeded + AlreadyMuted > 0 ? "，已确认静音 " + (Succeeded + AlreadyMuted) + " 人" : "") + suffix;
                 if (Requested == 0) return (AlreadyMuted > 0 ? "可识别玩家已静音" : "没有可静音的玩家") + suffix;
                 return (Failed == 0
                     ? "已静音 " + Succeeded + " 人"
@@ -93,7 +96,7 @@ namespace FACM.League
                             return new LeagueClientWriteResponse
                             {
                                 StatusCode = (int)response.StatusCode,
-                                Body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
+                                Body = Array.Empty<byte>()
                             };
                         }
                     }
@@ -109,6 +112,7 @@ namespace FACM.League
                     _sessions.Invalidate(session);
                     return null;
                 }
+                catch (ObjectDisposedException) { return null; }
             }
         }
 
@@ -142,77 +146,92 @@ namespace FACM.League
             LeagueClientSession expected = null, LeagueBenchQuickPickState expectedDraft = null)
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            var result = new LeagueChampSelectMuteResult();
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                var result = new LeagueChampSelectMuteResult();
-                if (!OwnerCurrent(expected) || expectedDraft != null && !expectedDraft.SessionAvailable)
-                { result.StateUnavailable = true; return result; }
-                var phase = await ReadPhaseAsync(cancellationToken).ConfigureAwait(false);
-                if (!OwnerCurrent(expected) || phase == null)
-                { result.StateUnavailable = true; return result; }
-                if (phase != "ChampSelect") { result.NotInChampSelect = true; return result; }
-
-                var route = SessionPath;
-                var bytes = await _reader.TryGetBytesAsync(route, cancellationToken).ConfigureAwait(false);
-                if (bytes == null || bytes.Length == 0)
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                var token = deadline.Token;
+                try
                 {
-                    route = LeagueLiveDataService.ChampSelectSessionPath;
-                    if (!OwnerCurrent(expected)) { result.StateUnavailable = true; return result; }
-                    bytes = await _reader.TryGetBytesAsync(route, cancellationToken).ConfigureAwait(false);
-                }
-                var session = Parse(bytes);
-                if (!OwnerCurrent(expected) || session == null || !DraftMatches(session, expectedDraft))
-                { result.StateUnavailable = true; return result; }
-                var selfCell = ReadId(session, "localPlayerCellId");
-                if (selfCell == null || selfCell < 0) { result.StateUnavailable = true; return result; }
-                int unidentified;
-                var targets = CollectIdentities(session, selfCell.Value, out unidentified);
-                if (targets == null) { result.StateUnavailable = true; return result; }
-                result.Unidentified = unidentified;
-                var roster = RosterKey(session);
-                if (roster == null) { result.StateUnavailable = true; return result; }
-                if (targets.Count == 0) return result;
+                    if (!OwnerCurrent(expected) || expectedDraft != null &&
+                        (!expectedDraft.SessionAvailable || !LeagueEncounterReplayService.SessionMatches(expected, expectedDraft.ClientSession)))
+                    { result.StateUnavailable = true; return result; }
+                    var phase = await ReadPhaseAsync(token).ConfigureAwait(false);
+                    if (!OwnerCurrent(expected) || phase == null)
+                    { result.StateUnavailable = true; return result; }
+                    if (phase != "ChampSelect") { result.NotInChampSelect = true; return result; }
 
-                foreach (var target in targets)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var current = await ReadActiveSessionAsync(route, expected, cancellationToken).ConfigureAwait(false);
-                    if (current == null || !string.Equals(roster, RosterKey(current), StringComparison.Ordinal))
-                    { result.StateUnavailable = true; break; }
-
-                    var muted = ReadMutedIdentities(await _reader.TryGetBytesAsync(
-                        MutedPlayersPath, cancellationToken).ConfigureAwait(false));
-                    if (muted == null || !OwnerCurrent(expected)) { result.StateUnavailable = true; break; }
-                    // Check selection again after the mutable mute-state read, even for an already-muted target.
-                    current = await ReadActiveSessionAsync(route, expected, cancellationToken).ConfigureAwait(false);
-                    if (current == null || !string.Equals(roster, RosterKey(current), StringComparison.Ordinal))
-                    { result.StateUnavailable = true; break; }
-                    if (muted.Contains(target)) { result.AlreadyMuted++; continue; }
-
-                    result.Requested++;
-                    var response = await _writer.TryToggleAsync(target, expected, cancellationToken).ConfigureAwait(false);
-                    if (!OwnerCurrent(expected) || response == null)
-                    { result.Failed++; result.StateUnavailable = true; break; }
-                    var settled = ReadMutedIdentities(await _reader.TryGetBytesAsync(
-                        MutedPlayersPath, cancellationToken).ConfigureAwait(false));
-                    var settledSession = await ReadActiveSessionAsync(route, expected, cancellationToken).ConfigureAwait(false);
-                    if (settledSession == null || !string.Equals(roster, RosterKey(settledSession), StringComparison.Ordinal))
-                    { result.Failed++; result.StateUnavailable = true; break; }
-                    if (response != null && response.IsSuccessStatusCode && settled != null && settled.Contains(target))
-                        result.Succeeded++;
-                    else
+                    var route = SessionPath;
+                    var bytes = await _reader.TryGetBytesAsync(route, token).ConfigureAwait(false);
+                    if (bytes == null || bytes.Length == 0)
                     {
-                        result.Failed++;
-                        // A toggle with an uncertain outcome must not be retried.
-                        if (response == null || settled == null) { result.StateUnavailable = true; break; }
+                        route = LeagueLiveDataService.ChampSelectSessionPath;
+                        if (!OwnerCurrent(expected)) { result.StateUnavailable = true; return result; }
+                        bytes = await _reader.TryGetBytesAsync(route, token).ConfigureAwait(false);
                     }
-                }
+                    var session = Parse(bytes);
+                    if (!OwnerCurrent(expected) || session == null || !DraftMatches(session, expectedDraft))
+                    { result.StateUnavailable = true; return result; }
+                    var selfCell = ReadId(session, "localPlayerCellId");
+                    if (selfCell == null || selfCell < 0) { result.StateUnavailable = true; return result; }
+                    int unidentified;
+                    var targets = CollectIdentities(session, selfCell.Value, out unidentified);
+                    if (targets == null) { result.StateUnavailable = true; return result; }
+                    result.Unidentified = unidentified;
+                    var roster = RosterKey(session);
+                    if (roster == null) { result.StateUnavailable = true; return result; }
+                    if (targets.Count == 0) return result;
 
-                AppLog.Info("Champ select mute-all: requested=" + result.Requested +
-                            "; already=" + result.AlreadyMuted + "; ok=" + result.Succeeded + "; failed=" + result.Failed);
-                return result;
+                    foreach (var target in targets)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var current = await ReadActiveSessionAsync(route, expected, token).ConfigureAwait(false);
+                        if (current == null || !string.Equals(roster, RosterKey(current), StringComparison.Ordinal))
+                        { result.StateUnavailable = true; break; }
+
+                        var muted = ReadMutedIdentities(await _reader.TryGetBytesAsync(
+                            MutedPlayersPath, token).ConfigureAwait(false));
+                        if (muted == null || !OwnerCurrent(expected)) { result.StateUnavailable = true; break; }
+                        // Check selection again after the mutable mute-state read, even for an already-muted target.
+                        current = await ReadActiveSessionAsync(route, expected, token).ConfigureAwait(false);
+                        if (current == null || !string.Equals(roster, RosterKey(current), StringComparison.Ordinal))
+                        { result.StateUnavailable = true; break; }
+                        if (muted.Contains(target)) { result.AlreadyMuted++; continue; }
+                        if (HasConflictingMuteAlias(target, muted))
+                        { result.StateUnavailable = true; break; }
+
+                        result.Requested++;
+                        var response = await _writer.TryToggleAsync(target, expected, token).ConfigureAwait(false);
+                        if (!OwnerCurrent(expected) || response == null)
+                        { result.Failed++; result.StateUnavailable = true; break; }
+                        var settled = ReadMutedIdentities(await _reader.TryGetBytesAsync(
+                            MutedPlayersPath, token).ConfigureAwait(false));
+                        var settledSession = await ReadActiveSessionAsync(route, expected, token).ConfigureAwait(false);
+                        if (settledSession == null || !string.Equals(roster, RosterKey(settledSession), StringComparison.Ordinal))
+                        { result.Failed++; result.StateUnavailable = true; break; }
+                        if (response.IsSuccessStatusCode && settled != null && settled.Contains(target))
+                            result.Succeeded++;
+                        else
+                        {
+                            // Never advance a batch on a rejected or unverified toggle.
+                            result.Failed++;
+                            result.StateUnavailable = true;
+                            break;
+                        }
+                    }
+
+                    AppLog.Info("Champ select mute-all: requested=" + result.Requested +
+                                "; already=" + result.AlreadyMuted + "; ok=" + result.Succeeded + "; failed=" + result.Failed);
+                    return result;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+                {
+                    result.Failed = result.Requested - result.Succeeded;
+                    result.StateUnavailable = true;
+                    return result;
+                }
+                finally { _gate.Release(); }
             }
-            finally { _gate.Release(); }
         }
 
         private bool OwnerCurrent(LeagueClientSession expected)
@@ -251,7 +270,7 @@ namespace FACM.League
         private static bool DraftMatches(Dictionary<string, object> session, LeagueBenchQuickPickState expected)
         {
             var game = ReadId(session, "gameId").GetValueOrDefault();
-            var selection = ReadString(session, "id");
+            var selection = ReadSelectionId(session);
             if (game <= 0 && string.IsNullOrWhiteSpace(selection)) return false;
             if (expected == null) return true;
             if (ReadId(session, "localPlayerCellId") != expected.LocalPlayerCellId ||
@@ -267,6 +286,7 @@ namespace FACM.League
             unidentified = 0;
             var list = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var aliases = new HashSet<string>(StringComparer.Ordinal);
             var cells = new HashSet<long>();
             var foundSelf = false;
             foreach (var key in new[] { "myTeam", "theirTeam" })
@@ -279,13 +299,16 @@ namespace FACM.League
                     var member = item as Dictionary<string, object>;
                     var cellId = ReadId(member, "cellId");
                     if (cellId == null || cellId < 0 || !cells.Add(cellId.Value) || cells.Count > 21) return null;
+                    var identity = IdentityKey(member);
+                    // Even an incomplete visible row can conflict with an otherwise valid target.
+                    foreach (var alias in IdentityAliases(member))
+                        if (!aliases.Add(alias)) return null;
                     if (cellId == selfCell)
                     {
                         if (key != "myTeam") return null;
                         foundSelf = true;
                         continue;
                     }
-                    var identity = IdentityKey(member);
                     if (identity == null) { unidentified++; continue; }
                     if (!seen.Add(identity)) return null;
                     list.Add(identity);
@@ -307,13 +330,14 @@ namespace FACM.League
                 foreach (var raw in (object[])session[side])
                 {
                     var member = (Dictionary<string, object>)raw;
-                    entries.Add(serializer.Serialize(new object[] { side, ReadId(member, "cellId"), IdentityKey(member) }));
+                    entries.Add(serializer.Serialize(new object[] { side, ReadId(member, "cellId"), IdentityKey(member),
+                        IdentityAliases(member).OrderBy(x => x, StringComparer.Ordinal).ToArray() }));
                 }
             }
             entries.Sort(StringComparer.Ordinal);
             return serializer.Serialize(new object[]
             {
-                ReadString(session, "gameId"), ReadString(session, "id"), selfCell.Value, entries
+                ReadId(session, "gameId"), ReadSelectionId(session), selfCell.Value, entries
             });
         }
 
@@ -324,7 +348,8 @@ namespace FACM.League
             var puuid = ReadString(value, "puuid");
             var obfuscatedPuuid = ReadString(value, "obfuscatedPuuid");
             if (summoner == null || obfuscated == null || summoner < 0 || obfuscated < 0 ||
-                puuid == null || obfuscatedPuuid == null) return null;
+                puuid == null || obfuscatedPuuid == null || puuid.Length > 128 || obfuscatedPuuid.Length > 128 ||
+                puuid.Any(char.IsControl) || obfuscatedPuuid.Any(char.IsControl)) return null;
             if (summoner == 0 && obfuscated == 0 && !IsMeaningfulIdentity(puuid) &&
                 !IsMeaningfulIdentity(obfuscatedPuuid)) return null;
             return new JavaScriptSerializer().Serialize(new
@@ -340,16 +365,45 @@ namespace FACM.League
                    !string.Equals(value, "00000000-0000-0000-0000-000000000000", StringComparison.OrdinalIgnoreCase);
         }
 
+        private static IEnumerable<string> IdentityAliases(Dictionary<string, object> member)
+        {
+            foreach (var name in new[] { "summonerId", "obfuscatedSummonerId" })
+            {
+                var id = ReadId(member, name);
+                if (id.GetValueOrDefault() > 0) yield return name + ":" + id.Value.ToString(CultureInfo.InvariantCulture);
+            }
+            foreach (var name in new[] { "puuid", "obfuscatedPuuid" })
+            {
+                var value = ReadString(member, name);
+                if (IsMeaningfulIdentity(value) && value.Length <= 128 && !value.Any(char.IsControl))
+                    yield return name + ":" + value;
+            }
+        }
+
+        private static bool HasConflictingMuteAlias(string target, HashSet<string> muted)
+        {
+            var serializer = new JavaScriptSerializer();
+            var aliases = new HashSet<string>(IdentityAliases(serializer.DeserializeObject(target) as Dictionary<string, object>),
+                StringComparer.Ordinal);
+            foreach (var entry in muted)
+                if (IdentityAliases(serializer.DeserializeObject(entry) as Dictionary<string, object>).Any(aliases.Contains))
+                    return true;
+            return false;
+        }
+
         private static HashSet<string> ReadMutedIdentities(byte[] bytes)
         {
             var items = ParseObject(bytes) as object[];
             if (items == null || items.Length > 128) return null;
             var result = new HashSet<string>(StringComparer.Ordinal);
+            var aliases = new HashSet<string>(StringComparer.Ordinal);
             foreach (var item in items)
             {
-                var identity = IdentityKey(item as Dictionary<string, object>);
-                if (identity == null) return null;
-                result.Add(identity);
+                var member = item as Dictionary<string, object>;
+                var identity = IdentityKey(member);
+                if (identity == null || !result.Add(identity)) return null;
+                foreach (var alias in IdentityAliases(member))
+                    if (!aliases.Add(alias)) return null;
             }
             return result;
         }
@@ -370,15 +424,24 @@ namespace FACM.League
         private static string ReadString(Dictionary<string, object> value, string key)
         {
             object entry;
-            return value != null && value.TryGetValue(key, out entry) && entry != null
-                ? Convert.ToString(entry, System.Globalization.CultureInfo.InvariantCulture) : null;
+            return value != null && value.TryGetValue(key, out entry) ? entry as string : null;
+        }
+
+        private static string ReadSelectionId(Dictionary<string, object> value)
+        {
+            var text = ReadString(value, "id");
+            if (text != null) return text.Length <= 128 && !text.Any(char.IsControl) ? text : null;
+            var number = ReadId(value, "id");
+            return number.GetValueOrDefault() > 0 ? number.Value.ToString(CultureInfo.InvariantCulture) : null;
         }
 
         private static long? ReadId(Dictionary<string, object> value, string key)
         {
-            long parsed;
-            return long.TryParse(ReadString(value, key), System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture, out parsed) ? (long?)parsed : null;
+            object entry;
+            if (value == null || !value.TryGetValue(key, out entry)) return null;
+            if (entry is int) return (int)entry;
+            if (entry is long) return (long)entry;
+            return null;
         }
     }
 }
