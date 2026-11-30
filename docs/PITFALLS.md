@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue evidence gaps and reason-only delay
+
+Do not correlate a ReadyCheck with a stale queue observation across an intervening unverified search. Invalidate cached fallback mode when evidence is interrupted; recover through a new valid observation and the established continuity checks, not a stale identity. The official parties service separately recognizes QUEUE_DELAY by reason, so a missing numeric penalty must not turn that reported delay into ordinary wait history.
+
 ## 2026-11-30 — Party and queue partial evidence
 
 The original client filters separate lobby search-state errors by current members. Do not label old search errors as verified current-party restrictions. Optional owner discovery failures must not invalidate an independent healthy read. A malformed low-priority payload or implausible elapsed jump is not ordinary successful queue-duration evidence.

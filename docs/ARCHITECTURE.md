@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue observation evidence continuity
+
+An unavailable or unusable search breaks the ReadyCheck completion fence and invalidates cached lobby queue identity; a fresh continuous sample can restore the observed episode without duplicating the earlier partial sample. Source-recognized QUEUE_DELAY reason also gates ordinary history without relying on numeric penalty fields. The existing Gameflow owner, per-observation deadline, local storage bounds and shared insight projection are unchanged.
+
 ## 2026-11-30 — Queue evidence second-pass boundaries
 
 Optional session/party discovery failure cannot discard the independent search result. Malformed explicit queue and penalty fields remain unknown; they cannot silently establish ordinary queue history. Reject implausible elapsed advances against observed phase gap before accepting Found, retain reported elapsed when Found, and share queue text formatting. Persistence remains local-only and outside existing explicit diagnostic/portable settings outputs.

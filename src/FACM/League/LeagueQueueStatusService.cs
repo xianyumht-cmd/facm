@@ -155,7 +155,8 @@ namespace FACM.League
                 QueueIdMalformed = malformedQueue,
                 PenaltySecondsRemaining = penalty,
                 PenaltyRemainingKnown = penaltyKnown,
-                ReportedLowPriority = penalty > 0 || originalPenalty > 0,
+                ReportedLowPriority = penalty > 0 || originalPenalty > 0 ||
+                    string.Equals(ReadString(low, "reason"), "QUEUE_DELAY", StringComparison.Ordinal),
                 LowPriorityMalformed = lowMalformed,
                 SearchState = searchState
             };

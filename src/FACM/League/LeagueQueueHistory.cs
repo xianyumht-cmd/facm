@@ -206,7 +206,7 @@ namespace FACM.League
         private readonly LeagueQueueHistory _history;
         private LeagueClientSession _owner;
         private int _queue, _resolvedQueue;
-        private bool _suppressResumedSearch;
+        private bool _suppressResumedSearch, _completionEvidenceInterrupted;
         private int _lobbyReadAttempts;
         private double _elapsed;
         private DateTime _observed;
@@ -338,7 +338,7 @@ namespace FACM.League
             var phase = state?.Connected == true ? state.Phase : null;
             if (phase == "ReadyCheck")
             {
-                Finish(now, true);
+                Finish(now, !_completionEvidenceInterrupted);
                 _suppressResumedSearch = true;
                 return;
             }
@@ -365,6 +365,13 @@ namespace FACM.League
                     Finish(now, false);
                     ResetIdentity();
                 }
+                else if (_queue != 0 && !_completionEvidenceInterrupted)
+                {
+                    // A later ReadyCheck cannot confirm a search across unverified evidence.
+                    // A fresh continuous sample may recover it, but must re-resolve missing queue identity.
+                    _completionEvidenceInterrupted = true;
+                    ResetIdentity();
+                }
                 return;
             }
             if (ImplausibleAdvance(status, now))
@@ -377,6 +384,7 @@ namespace FACM.League
             _queue = status.QueueId;
             _elapsed = status.SecondsInQueue;
             _observed = now;
+            _completionEvidenceInterrupted = false;
             // The original matchmaking UI explicitly recognizes Found as match-found.
             if (status.SearchState == "Found")
             {
@@ -393,6 +401,7 @@ namespace FACM.League
                 gap, completed && gap >= 0 && gap <= 8);
             _queue = 0;
             _elapsed = 0;
+            _completionEvidenceInterrupted = false;
         }
 
         internal static void ValidateForSmokeTest()
@@ -448,6 +457,18 @@ namespace FACM.League
                 if (!malformedPenalty.Available || !malformedPenalty.LowPriorityMalformed)
                     throw new InvalidOperationException("Malformed penalty was presented as ordinary wait evidence.");
 
+                var reasonOnlyPenalty = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                    "{\"searchState\":\"Searching\",\"timeInQueue\":12,\"queueId\":450,\"lowPriorityData\":{\"reason\":\"QUEUE_DELAY\"}}"));
+                if (!reasonOnlyPenalty.Available || !reasonOnlyPenalty.ReportedLowPriority || reasonOnlyPenalty.PenaltyRemainingKnown)
+                    throw new InvalidOperationException("Source queue-delay reason was treated as an ordinary wait.");
+                var delayedHistory = new LeagueQueueHistory(null);
+                var delayedObserver = new LeagueQueueHistoryObserver(null, delayedHistory);
+                delayedObserver.Observe(phase("Matchmaking", now), owner, reasonOnlyPenalty);
+                delayedObserver.Observe(phase("Matchmaking", now.AddSeconds(3)), owner, sample(450, 15));
+                delayedObserver.Observe(phase("ReadyCheck", now.AddSeconds(4)), owner, null);
+                if (delayedHistory.Summarize("HN1", 450, now, null).Completed != 0)
+                    throw new InvalidOperationException("Queue delay leaked into ordinary wait history.");
+
                 var isolated = new LeagueQueueHistory(null);
                 var observer2 = new LeagueQueueHistoryObserver(null, isolated);
                 observer2.Observe(phase("Matchmaking", now), owner, sample(450, 10));
@@ -458,6 +479,23 @@ namespace FACM.League
                 if (isolated.Summarize("HN1", 450, now, null).Completed != 0 ||
                     isolated.Summarize("HN1", 450, now, null).Interrupted != 1)
                     throw new InvalidOperationException("Implausible duration jump was accepted as a completed search.");
+
+                var interrupted = new LeagueQueueHistory(null);
+                var observer3 = new LeagueQueueHistoryObserver(null, interrupted);
+                observer3.Observe(phase("Matchmaking", now), owner, sample(450, 10));
+                observer3.Observe(phase("Matchmaking", now.AddSeconds(2)), owner, LeagueQueueStatus.Unavailable);
+                observer3.Observe(phase("ReadyCheck", now.AddSeconds(3)), owner, null);
+                var uncertain = interrupted.Summarize("HN1", 450, now, null);
+                if (uncertain.Completed != 0 || uncertain.Interrupted != 1)
+                    throw new InvalidOperationException("ReadyCheck confirmed a search across an unavailable observation.");
+                observer3.Observe(phase("Lobby", now.AddSeconds(4)), owner, null);
+                observer3.Observe(phase("Matchmaking", now.AddSeconds(10)), owner, sample(450, 10));
+                observer3.Observe(phase("Matchmaking", now.AddSeconds(12)), owner, LeagueQueueStatus.Unavailable);
+                observer3.Observe(phase("Matchmaking", now.AddSeconds(14)), owner, sample(450, 14));
+                observer3.Observe(phase("ReadyCheck", now.AddSeconds(15)), owner, null);
+                var recovered = interrupted.Summarize("HN1", 450, now, null);
+                if (recovered.Completed != 1 || recovered.Interrupted != 1)
+                    throw new InvalidOperationException("A fresh continuous observation did not recover the queue episode.");
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
@@ -513,6 +551,22 @@ namespace FACM.League
             if (history.Summarize("HN2", 420, now, null).Completed != 1 ||
                 history.Summarize("HN1", 450, now, null).Completed != 0)
                 throw new InvalidOperationException("Queue data published after the session changed during transport.");
+
+            var changedModeHistory = new LeagueQueueHistory(null);
+            var changedModeApi = new QueueFixture { Session = first };
+            var changedModeObserver = new LeagueQueueHistoryObserver(changedModeApi, changedModeHistory);
+            await changedModeObserver.ObserveAsync(phase("Matchmaking", 0), first, CancellationToken.None).ConfigureAwait(false);
+            changedModeApi.Search = "{}";
+            await changedModeObserver.ObserveAsync(phase("Matchmaking", 2), first, CancellationToken.None).ConfigureAwait(false);
+            changedModeApi.Mode = 420;
+            changedModeApi.Search = "{\"searchState\":\"Searching\",\"timeInQueue\":12}";
+            await changedModeObserver.ObserveAsync(phase("Matchmaking", 4), first, CancellationToken.None).ConfigureAwait(false);
+            await changedModeObserver.ObserveAsync(phase("ReadyCheck", 5), first, CancellationToken.None).ConfigureAwait(false);
+            var previousMode = changedModeHistory.Summarize("HN1", 450, now, null);
+            var nextMode = changedModeHistory.Summarize("HN1", 420, now, null);
+            if (changedModeApi.LobbyReads != 2 || previousMode.Completed != 0 || previousMode.Interrupted != 1 ||
+                nextMode.Completed != 1 || nextMode.Interrupted != 0)
+                throw new InvalidOperationException("Queue fallback identity survived an unverified observation.");
         }
 
     }
