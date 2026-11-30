@@ -28,24 +28,44 @@ namespace FACM.League
         {
             private LeagueBenchQuickPickState _draft;
             private string _phase;
+            private LeagueChampSelectActionSetSample _actionSet;
             private int _seen;
             private int? _previous;
 
             internal void Suspend() { _previous = null; }
-            internal void Reset() { _draft = null; _phase = null; _seen = 0; Suspend(); }
+            internal void Reset() { _draft = null; _phase = null; _actionSet = null; _seen = 0; Suspend(); }
 
             internal int Observe(LeagueBenchQuickPickState draft, string phase, int remaining, int mask, out bool changed)
             {
                 var identity = CompareDraft(_draft, draft);
                 changed = identity > 0 || identity == 0 && _phase != phase;
-                if (identity < 0) { Suspend(); return 0; }
+                if (identity < 0) { Suspend(); return -1; }
+                var actionSet = phase == "BAN_PICK" ? draft.TimerActionSet : null;
                 if (changed)
                 {
                     _draft = draft;
                     _phase = phase;
+                    _actionSet = actionSet;
                     _seen = 0;
                     _previous = null;
                 }
+                else if (_actionSet != null)
+                {
+                    var progression = actionSet == null ? -1 : actionSet.Compare(_actionSet);
+                    if (progression < 0 || progression > 0 && remaining <= 3250)
+                    {
+                        Suspend();
+                        return -1;
+                    }
+                    if (progression > 0)
+                    {
+                        changed = true;
+                        _actionSet = actionSet;
+                        _seen = 0;
+                        _previous = null;
+                    }
+                }
+                else if (actionSet != null) _actionSet = actionSet;
                 var digit = 0;
                 for (int second = 3; second >= 1; second--)
                 {
@@ -95,6 +115,7 @@ namespace FACM.League
             }
             bool changed;
             var digit = _thresholds.Observe(state, snapshot.TimerPhase, remaining.Value, mask, out changed);
+            if (digit < 0) { Suspend(); return; }
             if (changed) CancelSpeech();
             _active = true;
             if (remaining.Value > 3500) EnsureSpeech();
@@ -198,6 +219,31 @@ namespace FACM.League
             _prompt = null;
         }
 
+        private static void ValidateActionSetProgression()
+        {
+            var policy = new Thresholds();
+            Func<string, LeagueBenchQuickPickState> draft = json =>
+                LeagueLiveDataService.ParseBenchPayload(System.Text.Encoding.UTF8.GetBytes(
+                    "{\"gameId\":123,\"queueId\":420,\"localPlayerCellId\":1,\"actions\":" + json + "}"));
+            var first = draft("[[{\"id\":1,\"completed\":false},{\"id\":2,\"completed\":false}],[{\"id\":3,\"completed\":false}]]");
+            var partial = draft("[[{\"id\":1,\"completed\":true},{\"id\":2,\"completed\":false}],[{\"id\":3,\"completed\":false}]]");
+            var second = draft("[[{\"id\":1,\"completed\":true},{\"id\":2,\"completed\":true}],[{\"id\":3,\"completed\":false}]]");
+            var malformed = draft("[[{\"id\":1,\"completed\":true}],[{\"id\":1,\"completed\":false}]]");
+            bool changed;
+            if (first.TimerActionSet == null || partial.TimerActionSet.Compare(first.TimerActionSet) != 0 ||
+                second.TimerActionSet.Compare(first.TimerActionSet) != 1 || malformed.TimerActionSet != null ||
+                policy.Observe(first, "BAN_PICK", 3100, 7, out changed) != 0 ||
+                policy.Observe(first, "BAN_PICK", 2990, 7, out changed) != 3 ||
+                policy.Observe(partial, "BAN_PICK", 3500, 7, out changed) != 0 || changed ||
+                policy.Observe(partial, "BAN_PICK", 2990, 7, out changed) != 0 ||
+                policy.Observe(second, "BAN_PICK", 1800, 7, out changed) != -1 ||
+                policy.Observe(second, "BAN_PICK", 10000, 7, out changed) != 0 || !changed ||
+                policy.Observe(second, "BAN_PICK", 2990, 7, out changed) != 3 ||
+                policy.Observe(first, "BAN_PICK", 3100, 7, out changed) != -1 ||
+                policy.Observe(second, "BAN_PICK", 2990, 7, out changed) != 0)
+                throw new InvalidOperationException("Champ Select voice repeated a simultaneous group or missed verified forward action-set progression.");
+        }
+
         internal static void ValidateForSmokeTest()
         {
             var policy = new Thresholds();
@@ -220,13 +266,14 @@ namespace FACM.League
             var compatible = new LeagueBenchQuickPickState { SessionAvailable = true, GameId = 1, LocalPlayerCellId = 1 };
             var ambiguous = new LeagueBenchQuickPickState { SessionAvailable = true, SelectionId = "unknown-alternate", LocalPlayerCellId = 1 };
             if (policy.Observe(compatible, "FINALIZATION", 3100, 7, out changed) != 0 || changed ||
-                policy.Observe(ambiguous, "FINALIZATION", 2900, 7, out changed) != 0 || changed ||
+                policy.Observe(ambiguous, "FINALIZATION", 2900, 7, out changed) != -1 || changed ||
                 policy.Observe(draft, "FINALIZATION", 1990, 7, out changed) != 0 || changed)
                 throw new InvalidOperationException("Unproven alternate identity rearmed a consumed speech threshold.");
             var next = new LeagueBenchQuickPickState { SessionAvailable = true, GameId = 2, QueueId = 420, LocalPlayerCellId = 1 };
             if (policy.Observe(next, "FINALIZATION", 2900, 7, out changed) != 0 || !changed ||
                 policy.Observe(next, "FINALIZATION", 1990, 7, out changed) != 2)
                 throw new InvalidOperationException("Champ Select voice failed independent draft rearm.");
+            ValidateActionSetProgression();
         }
     }
 }

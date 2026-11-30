@@ -450,8 +450,12 @@ namespace FACM.League
             if (!(first.GameId > 0 && first.GameId == second.GameId) &&
                 (string.IsNullOrEmpty(first.SelectionId) ||
                  !string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal))) return;
+            // A later positively different action set cannot inherit an earlier countdown.
+            if (first.TimerPhase == "BAN_PICK" && first.TimerActionSet != null && second.TimerActionSet != null &&
+                second.TimerActionSet.Compare(first.TimerActionSet) != 0) return;
             // Keep the original timestamp. A compatibility read cannot refresh earlier evidence.
             second.TimerSample = first.TimerSample;
+            if (!second.TimerActionSetsPresent) second.TimerActionSet = first.TimerActionSet;
         }
 
         internal static void MergeObservedAllyRows(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
@@ -723,6 +727,8 @@ namespace FACM.League
             state.TimerPhase = ReadString(timer, "phase");
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
             state.TimerPayloadPresent = data.ContainsKey("timer");
+            state.TimerActionSetsPresent = data.ContainsKey("actions");
+            state.TimerActionSet = ParseTimerActionSet(ReadValue(data, "actions"));
             var infinite = ReadValue(timer, "isInfinite");
             if (infinite == null || infinite is bool && !(bool)infinite)
                 state.TimerSample = LeagueChampSelectTimerSample.Create(state.TimerPhase,
@@ -976,6 +982,40 @@ namespace FACM.League
             {
                 foreach (var item in list) yield return item;
             }
+        }
+
+        internal static LeagueChampSelectActionSetSample ParseTimerActionSet(object value)
+        {
+            if (!(value is object[]) && !(value is ArrayList)) return null;
+            var groups = EnumerateValues(value).Take(65).ToArray();
+            if (groups.Length == 0 || groups.Length > 64) return null;
+            var allIds = new HashSet<int>();
+            var prefix = new List<string>();
+            var found = false;
+            foreach (var group in groups)
+            {
+                if (!(group is object[]) && !(group is ArrayList)) return null;
+                var rows = EnumerateValues(group).Take(17).ToArray();
+                if (rows.Length > 16) return null;
+                var ids = new List<int>();
+                var allCompleted = true;
+                foreach (var row in rows)
+                {
+                    var action = row as Dictionary<string, object>;
+                    var id = ReadValue(action, "id");
+                    var completed = ReadValue(action, "completed");
+                    if (!(id is int) || (int)id < 0 || !(completed is bool) || !allIds.Add((int)id) || allIds.Count > 256)
+                        return null;
+                    ids.Add((int)id);
+                    allCompleted &= (bool)completed;
+                }
+                if (!found)
+                {
+                    prefix.Add(string.Join(",", ids.OrderBy(x => x)));
+                    if (ids.Count > 0 && !allCompleted) found = true;
+                }
+            }
+            return found ? new LeagueChampSelectActionSetSample(prefix) : null;
         }
 
         private static IEnumerable<Dictionary<string, object>> EnumerateDictionaries(object value)

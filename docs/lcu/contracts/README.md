@@ -48,3 +48,6 @@ Original Tencent 16.23 rcp-fe-lol-champ-select.js offsets 104886–105127 comput
 
 
 D5 voice uses existing precise display samples and explicit local threshold preferences, not additional LCU reads. Original client sound threshold logic is evidence for the reminder context, not a TTS API. Speech uses installed Windows voices; no cloud speech. Threshold crossings are bounded and deduplicated by observed draft and timer phase; missed thresholds are not replayed. Live audio and same-phase action-cycle coverage remain unverified.
+
+
+D5 action-set source: original champ-select JS offsets 162000–164176 selects the first nonempty set not entirely completed, then filters active incomplete members; currentPhaseHasActions recognizes BAN_PICK and specific finalization ceremonies. The candidate uses the ordered prefix of action ID sets and strict completion evidence for BAN_PICK only. Partial simultaneous-set completion does not rearm; later set must prove earlier prefix and a fresh countdown. No mutation authority. Finalization-specific ceremony timing and actual client behavior remain open.

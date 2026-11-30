@@ -126,6 +126,26 @@ namespace FACM.League
         }
     }
 
+    // Prefix of fully completed action sets plus the first unfinished set.
+    internal sealed class LeagueChampSelectActionSetSample
+    {
+        private readonly string[] _prefix;
+
+        internal LeagueChampSelectActionSetSample(IEnumerable<string> prefix)
+        {
+            _prefix = prefix.ToArray();
+        }
+
+        // 0 same set, 1 verified forward progression, -1 missing/contradictory prefix.
+        internal int Compare(LeagueChampSelectActionSetSample previous)
+        {
+            if (previous == null || _prefix.Length == 0 || _prefix.Length < previous._prefix.Length) return -1;
+            for (var index = 0; index < previous._prefix.Length; index++)
+                if (!string.Equals(_prefix[index], previous._prefix[index], StringComparison.Ordinal)) return -1;
+            return _prefix.Length == previous._prefix.Length ? 0 : 1;
+        }
+    }
+
     internal sealed class LeagueBenchQuickPickState
     {
         public string AutoSelectGroup { get; set; }
@@ -208,6 +228,8 @@ namespace FACM.League
         public int TimerMillisecondsLeft { get; set; }
         internal LeagueChampSelectTimerSample TimerSample { get; set; }
         internal bool TimerPayloadPresent { get; set; }
+        internal bool TimerActionSetsPresent { get; set; }
+        internal LeagueChampSelectActionSetSample TimerActionSet { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public List<int> ChampionIds { get; private set; }
         public List<int> AllyBans { get; private set; }
