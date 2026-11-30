@@ -1,3 +1,7 @@
+## 2026-11-30 — Consolidated post-release operator acceptance
+
+The owner reiterates that final local Windows/Tencent client acceptance happens after the normal signed official online update is published. Finish implementation, second-pass review, exact-head CI, release signing and asset/manifest verification before publishing an authorized release. Do not make unavailable local gameplay, DPI, Explorer or update-installation checks a pre-release waiting condition; explicitly mark those as operator acceptance pending. This does not waive any executable CI, security or publishing gate, establish runtime success, or permit incomplete scope to be labeled complete.
+
 ## 2026-11-29 — Persistent HLMD text-first access (owner approved)
 
 Use the repository's [text research entry point](lcu/source-index/README.md) for every takeover. Keep summarized source-derived contracts and the lossless source text representation of the existing archive directly readable through text connectors in FACM itself, as clarified by the owner. Use a real Git worktree as auxiliary. Do not make repeated attachment uploads, separate repositories or archive extraction a normal per-turn dependency. Preserve original ZIP identity; research-only text must not enter GGman runtime or release.

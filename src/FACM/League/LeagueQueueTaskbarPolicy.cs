@@ -66,7 +66,8 @@ namespace FACM.League
         {
             if (!_initialized) return true;
             if (_owner != null)
-                return (!_active || !ReferenceEquals(_owner, target)) && _restoreAttempts < RestoreLimit;
+                return (!_active || !ReferenceEquals(_owner, target)) &&
+                    (_restoreAttempts < RestoreLimit || CanRetireGoneOwner());
             return !_blocked && target != null && !ReferenceEquals(_attempted, target);
         }
 
@@ -112,11 +113,24 @@ namespace FACM.League
             return Restore();
         }
 
+        private bool CanRetireGoneOwner()
+        {
+            if (_owner == null || _retireResult != null) return false;
+            try { return _owner.Gone; }
+            catch (Exception) { return false; }
+        }
+
         private string Restore()
         {
             _active = false;
-            if (_restoreAttempts >= RestoreLimit) return "restore-rejected";
-            _restoreAttempts++;
+            if (_restoreAttempts >= RestoreLimit)
+            {
+                // A later lifecycle observation can retire a vanished owner without another Shell call.
+                // If clearing the journal fails, leave it for explicit recovery instead of polling.
+                if (!CanRetireGoneOwner()) return "restore-rejected";
+                _retireResult = "owner-gone";
+            }
+            else _restoreAttempts++;
             try
             {
                 if (_retireResult == null)
@@ -245,6 +259,22 @@ namespace FACM.League
                 next.Current = false; next.Gone = true;
                 if (policy.Observe(null) != "owner-gone" || next.Adds != 3 || File.Exists(path))
                     throw new InvalidOperationException("A gone window was targeted by taskbar restoration.");
+
+                var departed = new Fixture { Identity = "102|200|300", FailAdd = true };
+                policy = new LeagueQueueTaskbarPolicy(path, value => value == departed.Identity ? departed : null);
+                policy.Observe(departed);
+                policy.Observe(null);
+                policy.Observe(null);
+                if (policy.NeedsWork(null) || departed.Adds != 2 || !File.Exists(path))
+                    throw new InvalidOperationException("Exhausted taskbar restoration must stop automatic Shell retries.");
+                departed.Current = false; departed.Gone = true;
+                if (!policy.NeedsWork(null) || policy.Observe(null) != "owner-gone" ||
+                    departed.Adds != 2 || File.Exists(path) || policy.NeedsWork(null))
+                    throw new InvalidOperationException("A later confirmed owner departure must retire the exhausted journal without a Shell call.");
+                var replacement = new Fixture { Identity = "103|200|301" };
+                if (!policy.NeedsWork(replacement) || policy.Observe(replacement) != "remove-requested" ||
+                    replacement.Removes != 1 || policy.RequestRestore() != "restored" || File.Exists(path))
+                    throw new InvalidOperationException("Retired owner must not block a new queue window.");
 
                 File.WriteAllText(path, "invalid");
                 policy = new LeagueQueueTaskbarPolicy(path, value => null);
