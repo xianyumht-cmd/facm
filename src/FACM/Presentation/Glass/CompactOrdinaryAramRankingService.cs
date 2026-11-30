@@ -25,6 +25,7 @@ namespace FACM.Presentation.Glass
 
         internal static async Task<MayhemRankingSnapshot> QueryAsync(string traceId, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             lock (Sync)
             {
                 if (MayhemRankingSourceService.IsComplete(_current) &&
@@ -37,6 +38,7 @@ namespace FACM.Presentation.Glass
             await Gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                token.ThrowIfCancellationRequested();
                 lock (Sync)
                 {
                     if (MayhemRankingSourceService.IsComplete(_current) &&
@@ -52,6 +54,7 @@ namespace FACM.Presentation.Glass
                     var response = await LeaguePublicDataTransport.GetAsync(
                         Url, TimeSpan.FromSeconds(6), token, false).ConfigureAwait(false);
                     var parsed = Parse(response.ReadUtf8());
+                    token.ThrowIfCancellationRequested();
                     watch.Stop();
                     if (!MayhemRankingSourceService.IsComplete(parsed))
                     {
@@ -132,10 +135,8 @@ namespace FACM.Presentation.Glass
                     var tier = Clean(cells[1].Groups["v"].Value);
                     if (!ValidTier(tier)) continue;
                     var rateText = Clean(cells[2].Groups["v"].Value);
-                    var rateMatch = Regex.Match(rateText, @"(?<r>\d{1,2}(?:\.\d{1,2})?)\s*%");
                     double rate;
-                    if (!rateMatch.Success || !double.TryParse(rateMatch.Groups["r"].Value,
-                        NumberStyles.Float, CultureInfo.InvariantCulture, out rate)) continue;
+                    if (!MayhemRankingSourceService.TryParsePercent(rateText, out rate)) continue;
                     rows.Add(new MayhemTopChampion {
                         Rank = rank, Name = name, Slug = ChampionAliases.Slugify(name),
                         WinRate = rate, Tier = tier
@@ -202,6 +203,18 @@ namespace FACM.Presentation.Glass
             if (MayhemRankingSourceService.IsComplete(Parse(input.Replace("for ARAM mode",
                     "for Ranked mode"))))
                 throw new InvalidOperationException("Ranked page accepted as ordinary ARAM.");
+            var maxRate = Parse(input.Replace("52.15%", "100%"));
+            if (!MayhemRankingSourceService.IsComplete(maxRate) || maxRate.TopTen[0].WinRate != 100 ||
+                MayhemRankingSourceService.IsComplete(Parse(input.Replace("52.15%", "-1%"))))
+                throw new InvalidOperationException("Ordinary ARAM accepted a malformed or truncated percentage.");
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                var observed = false;
+                try { QueryAsync(null, canceled.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { observed = true; }
+                if (!observed) throw new InvalidOperationException("Canceled ARAM query returned a ranking.");
+            }
             if (MayhemRankingSourceService.IsComplete(Parse(input.Replace("<td>2</td>",
                     "<td>1</td>"))))
                 throw new InvalidOperationException("Duplicated ARAM rank accepted.");

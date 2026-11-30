@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 public ranking percentage integrity and cancellation (PR #370)
+
+Baseline 386dc6e passed Windows 46387506606, Glass 46387506614, UI Text 46387506410, Mayhem 46387506445 and HLMD Index 46387506594. Shared ranking validation now rejects nonfinite values and empty normalized names; exact percent cells preserve 100% and sub-one percentages without truncation or ratio conversion. ARAMGG, ordinary ARAM, role-qualified Rift, Hexdata and Mayhem homepage reuse the explicit-percent parser; structured ratio parsing remains separate. Compact ARAM/Rift reject canceled requests on cache entry, gate admission and after parsing. Deterministic fixtures cover malformed/out-of-range values, optional expanded row rejection, boundary rates and pre-canceled calls. Existing source routing, cache ages and rank selection retained. Exact-head CI and provider compatibility pending.
+
 ## 2026-11-30 — WP8 roster refresh and derived jungle cache (PR #370)
 
 Windows run 46387111713 for 8bcf875 advanced beyond the missing-history fixture but failed ValidateJungleLoadingAsync: a preserved self page masked changed source matches. Roster snapshot refresh now explicitly refreshes self history in both serial and parallel local lanes; remote targets already cannot populate the self cache. Ordinary history cache lifetime remains 45 seconds, regional routing, phase budgets and existing timeline cache scope remain intact. The fixture now also asserts one fresh self history read, the actual new match ID and no implicit timeline fetch. Exact-head CI pending.

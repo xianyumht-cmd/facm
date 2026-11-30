@@ -46,6 +46,19 @@ namespace FACM.Mayhem
             return PatchOrder(first) > 0 && PatchOrder(first) == PatchOrder(second);
         }
 
+        // These values already carry a percent sign, never a fractional ratio.
+        internal static bool TryParsePercent(string text, out double rate)
+        {
+            rate = 0;
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 32) return false;
+            var match = Regex.Match(text.Trim(), @"^([0-9]{1,3}(?:\.[0-9]+)?)\s*%$");
+            return match.Success && double.TryParse(match.Groups[1].Value,
+                NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out rate) && ValidRate(rate);
+        }
+
+        private static bool ValidRate(double? rate) =>
+            rate.HasValue && rate.Value >= 0 && rate.Value <= 100;
+
         internal static bool IsComplete(MayhemRankingSnapshot snapshot)
         {
             if (snapshot == null || PatchOrder(snapshot.Patch) <= 0 ||
@@ -57,7 +70,7 @@ namespace FACM.Mayhem
                 var row = snapshot.TopTen[index];
                 if (row == null || row.Rank != index + 1 ||
                     string.IsNullOrWhiteSpace(row.Name) ||
-                    !row.WinRate.HasValue || row.WinRate.Value < 0 || row.WinRate.Value > 100 ||
+                    !ValidRate(row.WinRate) || ChampionAliases.Normalize(row.Name).Length == 0 ||
                     !seen.Add(ChampionAliases.Normalize(row.Name)))
                     return false;
             }
@@ -75,7 +88,7 @@ namespace FACM.Mayhem
             {
                 var row = snapshot.AllChampions[i];
                 if (row == null || row.Rank != i + 1 || string.IsNullOrWhiteSpace(row.Name) ||
-                    !row.WinRate.HasValue || row.WinRate.Value < 0 || row.WinRate.Value > 100)
+                    !ValidRate(row.WinRate))
                     return false;
                 var identity = ChampionAliases.Normalize(
                     string.IsNullOrWhiteSpace(row.Slug) ? row.Name : row.Slug);
@@ -99,8 +112,8 @@ namespace FACM.Mayhem
             var normalizedSlug = ChampionAliases.Normalize(slug);
             var normalizedName = ChampionAliases.Normalize(name);
             return rows.FirstOrDefault(row => row != null &&
-                (ChampionAliases.Normalize(row.Slug) == normalizedSlug ||
-                 ChampionAliases.Normalize(row.Name) == normalizedName));
+                ((normalizedSlug.Length > 0 && ChampionAliases.Normalize(row.Slug) == normalizedSlug) ||
+                 (normalizedName.Length > 0 && ChampionAliases.Normalize(row.Name) == normalizedName)));
         }
 
         internal static MayhemRankingSnapshot ParseAramgg(string html)
@@ -133,11 +146,8 @@ namespace FACM.Mayhem
                         RegexOptions.Singleline | RegexOptions.IgnoreCase);
                     var name = CleanText(link.Success ? link.Groups["name"].Value : nameHtml);
                     var winText = CleanText(cells[2].Groups["body"].Value);
-                    var win = Regex.Match(winText, @"(?<rate>\d{1,2}(?:\.\d+)?)\s*%");
                     double rate;
-                    if (string.IsNullOrWhiteSpace(name) || !win.Success ||
-                        !double.TryParse(win.Groups["rate"].Value, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out rate)) continue;
+                    if (string.IsNullOrWhiteSpace(name) || !TryParsePercent(winText, out rate)) continue;
                     var tier = CleanText(cells[3].Groups["body"].Value);
                     rows.Add(new MayhemTopChampion
                     {
@@ -201,6 +211,29 @@ namespace FACM.Mayhem
             if (IsExpandedValid(expanded) || FindRank(expanded, "Hero19") != null)
                 throw new InvalidOperationException("Mismatched full roster bypassed validation.");
 
+            double rate;
+            if (!TryParsePercent("100%", out rate) || rate != 100 ||
+                !TryParsePercent("0.25%", out rate) || rate != 0.25 ||
+                !TryParsePercent(" 0 % ", out rate) || rate != 0 ||
+                new[] { "-1%", "101%", "1234%", "NaN%", "1e2%", "52% 10%", "52" }
+                    .Any(value => TryParsePercent(value, out rate)))
+                throw new InvalidOperationException("Explicit ranking percentage validation failed.");
+            var boundary = ParseAramgg(fixture.Replace("52.25%", "100%"));
+            if (!IsComplete(boundary) || boundary.TopTen[0].WinRate != 100 ||
+                IsComplete(ParseAramgg(fixture.Replace("52.25%", "152.25%"))))
+                throw new InvalidOperationException("ARAMGG truncated or rejected a boundary percentage.");
+            var originalRate = rows[0].WinRate;
+            rows[0].WinRate = double.NaN;
+            if (IsComplete(older) || IsExpandedValid(older))
+                throw new InvalidOperationException("Nonfinite ranking rate reached a valid snapshot.");
+            rows[0].WinRate = originalRate;
+            var expandedRate = expanded.AllChampions[10].WinRate;
+            expanded.AllChampions[11] = fullRows[11] = new MayhemTopChampion {
+                Rank = 12, Name = "Hero12", Slug = "hero12", WinRate = 58.8 };
+            expanded.AllChampions[10].WinRate = double.NaN;
+            if (!IsComplete(expanded) || IsExpandedValid(expanded))
+                throw new InvalidOperationException("Nonfinite expanded row invalidated or escaped the optional roster boundary.");
+            expanded.AllChampions[10].WinRate = expandedRate;
             rows[9] = rows[0];
             if (IsComplete(older))
                 throw new InvalidOperationException("Duplicate champion ranking was accepted.");

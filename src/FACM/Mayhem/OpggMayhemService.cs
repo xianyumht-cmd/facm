@@ -357,6 +357,13 @@ namespace FACM.Mayhem
                     WinRate = 50 + rank, Tier = "S"
                 }).ToList()
             };
+            var boundaryHome = ParseTopTen("TOP 10 1 HeroOne S+ 100% 2 HeroTwo S+ 0.25%");
+            if (boundaryHome.Count != 2 || boundaryHome[0].WinRate != 100 || boundaryHome[1].WinRate != 0.25 ||
+                ParseTopTen("TOP 10 1 HeroOne S+ 150%").Count != 0)
+                throw new InvalidOperationException("Homepage percentages must not be truncated or converted from ratios.");
+            var boundaryHex = ParseHexdataRows("<a href='/hero/1-heroone'>HeroOne</a> 胜率0.25% 样本");
+            if (boundaryHex.Count != 1 || boundaryHex[0].WinRate != 0.25)
+                throw new InvalidOperationException("Hexdata percentage was incorrectly scaled.");
             var outsideTopTen = new MayhemChampionResult
             {
                 ChampionSlug = "vladimir", RankingPatch = "16.20",
@@ -648,10 +655,10 @@ namespace FACM.Mayhem
                 var windowLength = Math.Min(700, normalized.Length - anchor.Index);
                 var window = CleanText(normalized.Substring(anchor.Index, windowLength));
                 var winText = First(
-                    Match(window, "胜率\\s*(?<v>\\d{1,2}(?:\\.\\d+)?)%", false),
-                    Match(window, "(?<v>\\d{1,2}(?:\\.\\d+)?)%\\s*[·•]?\\s*样本", false));
-                var winRate = Rate(winText);
-                if (!winRate.HasValue) continue;
+                    Match(window, "胜率\\s*(?<v>[0-9]{1,3}(?:\\.[0-9]+)?)%", false),
+                    Match(window, "(?<![0-9.+-])(?<v>[0-9]{1,3}(?:\\.[0-9]+)?)%\\s*[·•]?\\s*样本", false));
+                double winRate;
+                if (!MayhemRankingSourceService.TryParsePercent(winText + "%", out winRate)) continue;
 
                 seen.Add(slug);
                 output.Add(new HexdataChampionRow
@@ -902,14 +909,15 @@ namespace FACM.Mayhem
 
             foreach (Match match in Regex.Matches(
                 section,
-                "(?<!\\d)(?<r>10|[1-9])\\s+(?<n>[A-Za-z][A-Za-z0-9' .-]{1,30}?)\\s+(?:(?<t>S\\+|S|A|B|C)\\s*(?:[▲▼]\\s*\\d+)?\\s*)?(?<w>\\d{1,2}\\.\\d{1,2})%",
+                "(?<!\\d)(?<r>10|[1-9])\\s+(?<n>[A-Za-z][A-Za-z0-9' .-]{1,30}?)\\s+(?:(?<t>S\\+|S|A|B|C)\\s*(?:[▲▼]\\s*\\d+)?\\s*)?(?<w>[0-9]{1,3}(?:\\.[0-9]{1,2})?)%",
                 RegexOptions.IgnoreCase))
             {
                 int rank;
                 if (!int.TryParse(match.Groups["r"].Value, out rank)) continue;
                 var name = match.Groups["n"].Value.Trim();
-                var win = Rate(match.Groups["w"].Value);
-                if (!win.HasValue || output.Any(item => item.Rank == rank)) continue;
+                double win;
+                if (!MayhemRankingSourceService.TryParsePercent(match.Groups["w"].Value + "%", out win) ||
+                    output.Any(item => item.Rank == rank)) continue;
                 output.Add(new MayhemTopChampion
                 {
                     Rank = rank,
