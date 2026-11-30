@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
@@ -14,7 +14,9 @@ namespace FACM.League
     {
         private readonly Func<LeagueClientSession> _cachedOwner;
         private readonly Thresholds _thresholds = new Thresholds();
+        private readonly object _speechSync = new object();
         private SpeechSynthesizer _speech;
+        private Prompt _prompt;
         private bool _attemptedSpeech, _active, _disposed;
 
         internal LeagueChampSelectVoiceReminder(Func<LeagueClientSession> cachedOwner)
@@ -34,7 +36,9 @@ namespace FACM.League
 
             internal int Observe(LeagueBenchQuickPickState draft, string phase, int remaining, int mask, out bool changed)
             {
-                changed = _draft == null || !_draft.SameDraft(draft) || _phase != phase;
+                var identity = CompareDraft(_draft, draft);
+                changed = identity > 0 || identity == 0 && _phase != phase;
+                if (identity < 0) { Suspend(); return 0; }
                 if (changed)
                 {
                     _draft = draft;
@@ -54,6 +58,22 @@ namespace FACM.League
                 }
                 _previous = remaining;
                 return digit;
+            }
+
+            // A missing queue or alternate ID is not proof of a new selection.
+            private static int CompareDraft(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
+            {
+                if (first == null) return 1;
+                if (first.ClientSession != null && second.ClientSession != null &&
+                    !LeagueEncounterReplayService.SessionMatches(first.ClientSession, second.ClientSession)) return 1;
+                var bothGames = first.GameId > 0 && second.GameId > 0;
+                var bothSelections = !string.IsNullOrEmpty(first.SelectionId) && !string.IsNullOrEmpty(second.SelectionId);
+                var sameGame = bothGames && first.GameId == second.GameId;
+                var sameSelection = bothSelections && string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal);
+                if (sameGame && bothSelections && !sameSelection || sameSelection && bothGames && !sameGame) return -1;
+                if (bothGames && !sameGame || bothSelections && !sameSelection) return 1;
+                return (sameGame || sameSelection) && first.LocalPlayerCellId == second.LocalPlayerCellId &&
+                    (first.QueueId <= 0 || second.QueueId <= 0 || first.QueueId == second.QueueId) ? 0 : -1;
             }
         }
 
@@ -78,11 +98,14 @@ namespace FACM.League
             if (changed) CancelSpeech();
             _active = true;
             if (remaining.Value > 3500) EnsureSpeech();
-            if (digit == 0 || _speech == null) return;
+            if (digit == 0) return;
+            SpeechSynthesizer speech;
+            lock (_speechSync) speech = _speech;
+            if (speech == null) return;
             try
             {
-                if (_speech.State == SynthesizerState.Ready)
-                    _speech.SpeakAsync(digit.ToString(CultureInfo.InvariantCulture));
+                if ((_prompt == null || _prompt.IsCompleted) && speech.State == SynthesizerState.Ready)
+                    _prompt = speech.SpeakAsync(digit.ToString(CultureInfo.InvariantCulture));
             }
             catch (Exception error) { AppLog.Info("Champ Select voice unavailable: " + error.GetType().Name); }
         }
@@ -91,6 +114,11 @@ namespace FACM.League
         {
             if (_attemptedSpeech || _disposed) return;
             _attemptedSpeech = true;
+            _ = Task.Run(PrepareSpeech);
+        }
+
+        private void PrepareSpeech()
+        {
             SpeechSynthesizer speech = null;
             try
             {
@@ -101,11 +129,13 @@ namespace FACM.League
                 if (voice == null) return;
                 speech.SelectVoice(voice.VoiceInfo.Name);
                 speech.SetOutputToDefaultAudioDevice();
-                _speech = speech;
-                speech = null;
+                lock (_speechSync)
+                {
+                    if (!_disposed) { _speech = speech; speech = null; }
+                }
             }
             catch (Exception error) { AppLog.Info("Champ Select voice setup unavailable: " + error.GetType().Name); }
-            finally { speech?.Dispose(); }
+            finally { try { speech?.Dispose(); } catch (Exception) { } }
         }
 
         internal void ShowMenu(Control anchor, Point location, AppSettings settings, UiTextCatalog ui, Action changed = null)
@@ -116,11 +146,14 @@ namespace FACM.League
             for (int second = 3; second >= 1; second--)
             {
                 var bit = 1 << (second - 1);
-                var item = new ToolStripMenuItem(string.Format(CultureInfo.CurrentCulture,
-                    LeagueRuntimeCompanionText.Get(ui, LeagueRuntimeCompanionUiTextKeys.VoiceReminderSecond), second))
+                string label;
+                try { label = string.Format(CultureInfo.CurrentCulture, LeagueRuntimeCompanionText.Get(ui, LeagueRuntimeCompanionUiTextKeys.VoiceReminderSecond), second); }
+                catch (FormatException) { label = second.ToString(CultureInfo.InvariantCulture) + "s"; }
+                var item = new ToolStripMenuItem(label)
                 { Checked = (settings.LeagueChampSelectVoiceMask & bit) != 0 };
                 item.Click += delegate
                 {
+                    if (_disposed || anchor.IsDisposed) return;
                     settings.LeagueChampSelectVoiceMask = (settings.LeagueChampSelectVoiceMask ^ bit) & 7;
                     settings.Save();
                     Suspend();
@@ -135,7 +168,9 @@ namespace FACM.League
 
         private void CancelSpeech()
         {
-            try { if (_speech != null && _speech.State != SynthesizerState.Ready) _speech.SpeakAsyncCancelAll(); }
+            SpeechSynthesizer speech;
+            lock (_speechSync) speech = _speech;
+            try { if (speech != null && _prompt != null && !_prompt.IsCompleted) speech.SpeakAsyncCancel(_prompt); }
             catch (Exception) { }
         }
 
@@ -152,9 +187,15 @@ namespace FACM.League
         {
             if (_disposed) return;
             Reset();
-            _disposed = true;
-            _speech?.Dispose();
-            _speech = null;
+            SpeechSynthesizer speech;
+            lock (_speechSync)
+            {
+                _disposed = true;
+                speech = _speech;
+                _speech = null;
+            }
+            try { speech?.Dispose(); } catch (Exception) { }
+            _prompt = null;
         }
 
         internal static void ValidateForSmokeTest()
@@ -176,6 +217,12 @@ namespace FACM.League
                 policy.Observe(draft, "FINALIZATION", 2700, 7, out changed) != 0 ||
                 policy.Observe(draft, "FINALIZATION", 1990, 7, out changed) != 2)
                 throw new InvalidOperationException("Champ Select voice replayed a missed or suspended threshold.");
+            var compatible = new LeagueBenchQuickPickState { SessionAvailable = true, GameId = 1, LocalPlayerCellId = 1 };
+            var ambiguous = new LeagueBenchQuickPickState { SessionAvailable = true, SelectionId = "unknown-alternate", LocalPlayerCellId = 1 };
+            if (policy.Observe(compatible, "FINALIZATION", 3100, 7, out changed) != 0 || changed ||
+                policy.Observe(ambiguous, "FINALIZATION", 2900, 7, out changed) != 0 || changed ||
+                policy.Observe(draft, "FINALIZATION", 1990, 7, out changed) != 0 || changed)
+                throw new InvalidOperationException("Unproven alternate identity rearmed a consumed speech threshold.");
             var next = new LeagueBenchQuickPickState { SessionAvailable = true, GameId = 2, QueueId = 420, LocalPlayerCellId = 1 };
             if (policy.Observe(next, "FINALIZATION", 2900, 7, out changed) != 0 || !changed ||
                 policy.Observe(next, "FINALIZATION", 1990, 7, out changed) != 2)

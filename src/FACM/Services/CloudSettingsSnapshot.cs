@@ -269,8 +269,9 @@ namespace FACM.Services
                 throw new InvalidOperationException("Cloud settings snapshot hash is empty.");
             snapshot.LeagueAutoMatchmakingWaitForInvitees = null;
             roundTrip.LeagueReadyReminderEnabled = true;
+            roundTrip.LeagueChampSelectVoiceMask = 5;
             snapshot.ApplyTo(roundTrip);
-            if (!roundTrip.LeagueReadyReminderEnabled)
+            if (!roundTrip.LeagueReadyReminderEnabled || roundTrip.LeagueChampSelectVoiceMask != 5)
                 throw new InvalidOperationException("Cloud restore changed the device-local ready reminder choice.");
             if (!roundTrip.LeagueAutoMatchmakingWaitForInvitees)
                 throw new InvalidOperationException("Legacy cloud snapshot must preserve default invitation waiting.");

@@ -173,6 +173,12 @@ stablePass=stablePass&&document.querySelector('#recommend .rec')===initialBuild 
  document.querySelector('#items').disabled;
 window.__companionReceive({data:Object.assign({},sample,{timerMs:3300,timerPrecise:true,guideChanged:false,guide:null})});
 var timerPass=/^3\.[0-3]s$/.test(document.querySelector('#timer').textContent);
+window.__companionReceive({data:{type:'window',voiceLabel:'Voice fixture'}});
+var beforeVoice=window.__companionCommands.length;
+document.querySelector('#timer').click();
+document.querySelector('#timer').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+timerPass=timerPass&&document.querySelector('#timer').getAttribute('aria-label')==='Voice fixture'&&
+ window.__companionCommands.slice(beforeVoice).join(',')==='timer-voice,timer-voice';
 window.__companionReceive({data:Object.assign({},sample,{timerMs:3300,timerValidForMs:0,timerPrecise:true,guideChanged:false,guide:null})});
 timerPass=timerPass&&document.querySelector('#timer').textContent==='--';
 window.__companionReceive({data:Object.assign({},sample,{timerMs:null,guideChanged:false,guide:null})});

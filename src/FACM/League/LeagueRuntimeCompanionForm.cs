@@ -735,10 +735,12 @@ namespace FACM.League
             if (!remaining.HasValue)
             {
                 _countdownTimer.Stop();
-                if (_timerLabel.Text.Length != 0)
+                var empty = _voice != null && _voiceSettings != null ? "—" : string.Empty;
+                if (_timerLabel.Text != empty)
                 {
-                    _timerLabel.Text = string.Empty;
-                    _toolTip.SetToolTip(_timerLabel, string.Empty);
+                    _timerLabel.Text = empty;
+                    _toolTip.SetToolTip(_timerLabel, _voice != null && _voiceSettings != null ?
+                        CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder) : string.Empty);
                 }
                 return;
             }
@@ -748,7 +750,8 @@ namespace FACM.League
             {
                 _timerLabel.Text = text;
                 _timerLabel.ForeColor = remaining.Value <= 5000 ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted;
-                _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, text) + " · " + text);
+                _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, text) + " · " + text +
+                    (_voice != null && _voiceSettings != null ? " · " + CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder) : string.Empty));
             }
         }
 

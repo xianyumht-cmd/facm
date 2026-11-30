@@ -221,7 +221,7 @@ namespace FACM.AppHost.Modules
                 }
                 _champSelectDisconnectedUtc = null;
                 _champSelectEpisode = false;
-                if (state != null && state.Connected && !string.IsNullOrEmpty(state.Phase) && state.Phase != "ChampSelect")
+                if (state != null && state.Connected && IsConfirmedVoiceExit(state.Phase))
                     _live.ResetCompanionVoice();
                 _surfacePresentedForEpisode = false;
                 _dismissedForEpisode = false;
@@ -262,6 +262,17 @@ namespace FACM.AppHost.Modules
             return state != null && !state.Connected && state.ClientProcessDetected &&
                 !state.GameProcessDetected && disconnectedUtc.HasValue &&
                 now >= disconnectedUtc.Value && now - disconnectedUtc.Value < ChampSelectDisconnectGrace;
+        }
+
+        private static bool IsConfirmedVoiceExit(string phase)
+        {
+            switch (phase)
+            {
+                case "None": case "Lobby": case "Matchmaking": case "ReadyCheck":
+                case "GameStart": case "InProgress": case "Reconnect": case "WaitingForStats":
+                case "PreEndOfGame": case "EndOfGame": case "TerminatedInError": return true;
+                default: return false;
+            }
         }
 
         internal static bool ShouldShowRuntimeCompanion(
