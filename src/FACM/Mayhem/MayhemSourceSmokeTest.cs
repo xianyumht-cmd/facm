@@ -31,6 +31,7 @@ namespace FACM.Mayhem
                 MayhemRankedAugmentService.ValidatePartialAugmentFallbackForSmokeTest();
                 ValidateRankingHomeFixture();
                 ValidateRichAugmentFixture();
+                ValidateAugmentIntegrityFixture();
                 ValidateAugmentCoverageFixture();
                 ValidateBuildDetailsFixture();
                 ValidatePublicCompanionFallbackFixture();
@@ -221,6 +222,20 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Decision-card strength projection lost source-backed tier/rank/winrate.");
         }
 
+        private static void ValidateAugmentIntegrityFixture()
+        {
+            const string one = "{\"id\":\"1\",\"name\":\"One\",\"rarity\":\"gold\",\"winRate\":\"0.25%\",\"pickRate\":\"100%\",\"icon\":\"https://example.invalid/aram-augment/one.png\"}";
+            const string two = "{\"id\":\"2\",\"name\":\"Two\",\"rarity\":\"silver\",\"winRate\":\"101%\",\"pickRate\":\"NaN\",\"rank\":4,\"games\":-3,\"icon\":\"https://example.invalid/aram-augment/two.png\"}";
+            const string three = "{\"id\":\"3\",\"name\":\"Three\",\"rarity\":\"gold\",\"winRate\":0.55,\"icon\":\"https://example.invalid/aram-augment/three.png\"}";
+            var html = "{\"data\":[" + string.Join(",", Enumerable.Repeat(one, 8)) +
+                "],\"augments\":[" + one + "," + two + "," + three + "]}";
+            var rows = MayhemRankedAugmentService.ParseOpggRowsForSmokeTest(html);
+            if (rows.Count != 3 || rows[0].WinRate != 0.25 || rows[0].PickRate != 100 ||
+                rows[1].WinRate.HasValue || rows[1].PickRate.HasValue || rows[1].Rank != 0 ||
+                rows[1].Games.HasValue || rows[2].WinRate != 55)
+                throw new InvalidOperationException("Augment percentage, duplicate scoring or invalid-stat boundary failed.");
+        }
+
         private static void ValidateAugmentCoverageFixture()
         {
             var rows = Enumerable.Range(1, 26).Select(index =>
@@ -284,6 +299,28 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Compact build fixture starter/boots/summoner projection is incomplete.");
             if (result.SkillPriority.Count != 3 || string.Join(string.Empty, result.SkillPriority.Select(skill => skill.Key)) != "QEW")
                 throw new InvalidOperationException("Compact build fixture skill priority is incomplete.");
+
+            var partial = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "A", "B", "C" },
+                SkillOrder = "Q > E > W",
+                SkillPriority = new List<MayhemSkillPriority> { new MayhemSkillPriority { Key = "Q" } }
+            };
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(partial,
+                "core_items_0<img src='https://example.invalid/item/1.png' alt='Only one'>" +
+                "starter_items_0<img src='https://example.invalid/item/2.png' alt='Starter'>" +
+                "boots_0<img src='https://example.invalid/item/3.png' alt='Boot'>");
+            if (partial.CoreItems.Count != 3 || partial.CoreItems[0] != "A" ||
+                partial.SkillPriority.Select(item => item.Key).Distinct().Count() != 3 ||
+                MayhemBuildDetailsService.HasDetailedBuild(partial))
+                throw new InvalidOperationException("Partial build displaced complete core or blocked recovery.");
+            var isolated = new MayhemChampionResult();
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(isolated,
+                "core_items_0<img src='https://example.invalid/item/1.png' alt='Only one'>" +
+                "starter_items_0<img src='https://example.invalid/item/2.png' alt='Starter'>" +
+                "boots_0<img src='https://example.invalid/item/3.png' alt='Boot'>");
+            if (MayhemBuildDetailsService.HasUsableCoreBuild(isolated))
+                throw new InvalidOperationException("Cross-section equipment was counted as a complete core build.");
 
             var coreText = MayhemCardRenderer.BuildCorePathTextForSmokeTest(result);
             if (coreText.IndexOf("Bloodthirster", StringComparison.OrdinalIgnoreCase) < 0 || coreText.IndexOf("Infinity Edge", StringComparison.OrdinalIgnoreCase) < 0)

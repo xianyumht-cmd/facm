@@ -22,7 +22,7 @@ namespace FACM.Mayhem
         // Input safety bound, not a product ranking length. Filter by rarity after retaining
         // the source rows, including those outside the global first viewport.
         internal const int MaximumRows = 512;
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
+        private static JavaScriptSerializer CreateJson() => new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
 
         private sealed class LegacyAugment
         {
@@ -40,51 +40,58 @@ namespace FACM.Mayhem
             if (result == null || !CloudRouteControl.GuideRankedDetailsEnabled) return;
 
             var buildTask = MayhemBuildDetailsService.EnrichAsync(result, token);
-            var slug = (result.ChampionSlug ?? string.Empty).Trim().ToLowerInvariant();
-            if (!string.IsNullOrWhiteSpace(slug))
+            try
             {
-                var url = "https://op.gg/zh-cn/lol/modes/aram-mayhem/" + Uri.EscapeDataString(slug) + "/augments";
-                try
+                var slug = (result.ChampionSlug ?? string.Empty).Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(slug))
                 {
-                    var response = await LeaguePublicDataTransport.GetAsync(
-                        url, TimeSpan.FromSeconds(5.5), token, true).ConfigureAwait(false);
-                    var html = response == null ? null : response.ReadUtf8();
-                    var richRows = ParseOpggRows(html).Take(MaximumRows).ToList();
-                    var rows = richRows;
-                    var renderedFallback = false;
-                    if (rows.Count < MinimumUsableRows)
+                    var url = "https://op.gg/zh-cn/lol/modes/aram-mayhem/" + Uri.EscapeDataString(slug) + "/augments";
+                    try
                     {
-                        var rendered = ParseRenderedAugmentRows(html).Take(MaximumRows).ToList();
-                        if (ScoreRows(rendered) > ScoreRows(rows))
+                        var response = await LeaguePublicDataTransport.GetAsync(
+                            url, TimeSpan.FromSeconds(5.5), token, true).ConfigureAwait(false);
+                        var html = response == null ? null : response.ReadUtf8();
+                        var richRows = ParseOpggRows(html).Take(MaximumRows).ToList();
+                        var rows = richRows;
+                        var renderedFallback = false;
+                        if (rows.Count < MinimumUsableRows)
                         {
-                            rows = rendered;
-                            renderedFallback = true;
+                            var rendered = ParseRenderedAugmentRows(html).Take(MaximumRows).ToList();
+                            if (ScoreRows(rendered) > ScoreRows(rows))
+                            {
+                                rows = rendered;
+                                renderedFallback = true;
+                            }
+                        }
+                        token.ThrowIfCancellationRequested();
+                        if (rows.Count > 0 && ApplyRichIfRicher(result, rows))
+                        {
+                            result.AugmentSourceUrl = url;
+                            result.AugmentSourceRoute = response.Route;
+                            result.AugmentSourceStale = response.IsStale;
+                            AppLog.Info("Mayhem augments loaded: count=" + rows.Count +
+                                "; mode=" + (renderedFallback ? "rendered-html" : "rich-json") +
+                                "; route=" + response.Route + "; stale=" + response.IsStale);
                         }
                     }
-                    if (rows.Count > 0)
+                    catch (OperationCanceledException)
                     {
-                        ApplyRich(result, rows);
-                        result.AugmentSourceUrl = url;
-                        result.AugmentSourceRoute = response.Route;
-                        result.AugmentSourceStale = response.IsStale;
-                        AppLog.Info("Mayhem augments loaded: count=" + rows.Count +
-                            "; mode=" + (renderedFallback ? "rendered-html" : "rich-json") +
-                            "; route=" + response.Route + "; stale=" + response.IsStale);
+                        if (token.IsCancellationRequested) throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        AppLog.Info("Mayhem rich augment source skipped: " + exception.GetType().Name);
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                    if (token.IsCancellationRequested) throw;
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Info("Mayhem rich augment source skipped: " + exception.GetType().Name);
-                }
             }
-
-            // Wait for the parallel OP.GG build attempt before changing shared result fields.
-            await buildTask.ConfigureAwait(false);
-            if (result.AugmentRows.Count >= 5 && MayhemBuildDetailsService.HasUsableCoreBuild(result))
+            finally
+            {
+                // The build task mutates this result. Even cancellation of the augment
+                // lane must observe it before the caller can release the result.
+                await buildTask.ConfigureAwait(false);
+            }
+            token.ThrowIfCancellationRequested();
+            if (result.AugmentRows.Count >= 5 && MayhemBuildDetailsService.HasDetailedBuild(result))
                 return;
             await ApplyLegacyFallbackAsync(result, token).ConfigureAwait(false);
         }
@@ -180,6 +187,7 @@ namespace FACM.Mayhem
                     return;
                 }
                 var picks = ParseLegacyPicks(html).Take(MaximumRows).ToList();
+                token.ThrowIfCancellationRequested();
                 var augmentsApplied = ApplyLegacyIfRicher(result, picks);
                 if (augmentsApplied)
                 {
@@ -222,8 +230,22 @@ namespace FACM.Mayhem
             {
                 var marker = FindNextArrayMarker(normalized, searchFrom);
                 if (marker < 0) break;
-                var open = normalized.IndexOf('[', marker);
-                if (open < 0) break;
+                var colon = normalized.IndexOf(':', marker);
+                var nextQuote = normalized.IndexOf('"', marker + 1);
+                if (colon < 0 || nextQuote < 0) break;
+                // The marker must be a property immediately followed by an array.
+                if (colon < nextQuote || normalized.Substring(nextQuote + 1, colon - nextQuote - 1).Trim().Length != 0)
+                {
+                    searchFrom = nextQuote + 1;
+                    continue;
+                }
+                var open = colon + 1;
+                while (open < normalized.Length && char.IsWhiteSpace(normalized[open])) open++;
+                if (open >= normalized.Length || normalized[open] != '[')
+                {
+                    searchFrom = colon + 1;
+                    continue;
+                }
                 var close = FindBalancedEnd(normalized, open, '[', ']');
                 if (close <= open)
                 {
@@ -231,7 +253,7 @@ namespace FACM.Mayhem
                     continue;
                 }
                 var json = normalized.Substring(open, close - open + 1);
-                var parsed = ParseArray(json);
+                var parsed = DistinctRows(ParseArray(json));
                 var score = ScoreRows(parsed);
                 if (score > bestScore)
                 {
@@ -302,7 +324,7 @@ namespace FACM.Mayhem
             var rows = new List<MayhemAugmentRow>();
             try
             {
-                var value = Json.DeserializeObject(json) as object[];
+                var value = CreateJson().DeserializeObject(json) as object[];
                 if (value == null) return rows;
                 var rank = 1;
                 foreach (var item in value)
@@ -324,8 +346,8 @@ namespace FACM.Mayhem
         {
             var name = FirstText(item, "name", "augmentName", "title");
             if (string.IsNullOrWhiteSpace(name)) return null;
-            var performance = FirstNumber(item, "performance", "winRate", "win_rate", "rate");
-            var popular = FirstNumber(item, "popular", "pickRate", "pick_rate", "popularity");
+            var performance = FirstPercent(item, "performance", "winRate", "win_rate", "rate");
+            var popular = FirstPercent(item, "popular", "pickRate", "pick_rate", "popularity");
             var id = FirstText(item, "id", "augmentId", "augment_id");
             var slug = FirstText(item, "slug", "key");
             var icon = FirstText(item, "largeIcon", "smallIcon", "icon", "iconUrl", "image", "imageUrl");
@@ -344,8 +366,8 @@ namespace FACM.Mayhem
                 !item.ContainsKey("augmentId") && !item.ContainsKey("augment_id")) return null;
             var description = CleanDescription(FirstText(item, "description", "desc", "tooltip"));
             var games = FirstInteger(item, "games", "gameCount", "sampleCount", "sampleSize", "totalGames", "count");
-            var rank = FirstInteger(item, "rank", "order") ??
-                (performance.HasValue || popular.HasValue ? fallbackRank : 0);
+            var rank = performance.HasValue || popular.HasValue ?
+                (FirstInteger(item, "rank", "order") ?? fallbackRank) : 0;
             if (string.IsNullOrWhiteSpace(slug)) slug = Slugify(name);
             return new MayhemAugmentRow
             {
@@ -354,22 +376,44 @@ namespace FACM.Mayhem
                 Name = WebUtility.HtmlDecode(name).Trim(),
                 Slug = slug,
                 Rarity = rarity,
-                WinRate = NormalizePercent(performance),
-                PickRate = NormalizePercent(popular),
-                Games = games,
+                WinRate = performance,
+                PickRate = popular,
+                Games = games.HasValue && games.Value >= 0 ? games : null,
                 Description = description,
                 IconUrl = CleanIconUrl(icon)
             };
         }
 
+        private static List<MayhemAugmentRow> DistinctRows(IEnumerable<MayhemAugmentRow> rows)
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var output = new List<MayhemAugmentRow>();
+            foreach (var row in rows)
+            {
+                if (row == null || string.IsNullOrWhiteSpace(row.Name)) continue;
+                var name = row.Name.Trim();
+                if (names.Contains(name) || (!string.IsNullOrWhiteSpace(row.Id) && ids.Contains(row.Id))) continue;
+                names.Add(name);
+                if (!string.IsNullOrWhiteSpace(row.Id)) ids.Add(row.Id);
+                output.Add(row);
+                if (output.Count >= MaximumRows) break;
+            }
+            return output;
+        }
+
+        private static bool ApplyRichIfRicher(MayhemChampionResult result, IList<MayhemAugmentRow> rows)
+        {
+            var distinct = DistinctRows(rows);
+            if (distinct.Count == 0 || ScoreRows(distinct) < ScoreRows(result.AugmentRows)) return false;
+            ApplyRich(result, distinct);
+            return true;
+        }
+
         private static void ApplyRich(MayhemChampionResult result, IList<MayhemAugmentRow> rows)
         {
             if (result == null || rows == null || rows.Count == 0) return;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            result.AugmentRows = rows.Where(row => row != null && !string.IsNullOrWhiteSpace(row.Name))
-                .Where(row => seen.Add(!string.IsNullOrWhiteSpace(row.Id) ? "id:" + row.Id :
-                    "name:" + row.Name.Trim()))
-                .Take(MaximumRows).ToList();
+            result.AugmentRows = DistinctRows(rows);
             result.Augments = result.AugmentRows.Take(5).Select(row => row.Name).ToList();
             result.AugmentIconUrls = result.AugmentRows.Take(5).Select(row => row.IconUrl).ToList();
             result.AugmentRoutes = BuildRoutes(result.AugmentRows);
@@ -434,7 +478,7 @@ namespace FACM.Mayhem
                 }
                 result.AugmentRows.Add(new MayhemAugmentRow
                 {
-                    Rank = i + 1,
+                    Rank = pick.WinRate.HasValue || pick.PickRate.HasValue ? i + 1 : 0,
                     Name = pick.Name,
                     Slug = pick.Slug,
                     WinRate = pick.WinRate,
@@ -474,9 +518,9 @@ namespace FACM.Mayhem
                 if (name.Length < 2 || !seen.Add(name)) continue;
 
                 var rateMatch = Regex.Match(text,
-                    @"Win\s*rate\s*:\s*(?<w>\d{1,2}(?:\.\d+)?)%", RegexOptions.IgnoreCase);
+                    @"Win\s*rate\s*:\s*(?<w>[0-9]{1,3}(?:\.[0-9]+)?\s*%)", RegexOptions.IgnoreCase);
                 var pickMatch = Regex.Match(text,
-                    @"Appearance\s*rate\s*:\s*(?<w>\d{1,2}(?:\.\d+)?)%", RegexOptions.IgnoreCase);
+                    @"Appearance\s*rate\s*:\s*(?<w>[0-9]{1,3}(?:\.[0-9]+)?\s*%)", RegexOptions.IgnoreCase);
                 double rate, pick;
                 var prefix = section.Substring(0, match.Index);
                 var prism = prefix.LastIndexOf("Prismatic Augments", StringComparison.OrdinalIgnoreCase);
@@ -490,11 +534,9 @@ namespace FACM.Mayhem
                     Slug = slug,
                     Rarity = rarity,
                     WinRate = rateMatch.Success &&
-                        double.TryParse(rateMatch.Groups["w"].Value, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out rate) ? rate : (double?)null,
+                        MayhemRankingSourceService.TryParsePercent(rateMatch.Groups["w"].Value, out rate) ? rate : (double?)null,
                     PickRate = pickMatch.Success &&
-                        double.TryParse(pickMatch.Groups["w"].Value, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out pick) ? pick : (double?)null,
+                        MayhemRankingSourceService.TryParsePercent(pickMatch.Groups["w"].Value, out pick) ? pick : (double?)null,
                     IconUrl = KiwiIconBase + NormalizeName(slug) + "_small.png"
                 });
                 if (picks.Count >= MaximumRows) break;
@@ -536,13 +578,16 @@ namespace FACM.Mayhem
             return null;
         }
 
-        private static double? FirstNumber(IDictionary<string, object> item, params string[] keys)
+        private static double? FirstPercent(IDictionary<string, object> item, params string[] keys)
         {
             var text = FirstText(item, keys);
             if (string.IsNullOrWhiteSpace(text)) return null;
-            text = text.Trim().TrimEnd('%');
+            text = text.Trim();
             double value;
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ? value : (double?)null;
+            if (text.EndsWith("%", StringComparison.Ordinal))
+                return MayhemRankingSourceService.TryParsePercent(text, out value) ? value : (double?)null;
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ?
+                NormalizePercent(value) : null;
         }
 
         private static int? FirstInteger(IDictionary<string, object> item, params string[] keys)
@@ -558,8 +603,8 @@ namespace FACM.Mayhem
             if (!value.HasValue) return null;
             var number = value.Value;
             if (double.IsNaN(number) || double.IsInfinity(number) || number < 0) return null;
-            if (number <= 1.00001) number *= 100.0;
-            return number <= 100.00001 ? number : (double?)null;
+            if (number <= 1.0) number *= 100.0;
+            return number <= 100.0 ? number : (double?)null;
         }
 
         private static string NormalizeRarity(string value)
