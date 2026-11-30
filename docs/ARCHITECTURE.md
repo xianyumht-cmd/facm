@@ -1,3 +1,7 @@
+## 2026-11-30 — Comparative GGman and client diagnostics (WP8 candidate)
+
+Explicit diagnostics collects five CPU groups within one shared short sampling interval: LeagueClient, Ux, UxRender, GGmanHost and GGmanWebView. The latter is scoped to a process-tree snapshot rooted at current host and rechecks executable/start time, not all WebView processes on the machine. Indexed breadth-first traversal replaces repeated full snapshot scans and bounds metric reads. Host peak and WebView aggregate handles/cumulative CPU/individual peak sums supplement existing metrics; separate samples are not simultaneous aggregate peaks. No background sampling, no claimed savings without field measurements.
+
 ## 2026-11-30 — Hidden unified workspace browser lifecycle (WP8 candidate)
 
 The existing unified workspace keeps one WebView2 owner. A UI-thread-only idle state fences deferred TrySuspendAsync to eligible hidden-home visibility episodes, resumes the existing controller before visible navigation/state synchronization, and reconciles a late suspend completion with current visibility. No timer, new environment, browser process or change to resident League modules. Forced updates/install/cleanup and unready/nonhome routes are excluded. Native suspension is best effort, not a guaranteed memory saving.

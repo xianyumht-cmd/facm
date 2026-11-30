@@ -38,6 +38,7 @@ namespace FACM.Services
                 var second = Capture(names, processLimit);
                 var capacity = Math.Max(1, Environment.ProcessorCount);
                 output.AppendLine("CpuSampleScope=machine_logical_processor_normalized;LogicalProcessors=" + capacity.ToString(CultureInfo.InvariantCulture));
+                output.AppendLine("GGmanWebViewCpuScope=host_descendants_snapshot");
                 for (var i = 0; i < first.Length; i++)
                 {
                     var a = first[i]; var b = second[i];
@@ -73,7 +74,7 @@ namespace FACM.Services
 
         private static Group[] Capture(string[] names, int limit)
         {
-            var result = new Group[names.Length];
+            var result = new Group[names.Length + 2];
             for (var i = 0; i < names.Length; i++)
             {
                 var group = result[i] = new Group { Name = names[i] };
@@ -88,9 +89,7 @@ namespace FACM.Services
                         if (attempted++ >= limit) break;
                         try
                         {
-                            var sample = new Sample { Id = process.Id, Start = process.StartTime.ToUniversalTime().Ticks,
-                                CpuMs = process.TotalProcessorTime.TotalMilliseconds, Tick = Stopwatch.GetTimestamp() };
-                            if (!process.HasExited) group.Samples[sample.Id] = sample;
+                            AddSample(group, process);
                         }
                         catch (Exception) { }
                     }
@@ -99,7 +98,56 @@ namespace FACM.Services
                 catch (Exception) { group.Complete = false; }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
             }
+            result[names.Length] = CaptureHost();
+            result[names.Length + 1] = CaptureWebView(limit);
             return result;
+        }
+
+        private static void AddSample(Group group, Process process)
+        {
+            var sample = new Sample { Id = process.Id, Start = process.StartTime.ToUniversalTime().Ticks,
+                CpuMs = process.TotalProcessorTime.TotalMilliseconds, Tick = Stopwatch.GetTimestamp() };
+            if (!process.HasExited) group.Samples[sample.Id] = sample;
+        }
+
+        private static Group CaptureHost()
+        {
+            var group = new Group { Name = "GGmanHost", Detected = 1 };
+            try
+            {
+                using (var host = Process.GetCurrentProcess()) AddSample(group, host);
+                group.Complete = group.Samples.Count == 1;
+            }
+            catch (Exception) { group.Complete = false; }
+            return group;
+        }
+
+        private static Group CaptureWebView(int limit)
+        {
+            var group = new Group { Name = "GGmanWebView" };
+            try
+            {
+                using (var host = Process.GetCurrentProcess())
+                {
+                    var hostStart = host.StartTime.ToUniversalTime();
+                    var ids = DiagnosticsProcessTree.GetHostWebViewIds(host.Id);
+                    group.Detected = ids.Count;
+                    var attempted = 0;
+                    foreach (var id in ids)
+                    {
+                        if (attempted++ >= limit) break;
+                        try
+                        {
+                            using (var process = Process.GetProcessById(id))
+                                if (DiagnosticsProcessTree.IsHostWebView(process, hostStart)) AddSample(group, process);
+                        }
+                        catch (Exception) { }
+                    }
+                    group.Complete = group.Samples.Count == group.Detected;
+                }
+            }
+            catch (Exception) { group.Complete = false; }
+            return group;
         }
 
         internal static double? Calculate(double before, double after, double elapsedMs, int processors)

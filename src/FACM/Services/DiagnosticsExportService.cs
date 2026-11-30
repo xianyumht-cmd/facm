@@ -240,6 +240,7 @@ namespace FACM.Services
                 using (var process = Process.GetCurrentProcess())
                 {
                     builder.Append("WorkingSetBytes=").AppendLine(process.WorkingSet64.ToString(CultureInfo.InvariantCulture));
+                    builder.Append("PeakWorkingSetBytes=").AppendLine(process.PeakWorkingSet64.ToString(CultureInfo.InvariantCulture));
                     builder.Append("PrivateMemoryBytes=").AppendLine(process.PrivateMemorySize64.ToString(CultureInfo.InvariantCulture));
                     builder.Append("ThreadCount=").AppendLine(process.Threads.Count.ToString(CultureInfo.InvariantCulture));
                     builder.Append("HandleCount=").AppendLine(process.HandleCount.ToString(CultureInfo.InvariantCulture));
@@ -496,6 +497,8 @@ namespace FACM.Services
                     "StartupProbe=complete\r\nStartupAssessment=platform_config_not_ready\r\n",
                     "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
                     "CpuGroup=LeagueClient;State=complete;MachineCpuPercent=12.50\r\n" +
+                    "CpuGroup=GGmanHost;State=complete;MachineCpuPercent=1.00\r\n" +
+                    "CpuGroup=GGmanWebView;State=complete;MachineCpuPercent=2.00\r\n" +
                     "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n" +
                     "Event=crash;App=RiotClientServices.exe;Scope=riot_launcher\r\n");
                 if (!File.Exists(receipt.BundlePath) || receipt.LogFilesIncluded != 4 || receipt.LogFilesSkipped != 0)
@@ -537,6 +540,8 @@ namespace FACM.Services
                         !exported.Contains("ToolBundleIntegrity=hash_match") ||
                         !exported.Contains("LeagueClientEvidenceSchema=2") ||
                         !exported.Contains("MachineCpuPercent=12.50") ||
+                        !exported.Contains("CpuGroup=GGmanHost;State=complete;MachineCpuPercent=1.00") ||
+                        !exported.Contains("CpuGroup=GGmanWebView;State=complete;MachineCpuPercent=2.00") ||
                         !exported.Contains("FaultModule=libcef.dll;ModuleOffset=0x10") ||
                         !exported.Contains("Event=crash;App=LeagueClient.exe;Exception=0xC0000005"))
                         throw new InvalidOperationException("Diagnostics export lost the health snapshot.");

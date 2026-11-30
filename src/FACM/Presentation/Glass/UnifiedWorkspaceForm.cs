@@ -168,24 +168,38 @@ namespace FACM.Presentation.Glass
 
         private void QueueIdleSuspend()
         {
-            if (!CanSuspendIdleBrowser() || !IsHandleCreated || !_idleBrowser.TryQueue()) return;
             try
             {
+                if (!CanSuspendIdleBrowser() || !IsHandleCreated || !_idleBrowser.TryQueue()) return;
                 // Let WinForms propagate the hidden state to the native controller first.
                 BeginInvoke(new Action(RunIdleSuspend));
             }
-            catch (InvalidOperationException) { _idleBrowser.CancelQueued(); }
+            catch (Exception error)
+            {
+                _idleBrowser.CancelQueued();
+                AppLog.Info("Unified workspace idle scheduling unavailable: " + error.GetType().Name);
+            }
         }
 
         private async void RunIdleSuspend()
         {
-            if (!_idleBrowser.TryBegin(CanSuspendIdleBrowser(), out var generation)) return;
+            bool eligible;
+            try { eligible = CanSuspendIdleBrowser(); }
+            catch (Exception error)
+            {
+                _idleBrowser.CancelQueued();
+                AppLog.Info("Unified workspace idle eligibility unavailable: " + error.GetType().Name);
+                return;
+            }
+            if (!_idleBrowser.TryBegin(eligible, out var generation)) return;
             var accepted = false;
             try
             {
                 var core = _browser.CoreWebView2;
                 if (core != null) accepted = core.IsSuspended || await core.TrySuspendAsync();
-                if (accepted && CanSuspendIdleBrowser()) AppLog.Info("Unified workspace browser idle suspension accepted.");
+                if (CanSuspendIdleBrowser())
+                    AppLog.Info(accepted ? "Unified workspace browser idle suspension accepted." :
+                        "Unified workspace browser idle suspension declined.");
             }
             catch (Exception error) { AppLog.Info("Unified workspace idle suspension unavailable: " + error.GetType().Name); }
             finally
@@ -193,17 +207,21 @@ namespace FACM.Presentation.Glass
                 var action = _idleBrowser.Complete(generation);
                 if (!_closing && !_resourcesReleased && !_browserUnavailable && !IsDisposed)
                 {
-                    if (action == UnifiedWorkspaceIdleBrowser.Completion.Resume || !CanSuspendIdleBrowser())
+                    try
                     {
-                        ResumeIdleBrowser();
-                        if (Visible && _ready)
+                        if (action == UnifiedWorkspaceIdleBrowser.Completion.Resume || !CanSuspendIdleBrowser())
                         {
-                            SyncWebNavigation();
-                            SyncGameflowState();
-                            SyncThemeOptions();
+                            ResumeIdleBrowser();
+                            if (Visible && _ready)
+                            {
+                                SyncWebNavigation();
+                                SyncGameflowState();
+                                SyncThemeOptions();
+                            }
                         }
+                        else if (action == UnifiedWorkspaceIdleBrowser.Completion.QueueAgain) QueueIdleSuspend();
                     }
-                    else if (action == UnifiedWorkspaceIdleBrowser.Completion.QueueAgain) QueueIdleSuspend();
+                    catch (Exception error) { AppLog.Info("Unified workspace idle reconciliation unavailable: " + error.GetType().Name); }
                 }
             }
         }
