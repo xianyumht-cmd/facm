@@ -1539,3 +1539,6 @@ Form's methods are limited to navigation and delegating to those adapters.
 WebView2 route and message publishers are injected, and the native
 `LeagueEfficiencyModule` remains the only feature backend.
 
+## 2026-12-01 — Draft-scoped loadout transaction fences (candidate)
+
+The existing Build Apply and Item Set write owners retain their serialization gates and ownership checks. Prepared loadout plans carry observed game/selection identity; recommended/preset fingerprints include draft identity. Explicit and opt-in application re-read context before each rune create/update/select/retry and spell PATCH/retry, and after settled verification. Known finite timer expiry and GAME_STARTING veto writes; missing/infinite timers retain phase checks. Item Set rechecks immediately before atomic file commit and never executes after an upstream context block. No new timer, HTTP owner or dependency. Live Tencent and latest-head CI are acceptance items, not inferred from source review.

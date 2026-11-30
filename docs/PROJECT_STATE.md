@@ -3481,3 +3481,8 @@ Candidate `42420330544` (including unified route and startup smoke), UI Text
 `42420330554` and Mayhem Source Probe `42420330569`. Tencent CN gameplay and
 Windows 10 owner acceptance remain unverified. PR #364 stays Draft and
 production 3.5.85 is unaffected.
+
+## 2026-12-01 — D7 swap lifecycle and loadout transaction candidate (PR #371)
+
+- Explicit three-family clear/request implementation (7016f40, d202c98) and menu generation, typed roster identity, fresh eligibility, terminal/empty rearm and stale request rejection (66c95aa). Actual four CI jobs at 66c95aa passed: Windows #46480721284, Glass #46480721289, UI Text #46480721328, Mayhem #46480721260. Live Tencent enum/body and actual inline placement remain unverified.
+- 4cd5e19 and following item-set candidate bind prepared/automatic loadouts to the observed game/selection ID and check current hero, queue/role, account, phase and known finite expiry before each rune/spell mutation, retry and final success, and before durable item-set commit. Existing ownership/atomic replacement preserved. New synthetic regression cases; latest head CI not yet verified. No new background owner, release, phone channel or ad-removal reorder. Existing stability timing retained; configurable loadout timing and actual latency acceptance still open.

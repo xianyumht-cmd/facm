@@ -306,6 +306,8 @@ namespace FACM.League
             plan.Mode = snapshot.Mode;
             plan.Position = snapshot.Position;
             plan.Version = snapshot.Version;
+            plan.GameId = snapshot.GameId;
+            plan.SelectionId = snapshot.SelectionId;
             plan.Uid = BuildItemSetUid(plan);
             plan.Title = BuildItemSetTitle(plan);
             return plan;

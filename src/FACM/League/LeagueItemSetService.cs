@@ -100,6 +100,8 @@ namespace FACM.League
                     if (plan == null || !plan.HasItems) return null;
 
                     plan.ChampionId = snapshot.ChampionId;
+                    plan.GameId = snapshot.GameId;
+                    plan.SelectionId = snapshot.SelectionId;
                     plan.ChampionName = snapshot.ChampionName;
                     plan.QueueId = snapshot.QueueId;
                     plan.Mode = snapshot.Mode;
@@ -134,10 +136,11 @@ namespace FACM.League
                 var live = await _live.RefreshAsync(cancellationToken).ConfigureAwait(false);
                 var local = live == null ? null : live.Players.FirstOrDefault(row => row.IsLocalPlayer);
                 var currentChampion = LeagueBuildAdvisorDataService.ResolveChampionId(live, local);
-                if (live == null || !live.Connected || live.Activity != LeagueActivityLevel.ChampSelect)
+                var blocked = LeagueBuildApplyService.DraftWindowBlockReason(plan.GameId, plan.SelectionId, live);
+                if (blocked != null)
                 {
                     result.Status = "blocked";
-                    result.BlockReason = "champ-select-required";
+                    result.BlockReason = blocked;
                     return result;
                 }
                 if (plan.ChampionId <= 0 || currentChampion != plan.ChampionId)
@@ -183,6 +186,29 @@ namespace FACM.League
                     return result;
                 }
 
+                var finalLive = await _live.RefreshAsync(cancellationToken).ConfigureAwait(false);
+                blocked = LeagueBuildApplyService.DraftWindowBlockReason(live.GameId, live.SelectionId, finalLive);
+                if (blocked == null)
+                {
+                    var finalLocal = finalLive.Players.FirstOrDefault(row => row.IsLocalPlayer);
+                    if (local != null && (finalLocal == null ||
+                        (!string.IsNullOrWhiteSpace(local.PuuId) &&
+                         !string.Equals(local.PuuId, finalLocal.PuuId, StringComparison.Ordinal))))
+                        blocked = "draft-changed";
+                    else if (LeagueBuildAdvisorDataService.ResolveChampionId(finalLive, finalLocal) != plan.ChampionId)
+                        blocked = "champion-changed";
+                    else if (live.QueueId > 0 && finalLive.QueueId != live.QueueId ||
+                        !string.Equals(live.GameMode, finalLive.GameMode, StringComparison.OrdinalIgnoreCase) ||
+                        local != null && finalLocal != null &&
+                        !string.Equals(local.Position, finalLocal.Position, StringComparison.OrdinalIgnoreCase))
+                        blocked = "queue-changed";
+                }
+                if (blocked != null)
+                {
+                    result.Status = "blocked";
+                    result.BlockReason = blocked;
+                    return result;
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
