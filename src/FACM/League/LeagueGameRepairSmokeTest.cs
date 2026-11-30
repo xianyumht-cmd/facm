@@ -87,6 +87,21 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "fixture-a") &&
                 LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":123}") == null,
                 "Account preferences reject missing, changed and malformed identity or wrong schema.");
+            Require(LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":\"fixture-account_1\"}") == "fixture-account_1" &&
+                LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":\"fixture account\"}") == null &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "Fixture-a") &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("bad value", "bad value"),
+                "Account scope uses a valid opaque case-sensitive identity.");
+            Require(LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-notifications-status", null) ==
+                LeagueClientUxRepairWriteApiClient.NotificationsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-invites-block", "blockNonFriendGameInvites") ==
+                LeagueClientUxRepairWriteApiClient.NotificationsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-audio-status", null) ==
+                LeagueClientUxRepairWriteApiClient.AudioSettingsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-status", null) ==
+                LeagueClientUxRepairWriteApiClient.UxSettingsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-unknown", "arbitrary") == null,
+                "Account, local audio and local UX routes cannot be confused.");
             foreach (var action in new[] { "ux-notifications-status", "ux-esports-off", "ux-esports-on", "ux-collections-off", "ux-collections-on", "ux-invites-block", "ux-invites-allow", "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
                 Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&

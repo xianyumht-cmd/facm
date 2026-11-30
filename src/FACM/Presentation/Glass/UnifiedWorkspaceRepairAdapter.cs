@@ -35,6 +35,7 @@ namespace FACM.Presentation.Glass
             {
                 type = "repair-state",
                 available = service != null,
+                busy = _repairBusy,
                 auto = service != null && service.AutoRepairEnabled,
                 queueMinimize = service != null && service.QueueMinimizeEnabled
             }));
@@ -68,6 +69,7 @@ namespace FACM.Presentation.Glass
             _repairCancellation = cancellation;
             _repairServiceOwner = service;
             _repairBusy = true;
+            Sync();
             RunRepairActionAsync(action, service, cancellation);
         }
 
@@ -109,6 +111,7 @@ namespace FACM.Presentation.Glass
                     _repairCancellation = null;
                     _repairServiceOwner = null;
                     _repairBusy = false;
+                    Sync();
                 }
                 cancellation.Dispose();
             }

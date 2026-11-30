@@ -187,12 +187,14 @@ namespace FACM.League
             _statusSurface = new Panel
             {
                 BackColor = FacmDesignSystem.SurfaceRaised,
+                Dock = DockStyle.Bottom,
+                Height = 44,
                 TabStop = false
             };
             _status = MakeLabel(LeagueGameRepairUiText.Ready, 9F, FontStyle.Regular, FacmDesignSystem.TextMuted);
             _statusSurface.Controls.Add(_status);
-            _viewport.Controls.Add(_statusSurface);
             Controls.Add(_viewport);
+            Controls.Add(_statusSurface);
 
             _viewport.Resize += delegate { LayoutRepair(); };
             Shown += delegate { RefreshAutoButton(); LayoutRepair(); };
@@ -308,10 +310,10 @@ namespace FACM.League
 
                 var statusHeight = Math.Max(U(44),
                     TextHeight(_status, width - U(32), U(26)) + U(16));
-                _statusSurface.SetBounds(padding, y, width, statusHeight);
-                _status.SetBounds(U(16), U(8), Math.Max(U(100), width - U(32)),
+                if (_statusSurface.Height != statusHeight) _statusSurface.Height = statusHeight;
+                _status.SetBounds(padding + U(16), U(8), Math.Max(U(100), width - U(32)),
                     statusHeight - U(16));
-                _viewport.AutoScrollMinSize = new Size(0, y + statusHeight + padding);
+                _viewport.AutoScrollMinSize = new Size(0, y + padding);
             }
             finally
             {

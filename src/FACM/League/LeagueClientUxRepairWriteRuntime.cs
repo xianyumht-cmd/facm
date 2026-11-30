@@ -155,7 +155,17 @@ namespace FACM.League
         }
 
         internal static bool SameAccount(string expected, string current) =>
-            !string.IsNullOrEmpty(expected) && string.Equals(expected, current, StringComparison.Ordinal);
+            LeagueDynamicMessageService.SafePuuid(expected) && LeagueDynamicMessageService.SafePuuid(current) &&
+            string.Equals(expected, current, StringComparison.Ordinal);
+
+        internal static string SettingsPathFor(string action, string field)
+        {
+            if (IsNotificationField(field) || (field == null && action == "ux-notifications-status")) return NotificationsPath;
+            if (IsAudioField(field) || (field == null && action == "ux-audio-status")) return AudioSettingsPath;
+            if (field == "potatoModeEnabled" || field == "motionEffectsDisabled" || field == "closeLeagueClientDuringGame" ||
+                field == "abilityPreviewsDisabled" || (field == null && action == "ux-status")) return UxSettingsPath;
+            return null;
+        }
 
         internal static bool IsAudioField(string field) =>
             field == "clientAmbienceMusicEnabled" || field == "loginMusicEnabled" || field == "championSelectionMusicEnabled";
@@ -221,7 +231,11 @@ namespace FACM.League
             using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                {
                     _sessions.Invalidate(session);
+                    // Do not continue this operation even if discovery returns the same credentials.
+                    throw new HttpRequestException("Client settings authorization rejected.");
+                }
                 if (!response.IsSuccessStatusCode) return null;
                 return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
             }
@@ -249,7 +263,8 @@ namespace FACM.League
                         return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
                     var audio = action == "ux-audio-status" || IsAudioField(field);
                     var notification = action == "ux-notifications-status" || IsNotificationField(field);
-                    var path = notification ? NotificationsPath : audio ? AudioSettingsPath : UxSettingsPath;
+                    var path = SettingsPathFor(action, field);
+                    if (path == null) return UxResult(false, false, "invalid", "客户端设置操作无效");
                     var schema = notification ? 1 : audio ? 5 : 3;
                     var account = notification ? ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false)) : null;
                     if (notification && account == null)
@@ -305,11 +320,11 @@ namespace FACM.League
                     if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
                     if (latestValue == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
                     if (latestValue != before) return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "stale", "当前账号已变化，未修改");
                     var phase = (await ReadUxAsync(client, session, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
                     if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
                         return UxResult(false, false, "restricted", "请在空闲大厅修改客户端设置");
-                    if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
-                        return UxResult(false, false, "stale", "当前账号已变化，未修改");
                     using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), path))
                     {
                         request.Content = new StringContent(BuildUxPatch(field, desired), Encoding.UTF8, "application/json");
@@ -322,6 +337,9 @@ namespace FACM.League
                             {
                                 if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
                                     _sessions.Invalidate(session);
+                                // A server error after submission cannot establish that persistence did not happen.
+                                if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout)
+                                    return UxResult(false, false, "unverified", "修改结果尚未确认，请先查询设置");
                                 return UxResult(false, false, "rejected", "客户端拒绝设置修改");
                             }
                         }
@@ -331,6 +349,8 @@ namespace FACM.League
                     {
                         if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
                         if (!SameSession(session)) break;
+                        if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                            break;
                         var observed = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
                         if (!SameSession(session)) break;
                         if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))

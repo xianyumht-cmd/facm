@@ -1,3 +1,7 @@
+## 2026-11-30 — Scoped account notification settings (WP7 candidate)
+
+The existing serialized UX settings transport additionally owns the three fixed account notification fields under LCUPreferences/lol-notifications schema 1. Session and current summoner identity are checked around account reads, before a single idle-phase write and around readback; identity is not exported. This reduces account-switch risk but the upstream endpoint does not provide an atomic account precondition. Auth failures abort the operation; ambiguous submission outcomes do not trigger resend. Native and Glass share the owner, with visible status and Glass busy gating. Not a blanket popup suppressor.
+
 ## 2026-11-30 — Actual local audio and skill preview settings (WP7 candidate)
 
 The existing UX settings owner additionally accepts fixed skill-preview and three local audio-channel preferences. Preview is gated by its original client-config flag and inverted disable boolean; audio uses local schema 5, known master/music enabled state and partial single-field writes. The same gate excludes concurrent UX restart; bounded readback verifies persisted data and current eligibility separately. Native and Glass dispatch stay shared. No file replacement, custom music playback or resident monitoring.
