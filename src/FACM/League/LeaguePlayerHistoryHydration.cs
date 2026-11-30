@@ -87,12 +87,14 @@ namespace FACM.League
                                 {
                                     if (!await VerifyDetailsOwnerAsync(selfPuuid, expectedSession, attempt.Token).ConfigureAwait(false))
                                     { result.AccountChanged = true; break; }
+                                    attempt.Token.ThrowIfCancellationRequested();
                                     result.Attempted.Add(key);
                                     var game = await LoadGameAsync(target, current.GameId, attempt.Token,
                                         current.SgpServerId, current.DataSource == LeaguePlayerHistorySource.Sgp,
                                         current.DataSource == LeaguePlayerHistorySource.Sgp).ConfigureAwait(false);
                                     if (!await VerifyDetailsOwnerAsync(selfPuuid, expectedSession, attempt.Token).ConfigureAwait(false))
                                     { result.AccountChanged = true; break; }
+                                    attempt.Token.ThrowIfCancellationRequested();
                                     var hydrated = ParseMatch(game, target);
                                     if (!CanReplaceAnalysisMatch(current, hydrated, targetPuuid)) continue;
                                     hydrated.PreferredSource = current.PreferredSource;
@@ -166,7 +168,7 @@ namespace FACM.League
             return result;
         }
 
-        private async Task<Tuple<int, LeaguePlayerMatchSummary, bool>> HydrateRegionalAnalysisMatchAsync(
+        internal async Task<Tuple<int, LeaguePlayerMatchSummary, bool>> HydrateRegionalAnalysisMatchAsync(
             int index, LeaguePlayerMatchSummary current, LeaguePlayerProfile target,
             string targetPuuid, SemaphoreSlim sgpGate, CancellationToken userToken,
             CancellationToken deadlineToken, Action onAttempt = null)

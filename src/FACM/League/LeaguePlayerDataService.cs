@@ -690,6 +690,7 @@ namespace FACM.League
                     // under one authenticated owner observation. No partial page
                     // or cache publication after an unverified account transition.
                     var owner = await ReadRosterOwnerAsync(timeout.Token).ConfigureAwait(false);
+                    timeout.Token.ThrowIfCancellationRequested();
                     if (!IsSafePuuid(owner) || !SessionStillCurrent(session)) return null;
                     var regional = new HashSet<int>();
                     if (_sgpHistory != null && budget.NetworkConcurrency > 1)
@@ -727,6 +728,8 @@ namespace FACM.League
                         await _requestGate.WaitAsync(timeout.Token).ConfigureAwait(false);
                         try
                         {
+                            timeout.Token.ThrowIfCancellationRequested();
+                            if (!SessionStillCurrent(session)) return null;
                             var fullGame = await LoadGameAsync(profile, current.GameId, timeout.Token,
                                 current.SgpServerId, current.DataSource == LeaguePlayerHistorySource.Sgp)
                                 .ConfigureAwait(false);

@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 history admission second-pass (PR #370)
+
+Adds deterministic blocked regional admission cancellation and subsequent successful retry against the actual hydration routine, verifying that no queued-but-unsent attempt or source read is counted and the gate is restored. Tightens post-owner-read and pre-serial-send cancellation/session fences, including late transport returns. No new polling, retry loop or history scope change. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 history hydration queue and owner fences (PR #370)
 
 Head 9473f81 passed Windows 46382057284, Glass 46382057305, UI Text 46382057311, Mayhem 46382057275 and HLMD Index 46382057296. Regional analysis candidates are scheduled separately from actual attempts; queued work uses the overall deadline, and per-read deadline starts after admission. An unsent regional candidate is not consumed by the continuation's attempted set. Both serial and parallel ordinary page enrichment now stage under authenticated owner before/after observations, validate target and preserve preferred source/champion name; unverified timeout never publishes staged rows. Empty/no-work and suppressed game-phase pages do not add owner reads. Existing overall deadlines, row limits and local/SGP routing retained. Fixtures add same-process account transition rejection and recovery for serial prefetch. Exact-head CI pending.
