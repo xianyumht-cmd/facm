@@ -10,3 +10,7 @@ Read alongside the [source locator](../source-index/README.md), [feature playboo
 | Champion selection, rooms, social and postgame | [playbook sections 1–4](../FEATURE-PLAYBOOK.md), [open source re-audit](../CAPABILITY-LEDGER.md) |
 
 Public pages contain summarized interface contracts and provenance, not reconstructed client JS. Preserve owner-retained product goals and explicit exclusions in the master plan.
+
+## Actual client performance settings
+
+See [UX settings](ux-settings.md) for the reviewed local schema, source offsets, explicit partial mutation and guard contract.

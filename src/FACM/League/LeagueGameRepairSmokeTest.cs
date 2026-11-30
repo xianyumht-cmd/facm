@@ -23,6 +23,17 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "motionEffectsDisabled") == null &&
                 LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":2,\"data\":{}}") == null,
                 "Never coerce unknown UX values or write another schema.");
+            var restrictions = new System.Collections.Generic.Dictionary<string, object> { { "PotatoModeForced", true } };
+            Require(!LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", restrictions) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions) &&
+                LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("closeLeagueClientDuringGame", restrictions) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", null),
+                "Do not bypass forced low-spec configuration or an unknown restriction.");
+            restrictions["PotatoModeForced"] = false;
+            Require(LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions),
+                "Explicit nonforced platform config permits motion settings.");
+            foreach (var action in new[] { "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off" })
+                Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
                 !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),

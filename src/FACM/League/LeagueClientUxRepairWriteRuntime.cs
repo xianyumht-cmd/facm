@@ -23,7 +23,7 @@ namespace FACM.League
 
     /// <summary>
     /// Dedicated repair writer. It shares LeagueClientModule's single session provider and exposes
-    /// no arbitrary path API: the only possible write is Riot's client UX restart endpoint.
+    /// no arbitrary path API: writes are restricted to client UX restart and three typed local settings.
     /// </summary>
     internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
@@ -136,6 +136,14 @@ namespace FACM.League
             return "{\"schemaVersion\":3,\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
         }
 
+        internal static bool CanModifyUxSetting(string field, Dictionary<string, object> overrides)
+        {
+            if (field == "closeLeagueClientDuringGame") return true;
+            if (field != "potatoModeEnabled" && field != "motionEffectsDisabled") return false;
+            return overrides != null && (!overrides.ContainsKey("PotatoModeForced") ||
+                ReadFlag(overrides, "PotatoModeForced") == false);
+        }
+
         private static string StatusText(bool? value) => !value.HasValue ? "未知" : value.Value ? "开启" : "关闭";
         private static LeagueGameRepairResult UxResult(bool ok, bool changed, string state, string message) =>
             new LeagueGameRepairResult { Success = ok, Changed = changed, State = state, Message = message, Diagnostic = "ux-settings:" + state };
@@ -184,11 +192,21 @@ namespace FACM.League
                             "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
                             "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
                             (!overrideKnown ? "；强制配置未知" : forced == true ? "；低配受客户端强制配置限制" : ""));
-                    if (field != "closeLeagueClientDuringGame" && (!overrideKnown || forced == true))
+                    if (!CanModifyUxSetting(field, overrides))
                         return UxResult(false, false, "restricted", "客户端低配或动画设置受限制，未修改");
                     var before = ReadFlag(data, field);
                     if (!before.HasValue) return UxResult(false, false, "unavailable", "当前设置值未知，未修改");
                     if (before.Value == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
+                    // Revalidate the selected field and platform restriction before the final phase guard.
+                    var latest = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
+                    var latestValue = ReadFlag(latest, field);
+                    if (!SameSession(session) || !latestValue.HasValue)
+                        return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (latestValue == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
+                    if (latestValue != before) return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (field != "closeLeagueClientDuringGame" &&
+                        !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, OverridesPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", "客户端配置已变化，未修改");
                     var phase = (await ReadUxAsync(client, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
                     if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
                         return UxResult(false, false, "restricted", "请在空闲大厅修改客户端设置");
@@ -208,10 +226,17 @@ namespace FACM.League
                             }
                         }
                     }
-                    var observed = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
-                    if (!SameSession(session) || ReadFlag(observed, field) != desired)
-                        return UxResult(false, false, "unverified", "已请求修改，客户端设置尚未确认");
-                    return UxResult(true, true, "confirmed", "已确认客户端设置更新");
+                    // Two bounded reads only; never resend a PATCH because persistence has not caught up.
+                    for (var attempt = 0; attempt < 2; attempt++)
+                    {
+                        if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
+                        if (!SameSession(session)) break;
+                        var observed = ParseUxData(await ReadUxAsync(client, UxSettingsPath, ct).ConfigureAwait(false));
+                        if (!SameSession(session)) break;
+                        if (ReadFlag(observed, field) == desired)
+                            return UxResult(true, true, "confirmed", "已确认客户端设置更新");
+                    }
+                    return UxResult(false, false, "unverified", "已请求修改，客户端设置尚未确认，请先查询设置");
                 }
             }
             catch (OperationCanceledException)

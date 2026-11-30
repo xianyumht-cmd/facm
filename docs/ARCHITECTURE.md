@@ -1,3 +1,7 @@
+## 2026-11-30 — Actual League UX performance settings (WP7 candidate)
+
+The existing LeagueClientModule and UX repair transport own explicit fixed single-field settings actions through the same session provider and HTTP pool. Source-backed schema-3 local settings are read only when ready; writes are restricted to idle client phase and do not bypass forced low-spec/motion overrides. A single PATCH is followed by bounded readback, not automatic repeat. Native/Glass repair use the same explicit dispatch and preserve all unrelated data. No additional polling or persistent worker. Settings readback does not prove actual rendering or performance benefit.
+
 ## 2026-11-30 — On-demand CPU and dump fault mapping (WP7 candidate)
 
 LeagueClientDiagnosticEvidence now uses one explicit export-only short sample for actual client CPU deltas. Match samples by process identity and normalize elapsed monotonic time by logical processor count; report churn/partial samples separately. Bounded minidump module-list parsing maps the exception address to a fixed known module label and relative image offset; no absolute address, arbitrary module names or dump memory exported. No background sampling or new dependencies.
