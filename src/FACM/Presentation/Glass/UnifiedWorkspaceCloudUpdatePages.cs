@@ -20,7 +20,7 @@ namespace FACM.Presentation.Glass
                     _cloudAdapter = new UnifiedWorkspaceCloudSyncAdapter(
                         delegate { return CanPublishOnRoute("cloud-sync"); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
-                        DispatchCloudEventOnUi, _settings, _ui);
+                        DispatchObservationOnUi, _settings, _ui);
                 return _cloudAdapter;
             }
         }
@@ -78,7 +78,7 @@ namespace FACM.Presentation.Glass
         }
         internal void OpenOnlineAnnouncementLink() { OnlineAdapter.OpenAnnouncementLink(); }
 
-        private bool DispatchCloudEventOnUi(Action work)
+        private bool DispatchObservationOnUi(Action work)
         {
             if (IsDisposed || _closing || !IsHandleCreated) return false;
             // Always defer, including UI-thread service events, to avoid reentrant

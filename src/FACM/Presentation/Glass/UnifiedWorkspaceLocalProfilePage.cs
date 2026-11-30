@@ -16,22 +16,12 @@ namespace FACM.Presentation.Glass
                     _profileAdapter = new UnifiedWorkspaceProfileAdapter(
                         delegate { return CanPublishOnRoute(LeagueHubNavigation.Profile); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
-                        delegate
-                        {
-                            if (_closing || IsDisposed || !IsHandleCreated) return;
-                            try { BeginInvoke(new Action(SyncLocalProfile)); }
-                            catch (InvalidOperationException) { }
-                        });
+                        DispatchObservationOnUi, SyncLocalProfile);
                 return _profileAdapter;
             }
         }
 
-        private void HookLocalStats()
-        {
-            ProfileAdapter.Observe(LeagueHubUiBridge.UnifiedPersonalStats);
-        }
-
-        private void UnhookLocalStats()
+        internal void UnhookLocalStats()
         {
             if (_profileAdapter != null) _profileAdapter.Stop();
         }
@@ -42,7 +32,6 @@ namespace FACM.Presentation.Glass
             _browser.Dock = DockStyle.Fill;
             ResizeForRoute(true);
             SyncWebNavigation();
-            HookLocalStats();
             SyncLocalProfile();
         }
 
