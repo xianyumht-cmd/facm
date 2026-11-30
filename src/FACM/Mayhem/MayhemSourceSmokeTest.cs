@@ -21,6 +21,7 @@ namespace FACM.Mayhem
                 MayhemCardRenderer.ValidateImageOwnershipForSmokeTest();
                 MayhemRankingSourceService.ValidateForSmokeTest();
                 OpggMayhemService.ValidateChampionRankingForSmokeTest();
+                OpggMayhemService.ValidateChampionCacheForSmokeTest();
                 OpggMayhemService.ValidateSharedRankingPagesForSmokeTest();
                 MayhemRankedAugmentService.ValidatePartialAugmentFallbackForSmokeTest();
                 ValidateRankingHomeFixture();

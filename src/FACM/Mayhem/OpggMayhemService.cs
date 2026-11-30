@@ -20,7 +20,7 @@ namespace FACM.Mayhem
         private const string OpggBaseUrl = "https://op.gg/zh-cn/lol/modes/aram-mayhem";
         private const string RankingBaseUrl = "https://arammayhem.com";
         private static readonly object Sync = new object();
-        private static readonly Dictionary<string, CacheEntry> Cache = new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ChampionQueryCache Cache = new ChampionQueryCache();
         private static readonly HttpClient Client = CreateClient();
         private static readonly Dictionary<string, SharedRankingPage> SharedRankingPages =
             new Dictionary<string, SharedRankingPage>(StringComparer.Ordinal)
@@ -88,10 +88,59 @@ namespace FACM.Mayhem
             }
         }
 
-        private sealed class CacheEntry
+        private sealed class ChampionQueryCache
         {
-            public DateTime Time { get; set; }
-            public MayhemChampionResult Value { get; set; }
+            private sealed class Entry
+            {
+                internal DateTime SavedUtc;
+                internal MayhemChampionResult Value;
+            }
+
+            private const int MaximumEntries = 256;
+            private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+            private readonly object _sync = new object();
+            private readonly Dictionary<string, Entry> _entries =
+                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+
+            private static bool Fresh(Entry entry, DateTime now)
+            {
+                var age = now - entry.SavedUtc;
+                return age >= TimeSpan.Zero && age < Lifetime;
+            }
+
+            internal MayhemChampionResult TryRead(string key, DateTime now)
+            {
+                Entry entry;
+                lock (_sync)
+                {
+                    if (!_entries.TryGetValue(key, out entry)) return null;
+                    if (!Fresh(entry, now))
+                    {
+                        _entries.Remove(key);
+                        return null;
+                    }
+                }
+                return entry.Value.Copy();
+            }
+
+            internal void Store(string key, MayhemChampionResult value, DateTime now)
+            {
+                var entry = new Entry { SavedUtc = now, Value = value.Copy() };
+                lock (_sync)
+                {
+                    foreach (var expired in _entries.Where(pair => !Fresh(pair.Value, now))
+                        .Select(pair => pair.Key).ToArray())
+                        _entries.Remove(expired);
+                    _entries[key] = entry;
+                    while (_entries.Count > MaximumEntries)
+                    {
+                        var oldest = _entries.OrderBy(pair => pair.Value.SavedUtc).First().Key;
+                        _entries.Remove(oldest);
+                    }
+                }
+            }
+
+            internal int Count { get { lock (_sync) return _entries.Count; } }
         }
 
         private sealed class HexdataChampionRow
@@ -112,17 +161,23 @@ namespace FACM.Mayhem
             var query = (input ?? string.Empty).Trim();
             if (query.Length == 0) return new MayhemChampionResult { ErrorMessage = "请输入英雄名称或别名。" };
 
-            lock (Sync)
-            {
-                CacheEntry cached;
-                if (Cache.TryGetValue(query, out cached) && DateTime.UtcNow - cached.Time < TimeSpan.FromMinutes(10))
-                {
-                    Report(progress, "已命中 10 分钟本地缓存");
-                    return cached.Value;
-                }
-            }
-
             var result = new MayhemChampionResult { Query = query };
+            if (token.IsCancellationRequested)
+            {
+                result.ErrorMessage = "查询已取消。";
+                return result;
+            }
+            var cached = Cache.TryRead(query, DateTime.UtcNow);
+            if (cached != null)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    result.ErrorMessage = "查询已取消。";
+                    return result;
+                }
+                Report(progress, "已命中 10 分钟本地缓存");
+                return cached;
+            }
             using (var overall = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 overall.CancelAfter(TimeSpan.FromSeconds(5.5));
@@ -230,11 +285,9 @@ namespace FACM.Mayhem
 
                     var cacheable = ranking != null &&
                         (official == null || MayhemRankingSourceService.SamePatch(ranking.Patch, official.Patch));
+                    token.ThrowIfCancellationRequested();
                     if (cacheable)
-                    {
-                        lock (Sync)
-                            Cache[query] = new CacheEntry { Time = DateTime.UtcNow, Value = result };
-                    }
+                        Cache.Store(query, result, DateTime.UtcNow);
                     AppLog.Info("Mayhem ranking selection: " +
                         (ranking == null ? "incomplete" : ranking.Source + " " + ranking.Patch) +
                         "; cache=" + (cacheable ? "yes" : "no"));
@@ -343,6 +396,76 @@ namespace FACM.Mayhem
                 if (!cancelled || first.GetAwaiter().GetResult() != "valid" ||
                     second.GetAwaiter().GetResult() != "valid" || calls != 6)
                     throw new InvalidOperationException("Shared ranking gate must deduplicate without cancelling another caller.");
+            }
+        }
+
+        internal static void ValidateChampionCacheForSmokeTest()
+        {
+            var cache = new ChampionQueryCache();
+            var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+            var item = new MayhemBuildItem { Id = "1001", Name = "Boots", IconUrl = "original" };
+            var model = new MayhemChampionResult
+            {
+                ChampionName = "Hero",
+                CoreItems = new List<string> { "Core" },
+                CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath {
+                    Rank = 1, Items = new List<MayhemBuildItem> { item } } },
+                StarterItems = new List<MayhemBuildItem> { item },
+                BootItems = new List<MayhemBuildItem> { item },
+                SummonerSpells = new List<MayhemBuildItem> { item },
+                SkillPriority = new List<MayhemSkillPriority> { new MayhemSkillPriority { Key = "Q", Name = "Skill" } },
+                Augments = new List<string> { "Augment" },
+                AugmentRows = new List<MayhemAugmentRow> { new MayhemAugmentRow { Name = "Row", Rank = 1 } },
+                AugmentRoutes = new List<MayhemDecisionRoute> { new MayhemDecisionRoute { Hint = "Hint" } },
+                TopTen = new List<MayhemTopChampion> { new MayhemTopChampion { Name = "Top", Rank = 1 } },
+                SkillIconUrls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Q", "skill" } },
+                CoreItemIconUrls = new List<string> { "core" },
+                AugmentIconUrls = new List<string> { "augment" }
+            };
+            cache.Store("Hero", model, now);
+            item.Name = "caller-owned";
+            model.CoreItems.Clear();
+            model.TopTen[0].Name = "caller-owned";
+            var first = cache.TryRead("hero", now);
+            if (first == null || first.CoreItems[0] != "Core" || first.CoreBuilds[0].Items[0].Name != "Boots" ||
+                first.TopTen[0].Name != "Top" || first.SkillIconUrls["q"] != "skill")
+                throw new InvalidOperationException("Mutable caller data escaped into the raw query cache.");
+            first.CoreBuilds[0].Items[0].Name = first.StarterItems[0].Name = first.BootItems[0].Name =
+                first.SummonerSpells[0].Name = first.SkillPriority[0].Name = first.AugmentRows[0].Name = "changed";
+            first.AugmentRoutes[0].Hint = first.TopTen[0].Name = "changed";
+            first.CoreItems.Clear();
+            first.Augments.Clear();
+            first.SkillIconUrls.Clear();
+            first.CoreItemIconUrls.Clear();
+            first.AugmentIconUrls.Clear();
+            var second = cache.TryRead("Hero", now.AddMinutes(1));
+            if (second == null || second.CoreItems[0] != "Core" || second.CoreBuilds[0].Items[0].Name != "Boots" ||
+                second.StarterItems[0].Name != "Boots" || second.BootItems[0].Name != "Boots" ||
+                second.SummonerSpells[0].Name != "Boots" || second.SkillPriority[0].Name != "Skill" ||
+                second.Augments[0] != "Augment" || second.AugmentRows[0].Name != "Row" ||
+                second.AugmentRoutes[0].Hint != "Hint" || second.TopTen[0].Name != "Top" ||
+                second.SkillIconUrls["q"] != "skill" || second.CoreItemIconUrls[0] != "core" ||
+                second.AugmentIconUrls[0] != "augment")
+                throw new InvalidOperationException("Query cache returned shared nested guide state.");
+            if (cache.TryRead("Hero", now.AddMinutes(10)) != null || cache.Count != 0)
+                throw new InvalidOperationException("Expired guide cache was retained.");
+            cache.Store("future", model, now);
+            if (cache.TryRead("future", now.AddSeconds(-1)) != null)
+                throw new InvalidOperationException("Clock rollback reused a future guide cache entry.");
+            for (var i = 0; i < 257; i++)
+                cache.Store("alias-" + i, model, now.AddSeconds(i));
+            if (cache.Count != 256 || cache.TryRead("alias-0", now.AddSeconds(257)) != null ||
+                cache.TryRead("alias-256", now.AddSeconds(257)) == null)
+                throw new InvalidOperationException("Guide cache capacity or oldest-entry eviction failed.");
+            cache.Store("new", model, now.AddMinutes(15));
+            if (cache.Count != 1 || cache.TryRead("new", now.AddMinutes(15)) == null)
+                throw new InvalidOperationException("Expired alias cache entries accumulated.");
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                var result = QueryAsync("Hero", cancelled.Token).GetAwaiter().GetResult();
+                if (result == null || string.IsNullOrEmpty(result.ErrorMessage))
+                    throw new InvalidOperationException("Pre-canceled guide query returned a successful result.");
             }
         }
 
