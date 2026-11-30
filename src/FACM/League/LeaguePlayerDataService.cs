@@ -351,17 +351,26 @@ namespace FACM.League
             if (startIndex > int.MaxValue - count) return null;
             var session = _session?.Invoke();
             if (!SessionStillCurrent(session)) return null;
-            lock (_cacheSync)
-            {
-                if (queueTag == null && !force && _cachedPage != null &&
-                    CacheSessionMatches(_cachedPageSession, session) &&
-                    string.Equals(_cachedPagePuuId, profile.PuuId, StringComparison.OrdinalIgnoreCase) &&
-                    _cachedPage.StartIndex == startIndex && _cachedPage.RequestedCount == count &&
-                    DateTime.UtcNow - _pageCachedUtc < TimeSpan.FromSeconds(45)) return ClonePage(_cachedPage);
-            }
+            if (localOnly && queueTag != null) return null;
             await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!SessionStillCurrent(session)) return null;
+                if (expectedOwnerPuuid != null &&
+                    !await VerifyRecentOwnerAsync(expectedOwnerPuuid, session, cancellationToken).ConfigureAwait(false))
+                    return null;
+                lock (_cacheSync)
+                {
+                    if (queueTag == null && !force && _cachedPage != null &&
+                        CacheSessionMatches(_cachedPageSession, session) &&
+                        string.Equals(_cachedPagePuuId, profile.PuuId, StringComparison.OrdinalIgnoreCase) &&
+                        (expectedOwnerPuuid == null || string.Equals(_cachedPage.VerifiedOwnerPuuid,
+                            expectedOwnerPuuid, StringComparison.Ordinal)) &&
+                        (!localOnly || IsLocalHistoryPage(_cachedPage)) &&
+                        _cachedPage.StartIndex == startIndex && _cachedPage.RequestedCount == count &&
+                        DateTime.UtcNow - _pageCachedUtc < TimeSpan.FromSeconds(45)) return ClonePage(_cachedPage);
+                }
                 LeaguePlayerMatchPage page = null;
                 if (queueTag == null)
                 using (var localDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -374,8 +383,10 @@ namespace FACM.League
                             "/matches?begIndex=" + startIndex + "&endIndex=" + (startIndex + count - 1);
                         page = ParseMatchPage(await _client.TryGetBytesAsync(path, localDeadline.Token)
                             .ConfigureAwait(false), profile, startIndex, count);
+                        localDeadline.Token.ThrowIfCancellationRequested();
+                        if (page != null) page.PageSource = LeaguePlayerHistorySource.Lcu;
                     }
-                    catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); }
+                    catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); page = null; }
                 }
                 if (!SessionStillCurrent(session)) return null;
                 if (page == null && _sgpHistory != null && !localOnly)
@@ -400,15 +411,28 @@ namespace FACM.League
                                     .ConfigureAwait(false) != verifiedQueueId)) return null;
                             var after = ParseProfile(await _client.TryGetBytesAsync(
                                 LeagueDashboardDetailsService.SummonerPath, regionalDeadline.Token).ConfigureAwait(false));
+                            regionalDeadline.Token.ThrowIfCancellationRequested();
                             if (after == null || !SgpOwnerMatches(before.PuuId, after.PuuId,
                                 expectedOwnerPuuid)) return null;
+                            if (page != null)
+                            {
+                                page.PageSource = LeaguePlayerHistorySource.Sgp;
+                                page.VerifiedOwnerPuuid = before.PuuId;
+                            }
                         }
                         catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); return null; }
                     }
                 }
                 if (!SessionStillCurrent(session)) return null;
+                cancellationToken.ThrowIfCancellationRequested();
                 if (page != null)
                 {
+                    if (page.PageSource == LeaguePlayerHistorySource.Lcu && expectedOwnerPuuid != null)
+                    {
+                        if (!await VerifyRecentOwnerAsync(expectedOwnerPuuid, session, cancellationToken).ConfigureAwait(false))
+                            return null;
+                        page.VerifiedOwnerPuuid = expectedOwnerPuuid;
+                    }
                     page.ClientSession = session;
                     if (queueTag == null && page.StartIndex == 0)
                         CachePage(profile.PuuId, page, session);
@@ -416,6 +440,30 @@ namespace FACM.League
                 return page;
             }
             finally { _requestGate.Release(); }
+        }
+
+        // Called with the shared request gate already owned.
+        private async Task<bool> VerifyRecentOwnerAsync(string expectedOwner, LeagueClientSession session, CancellationToken token)
+        {
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(3));
+                try
+                {
+                    var current = ParseProfile(await _client.TryGetBytesAsync(
+                        LeagueDashboardDetailsService.SummonerPath, deadline.Token).ConfigureAwait(false));
+                    deadline.Token.ThrowIfCancellationRequested();
+                    return current != null && SgpOwnerMatches(current.PuuId, current.PuuId, expectedOwner) &&
+                        SessionStillCurrent(session);
+                }
+                catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); return false; }
+            }
+        }
+
+        private static bool IsLocalHistoryPage(LeaguePlayerMatchPage page)
+        {
+            return page != null && page.PageSource == LeaguePlayerHistorySource.Lcu &&
+                page.Matches.All(row => row != null && row.DataSource == LeaguePlayerHistorySource.Lcu);
         }
 
         // Only authenticated owner reads hold the shared LCU gate; SGP may overlap.
@@ -461,7 +509,12 @@ namespace FACM.League
                     var after = await ReadRosterOwnerAsync(deadline.Token).ConfigureAwait(false);
                     if (!SgpOwnerMatches(before, after, ownerPuuid) ||
                         !SessionStillCurrent(session)) return null;
-                    if (page != null) page.ClientSession = session;
+                    if (page != null)
+                    {
+                        page.ClientSession = session;
+                        page.PageSource = LeaguePlayerHistorySource.Sgp;
+                        page.VerifiedOwnerPuuid = ownerPuuid;
+                    }
                     return page;
                 }
                 catch (OperationCanceledException)
@@ -691,7 +744,10 @@ namespace FACM.League
                     // or cache publication after an unverified account transition.
                     var owner = await ReadRosterOwnerAsync(timeout.Token).ConfigureAwait(false);
                     timeout.Token.ThrowIfCancellationRequested();
-                    if (!IsSafePuuid(owner) || !SessionStillCurrent(session)) return null;
+                    if (!IsSafePuuid(owner) || !SessionStillCurrent(session) ||
+                        (page.VerifiedOwnerPuuid != null && !string.Equals(page.VerifiedOwnerPuuid, owner, StringComparison.Ordinal)))
+                        return null;
+                    result.VerifiedOwnerPuuid = owner;
                     var regional = new HashSet<int>();
                     if (_sgpHistory != null && budget.NetworkConcurrency > 1)
                     {
@@ -2669,6 +2725,8 @@ namespace FACM.League
             var result = new LeaguePlayerMatchPage
             {
                 ClientSession = source.ClientSession,
+                VerifiedOwnerPuuid = source.VerifiedOwnerPuuid,
+                PageSource = source.PageSource,
                 StartIndex = source.StartIndex,
                 RequestedCount = source.RequestedCount,
                 ReportedGameCount = source.ReportedGameCount

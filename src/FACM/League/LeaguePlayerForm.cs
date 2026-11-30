@@ -719,15 +719,23 @@ namespace FACM.League
                 ApplyProfile(profile);
                 _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerLoadingMatches);
                 UpdateEmptyState();
-                var page = await _service.LoadRecentMatchesAsync(profile, 0, _requestedCount, force, _lifetime.Token);
+                var page = await _service.LoadRecentMatchesAsync(profile, 0, _requestedCount, force, _lifetime.Token,
+                    expectedOwnerPuuid: profile.PuuId);
                 if (IsDisposed) return;
                 _pageSession = SessionMatches(expectedSession) ? expectedSession : null;
                 _collectionResult = null;
                 ApplyPage(page);
 
                 var enriched = await _service.EnrichIncompleteMatchesAsync(profile, page, _lifetime.Token);
-                var finalPage = enriched ?? page;
-                if (!IsDisposed && finalPage != null) ApplyPage(finalPage);
+                if (IsDisposed) return;
+                if (enriched == null)
+                {
+                    _pageSession = null;
+                    ApplyPage(null);
+                    return;
+                }
+                var finalPage = enriched;
+                ApplyPage(finalPage);
 
                 var named = await _service.EnrichChampionNamesAsync(profile, finalPage, _lifetime.Token);
                 if (!IsDisposed && named != null) ApplyPage(named);
@@ -765,15 +773,23 @@ namespace FACM.League
             {
                 _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerLoadingMatches);
                 UpdateEmptyState();
-                var page = await _service.LoadRecentMatchesAsync(_profile, 0, _requestedCount, false, _lifetime.Token);
+                var page = await _service.LoadRecentMatchesAsync(_profile, 0, _requestedCount, false, _lifetime.Token,
+                    expectedOwnerPuuid: _profile.PuuId);
                 if (IsDisposed) return;
                 _pageSession = SessionMatches(expectedSession) ? expectedSession : null;
                 _collectionResult = null;
                 ApplyPage(page);
 
                 var enriched = await _service.EnrichIncompleteMatchesAsync(_profile, page, _lifetime.Token);
-                var finalPage = enriched ?? page;
-                if (!IsDisposed && finalPage != null) ApplyPage(finalPage);
+                if (IsDisposed) return;
+                if (enriched == null)
+                {
+                    _pageSession = null;
+                    ApplyPage(null);
+                    return;
+                }
+                var finalPage = enriched;
+                ApplyPage(finalPage);
 
                 var named = await _service.EnrichChampionNamesAsync(_profile, finalPage, _lifetime.Token);
                 if (!IsDisposed && named != null) ApplyPage(named);

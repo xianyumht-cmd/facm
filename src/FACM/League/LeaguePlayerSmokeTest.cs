@@ -1992,6 +1992,23 @@ namespace FACM.League
                 .LoadRecentMatchesAsync(own, 0, 10, true, CancellationToken.None).GetAwaiter().GetResult();
             Require(result != null && result.Matches.Count == 1 && result.Matches[0].GameId == 801 && fallback.Reads == 1,
                 "An expired local-history budget must leave an independent live deadline for the SGP fallback.");
+
+            var cachedRegional = new FakeSgpHistory(sgpSource);
+            var regionalApi = new FixtureApi("{\"puuid\":\"self\"}", "", null);
+            var regionalService = new LeaguePlayerDataService(regionalApi, new PerformanceBudgetProvider(), null, cachedRegional);
+            var regionalPage = regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            Require(regionalPage != null && regionalPage.PageSource == LeaguePlayerHistorySource.Sgp &&
+                regionalPage.VerifiedOwnerPuuid == "self" && cachedRegional.Reads == 1,
+                "Regional cache must retain the verified owner and source.");
+            var localOnly = regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self", localOnly: true).GetAwaiter().GetResult();
+            Require(localOnly == null && cachedRegional.Reads == 1,
+                "A local-only read must not reuse a previously cached regional page or call SGP.");
+            regionalApi.SecondProfile = "{\"puuid\":\"other\"}";
+            Require(regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult() == null && cachedRegional.Reads == 1,
+                "An explicit owner cannot receive a cached page after a same-session account switch.");
             using (var cancel = new CancellationTokenSource())
             {
                 var cancelledFallback = new FakeSgpHistory(sgpSource);

@@ -311,6 +311,8 @@ namespace FACM.League
     internal sealed class LeaguePlayerMatchPage
     {
         internal LeagueClientSession ClientSession;
+        internal string VerifiedOwnerPuuid;
+        internal LeaguePlayerHistorySource PageSource;
         public LeaguePlayerMatchPage()
         {
             Matches = new List<LeaguePlayerMatchSummary>();

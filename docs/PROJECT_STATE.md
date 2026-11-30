@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 recent-history cache source and owner evidence (PR #370)
+
+Recent history pages carry internal source and verified local owner evidence through clone/enrichment. Explicit owner reads revalidate the current owner before cache reuse, and local page reads revalidate before publication. A local-only request cannot reuse an SGP or mixed-source page, including an empty regional page; no new regional call in local-only mode. Native history passes its expected owner and both surfaces reject null enrichment rather than reusing a page rejected by owner/session validation. Fixtures cover regional cache provenance, local-only cache exclusion and same-session owner switch. Owner evidence is in-memory only, not logged or exported. Tradeoff: explicit owner reads include bounded owner probes even on cache hits. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 history admission second-pass (PR #370)
 
 Adds deterministic blocked regional admission cancellation and subsequent successful retry against the actual hydration routine, verifying that no queued-but-unsent attempt or source read is counted and the gate is restored. Tightens post-owner-read and pre-serial-send cancellation/session fences, including late transport returns. No new polling, retry loop or history scope change. Exact-head CI pending.
