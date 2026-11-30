@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 native guide cancellation and window ownership (PR #370)
+
+Native lookup now owns each request source until the awaited pipeline settles, ignores stale progress callbacks, checks cancellation and ownership after each enrichment phase, and disposes late bitmaps instead of publishing after cancellation or close. Form close and direct disposal share idempotent timer/theme/image cleanup; no new timer, query or render path. Added deterministic publication-boundary fixtures for current, replaced, closed and canceled requests. The actual WinForms close/paint path still needs live acceptance. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 guide query cache ownership and bounds (PR #370)
 
 Public champion-guide queries previously shared the same mutable object with subsequent native/Glass/automatic enrichment, allowing callers to mutate the raw cache. Query cache now stores and returns independent deep copies of all mutable model branches, preserves the existing 10-minute freshness contract, rejects future timestamps, removes expired entries and caps aliases at 256 (oldest insertion timestamp evicted). Cache synchronization no longer uses the compact ranking lock. Pre-canceled guide queries preserve the existing canceled-result contract rather than returning cached success; caller cancellation fences storage. Fixtures cover insertion/read isolation including every nested collection, case-insensitive keys, exact expiry, clock rollback and capacity/expiry cleanup. No new network work, timer or changed source policy. Exact-head CI pending.
