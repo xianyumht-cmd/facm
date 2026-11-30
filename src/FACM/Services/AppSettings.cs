@@ -89,6 +89,7 @@ namespace FACM.Services
         public int LeagueRuntimeCompanionY { get; set; } = int.MinValue;
         public bool LeagueRuntimeCompanionPinned { get; set; } = true;
         public bool LeagueRuntimeCompanionCollapsed { get; set; } = false;
+        public int LeagueChampSelectVoiceMask { get; set; }
         public bool LeaguePersonalStatsEnabled { get; set; } = true;
         public bool LeagueCloudRankingEnabled { get; set; } = false;
         public bool AutoConfigSyncEnabled { get; set; } = true;
@@ -235,6 +236,7 @@ namespace FACM.Services
                 "LeagueRuntimeCompanionY=" + LeagueRuntimeCompanionY.ToString(CultureInfo.InvariantCulture),
                 "LeagueRuntimeCompanionPinned=" + LeagueRuntimeCompanionPinned,
                 "LeagueRuntimeCompanionCollapsed=" + LeagueRuntimeCompanionCollapsed,
+                "LeagueChampSelectVoiceMask=" + (LeagueChampSelectVoiceMask & 7).ToString(CultureInfo.InvariantCulture),
                 "LeaguePersonalStatsEnabled=" + LeaguePersonalStatsEnabled,
                 "LeagueCloudRankingEnabled=" + LeagueCloudRankingEnabled,
                 "LocalOnlyMode=" + LocalOnlyMode,
@@ -287,17 +289,20 @@ namespace FACM.Services
                 "LeagueRuntimeCompanionX=-1250",
                 "LeagueRuntimeCompanionY=240",
                 "LeagueRuntimeCompanionPinned=False",
-                "LeagueRuntimeCompanionCollapsed=True"
+                "LeagueRuntimeCompanionCollapsed=True",
+                "LeagueChampSelectVoiceMask=5"
             });
             if (settings.LeagueRuntimeCompanionX != -1250 || settings.LeagueRuntimeCompanionY != 240 ||
-                settings.LeagueRuntimeCompanionPinned || !settings.LeagueRuntimeCompanionCollapsed)
+                settings.LeagueRuntimeCompanionPinned || !settings.LeagueRuntimeCompanionCollapsed || settings.LeagueChampSelectVoiceMask != 5)
                 throw new InvalidOperationException("Runtime Companion settings parsing drifted.");
 
             var lines = settings.BuildLines();
             if (Array.IndexOf(lines, "LeagueRuntimeCompanionX=-1250") < 0 ||
                 Array.IndexOf(lines, "LeagueRuntimeCompanionY=240") < 0 ||
                 Array.IndexOf(lines, "LeagueRuntimeCompanionPinned=False") < 0 ||
-                Array.IndexOf(lines, "LeagueRuntimeCompanionCollapsed=True") < 0)
+                Array.IndexOf(lines, "LeagueRuntimeCompanionCollapsed=True") < 0 ||
+                Array.IndexOf(lines, "LeagueChampSelectVoiceMask=5") < 0 ||
+                ParseLines(new[] { "LeagueChampSelectVoiceMask=8" }).LeagueChampSelectVoiceMask != 0)
                 throw new InvalidOperationException("Runtime Companion settings serialization drifted.");
         }
 
@@ -501,6 +506,7 @@ namespace FACM.Services
             else if (key.Equals("LeagueRuntimeCompanionY", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) result.LeagueRuntimeCompanionY = number;
             else if (key.Equals("LeagueRuntimeCompanionPinned", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueRuntimeCompanionPinned = flag;
             else if (key.Equals("LeagueRuntimeCompanionCollapsed", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueRuntimeCompanionCollapsed = flag;
+            else if (key.Equals("LeagueChampSelectVoiceMask", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= 0 && number <= 7) result.LeagueChampSelectVoiceMask = number;
             else if (key.Equals("LeaguePersonalStatsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeaguePersonalStatsEnabled = flag;
             else if (key.Equals("LeagueCloudRankingEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueCloudRankingEnabled = flag;
             else if (key.Equals("LocalOnlyMode", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LocalOnlyMode = flag;

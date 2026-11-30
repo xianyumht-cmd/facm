@@ -1,3 +1,7 @@
+## 2026-12-01 — Owner phone channel exclusion and promotion reduction
+
+C3 phone notification delivery is excluded at the channel level; desktop notification, audio and taskbar attention remain required. Preserve original matrix and 54 retained capability IDs. B1/A3/B9 nonessential client advertisement reduction remains in scope for user experience and resource savings, with supported reversible mechanisms, mandatory notices and functional navigation preserved; measure actual resource reduction independently of visual hiding. Do not change the current work order.
+
 ## 2026-11-29 — Owner storefront scope correction and mission selection
 
 Owner stopped additional work on Jade permanent-entitlement bundles, other combination bundles, fiat/SKU payment and top-up, and BP storefront; preserve verified code. This is an operation-level scope change, not a change to the original matrix count. Prioritize remaining WP6 tasks/rewards before WP7. For mission choices use the source-confirmed explicit selected reward group, not an automatic first choice; keep pending fence at mission identity and deduplicate viewed/counts.

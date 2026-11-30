@@ -29,6 +29,10 @@ namespace FACM.Presentation.Glass
 
         private readonly LeagueRuntimeCompanionController _controller;
         private readonly AppSettings _settings;
+        private readonly LeagueChampSelectVoiceReminder _voice;
+        private readonly Func<bool> _isChampSelect;
+        private readonly System.Windows.Forms.Timer _voiceTimer;
+        private LeagueRuntimeCompanionSnapshot _voiceSnapshot;
         private readonly UiTextCatalog _ui = UiTextCatalog.Load();
         private readonly WebView2 _web;
         private readonly System.Windows.Forms.Timer _refreshTimer;
@@ -79,11 +83,13 @@ namespace FACM.Presentation.Glass
             LeagueBuildApplyService apply,
             LeagueItemSetService items,
             LeaguePlayerDataService player,
-            AppSettings settings)
+            AppSettings settings, LeagueChampSelectVoiceReminder voice = null, Func<bool> isChampSelect = null)
         {
             _lifetimeToken = _lifetime.Token;
             _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, items, player);
             _settings = settings;
+            _voice = voice;
+            _isChampSelect = isChampSelect;
             Text = UiTextRuntime.Text(UiTextKeys.AppName);
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -105,6 +111,8 @@ namespace FACM.Presentation.Glass
             };
             Controls.Add(_web);
 
+            _voiceTimer = new System.Windows.Forms.Timer { Interval = 100 };
+            _voiceTimer.Tick += delegate { ObserveVoice(); };
             _refreshTimer = new System.Windows.Forms.Timer { Interval = 850 };
             _refreshTimer.Tick += async delegate { await RefreshAsync(); };
             _startupTimer = new System.Windows.Forms.Timer { Interval = StartupTimeoutMs };
@@ -243,7 +251,8 @@ namespace FACM.Presentation.Glass
             _startupTimer.Stop();
             _ready = true;
             AppLog.Info("Runtime Companion WebView2 HTML content ready.");
-            Post(new { type = "window", collapsed = _collapsed, pinned = TopMost });
+            Post(new { type = "window", collapsed = _collapsed, pinned = TopMost,
+                voiceLabel = Copy(LeagueRuntimeCompanionUiTextKeys.VoiceReminder) });
             SyncSkin();
             _refreshTimer.Start();
             _ = RefreshAsync();
@@ -340,6 +349,8 @@ namespace FACM.Presentation.Glass
             var guideChanged = snapshot.LocalChampionId != _publishedGuideChampionId ||
                 !ReferenceEquals(guide, _publishedGuide);
             var augmentRows = _visualCatalog.AugmentRows;
+            _voiceSnapshot = snapshot;
+            ObserveVoice();
             var timerStamp = System.Diagnostics.Stopwatch.GetTimestamp();
             var timerSample = snapshot.SessionAvailable ? snapshot.TimerSample : null;
             if (!Post(new
@@ -536,6 +547,19 @@ namespace FACM.Presentation.Glass
             catch (InvalidOperationException) { return false; }
         }
 
+        private void ObserveVoice()
+        {
+            if (_resourcesReleased) return;
+            var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            _voice?.Observe(_voiceSnapshot, _settings, _isChampSelect, stamp);
+            if (_voice != null && _settings != null && (_settings.LeagueChampSelectVoiceMask & 7) != 0 &&
+                _voiceSnapshot?.TimerSample?.RemainingAt(stamp) > 0)
+            {
+                if (!_voiceTimer.Enabled) _voiceTimer.Start();
+            }
+            else _voiceTimer.Stop();
+        }
+
         private void HandleWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (IsDisposed || _unavailable) return;
@@ -551,6 +575,12 @@ namespace FACM.Presentation.Glass
             if (!_ready || string.IsNullOrWhiteSpace(command)) return;
             if (command.StartsWith("asset-request:", StringComparison.Ordinal)) { _ = LoadRequestedAssetsAsync(command); return; }
             if (command == "close") { Close(); return; }
+            if (command == "timer-voice")
+            {
+                if (_voice != null && _settings != null)
+                    _voice.ShowMenu(this, new Point(100, 25), _settings, _ui, ObserveVoice);
+                return;
+            }
             if (command == "pin")
             {
                 TopMost = !TopMost;
@@ -901,6 +931,10 @@ namespace FACM.Presentation.Glass
             FacmThemeRuntime.ThemeChanged -= HandleSkinChanged;
             _startupTimer.Dispose();
             _refreshTimer.Dispose();
+            _voiceTimer.Stop();
+            _voiceTimer.Dispose();
+            _voice?.Suspend();
+            _voiceSnapshot = null;
             _iconGeneration++;
             try { _lifetime.Cancel(); }
             catch (ObjectDisposedException) { }

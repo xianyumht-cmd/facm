@@ -45,3 +45,6 @@ C4 optional tray-mode follow-up: Windows Shell [ITaskbarList](https://learn.micr
 ## Champ Select timer (D5)
 
 Original Tencent 16.23 rcp-fe-lol-champ-select.js offsets 104886–105127 compute timeRemainingInMs from adjustedTimeLeftInPhase and internalNowInEpochMs, subtracting current wall-clock age and clamping at zero; when source epoch is absent the original returns adjustedTimeLeftInPhase. Offsets 609829–610327 play phase/action-dependent local tick sounds. GGman display candidate validates epoch and duration, uses a bounded monotonic sample for tenths, falls back to static whole seconds without epoch, and expires after three seconds without a fresh read. The display never authorizes a mutation; existing raw timer and action contracts are unchanged. Voice and live timing remain open.
+
+
+D5 voice uses existing precise display samples and explicit local threshold preferences, not additional LCU reads. Original client sound threshold logic is evidence for the reminder context, not a TTS API. Speech uses installed Windows voices; no cloud speech. Threshold crossings are bounded and deduplicated by observed draft and timer phase; missed thresholds are not replayed. Live audio and same-phase action-cycle coverage remain unverified.

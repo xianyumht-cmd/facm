@@ -19,7 +19,7 @@ h2,h3,p{margin:0}
 #drag{flex:1;min-width:0;cursor:move;display:flex;align-items:center;gap:7px;height:100%}
 #logo{background:linear-gradient(140deg,var(--cyan),var(--tile));border-radius:50%;width:25px;height:25px;display:grid;place-items:center;font-size:13px;font-weight:900}
 #title{font-weight:700;white-space:nowrap;font-size:12px}
-#timer{color:var(--cyan);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
+ #timer{cursor:pointer;color:var(--cyan);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
 .chrome{padding:3px 7px;min-width:27px;height:27px;min-height:27px;background:var(--tile)}
 #content{height:calc(100% - 46px);overflow-y:auto;overscroll-behavior:contain;padding:9px 10px 13px;scrollbar-color:#345b71 transparent;scrollbar-width:thin}
 #shell.collapsed #content{display:none}
@@ -129,7 +129,7 @@ html,body{font-size:12.6px;line-height:1.5}
 <body>
 <div id="shell">
 <header id="head">
-<div id="drag" aria-label="拖动对局助手"><span id="logo">G</span><span id="title">对局助手</span><span id="timer">--</span></div>
+<div id="drag" aria-label="拖动对局助手"><span id="logo">G</span><span id="title">对局助手</span><span id="timer" role="button" tabindex="0">--</span></div>
 <button id="pin" class="chrome" title="固定置顶" aria-label="固定置顶">●</button>
 <button id="collapse" class="chrome" title="折叠或展开" aria-label="折叠或展开">−</button>
 <button id="close" class="chrome" title="关闭本局助手" aria-label="关闭本局助手">×</button>
@@ -232,6 +232,8 @@ function showToast(message){
  toastTimer=setTimeout(()=>$('toast').style.display='none',2800);
 }
 function confirm(title,message,code){send(code);}
+$('timer').onclick=()=>send('timer-voice');
+$('timer').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();send('timer-voice')}};
 $('pin').onclick=()=>send('pin');
 $('collapse').onclick=()=>send('collapse');
 $('close').onclick=()=>send('close');
@@ -249,7 +251,7 @@ $('augmentFilters').querySelectorAll('button').forEach(b=>b.onclick=()=>{
 $('augmentSearch').oninput=()=>{augmentLimit=20;renderAugments()};
 $('augmentMore').onclick=()=>{augmentLimit+=20;renderAugments()};
 const drag=$('drag');
-drag.addEventListener('pointerdown',e=>{if(e.button!==0)return;dragging=true;drag.setPointerCapture(e.pointerId);send('drag-start:'+e.screenX+','+e.screenY)});
+drag.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('#timer'))return;dragging=true;drag.setPointerCapture(e.pointerId);send('drag-start:'+e.screenX+','+e.screenY)});
 drag.addEventListener('pointermove',e=>{if(dragging)send('drag-move:'+e.screenX+','+e.screenY)});
 function endDrag(){if(dragging){dragging=false;send('drag-end')}}
 drag.addEventListener('pointerup',endDrag);drag.addEventListener('pointercancel',endDrag);
@@ -477,6 +479,7 @@ else if(m.type==='window'){
 $('shell').classList.toggle('collapsed',!!m.collapsed);
 $('collapse').textContent=m.collapsed?'+':'−';
 $('pin').style.color=m.pinned?'var(--cyan)':'var(--soft)';
+if(typeof m.voiceLabel==='string'){$('timer').title=m.voiceLabel;$('timer').setAttribute('aria-label',m.voiceLabel)}
 }
 });
 send('shell-ready');

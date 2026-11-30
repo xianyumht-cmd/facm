@@ -855,6 +855,7 @@ namespace FACM.League
                 throw new InvalidOperationException("Runtime Companion zero-use recent sample did not fail closed.");
 
             LeagueChampSelectTimerSample.ValidateForSmokeTest();
+            LeagueChampSelectVoiceReminder.ValidateForSmokeTest();
             var source = new LeagueRuntimeCompanionSnapshot
             {
                 SessionAvailable = true,

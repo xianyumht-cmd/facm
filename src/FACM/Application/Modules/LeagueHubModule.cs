@@ -221,6 +221,8 @@ namespace FACM.AppHost.Modules
                 }
                 _champSelectDisconnectedUtc = null;
                 _champSelectEpisode = false;
+                if (state != null && state.Connected && !string.IsNullOrEmpty(state.Phase) && state.Phase != "ChampSelect")
+                    _live.ResetCompanionVoice();
                 _surfacePresentedForEpisode = false;
                 _dismissedForEpisode = false;
                 CloseAutomaticLivePopup();
@@ -279,7 +281,11 @@ namespace FACM.AppHost.Modules
                     _advisor.RuntimeCompanionApplyService,
                     _advisor.RuntimeCompanionItemSetService,
                     _advisor.RuntimeCompanionSettings,
-                    _player.RuntimeCompanionReadService, preferWebView2);
+                    _player.RuntimeCompanionReadService, preferWebView2, () =>
+                    {
+                        var current = _dashboard.CurrentGameflowState;
+                        return current != null && current.Connected && !current.GameProcessDetected && current.Phase == "ChampSelect";
+                    });
 #if GLASS_WORKBENCH_PREVIEW
                 var browserOverlay = form as LeagueRuntimeCompanionWebForm;
                 if (browserOverlay != null)

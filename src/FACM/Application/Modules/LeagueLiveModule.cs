@@ -20,6 +20,7 @@ namespace FACM.AppHost.Modules
         private readonly PerformanceModule _performance;
         private LeagueLiveDataService _service;
         private LeagueBenchQuickPickService _benchQuickPick;
+        private LeagueChampSelectVoiceReminder _voice;
 
         public LeagueLiveModule(LeagueClientModule leagueClient, PerformanceModule performance)
         {
@@ -37,6 +38,7 @@ namespace FACM.AppHost.Modules
                 (ILeagueSgpGsmApi)_leagueClient, () => _leagueClient.CurrentSession);
             _benchQuickPick = new LeagueBenchQuickPickService(_service, (ILeagueBenchSwapWriteApi)_leagueClient,
                 (ILeagueChampSelectActionWriteApi)_leagueClient);
+            _voice = new LeagueChampSelectVoiceReminder(() => _leagueClient.CachedSession);
         }
 
         internal LeagueClientSession UnifiedLiveSession { get { return _leagueClient.CurrentSession; } }
@@ -85,7 +87,7 @@ namespace FACM.AppHost.Modules
             LeagueItemSetService itemSet = null,
             AppSettings settings = null,
             LeaguePlayerDataService player = null,
-            bool preferWebView2 = false)
+            bool preferWebView2 = false, Func<bool> isChampSelect = null)
         {
             if (_service == null || _benchQuickPick == null)
                 throw new InvalidOperationException("League Live module is not initialized.");
@@ -93,15 +95,19 @@ namespace FACM.AppHost.Modules
 #if GLASS_WORKBENCH_PREVIEW
             if (preferWebView2)
                 return new LeagueRuntimeCompanionWebForm(_benchQuickPick, _leagueClient,
-                    advisor, apply, itemSet, player, settings);
+                    advisor, apply, itemSet, player, settings, _voice, isChampSelect);
 #endif
-            var form = new LeagueRuntimeCompanionForm(_benchQuickPick, _leagueClient, advisor, apply, itemSet, player);
+            var form = new LeagueRuntimeCompanionForm(_benchQuickPick, _leagueClient, advisor, apply, itemSet, player, settings, _voice, isChampSelect);
             LeagueRuntimeCompanionWindowState.Attach(form, settings);
             return form;
         }
 
+        internal void ResetCompanionVoice() { _voice?.Reset(); }
+
         public void Dispose()
         {
+            _voice?.Dispose();
+            _voice = null;
             _benchQuickPick = null;
             _service = null;
         }

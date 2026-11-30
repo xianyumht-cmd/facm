@@ -61,6 +61,9 @@ namespace FACM.League
         private readonly System.Windows.Forms.Timer _countdownTimer;
         private LeagueRuntimeCompanionSnapshot _timerSnapshot;
         private bool _countdownReleased;
+        private readonly AppSettings _voiceSettings;
+        private readonly LeagueChampSelectVoiceReminder _voice;
+        private readonly Func<bool> _isChampSelect;
         private readonly ToolTip _toolTip;
         private readonly Dictionary<int, Bitmap> _championIcons = new Dictionary<int, Bitmap>();
 
@@ -165,12 +168,16 @@ namespace FACM.League
             LeagueBuildAdvisorDataService advisor = null,
             LeagueBuildApplyService apply = null,
             LeagueItemSetService itemSet = null,
-            LeaguePlayerDataService player = null)
+            LeaguePlayerDataService player = null, AppSettings voiceSettings = null,
+            LeagueChampSelectVoiceReminder voice = null, Func<bool> isChampSelect = null)
         {
             if (bench == null) throw new ArgumentNullException(nameof(bench));
             if (leagueClient == null) throw new ArgumentNullException(nameof(leagueClient));
             _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, itemSet, player);
             _ui = UiTextCatalog.Load();
+            _voiceSettings = voiceSettings;
+            _voice = voice;
+            _isChampSelect = isChampSelect;
 
             Text = BuildWindowTitle();
             StartPosition = FormStartPosition.Manual;
@@ -554,6 +561,12 @@ namespace FACM.League
             _augmentNextButton.AccessibleName = CompanionText(LeagueRuntimeCompanionUiTextKeys.NextPage);
             _toolTip.SetToolTip(_pinButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Unpin));
             _toolTip.SetToolTip(_collapseButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Collapse));
+            if (_voice != null && _voiceSettings != null)
+            {
+                _timerLabel.Cursor = Cursors.Hand;
+                _timerLabel.AccessibleName = CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder);
+                _timerLabel.Click += delegate { _voice.ShowMenu(_timerLabel, new Point(0, _timerLabel.Height), _voiceSettings, _ui); };
+            }
             _countdownTimer = new System.Windows.Forms.Timer { Interval = 100 };
             _countdownTimer.Tick += delegate { RenderChampSelectTimer(_timerSnapshot); };
             _pollTimer = new System.Windows.Forms.Timer { Interval = 650 };
@@ -716,7 +729,9 @@ namespace FACM.League
         {
             if (_countdownReleased || IsDisposed) return;
             var sample = snapshot?.SessionAvailable == true ? snapshot.TimerSample : null;
-            var remaining = sample?.RemainingAt(System.Diagnostics.Stopwatch.GetTimestamp());
+            var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            var remaining = sample?.RemainingAt(stamp);
+            _voice?.Observe(snapshot, _voiceSettings, _isChampSelect, stamp);
             if (!remaining.HasValue)
             {
                 _countdownTimer.Stop();
@@ -2695,6 +2710,7 @@ namespace FACM.League
             _countdownReleased = true;
             _countdownTimer.Stop();
             _countdownTimer.Dispose();
+            _voice?.Suspend();
             _timerSnapshot = null;
         }
 

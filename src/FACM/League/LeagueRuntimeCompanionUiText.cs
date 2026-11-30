@@ -19,6 +19,8 @@ namespace FACM.League
         public const string MayhemAugmentsLimited = "LeagueRuntimeCompanionMayhemAugmentsLimited";
         public const string Pin = "LeagueRuntimeCompanionPin";
         public const string Unpin = "LeagueRuntimeCompanionUnpin";
+        public const string VoiceReminder = "LeagueRuntimeCompanionVoiceReminder";
+        public const string VoiceReminderSecond = "LeagueRuntimeCompanionVoiceReminderSecond";
         public const string Collapse = "LeagueRuntimeCompanionCollapse";
         public const string Expand = "LeagueRuntimeCompanionExpand";
         public const string ShowMore = "LeagueRuntimeCompanionShowMore";
@@ -112,6 +114,8 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.MayhemAugmentsLimited, "海克斯强化 · 数据不足" },
             { LeagueRuntimeCompanionUiTextKeys.Pin, "保持置顶" },
             { LeagueRuntimeCompanionUiTextKeys.Unpin, "取消置顶" },
+            { LeagueRuntimeCompanionUiTextKeys.VoiceReminder, "倒计时语音提醒" },
+            { LeagueRuntimeCompanionUiTextKeys.VoiceReminderSecond, "{0} 秒" },
             { LeagueRuntimeCompanionUiTextKeys.Collapse, "收起" },
             { LeagueRuntimeCompanionUiTextKeys.Expand, "展开" },
             { LeagueRuntimeCompanionUiTextKeys.ShowMore, "更多" },
