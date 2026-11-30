@@ -59,8 +59,10 @@ namespace FACM.League
 
         internal bool Allows(LeagueDraftSwapAction action)
         {
-            return action == LeagueDraftSwapAction.Cancel ? CanCancel :
-                (action == LeagueDraftSwapAction.Accept || action == LeagueDraftSwapAction.Decline) && CanAnswer;
+            if (action == LeagueDraftSwapAction.Cancel) return CanCancel;
+            if (action == LeagueDraftSwapAction.Decline) return CanAnswer;
+            return action == LeagueDraftSwapAction.Accept && CanAnswer &&
+                (Kind != LeagueDraftSwapKind.Champion || RequestedChampionId > 0);
         }
 
         internal bool SameRequest(LeagueDraftSwapObservation other)
@@ -75,7 +77,7 @@ namespace FACM.League
             try
             {
                 var root = new System.Web.Script.Serialization.JavaScriptSerializer()
-                    .DeserializeObject(System.Text.Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    .DeserializeObject(new System.Text.UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
                 object id, type, state, local, champion;
                 var expectedType = kind == LeagueDraftSwapKind.Champion ? "CHAMPION" :
                     kind == LeagueDraftSwapKind.Position ? "POSITION" :

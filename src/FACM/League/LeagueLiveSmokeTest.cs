@@ -416,6 +416,10 @@ namespace FACM.League
                 "Only eligible bench champions with known mastery should be ranked.");
             Require(LeagueBenchQuickPickService.SelectMasteryBenchTarget(Encoding.UTF8.GetBytes("not-json"), draft) == 0,
                 "Unparseable mastery must not choose an arbitrary hero.");
+            var malformedMastery = Encoding.UTF8.GetBytes("[{\"championId\":55,\"championPoints\":100,\"unused\":\"x\"}]");
+            malformedMastery[malformedMastery.Length - 4] = 0xff;
+            Require(LeagueBenchQuickPickService.SelectMasteryBenchTarget(malformedMastery, draft) == 0,
+                "Malformed UTF-8 must not authorize a mastery selection.");
             var result = service.TryChooseMasteryAsync(draft, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.Success && api.Writes == 1 && api.Champion == 55,
                 "Mastery action must use the same scoped verified bench writer.");
@@ -478,6 +482,40 @@ namespace FACM.League
             api.GameId++;
             result = service.TryHandleDraftSwapAsync(draft, items[0], LeagueDraftSwapAction.Accept, CancellationToken.None).GetAwaiter().GetResult();
             Require(!result.Success && api.Writes == 2, "Old draft request must not reach the new selection.");
+
+            var invalidChampion = Encoding.UTF8.GetBytes("{\"id\":1,\"type\":\"CHAMPION\",\"state\":\"RECEIVED\",\"initiatedByLocalPlayer\":false,\"unused\":\"x\"}");
+            var unknownChampion = LeagueDraftSwapObservation.Parse(invalidChampion, LeagueDraftSwapKind.Champion);
+            Require(unknownChampion != null && unknownChampion.Allows(LeagueDraftSwapAction.Decline) &&
+                !unknownChampion.Allows(LeagueDraftSwapAction.Accept),
+                "A champion trade without a verifiable target may be declined, not accepted.");
+            invalidChampion[invalidChampion.Length - 3] = 0xff;
+            Require(LeagueDraftSwapObservation.Parse(invalidChampion, LeagueDraftSwapKind.Champion) == null,
+                "Malformed UTF-8 cannot authorize a draft swap.");
+
+            var race = new DraftSwapFixture();
+            var raceService = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(race, new PerformanceBudgetProvider(), session: () => race.Owner), race);
+            var raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var raceItems = raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangePhaseOnRead = true;
+            result = raceService.TryHandleDraftSwapAsync(raceDraft, raceItems[1], LeagueDraftSwapAction.Cancel,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Success && race.Writes == 0, "Phase drift during the ongoing-swap read must veto the write.");
+
+            race.Phase = "BAN_PICK";
+            raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangePhaseOnRead = true;
+            Require(raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult().Length == 0,
+                "A menu read spanning a phase change must not publish stale actions.");
+
+            race.Phase = "BAN_PICK";
+            raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            raceItems = raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangeDraftOnReceipt = true;
+            result = raceService.TryHandleDraftSwapAsync(raceDraft, raceItems[1], LeagueDraftSwapAction.Cancel,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Success && race.Writes == 1,
+                "Terminal swap state from a read spanning draft replacement must not confirm success.");
         }
 
         private sealed class DraftSwapFixture : ILeagueClientApi, ILeagueBenchSwapWriteApi, ILeagueDraftSwapWriteApi
@@ -487,16 +525,21 @@ namespace FACM.League
             public int GameId = 100;
             public int Writes;
             public bool Apply = true;
+            public string Phase = "BAN_PICK";
+            public bool ChangePhaseOnRead;
+            public bool ChangeDraftOnReceipt;
             private readonly string[] _states = { "RECEIVED", "SENT", "RECEIVED" };
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
                 if (path == LeagueLiveDataService.ChampSelectSessionPath)
                     return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameId\":" + GameId + ",\"queueId\":420," +
-                        "\"localPlayerCellId\":1,\"timer\":{\"phase\":\"BAN_PICK\"},\"myTeam\":[{\"cellId\":1,\"championId\":22}]}"));
+                        "\"localPlayerCellId\":1,\"timer\":{\"phase\":\"" + Phase + "\"},\"myTeam\":[{\"cellId\":1,\"championId\":22}]}"));
                 foreach (var kind in new[] { LeagueDraftSwapKind.Champion, LeagueDraftSwapKind.Position, LeagueDraftSwapKind.PickOrder })
                 {
                     if (path != LeagueBenchSwapWriteApiClient.OngoingSwapPath(kind)) continue;
+                    if (ChangePhaseOnRead) { ChangePhaseOnRead = false; Phase = "GAME_STARTING"; }
+                    if (ChangeDraftOnReceipt && Writes > 0) { ChangeDraftOnReceipt = false; GameId++; }
                     var i = (int)kind;
                     var type = i == 0 ? "CHAMPION" : i == 1 ? "POSITION" : "PICK_ORDER";
                     return Task.FromResult(Encoding.UTF8.GetBytes("{\"id\":" + (i + 1) + ",\"type\":\"" + type +
