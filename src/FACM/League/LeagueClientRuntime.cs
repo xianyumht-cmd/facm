@@ -499,18 +499,26 @@ namespace FACM.League
         Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken);
     }
 
+    // Asset metadata caches can reuse only a verified local client session.
+    internal interface ILeagueClientAssetSessionSource
+    {
+        LeagueClientSession AssetSession { get; }
+    }
+
     internal interface ILeagueMasteryReadApi
     {
         Task<byte[]> TryGetMasteryTopAsync(LeagueClientSession expected, string targetPuuid, CancellationToken token);
     }
 
-    internal sealed class LeagueClientApiClient : ILeagueClientApi, ILeagueMasteryReadApi, IDisposable
+    internal sealed class LeagueClientApiClient : ILeagueClientApi, ILeagueClientAssetSessionSource, ILeagueMasteryReadApi, IDisposable
     {
         private readonly LeagueClientSessionProvider _sessions;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool(TimeSpan.FromMilliseconds(2500));
         private readonly object _phaseLogSync = new object();
         private string _lastPhaseOutcome;
         private bool _disposed;
+
+        LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => _disposed ? null : _sessions.GetSession();
 
         public LeagueClientApiClient(LeagueClientSessionProvider sessions)
         {

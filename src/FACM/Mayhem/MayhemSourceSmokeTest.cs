@@ -36,6 +36,7 @@ namespace FACM.Mayhem
                 ValidateBuildDetailsFixture();
                 ValidatePublicCompanionFallbackFixture();
                 ValidateLocalizedProjectionFixture();
+                MayhemDecisionLocalizationService.ValidateMetadataCacheForSmokeTest();
 
                 var noLeagueClient = new NoLeagueClientApi();
                 using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(35)))
@@ -479,7 +480,7 @@ namespace FACM.Mayhem
             const string augmentsJson = "[{\"id\":195,\"apiName\":\"Augment_DrawYourSword\",\"name\":\"拔剑出鞘\",\"desc\":\"测试中文说明\",\"iconLarge\":\"assets/ux/kiwi/augments/icons/drawyoursword.png\"}]";
             const string summonersJson = "[{\"id\":4,\"name\":\"闪现\",\"iconPath\":\"/lol-game-data/assets/v1/summoner-spells/icons2d/summonerflash.png\"}]";
             const string championSummaryJson = "[{\"id\":157,\"alias\":\"Yasuo\",\"name\":\"亚索\",\"squarePortraitPath\":\"/lol-game-data/assets/v1/champion-icons/157.png\"}]";
-            const string championDetailJson = "{\"spells\":[{\"spellKey\":\"Q\",\"name\":\"斩钢闪\",\"abilityIconPath\":\"/lol-game-data/assets/ASSETS/Characters/Yasuo/HUD/Icons2D/YasuoQ.png\"}]}";
+            const string championDetailJson = "{\"id\":157,\"spells\":[{\"spellKey\":\"Q\",\"name\":\"斩钢闪\",\"abilityIconPath\":\"/lol-game-data/assets/ASSETS/Characters/Yasuo/HUD/Icons2D/YasuoQ.png\"}]}";
 
             MayhemDecisionLocalizationService.ApplyFixtureForSmokeTest(
                 result,
@@ -502,6 +503,25 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Localized champion or skill image projection is incomplete.");
             if (result.Augments.Count == 0 || result.Augments[0] != "拔剑出鞘" || result.AugmentIconUrls.Count == 0 || !result.AugmentIconUrls[0].StartsWith("lcu:", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Localized legacy augment projection was not synchronized for rendering.");
+
+            var ambiguous = new MayhemChampionResult
+            {
+                ChampionSlug = "yasuo", ChampionName = "亚索",
+                CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath {
+                    Items = new List<MayhemBuildItem> { null, new MayhemBuildItem { Name = "Item", Id = "9999", IconUrl = "original" } } } },
+                AugmentRows = new List<MayhemAugmentRow> { null,
+                    new MayhemAugmentRow { Name = "Sword", Slug = "sword", IconUrl = "original" } }
+            };
+            MayhemDecisionLocalizationService.ApplyFixtureForSmokeTest(ambiguous,
+                "[{\"id\":1,\"name\":\"Item\",\"iconPath\":\"wrong\"}]",
+                "[{\"apiName\":\"GreatSword\",\"name\":\"错误一\",\"iconPath\":\"wrong1\"}," +
+                "{\"apiName\":\"OtherSword\",\"name\":\"错误二\",\"iconPath\":\"wrong2\"}]",
+                "[]", championSummaryJson, championDetailJson.Replace("157", "999"));
+            if (ambiguous.CoreItems.Count != 1 || ambiguous.CoreItemIconUrls.Count != 1 ||
+                ambiguous.CoreItemIconUrls[0] != "original" || ambiguous.Augments.Count != 1 ||
+                ambiguous.AugmentIconUrls.Count != 1 || ambiguous.AugmentIconUrls[0] != "original" ||
+                ambiguous.SkillIconUrls.ContainsKey("Q"))
+                throw new InvalidOperationException("Localization crossed identity or misaligned name/icon slots.");
         }
 
         private sealed class NoLeagueClientApi : ILeagueClientApi
