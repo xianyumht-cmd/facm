@@ -65,7 +65,29 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.BuildUxPatch("masterSoundEnabled", true) == null &&
                 !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-lobby-music-toggle", out _, out _),
                 "Never send preview to audio or allow arbitrary audio settings writes.");
-            foreach (var action in new[] { "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
+            Require(LeagueClientUxRepairWriteApiClient.IsReadAction("ux-notifications-status") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-invites-block") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-unknown"),
+                "Only explicit status actions bypass the idle-phase mutation guard.");
+            foreach (var pair in new[] { new[] { "ux-esports-off", "ux-esports-on", "disableEsportsNotifications" },
+                new[] { "ux-collections-off", "ux-collections-on", "disableCollectionsNotifications" },
+                new[] { "ux-invites-block", "ux-invites-allow", "blockNonFriendGameInvites" } })
+            {
+                Require(LeagueClientUxRepairWriteApiClient.TryUxAction(pair[0], out var flag, out var disable) &&
+                    flag == pair[2] && disable && LeagueClientUxRepairWriteApiClient.IsNotificationField(flag) &&
+                    LeagueClientUxRepairWriteApiClient.TryUxAction(pair[1], out var allowFlag, out var allow) &&
+                    allowFlag == flag && !allow &&
+                    LeagueClientUxRepairWriteApiClient.BuildUxPatch(flag, disable) == "{\"schemaVersion\":1,\"data\":{\"" + flag + "\":true}}",
+                    "Notification preferences use the account schema, correct field and direction.");
+            }
+            Require(LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":1,\"data\":{\"blockNonFriendGameInvites\":false}}", 1) != null &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{}}", 1) == null &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount(null, null) &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "fixture-b") &&
+                LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "fixture-a") &&
+                LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":123}") == null,
+                "Account preferences reject missing, changed and malformed identity or wrong schema.");
+            foreach (var action in new[] { "ux-notifications-status", "ux-esports-off", "ux-esports-on", "ux-collections-off", "ux-collections-on", "ux-invites-block", "ux-invites-allow", "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
                 Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&

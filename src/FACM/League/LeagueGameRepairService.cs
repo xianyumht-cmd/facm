@@ -325,7 +325,7 @@ namespace FACM.League
                 {
                     if (_disposed) return Task.FromResult(Result(false, false, "disposed", "窗口服务已停止", "disposed"));
                     var phase = _phase?.Invoke();
-                    if (action != "ux-status" && action != "ux-audio-status" && (phase == null || !phase.Connected || phase.GameProcessDetected ||
+                    if (!LeagueClientUxRepairWriteApiClient.IsReadAction(action) && (phase == null || !phase.Connected || phase.GameProcessDetected ||
                         (phase.Phase != "None" && phase.Phase != "Lobby")))
                         return Task.FromResult(Result(false, false, "restricted", "请在空闲大厅修改客户端设置", "ux-phase"));
                 }

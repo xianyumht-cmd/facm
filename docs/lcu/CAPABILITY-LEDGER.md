@@ -62,7 +62,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 |---|---|---|---|
 | A1 | One-click account switching / stored login sessions | Owner excluded | No implementation or substitute project. |
 | A2 | Login failure diagnosis | LeagueClientModule; ResilientLeagueClientSessionDiscovery; existing diagnostics | Partial — diagnose actual login/launcher failure classes, not just LCU discovery. |
-| A3 | Suppress unwanted lobby startup popups | No confirmed lobby owner | Open — inventory ordinary popup preferences/dismissal and actual League Client effect. |
+| A3 | Suppress unwanted lobby startup popups | No confirmed lobby owner | Partial — original account notification preferences for esports, collections and nonfriend game invites; actual startup popup coverage/dismissal and live effect remain open. |
 | A4 | Custom lobby startup page, background and music | HLMD landing-page proposal; existing AppearanceShard is GGman-only | Partial — actual client lobby/login music channel settings candidate; custom startup page, background and audio asset selection remain open. |
 | A5 | Multiple League Client instances | Owner excluded | No implementation or substitute project. |
 | A6 | Reduce optional client loading animations | LeaguePostGameAutomation (postgame only) | Partial — source-backed client motion-effects and low-spec setting controls candidate; startup animation effect still requires field validation. |

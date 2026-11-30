@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 native account notification preferences (PR #370)
+
+Head 5161899b passed Windows 46344099938, Glass 46344100029, UI Text 46344099919, Mayhem 46344099937, HLMD Index 46344099954. Original settings controller declares account lol-notifications schema 1, and rcp-fe-rpcs explicitly PATCHes /lol-settings/v2/account/LCUPreferences/lol-notifications with a partial blockNonFriendGameInvites field. Candidate adds explicit read and reversible esports/collections/nonfriend-invite preferences through the existing serialized UX transport, checking current summoner PUUID around account reads, before mutation and after readback. No security/mandatory popup dismissal or blanket startup-popup suppression. Native and Glass explicit actions and smoke coverage added. Exact-head CI and live field acceptance pending.
+
 ## 2026-11-30 — WP7 client preview/music second-pass (PR #370)
 
 Review of ce5fa726 serializes UX restart with settings requests in the existing transport gate, invalidates the session on auth failure during bounded reads, checks the same session after final restriction reads and distinguishes persisted value from lost parent-channel/feature eligibility at confirmation. Added full direction/schema/field fixtures for all three audio controls and negative arbitrary-field tests. No new worker, no custom audio resources or field-effect claim. Exact-head CI pending.

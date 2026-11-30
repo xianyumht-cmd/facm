@@ -163,6 +163,20 @@ namespace FACM.League
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-on"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOff,
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxNotificationsStatus,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-notifications-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-esports-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-esports-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxCollectionsOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-collections-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxCollectionsOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-collections-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxInvitesBlock,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-block"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxInvitesAllow,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-allow"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,

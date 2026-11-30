@@ -23,6 +23,14 @@ namespace FACM.League
         public const string UxLoginMusicOff = "关闭登录音乐";
         public const string UxSelectionMusicOn = "开启选人音乐";
         public const string UxSelectionMusicOff = "关闭选人音乐";
+        public const string UxNotificationHint = "修改当前登录账号的原生通知偏好，仅在空闲大厅执行。";
+        public const string UxNotificationsStatus = "查询客户端通知设置";
+        public const string UxEsportsOff = "关闭赛事通知";
+        public const string UxEsportsOn = "开启赛事通知";
+        public const string UxCollectionsOff = "关闭收藏通知";
+        public const string UxCollectionsOn = "开启收藏通知";
+        public const string UxInvitesBlock = "屏蔽陌生人组队邀请";
+        public const string UxInvitesAllow = "允许陌生人组队邀请";
         public const string QueueMinimize = "排队自动最小化";
         public const string QueueMinimizeDisable = "关闭排队自动最小化";
         public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";
