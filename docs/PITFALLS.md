@@ -1,3 +1,7 @@
+## 2026-12-01 — Queue history episode identity across evidence loss
+
+An unavailable owner or unknown Gameflow phase is not a confirmed new queue episode. Preserve matched/penalized suppression until positive exit or confirmed owner replacement; interrupt pending completion evidence and re-resolve fallback queue identity, without manufacturing a completed sample from ReadyCheck alone.
+
 ## 2026-11-30 — Repair action allowlist and bounded queue recovery
 
 A new repair action must update the full browser route contract and exercise its native bridge, not just increment the expected button count. A lost/malformed Gameflow phase is not a positive queue exit: restore safely but retire unresolved lookup timers and preserve episode deduplication.

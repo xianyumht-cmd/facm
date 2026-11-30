@@ -364,8 +364,18 @@ namespace FACM.League
         internal void Observe(LeagueDashboardPhaseState state, LeagueClientSession owner, LeagueQueueStatus status)
         {
             var now = state?.UpdatedAtUtc ?? DateTime.UtcNow;
+            if (owner == null)
+            {
+                MarkUnavailable();
+                return;
+            }
             TransitionOwner(owner, now);
             var phase = state?.Connected == true ? state.Phase : null;
+            if (phase != "Matchmaking" && phase != "ReadyCheck" && !IsConfirmedExit(phase))
+            {
+                MarkUnavailable();
+                return;
+            }
             if (phase == "ReadyCheck")
             {
                 Finish(now, !_completionEvidenceInterrupted);
@@ -397,13 +407,7 @@ namespace FACM.League
                     Finish(now, false);
                     ResetIdentity();
                 }
-                else if (_queue != 0 && !_completionEvidenceInterrupted)
-                {
-                    // A later ReadyCheck cannot confirm a search across unverified evidence.
-                    // A fresh continuous sample may recover it, but must re-resolve missing queue identity.
-                    _completionEvidenceInterrupted = true;
-                    ResetIdentity();
-                }
+                else MarkUnavailable();
                 return;
             }
             if (ImplausibleAdvance(status, now))
@@ -422,6 +426,30 @@ namespace FACM.League
             {
                 Finish(now, true);
                 _suppressResumedSearch = true;
+            }
+        }
+
+        private static bool IsConfirmedExit(string phase)
+        {
+            switch (phase)
+            {
+                case "None": case "Lobby": case "ChampSelect": case "GameStart":
+                case "InProgress": case "Reconnect": case "WaitingForStats":
+                case "PreEndOfGame": case "EndOfGame": case "TerminatedInError":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private void MarkUnavailable()
+        {
+            // Unknown phase/owner evidence cannot rearm a found or penalized search.
+            // A pending observation may recover only from a fresh continuous sample.
+            if (_queue != 0 && !_completionEvidenceInterrupted)
+            {
+                _completionEvidenceInterrupted = true;
+                ResetIdentity();
             }
         }
 
@@ -477,6 +505,7 @@ namespace FACM.League
                 if (LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450}}")) != 450 ||
                     LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450.5}}")) != 0)
                     throw new InvalidOperationException("Queue history accepted invalid lobby mode identity.");
+                ValidateEpisodeLoss(now, owner);
                 ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
                 ValidateRemainingAsync(owner).GetAwaiter().GetResult();
                 for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
@@ -557,6 +586,62 @@ namespace FACM.League
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
+        private static void ValidateEpisodeLoss(DateTime now, LeagueClientSession owner)
+        {
+            var history = new LeagueQueueHistory(null);
+            var observer = new LeagueQueueHistoryObserver(null, history);
+            Func<string, int, LeagueDashboardPhaseState> phase = (name, sec) =>
+                new LeagueDashboardPhaseState { Connected = true, Phase = name, UpdatedAtUtc = now.AddSeconds(sec) };
+            Func<string, double, LeagueQueueStatus> search = (name, seconds) => new LeagueQueueStatus
+            {
+                Available = true, InQueue = name == "Searching", SearchState = name,
+                QueueId = 450, ElapsedKnown = true, SecondsInQueue = seconds
+            };
+
+            observer.Observe(phase("Matchmaking", 0), owner, search("Found", 10));
+            observer.Observe(null, null, null);
+            observer.Observe(phase("Unknown", 1), owner, null);
+            observer.Observe(phase("Matchmaking", 2), owner, search("Found", 10));
+            observer.Observe(phase("ReadyCheck", 3), owner, null);
+            var result = history.Summarize("HN1", 450, now, null);
+            if (result.Completed != 1 || result.Interrupted != 0)
+                throw new InvalidOperationException("Unavailable phase or owner duplicated a matched search.");
+
+            observer.Observe(phase("Lobby", 4), owner, null);
+            var penalized = search("Searching", 12);
+            penalized.ReportedLowPriority = true;
+            observer.Observe(phase("Matchmaking", 5), owner, penalized);
+            observer.Observe(null, null, null);
+            observer.Observe(phase("Matchmaking", 6), owner, search("Found", 13));
+            observer.Observe(phase("ReadyCheck", 7), owner, null);
+            result = history.Summarize("HN1", 450, now, null);
+            if (result.Completed != 1 || result.Interrupted != 0)
+                throw new InvalidOperationException("Unavailable owner rearmed a penalized search.");
+
+            observer.Observe(phase("Lobby", 8), owner, null);
+            observer.Observe(phase("Matchmaking", 9), owner, search("Searching", 10));
+            observer.Observe(null, null, null);
+            observer.Observe(phase("ReadyCheck", 11), owner, null);
+            result = history.Summarize("HN1", 450, now, null);
+            if (result.Completed != 1 || result.Interrupted != 1)
+                throw new InvalidOperationException("ReadyCheck completed a wait across unavailable owner evidence.");
+
+            observer.Observe(phase("Lobby", 12), owner, null);
+            observer.Observe(phase("Matchmaking", 13), owner, search("Searching", 10));
+            observer.Observe(phase("Unknown", 14), owner, null);
+            observer.Observe(phase("Matchmaking", 15), owner, search("Searching", 12));
+            observer.Observe(phase("ReadyCheck", 16), owner, null);
+            result = history.Summarize("HN1", 450, now, null);
+            if (result.Completed != 2 || result.Interrupted != 1)
+                throw new InvalidOperationException("Fresh continuous evidence did not recover after unknown phase.");
+
+            var replacement = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
+            observer.Observe(null, null, null);
+            observer.Observe(phase("Matchmaking", 17), replacement, search("Found", 15));
+            if (history.Summarize("HN2", 450, now, null).Completed != 1)
+                throw new InvalidOperationException("Confirmed replacement owner did not rearm observation.");
+        }
+
         private static async Task ValidateRemainingAsync(LeagueClientSession owner)
         {
             var now = DateTime.UtcNow;
