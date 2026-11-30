@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -44,8 +44,11 @@ namespace FACM.League
             "hexdata.com.cn"
         };
         private static readonly HttpClient Client = CreateClient();
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> Flights =
-            new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.OrdinalIgnoreCase);
+        private static readonly PublicDataFlightRegistry Flights = new PublicDataFlightRegistry();
+        private static readonly SemaphoreSlim CacheReadGate = new SemaphoreSlim(4, 4);
+        private static readonly SemaphoreSlim CacheWriteGate = new SemaphoreSlim(1, 1);
+        private const int MaximumCacheEntries = 512;
+        private const long MaximumCacheBytes = 256L * 1024 * 1024;
 
         public static async Task<LeaguePublicDataResponse> GetAsync(
             string url,
@@ -58,20 +61,15 @@ namespace FACM.League
             if (!Uri.TryCreate(url, UriKind.Absolute, out uri) || !IsApproved(uri))
                 throw new InvalidDataException("LOL 公共数据地址不在允许范围内。");
 
-            RuntimePaths.Initialize();
-            var cacheDirectory = Path.Combine(RuntimePaths.CacheDirectory, "league-public");
-            Directory.CreateDirectory(cacheDirectory);
-            var cachePath = Path.Combine(cacheDirectory, CacheKey(uri.AbsoluteUri) + ".bin");
+            var cachePath = ResolveCachePath(uri);
+            var cached = await ReadCacheAsync(cachePath, FreshCacheAge, false, cancellationToken).ConfigureAwait(false);
+            if (cached != null) return cached;
 
-            LeaguePublicDataResponse cached;
-            if (TryReadCache(cachePath, FreshCacheAge, false, out cached)) return cached;
-
-            var gate = Flights.GetOrAdd(uri.AbsoluteUri, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            using (await Flights.EnterAsync(uri.AbsoluteUri, cancellationToken).ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (TryReadCache(cachePath, FreshCacheAge, false, out cached)) return cached;
+                cached = await ReadCacheAsync(cachePath, FreshCacheAge, false, cancellationToken).ConfigureAwait(false);
+                if (cached != null) return cached;
 
                 var started = Stopwatch.StartNew();
                 try
@@ -81,7 +79,8 @@ namespace FACM.League
                         throw new InvalidOperationException("Public source temporarily disabled.");
                     var bytes = await DownloadAsync(uri, timeout, cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
-                    WriteCache(cachePath, bytes);
+                    await WriteCacheAsync(cachePath, bytes, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
                     started.Stop();
                     AppLog.Info("LOL public data source succeeded: direct; host=" + uri.Host + "; ms=" + started.ElapsedMilliseconds);
                     return new LeaguePublicDataResponse
@@ -101,7 +100,10 @@ namespace FACM.League
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     started.Stop();
-                    if (allowStale && TryReadCache(cachePath, StaleCacheAge, true, out cached))
+                    cached = allowStale
+                        ? await ReadCacheAsync(cachePath, StaleCacheAge, true, cancellationToken).ConfigureAwait(false)
+                        : null;
+                    if (cached != null)
                     {
                         AppLog.Info("LOL public data fallback: stale-cache; host=" + uri.Host + "; ms=" + started.ElapsedMilliseconds + "; error=" + exception.GetType().Name);
                         return cached;
@@ -109,10 +111,6 @@ namespace FACM.League
                     AppLog.Info("LOL public data source failed: direct; host=" + uri.Host + "; ms=" + started.ElapsedMilliseconds + "; error=" + exception.GetType().Name);
                     throw;
                 }
-            }
-            finally
-            {
-                gate.Release();
             }
         }
 
@@ -159,6 +157,8 @@ namespace FACM.League
                 !IsApproved(new Uri("https://akari-api.yuru-yuri.com/config/v1/app/feature-gates")),
                 "Akari catalog transport must reject unrelated ports and paths.");
             Require(!IsApproved(new Uri("https://example.com/")), "Unknown public hosts must be rejected.");
+            PublicDataFlightRegistry.ValidateForSmokeTestAsync().GetAwaiter().GetResult();
+            ValidateCacheForSmokeTest();
         }
 
         private static async Task<byte[]> DownloadAsync(Uri uri, TimeSpan timeout, CancellationToken cancellationToken)
@@ -201,47 +201,195 @@ namespace FACM.League
                 host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase));
         }
 
-        private static bool TryReadCache(
-            string path,
-            TimeSpan maxAge,
-            bool stale,
-            out LeaguePublicDataResponse response)
+        private static string ResolveCachePath(Uri uri)
         {
-            response = null;
             try
             {
-                if (!File.Exists(path)) return false;
-                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(path);
-                if (age < TimeSpan.Zero || age > maxAge) return false;
-                var bytes = File.ReadAllBytes(path);
-                if (bytes.Length == 0 || bytes.LongLength > MaximumBodyBytes) return false;
-                response = new LeaguePublicDataResponse
-                {
-                    Bytes = bytes,
-                    Route = stale ? "stale-cache" : "fresh-cache",
-                    FromCache = true,
-                    IsStale = stale,
-                    DurationMs = 0
-                };
-                return true;
+                RuntimePaths.Initialize();
+                return Path.Combine(RuntimePaths.CacheDirectory, "league-public", CacheKey(uri.AbsoluteUri) + ".bin");
             }
-            catch
+            catch { return null; }
+        }
+
+        private static async Task<LeaguePublicDataResponse> ReadCacheAsync(
+            string path, TimeSpan maxAge, bool stale, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(path)) return null;
+            await CacheReadGate.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                return false;
+                var result = await Task.Run(() => ReadCache(path, maxAge, stale, token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return result;
+            }
+            finally { CacheReadGate.Release(); }
+        }
+
+        private static LeaguePublicDataResponse ReadCache(
+            string path, TimeSpan maxAge, bool stale, CancellationToken token)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (!File.Exists(path)) return null;
+                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(path);
+                if (age < TimeSpan.Zero || age > maxAge) return null;
+                byte[] bytes;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                {
+                    var length = stream.Length;
+                    if (length <= 0 || length > MaximumBodyBytes) return null;
+                    bytes = new byte[(int)length];
+                    var offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var read = stream.Read(bytes, offset, Math.Min(81920, bytes.Length - offset));
+                        if (read == 0) return null;
+                        offset += read;
+                    }
+                    if (stream.ReadByte() != -1) return null;
+                }
+                token.ThrowIfCancellationRequested();
+                return new LeaguePublicDataResponse
+                {
+                    Bytes = bytes, Route = stale ? "stale-cache" : "fresh-cache",
+                    FromCache = true, IsStale = stale, DurationMs = 0
+                };
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return null; }
+        }
+
+        private static async Task WriteCacheAsync(string path, byte[] bytes, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(path) || bytes == null || bytes.Length == 0 || bytes.LongLength > MaximumBodyBytes) return;
+            await CacheWriteGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => WriteCache(path, bytes, token), token).ConfigureAwait(false);
+            }
+            finally { CacheWriteGate.Release(); }
+        }
+
+        private static void WriteCache(string path, byte[] bytes, CancellationToken token)
+        {
+            var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                var directory = Path.GetDirectoryName(path);
+                Directory.CreateDirectory(directory);
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    for (var offset = 0; offset < bytes.Length;)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var count = Math.Min(81920, bytes.Length - offset);
+                        stream.Write(bytes, offset, count);
+                        offset += count;
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+                TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { } // Persistence is optional; a valid response remains usable.
+            finally
+            {
+                try { if (File.Exists(temporary)) File.Delete(temporary); }
+                catch { }
             }
         }
 
-        private static void WriteCache(string path, byte[] bytes)
+        private static void TrimCache(string directory, int entryLimit, long byteLimit)
         {
-            if (bytes == null || bytes.Length == 0) return;
             try
             {
-                var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
-                File.WriteAllBytes(temporary, bytes);
-                if (File.Exists(path)) File.Delete(path);
-                File.Move(temporary, path);
+                var now = DateTime.UtcNow;
+                var entries = new List<FileInfo>();
+                long bytes = 0;
+                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.bin"))
+                {
+                    try
+                    {
+                        // Only manage this transport's SHA-256 cache filenames.
+                        var name = Path.GetFileNameWithoutExtension(file.Name);
+                        if (name.Length != 64 || name.Any(ch => !Uri.IsHexDigit(ch))) continue;
+                        var age = now - file.LastWriteTimeUtc;
+                        var size = file.Length;
+                        if (age < TimeSpan.Zero || age > StaleCacheAge || size <= 0 || size > MaximumBodyBytes)
+                        {
+                            file.Delete();
+                            continue;
+                        }
+                        entries.Add(file);
+                        bytes += size;
+                    }
+                    catch { }
+                }
+                var count = entries.Count;
+                foreach (var file in entries.OrderBy(x => x.LastWriteTimeUtc).ThenBy(x => x.Name, StringComparer.Ordinal))
+                {
+                    if (count <= entryLimit && bytes <= byteLimit) break;
+                    try
+                    {
+                        var size = file.Length;
+                        file.Delete();
+                        bytes -= size;
+                        count--;
+                    }
+                    catch { }
+                }
             }
             catch { }
+        }
+
+        private static void ValidateCacheForSmokeTest()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ggman-public-cache-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var first = Path.Combine(directory, CacheKey("first") + ".bin");
+                var second = Path.Combine(directory, CacheKey("second") + ".bin");
+                var unrelated = Path.Combine(directory, "unrelated.bin");
+                var token = CancellationToken.None;
+                WriteCache(first, new byte[] { 1, 2 }, token);
+                WriteCache(first, new byte[] { 3, 4, 5 }, token);
+                var result = ReadCache(first, FreshCacheAge, false, token);
+                Require(result != null && result.Bytes.SequenceEqual(new byte[] { 3, 4, 5 }) &&
+                    result.FromCache && !result.IsStale, "Public cache replacement failed.");
+                File.SetLastWriteTimeUtc(first, DateTime.UtcNow.AddHours(-1));
+                Require(ReadCache(first, FreshCacheAge, false, token) == null &&
+                    ReadCache(first, StaleCacheAge, true, token).IsStale, "Public cache age contract changed.");
+                WriteCache(second, new byte[] { 6, 7 }, token);
+                File.WriteAllBytes(unrelated, new byte[] { 9 });
+                TrimCache(directory, 2, 2);
+                Require(!File.Exists(first) && File.Exists(second) && File.Exists(unrelated), "Public cache eviction failed.");
+                using (var stream = File.Create(first)) stream.SetLength(MaximumBodyBytes + 1);
+                Require(ReadCache(first, FreshCacheAge, false, token) == null, "Oversized public cache accepted.");
+                TrimCache(directory, 2, 2);
+                Require(!File.Exists(first) && Directory.GetFiles(directory, "*.tmp-*").Length == 0,
+                    "Invalid public cache or temporary file retained.");
+                using (var canceled = new CancellationTokenSource())
+                {
+                    canceled.Cancel();
+                    try
+                    {
+                        WriteCache(second, new byte[] { 8 }, canceled.Token);
+                        throw new InvalidOperationException("Canceled cache write succeeded.");
+                    }
+                    catch (OperationCanceledException) { }
+                }
+                Require(ReadCache(second, FreshCacheAge, false, token).Bytes.SequenceEqual(new byte[] { 6, 7 }),
+                    "Canceled write replaced valid cache.");
+            }
+            finally { Directory.Delete(directory, true); }
         }
 
         private static string CacheKey(string value)

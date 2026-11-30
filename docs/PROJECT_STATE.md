@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 public data flight and disk cache lifetime (PR #370)
+
+Head bba331f passed Windows 46375700974, Glass 46375700993, UI Text 46375701071, Mayhem 46375700975 and HLMD Index 46375700960. Public unauthenticated transport now retires idle exact-URL request gates after all holders/waiters settle, bounds reads on the opened stream to the existing 12 MiB response ceiling, serializes atomic cache writes off UI, and trims SHA-256-named entries to 512 / 256 MiB on successful maintenance. Preserves 15-minute fresh/24-hour stale semantics; unavailable disk persistence is best effort rather than a prerequisite for online data. Tests cover 1000 idle URL retirements, case-sensitive paths, queued cancellation, atomic replacement, freshness, size, eviction, unrelated file preservation and canceled write. No local session/authentication, gameplay, provider, refresh interval or production changes. Exact-head CI and measured resource effect pending.
+
 ## 2026-11-30 — WP8 Gameflow retirement second-pass (PR #370)
 
 Canceled optional queue reads now stage ranked evidence and per-episode probe flags until the full observation is accepted, so cancellation does not poison a reused service or consume its next eligible queue probe. Canonical monitor passes its token to the existing isolated dispatcher; reentrant disposal stops later subscribers in the same captured invocation list without affecting other dispatcher callers. Fixtures verify recovery to fresh queue evidence and no second callback after reentrant shutdown. Exact-head CI pending.
