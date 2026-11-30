@@ -11,6 +11,13 @@ using FACM.Services;
 
 namespace FACM.League
 {
+    internal sealed class LeagueQueueHistorySummary
+    {
+        internal int Completed, Interrupted;
+        internal int MedianLow, MedianHigh, QuartileLow, QuartileHigh;
+        internal bool HasRange, Exceeded;
+    }
+
     // Aggregate local observations only; no account, party, match, or session identity is persisted.
     internal sealed class LeagueQueueHistory
     {
@@ -125,7 +132,7 @@ namespace FACM.League
             finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
         }
 
-        internal string Describe(string platform, int queue, DateTime now, double? elapsed)
+        internal LeagueQueueHistorySummary Summarize(string platform, int queue, DateTime now, double? elapsed)
         {
             if (!ValidPlatform(platform) || queue <= 0) return null;
             Sample[] rows;
@@ -135,22 +142,46 @@ namespace FACM.League
                 rows = _samples.Where(x => x.Platform == platform && x.Queue == queue).ToArray();
             }
             var completed = rows.Where(x => x.Completed).ToArray();
-            var interrupted = rows.Length - completed.Length;
-            var count = "近14天 " + completed.Length + " 次匹配 / " + interrupted + " 次中断";
-            if (completed.Length < 5 || interrupted > completed.Length)
-                return "本地排队样本不足（" + count + "）";
-            // Observed interval bounds, not a calibrated confidence interval or remaining-time guarantee.
+            var summary = new LeagueQueueHistorySummary
+            {
+                Completed = completed.Length,
+                Interrupted = rows.Length - completed.Length
+            };
+            if (summary.Completed < 5 || summary.Interrupted > summary.Completed) return summary;
+            // Descriptive observed bounds only; interrupted waits are not exchangeable completed samples.
             var lower = completed.Select(x => x.Lower).OrderBy(x => x).ToArray();
             var upper = completed.Select(x => x.Upper).OrderBy(x => x).ToArray();
-            var medianLow = Quantile(lower, 0.5);
-            var medianHigh = Quantile(upper, 0.5);
-            var shortWait = Quantile(lower, 0.25);
-            var longWait = Quantile(upper, 0.75);
-            var text = "本地历史中位 " + medianLow + (medianHigh == medianLow ? "" : "–" + medianHigh) +
-                " 秒 · 常见 " + shortWait + "–" + longWait + " 秒（" + count + "，仅已匹配样本）";
-            if (elapsed.HasValue && ValidDuration(elapsed.Value) && elapsed.Value > longWait)
-                text += " · 本次已超过历史常见范围";
+            summary.HasRange = true;
+            summary.MedianLow = Quantile(lower, 0.5);
+            summary.MedianHigh = Quantile(upper, 0.5);
+            summary.QuartileLow = Quantile(lower, 0.25);
+            summary.QuartileHigh = Quantile(upper, 0.75);
+            summary.Exceeded = elapsed.HasValue && ValidDuration(elapsed.Value) && elapsed.Value > summary.QuartileHigh;
+            return summary;
+        }
+
+        internal string Describe(string platform, int queue, DateTime now, double? elapsed)
+        {
+            var summary = Summarize(platform, queue, now, elapsed);
+            if (summary == null) return null;
+            if (!summary.HasRange)
+                return FormatText(UiTextKeys.LeagueQueueHistoryInsufficient, summary.Completed, summary.Interrupted);
+            var median = summary.MedianLow.ToString(CultureInfo.InvariantCulture) +
+                (summary.MedianLow == summary.MedianHigh ? "" : "–" + summary.MedianHigh.ToString(CultureInfo.InvariantCulture));
+            var text = FormatText(UiTextKeys.LeagueQueueHistoryRange, median, summary.QuartileLow,
+                summary.QuartileHigh, summary.Completed, summary.Interrupted);
+            if (summary.Exceeded) text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueHistoryExceeded);
             return text;
+        }
+
+        private static string FormatText(string key, params object[] values)
+        {
+            try { return string.Format(CultureInfo.CurrentCulture, UiTextRuntime.Text(key), values); }
+            catch (FormatException)
+            {
+                var fallback = UiTextCatalog.DefaultEntries.First(x => x.Key == key).Value;
+                return string.Format(CultureInfo.CurrentCulture, fallback, values);
+            }
         }
 
         private static int Quantile(int[] sorted, double probability)
@@ -185,7 +216,8 @@ namespace FACM.League
         private readonly LeagueQueueHistory _history;
         private LeagueClientSession _owner;
         private int _queue, _resolvedQueue;
-        private bool _lobbyReadAttempted, _suppressResumedSearch;
+        private bool _suppressResumedSearch;
+        private int _lobbyReadAttempts;
         private double _elapsed;
         private DateTime _observed;
 
@@ -196,6 +228,7 @@ namespace FACM.League
             _history = history;
         }
 
+        private LeagueQueueHistory History => _history ?? LeagueQueueHistory.Shared;
         internal LeagueClientSession Owner => _sessions?.AssetSession;
 
         internal async Task ObserveAsync(LeagueDashboardPhaseState state, LeagueClientSession before, CancellationToken token)
@@ -207,6 +240,8 @@ namespace FACM.League
                 Observe(null, null, null);
                 return;
             }
+            var now = state?.UpdatedAtUtc ?? DateTime.UtcNow;
+            TransitionOwner(owner, now);
             LeagueQueueStatus status = null;
             if (state != null && state.Connected && state.Phase == "Matchmaking" &&
                 LeagueQueueHistory.Platform(owner) != null && !_suppressResumedSearch)
@@ -217,15 +252,37 @@ namespace FACM.League
                     try
                     {
                         var bytes = await _client.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, deadline.Token).ConfigureAwait(false);
-                        if (!deadline.IsCancellationRequested) status = LeagueQueueStatusService.ParseSearch(bytes);
-                        if (status?.Available == true && status.InQueue && status.QueueId == 0 &&
-                            !_lobbyReadAttempted && !deadline.IsCancellationRequested)
+                        token.ThrowIfCancellationRequested();
+                        if (!LeagueEncounterReplayService.SessionMatches(owner, Owner))
                         {
-                            _lobbyReadAttempted = true;
-                            var lobby = await _client.TryGetBytesAsync(LeagueMatchmakingAutomationController.LobbyPath, deadline.Token).ConfigureAwait(false);
-                            if (!deadline.IsCancellationRequested) _resolvedQueue = LeagueQueueHistory.ParseLobbyQueue(lobby);
+                            Observe(null, null, null);
+                            return;
                         }
-                        if (status?.Available == true && status.QueueId == 0) status.QueueId = _resolvedQueue;
+                        if (!deadline.IsCancellationRequested) status = LeagueQueueStatusService.ParseSearch(bytes);
+                        if (UsableSearch(status))
+                        {
+                            // Retire old identity before a new mode or reset elapsed can use a cached lobby fallback.
+                            if (Discontinuous(status, now))
+                            {
+                                Finish(now, false);
+                                ResetIdentity();
+                            }
+                            if (status.QueueId > 0) _resolvedQueue = status.QueueId;
+                            else if (_resolvedQueue == 0 && _lobbyReadAttempts < 2 && !deadline.IsCancellationRequested)
+                            {
+                                _lobbyReadAttempts++;
+                                var lobby = await _client.TryGetBytesAsync(LeagueMatchmakingAutomationController.LobbyPath, deadline.Token).ConfigureAwait(false);
+                                token.ThrowIfCancellationRequested();
+                                if (!LeagueEncounterReplayService.SessionMatches(owner, Owner))
+                                {
+                                    Observe(null, null, null);
+                                    return;
+                                }
+                                if (!deadline.IsCancellationRequested) _resolvedQueue = LeagueQueueHistory.ParseLobbyQueue(lobby);
+                            }
+                            if (!deadline.IsCancellationRequested && status.QueueId == 0) status.QueueId = _resolvedQueue;
+                        }
+                        if (deadline.IsCancellationRequested) status = null;
                     }
                     catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); status = null; }
                     catch (Exception) { token.ThrowIfCancellationRequested(); status = null; }
@@ -240,17 +297,38 @@ namespace FACM.League
             Observe(state, owner, status);
         }
 
+        private static bool UsableSearch(LeagueQueueStatus status)
+        {
+            return status?.Available == true && !status.QueueIdMalformed && status.ElapsedKnown &&
+                LeagueQueueHistory.ValidDuration(status.SecondsInQueue) &&
+                ((status.InQueue && status.SearchState == "Searching") || status.SearchState == "Found");
+        }
+
+        private bool Discontinuous(LeagueQueueStatus status, DateTime now)
+        {
+            return _queue != 0 && ((status.QueueId > 0 && _queue != status.QueueId) ||
+                status.SecondsInQueue + 1 < _elapsed || now < _observed || (now - _observed).TotalSeconds > 8);
+        }
+
+        private void ResetIdentity()
+        {
+            _resolvedQueue = 0;
+            _lobbyReadAttempts = 0;
+        }
+
+        private void TransitionOwner(LeagueClientSession owner, DateTime now)
+        {
+            if (LeagueEncounterReplayService.SessionMatches(_owner, owner)) return;
+            Finish(now, false);
+            _suppressResumedSearch = false;
+            ResetIdentity();
+            _owner = owner;
+        }
+
         internal void Observe(LeagueDashboardPhaseState state, LeagueClientSession owner, LeagueQueueStatus status)
         {
             var now = state?.UpdatedAtUtc ?? DateTime.UtcNow;
-            if (!LeagueEncounterReplayService.SessionMatches(_owner, owner))
-            {
-                Finish(now, false);
-                _suppressResumedSearch = false;
-                _resolvedQueue = 0;
-                _lobbyReadAttempted = false;
-                _owner = owner;
-            }
+            TransitionOwner(owner, now);
             var phase = state?.Connected == true ? state.Phase : null;
             if (phase == "ReadyCheck")
             {
@@ -262,32 +340,44 @@ namespace FACM.League
             {
                 Finish(now, false);
                 _suppressResumedSearch = false;
-                _resolvedQueue = 0;
-                _lobbyReadAttempted = false;
+                ResetIdentity();
                 return;
             }
             if (_suppressResumedSearch || LeagueQueueHistory.Platform(owner) == null) return;
-            if (status?.Available != true || !status.InQueue || !status.ElapsedKnown ||
-                status.QueueId <= 0 || !LeagueQueueHistory.ValidDuration(status.SecondsInQueue)) return;
-            if (status.PenaltySecondsRemaining > 0)
+            if (status?.ReportedLowPriority == true)
             {
                 Finish(now, false);
                 _suppressResumedSearch = true;
                 return;
             }
-            if (_queue != 0 && (_queue != status.QueueId || status.SecondsInQueue + 1 < _elapsed ||
-                now < _observed || (now - _observed).TotalSeconds > 8))
-                Finish(now, false);
+            if (!UsableSearch(status) || status.QueueId <= 0)
+            {
+                // An explicit unexpected search state is not evidence of an uninterrupted wait.
+                if (status?.Available == true && (status.QueueIdMalformed ||
+                    (status.SearchState != "Searching" && status.SearchState != "Found")))
+                {
+                    Finish(now, false);
+                    ResetIdentity();
+                }
+                return;
+            }
+            if (Discontinuous(status, now)) Finish(now, false);
             _queue = status.QueueId;
             _elapsed = status.SecondsInQueue;
             _observed = now;
+            // The original matchmaking UI explicitly recognizes Found as match-found.
+            if (status.SearchState == "Found")
+            {
+                Finish(now, true);
+                _suppressResumedSearch = true;
+            }
         }
 
         private void Finish(DateTime now, bool completed)
         {
             if (_queue == 0) return;
             var gap = (now - _observed).TotalSeconds;
-            _history.Record(LeagueQueueHistory.Platform(_owner), _queue, _observed, _elapsed,
+            History.Record(LeagueQueueHistory.Platform(_owner), _queue, _observed, _elapsed,
                 gap, completed && gap >= 0 && gap <= 8);
             _queue = 0;
             _elapsed = 0;
@@ -306,7 +396,7 @@ namespace FACM.League
                 Func<string, DateTime, LeagueDashboardPhaseState> phase = (name, time) =>
                     new LeagueDashboardPhaseState { Connected = true, Phase = name, UpdatedAtUtc = time };
                 Func<int, double, LeagueQueueStatus> sample = (queue, elapsed) => new LeagueQueueStatus
-                    { Available = true, InQueue = true, ElapsedKnown = true, QueueId = queue, SecondsInQueue = elapsed };
+                    { Available = true, InQueue = true, SearchState = "Searching", ElapsedKnown = true, QueueId = queue, SecondsInQueue = elapsed };
                 for (var index = 0; index < 5; index++)
                 {
                     var start = now.AddMinutes(index);
@@ -318,19 +408,85 @@ namespace FACM.League
                 }
                 observer.Observe(phase("Matchmaking", now.AddMinutes(6)), owner, sample(450, 60));
                 observer.Observe(phase("Lobby", now.AddMinutes(6).AddSeconds(2)), owner, null);
-                var text = new LeagueQueueHistory(path).Describe("HN1", 450, now.AddHours(1), 99);
-                if (text == null || !text.Contains("5 次匹配 / 1 次中断") ||
-                    !text.Contains("32–35") || !text.Contains("超过历史常见范围"))
+                var stats = new LeagueQueueHistory(path).Summarize("HN1", 450, now.AddHours(1), 99);
+                if (stats == null || !stats.HasRange || stats.Completed != 5 || stats.Interrupted != 1 ||
+                    stats.MedianLow != 32 || stats.MedianHigh != 35 || !stats.Exceeded)
                     throw new InvalidOperationException("Queue history interval, persistence, duplicate or censoring contract failed.");
-                if (!history.Describe("HN2", 450, now, null).Contains("0 次匹配") ||
-                    !history.Describe("HN1", 420, now, null).Contains("0 次匹配") ||
-                    !history.Describe("HN1", 450, now.AddDays(14), null).Contains("0 次匹配"))
+                if (history.Summarize("HN2", 450, now, null).Completed != 0 ||
+                    history.Summarize("HN1", 420, now, null).Completed != 0 ||
+                    history.Summarize("HN1", 450, now.AddDays(14), null).Completed != 0)
                     throw new InvalidOperationException("Queue history mixed region, mode or expired samples.");
                 if (LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450}}")) != 450 ||
                     LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450.5}}")) != 0)
                     throw new InvalidOperationException("Queue history accepted invalid lobby mode identity.");
+                ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
+                for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
+                if (history.Summarize("HN1", 450, now, null).Completed != 48)
+                    throw new InvalidOperationException("Queue history bucket exceeded its retention bound.");
+                var malformed = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                    "{\"isCurrentlyInQueue\":true,\"queueId\":450.5,\"timeInQueue\":12,\"searchState\":\"Searching\"}"));
+                if (!malformed.QueueIdMalformed || malformed.QueueId != 0)
+                    throw new InvalidOperationException("Malformed explicit queue identity permitted fallback.");
+                var penalty = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                    "{\"isCurrentlyInQueue\":true,\"lowPriorityData\":{\"penaltyTime\":10,\"penaltyTimeRemaining\":0}}"));
+                if (!penalty.ReportedLowPriority)
+                    throw new InvalidOperationException("Completed low-priority delay was treated as an ordinary search.");
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
+        private sealed class QueueFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            internal LeagueClientSession Session;
+            internal int LobbyReads;
+            internal int Mode = 450;
+            internal string Search = "{\"isCurrentlyInQueue\":true,\"searchState\":\"Searching\",\"timeInQueue\":10}";
+            internal Action OnSearch;
+            public LeagueClientSession AssetSession => Session;
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueMatchmakingAutomationController.LobbyPath)
+                {
+                    LobbyReads++;
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":" + Mode + "}}"));
+                }
+                OnSearch?.Invoke();
+                return Task.FromResult(Encoding.UTF8.GetBytes(Search));
+            }
+        }
+
+        private static async Task ValidateObservationAsync(DateTime now, LeagueClientSession first)
+        {
+            var history = new LeagueQueueHistory(null);
+            var api = new QueueFixture { Session = first };
+            var observer = new LeagueQueueHistoryObserver(api, history);
+            Func<string, int, LeagueDashboardPhaseState> phase = (name, sec) => new LeagueDashboardPhaseState
+                { Connected = true, Phase = name, UpdatedAtUtc = now.AddSeconds(sec) };
+            await observer.ObserveAsync(phase("Matchmaking", 0), first, CancellationToken.None).ConfigureAwait(false);
+            api.Search = "{\"isCurrentlyInQueue\":true,\"searchState\":\"Searching\",\"timeInQueue\":13}";
+            await observer.ObserveAsync(phase("Matchmaking", 3), first, CancellationToken.None).ConfigureAwait(false);
+            if (api.LobbyReads != 1) throw new InvalidOperationException("Queue fallback repeated for a stable search.");
+            var second = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
+            api.Session = second;
+            api.Mode = 420;
+            await observer.ObserveAsync(phase("Matchmaking", 6), second, CancellationToken.None).ConfigureAwait(false);
+            api.Search = "{\"isCurrentlyInQueue\":false,\"searchState\":\"Found\",\"timeInQueue\":16}";
+            await observer.ObserveAsync(phase("Matchmaking", 9), second, CancellationToken.None).ConfigureAwait(false);
+            await observer.ObserveAsync(phase("ReadyCheck", 10), second, CancellationToken.None).ConfigureAwait(false);
+            if (api.LobbyReads != 2 || history.Summarize("HN1", 450, now, null).Interrupted != 1 ||
+                history.Summarize("HN2", 420, now, null).Completed != 1 ||
+                history.Summarize("HN2", 450, now, null).Completed != 0)
+                throw new InvalidOperationException("Queue history reused mode across sessions or duplicated Found/ReadyCheck.");
+            await observer.ObserveAsync(phase("Lobby", 11), second, CancellationToken.None).ConfigureAwait(false);
+            api.Search = "{\"isCurrentlyInQueue\":true,\"searchState\":\"Searching\",\"timeInQueue\":12}";
+            api.OnSearch = () => api.Session = first;
+            await observer.ObserveAsync(phase("Matchmaking", 12), second, CancellationToken.None).ConfigureAwait(false);
+            api.OnSearch = null;
+            await observer.ObserveAsync(phase("ReadyCheck", 15), first, CancellationToken.None).ConfigureAwait(false);
+            if (history.Summarize("HN2", 420, now, null).Completed != 1 ||
+                history.Summarize("HN1", 450, now, null).Completed != 0)
+                throw new InvalidOperationException("Queue data published after the session changed during transport.");
+        }
+
     }
 }

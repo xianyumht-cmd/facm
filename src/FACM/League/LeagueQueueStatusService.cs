@@ -19,7 +19,9 @@ namespace FACM.League
         public double EstimatedSeconds { get; set; }
         public double SecondsInQueue { get; set; }
         public int QueueId { get; set; }
+        public bool QueueIdMalformed { get; set; }
         public double PenaltySecondsRemaining { get; set; }
+        public bool ReportedLowPriority { get; set; }
         public string SearchState { get; set; }
         public string HistorySummary { get; set; }
 
@@ -84,9 +86,14 @@ namespace FACM.League
                 ? lowRaw as System.Collections.Generic.Dictionary<string, object> : null;
 
             int queueId;
-            if (!int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) || queueId <= 0) queueId = 0;
-            double penalty;
+            object rawQueue;
+            var hasQueue = root.TryGetValue("queueId", out rawQueue) && rawQueue != null;
+            var queueValid = int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
+            var malformedQueue = hasQueue && !queueValid;
+            if (!queueValid) queueId = 0;
+            double penalty, originalPenalty;
             TryReadDuration(low, "penaltyTimeRemaining", out penalty);
+            TryReadDuration(low, "penaltyTime", out originalPenalty);
             return new LeagueQueueStatus
             {
                 Available = true,
@@ -96,7 +103,9 @@ namespace FACM.League
                 EstimatedSeconds = estimate,
                 SecondsInQueue = elapsed,
                 QueueId = queueId,
+                QueueIdMalformed = malformedQueue,
                 PenaltySecondsRemaining = penalty,
+                ReportedLowPriority = penalty > 0 || originalPenalty > 0,
                 SearchState = ReadString(root, "searchState")
             };
         }

@@ -909,6 +909,9 @@ namespace FACM.Services
         public const string LeagueLiveMap = "LeagueLiveMap";
         public const string LeagueLiveMode = "LeagueLiveMode";
         public const string LeagueLiveQueue = "LeagueLiveQueue";
+        public const string LeagueQueueHistoryInsufficient = "LeagueQueueHistoryInsufficient";
+        public const string LeagueQueueHistoryRange = "LeagueQueueHistoryRange";
+        public const string LeagueQueueHistoryExceeded = "LeagueQueueHistoryExceeded";
         public const string LeagueLiveTimer = "LeagueLiveTimer";
         public const string LeagueLiveLocalAction = "LeagueLiveLocalAction";
         public const string LeagueLiveBans = "LeagueLiveBans";

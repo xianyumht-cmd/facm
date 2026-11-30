@@ -80,7 +80,7 @@ namespace FACM.League
             : this(new LeagueDashboardPhaseService(client, budgets, true).RefreshAsync)
         {
             if (client is ILeagueClientAssetSessionSource)
-                _queueHistory = new LeagueQueueHistoryObserver(client, LeagueQueueHistory.Shared);
+                _queueHistory = new LeagueQueueHistoryObserver(client, null);
         }
 
         private LeagueGameflowMonitor(Func<CancellationToken, Task<LeagueDashboardPhaseState>> refresh)
@@ -117,7 +117,8 @@ namespace FACM.League
                 LeagueClientSession queueOwner = null;
                 try
                 {
-                    queueOwner = _queueHistory?.Owner;
+                    try { queueOwner = _queueHistory?.Owner; }
+                    catch (Exception error) { AppLog.Info("Queue history owner unavailable: " + error.GetType().Name); }
                     next = await _refresh(_token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -156,6 +157,11 @@ namespace FACM.League
                         catch (OperationCanceledException) when (_token.IsCancellationRequested) { return; }
                         catch (Exception error) { AppLog.Info("Queue history observation skipped: " + error.GetType().Name); }
                     }
+                }
+                else if (_queueHistory != null)
+                {
+                    try { _queueHistory.Observe(null, null, null); }
+                    catch (Exception error) { AppLog.Info("Queue history retirement skipped: " + error.GetType().Name); }
                 }
 
                 try

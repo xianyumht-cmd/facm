@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue prediction provenance and identity
+
+Do not reuse a resolved lobby mode across a session replacement, elapsed reset or a missing phase observation. Explicit malformed mode is not missing mode. `Found` and subsequent ReadyCheck refer to one observed matching outcome; do not count twice. Source low-priority `penaltyTime` may remain positive when `penaltyTimeRemaining` reaches zero. Historical completed samples are descriptive, not guaranteed wait times; interrupted observations must remain separate. New UI strings must be registered, not hardcoded.
+
 ## 2026-11-30 — Probe status and fractional percentages
 
 PR Mayhem job has continue-on-error; green workflow summary is not proof the executable ran successfully. Inspect job and stderr artifact. Empty stdout must not prevent reporting stderr/exit code. JSON fractional-to-percent multiplication can introduce IEEE-754 rounding; assert non-null and narrow numeric tolerance, not exact double equality for computed rates.

@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue history identity and source semantics (C5)
+
+Source-backed Searching/Found distinction and full low-priority penalty flags constrain the observer; explicit malformed mode is not replaced by unrelated room data. Mode fallback is scoped to current session and continuous search, with at most two attempts under the same 900ms optional budget. Found and ReadyCheck cannot double-count. Typed descriptive statistics are separate from configurable UI text; history is lazy until first record or explicit overview. Unobserved/unknown transitions are not treated as successful matches.
+
 ## 2026-11-30 — Queue duration observation (C5 candidate)
 
 Canonical Gameflow worker observes matching local session and bounded search duration only during Matchmaking, after dispatch of current phase; one 900ms optional deadline and at most one lobby mode fallback per episode. Observed ReadyCheck closes one sample, uncertain transitions are censored, resumed search after ReadyCheck is suppressed until phase exit. Local 14-day/256-entry/48-per-mode+platform history persists only day, platform, queue, interval and outcome. Shared insight adds descriptive historical range without replacing live official estimate. No timer, upload or game-process access; unknown platform or mode cannot enter history.

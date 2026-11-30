@@ -109,7 +109,7 @@ namespace FACM.League
                     result.Leaver = LeagueLeaverBusterService.ParseSearch(bytes);
                     result.Queue = LeagueQueueStatusService.ParseSearch(bytes);
                     var platform = LeagueQueueHistory.Platform(queueOwner);
-                    if (result.Queue.Available && platform != null &&
+                    if (result.Queue.Available && !result.Queue.QueueIdMalformed && platform != null &&
                         LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
                     {
                         if (result.Queue.QueueId == 0 && phase != "None")

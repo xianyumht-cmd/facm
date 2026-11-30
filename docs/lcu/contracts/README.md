@@ -18,3 +18,7 @@ See [UX settings](ux-settings.md) for the reviewed local schema, source offsets,
 ## Startup diagnostics
 
 See [startup readiness](startup-readiness.md) for original navigation gates and bounded evidence projection.
+
+## Matchmaking observation (C5)
+
+Tencent 16.23 original `rcp-fe-lol-parties.js` offsets 202650–202850 bind `matchmakingSearch` to `/lol-matchmaking/v1/search` and lobby `matchmakingSearchState` to `/lol-lobby/v2/lobby/matchmaking/search-state`. Offsets 204128–205900 define `Searching` and `Found`, `isInQueue` as their OR, and low-priority flags from `lowPriorityData.penaltyTime`, `penaltyTimeRemaining`, and reason; 198765 uses lobby `gameConfig.queueId`. GGman uses its existing read-only search duration projection, optional lobby queue identity when missing, and actual observed ReadyCheck/Found; no new write or user identity persistence. Search duration accuracy, CN identity availability and timer transitions require field verification. This is not a calibrated regional matchmaking model.
