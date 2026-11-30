@@ -247,6 +247,8 @@ namespace FACM.League
         public string DisplayName { get; set; }
         public string PuuId { get; set; }
         public long SummonerId { get; set; }
+        internal string ObfuscatedPuuid { get; set; }
+        internal long ObfuscatedSummonerId { get; set; }
         public string Position { get; set; }
         public string Role { get; set; }
         public int ChampionId { get; set; }

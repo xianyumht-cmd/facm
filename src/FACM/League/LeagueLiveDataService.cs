@@ -571,6 +571,15 @@ namespace FACM.League
             return ReadScopedQuickPickDataAsync(LeagueBenchSwapWriteApiClient.OngoingSwapPath(kind), expected, token);
         }
 
+        internal Task<byte[]> ReadDraftSwapSlotAsync(int slot, LeagueBenchQuickPickState expected, CancellationToken token)
+        {
+            if (expected == null || slot < 0 || slot >= LeagueDraftSwapSlot.SlotCount ||
+                !expected.Players.Any(row => row.Side == "ally" && row.CellId == slot))
+                return Task.FromResult<byte[]>(null);
+            return ReadScopedQuickPickDataAsync("/lol-champ-select/v1/summoners/" +
+                slot.ToString(System.Globalization.CultureInfo.InvariantCulture), expected, token);
+        }
+
         private async Task<byte[]> ReadScopedQuickPickDataAsync(string path, LeagueBenchQuickPickState expected, CancellationToken token)
         {
             if (string.IsNullOrEmpty(path) || expected == null || expected.ClientSession == null) return null;
@@ -841,6 +850,8 @@ namespace FACM.League
                     DisplayName = FirstNonEmpty(ReadString(member, "playerAlias"), ReadString(member, "internalName")),
                     PuuId = ReadString(member, "puuid"),
                     SummonerId = ReadLong(member, "summonerId"),
+                    ObfuscatedPuuid = ReadValue(member, "obfuscatedPuuid") as string,
+                    ObfuscatedSummonerId = ReadLong(member, "obfuscatedSummonerId"),
                     Position = ReadString(member, "assignedPosition"),
                     ChampionId = ReadInt(member, "championId"),
                     ChampionPickIntent = ReadInt(member, "championPickIntent"),

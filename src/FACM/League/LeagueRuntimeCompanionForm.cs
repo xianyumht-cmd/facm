@@ -886,8 +886,11 @@ namespace FACM.League
             {
                 var group = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapKindKey(item.Kind)) +
                     (item.Kind == LeagueDraftSwapKind.Champion && item.RequestedChampionId > 0
-                        ? " #" + item.RequestedChampionId.ToString(CultureInfo.InvariantCulture) : string.Empty));
-                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel, LeagueDraftSwapAction.Clear })
+                        ? " #" + item.RequestedChampionId.ToString(CultureInfo.InvariantCulture) : string.Empty) +
+                    (item.IsProposal ? string.Format(CultureInfo.InvariantCulture,
+                        CompanionText(LeagueRuntimeCompanionUiTextKeys.SwapTargetFormat), item.TargetCellId + 1) +
+                        (string.IsNullOrWhiteSpace(item.TargetName) ? string.Empty : " · " + item.TargetName) : string.Empty));
+                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel, LeagueDraftSwapAction.Clear, LeagueDraftSwapAction.Request })
                 {
                     if (!item.Allows(action)) continue;
                     var choice = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapActionKey(action)));
