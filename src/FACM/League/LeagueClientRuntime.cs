@@ -499,18 +499,26 @@ namespace FACM.League
         Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken);
     }
 
+    // Asset metadata caches can reuse only a verified local client session.
+    internal interface ILeagueClientAssetSessionSource
+    {
+        LeagueClientSession AssetSession { get; }
+    }
+
     internal interface ILeagueMasteryReadApi
     {
         Task<byte[]> TryGetMasteryTopAsync(LeagueClientSession expected, string targetPuuid, CancellationToken token);
     }
 
-    internal sealed class LeagueClientApiClient : ILeagueClientApi, ILeagueMasteryReadApi, IDisposable
+    internal sealed class LeagueClientApiClient : ILeagueClientApi, ILeagueClientAssetSessionSource, ILeagueMasteryReadApi, IDisposable
     {
         private readonly LeagueClientSessionProvider _sessions;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool(TimeSpan.FromMilliseconds(2500));
         private readonly object _phaseLogSync = new object();
         private string _lastPhaseOutcome;
         private bool _disposed;
+
+        LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => _disposed ? null : _sessions.GetSession();
 
         public LeagueClientApiClient(LeagueClientSessionProvider sessions)
         {
@@ -531,6 +539,28 @@ namespace FACM.League
         }
 
         private async Task<byte[]> SendReadAsync(string path, string body, LeagueClientSession expected,
+            CancellationToken cancellationToken)
+        {
+            var metrics = LeagueReadMetrics.Local;
+            var started = metrics.Begin();
+            var outcome = LeagueReadMetrics.Outcome.Unavailable;
+            var bytes = 0;
+            try
+            {
+                var result = await SendReadCoreAsync(path, body, expected, cancellationToken).ConfigureAwait(false);
+                bytes = result == null ? 0 : result.Length;
+                if (bytes > 0) outcome = LeagueReadMetrics.Outcome.Direct;
+                return result;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                outcome = LeagueReadMetrics.Outcome.Canceled;
+                throw;
+            }
+            finally { metrics.Finish(started, outcome, bytes); }
+        }
+
+        private async Task<byte[]> SendReadCoreAsync(string path, string body, LeagueClientSession expected,
             CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
@@ -563,6 +593,7 @@ namespace FACM.League
                     using (var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, NormalizePath(path)))
                     {
                         if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                        LeagueReadMetrics.Local.HttpSend();
                         using (var response = await lease.Client.SendAsync(request,
                             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                         {

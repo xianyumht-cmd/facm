@@ -350,20 +350,23 @@ namespace FACM.League
                 {
                     var row = player.Player;
                     var profile = new LeaguePlayerProfile { PuuId = row.PuuId, SummonerId = row.SummonerId };
+                    // Each roster refresh needs current self history for derived analysis keys.
+                    // Other verified targets are already excluded from the regular self cache.
+                    var refreshSelf = string.Equals(row.PuuId, me.PuuId, StringComparison.Ordinal);
                     if (effectiveConcurrency > 1)
                     {
                         player.History = historyQueueTag != null
                             ? await _players.LoadTaggedRosterHistoryAsync(profile, 0, historyLoadCount,
                                 historyQueueTag, me.PuuId, ct).ConfigureAwait(false)
                             : await _players.LoadRecentMatchesAsync(profile, 0, historyLoadCount,
-                                false, ct, null, me.PuuId, true).ConfigureAwait(false);
+                                refreshSelf, ct, null, me.PuuId, true).ConfigureAwait(false);
                         if (player.History == null && historyQueueTag == null)
                             player.History = await _players.LoadRosterSgpHistoryAsync(
                                 profile, 0, historyLoadCount, null, me.PuuId, ct).ConfigureAwait(false);
                     }
                     else
                         player.History = await _players.LoadRecentMatchesAsync(profile, 0, historyLoadCount,
-                            false, ct, historyQueueTag, me.PuuId).ConfigureAwait(false);
+                            refreshSelf, ct, historyQueueTag, me.PuuId).ConfigureAwait(false);
                     if (player.History != null && player.History.Matches.Count > historyLoadCount)
                         player.History.Matches.RemoveRange(historyLoadCount,
                             player.History.Matches.Count - historyLoadCount);
@@ -1035,13 +1038,16 @@ namespace FACM.League
                 SummonerId = player.Player.SummonerId };
             var count = snapshot.HistoryLoadCount;
             if (count < 2 || count > LeaguePlayerDataService.MaximumMatchCount) return false;
+            // Explicit recovery must re-read the source even if the self-page cache survived.
             var history = await _players.LoadRecentMatchesAsync(profile, 0,
-                count, false, token, snapshot.HistoryQueueTag, snapshot.SelfPuuid).ConfigureAwait(false);
+                count, true, token, snapshot.HistoryQueueTag, snapshot.SelfPuuid).ConfigureAwait(false);
             if (history == null || !Current(snapshot.Session, snapshot.Phase)) return false;
             if (history.Matches.Count > count)
                 history.Matches.RemoveRange(count, history.Matches.Count - count);
             history = await _players.EnrichChampionNamesAsync(profile, history, token,
                 snapshot.HistoryQueueTag == null).ConfigureAwait(false);
+            if (history == null || !await IsCurrentAsync(snapshot, token).ConfigureAwait(false)) return false;
+            token.ThrowIfCancellationRequested();
             if (!Current(snapshot.Session, snapshot.Phase)) return false;
             player.History = history;
             player.ChampionName = history.Matches.FirstOrDefault(m => m.ChampionId == player.Player.ChampionId)?.ChampionName;

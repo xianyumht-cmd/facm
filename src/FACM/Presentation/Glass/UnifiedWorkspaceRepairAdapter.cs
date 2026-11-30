@@ -35,7 +35,9 @@ namespace FACM.Presentation.Glass
             {
                 type = "repair-state",
                 available = service != null,
-                auto = service != null && service.AutoRepairEnabled
+                busy = _repairBusy,
+                auto = service != null && service.AutoRepairEnabled,
+                queueMinimize = service != null && service.QueueMinimizeEnabled
             }));
         }
 
@@ -44,11 +46,12 @@ namespace FACM.Presentation.Glass
             if (!_canPublish() || _repairBusy) return;
             var service = _service();
             if (service == null) { PostRepairResult("unavailable", null); return; }
-            if (action == "auto")
+            if (action == "auto" || action == "queue-minimize")
             {
                 try
                 {
-                    var updated = service.SetAutoRepairEnabled(!service.AutoRepairEnabled);
+                    var updated = action == "auto" ? service.SetAutoRepairEnabled(!service.AutoRepairEnabled) :
+                        service.SetQueueMinimizeEnabled(!service.QueueMinimizeEnabled);
                     PostRepairResult(updated != null && updated.Success ? "success" : "failed",
                         updated == null ? null : updated.Message);
                     Sync();
@@ -60,12 +63,13 @@ namespace FACM.Presentation.Glass
                 }
                 return;
             }
-            if (action != "window" && action != "settlement" && action != "restart" && action != "exit")
+            if (action != "window" && action != "settlement" && action != "restart" && action != "exit" && !LeagueGameRepairService.IsWindowAction(action))
                 return;
             var cancellation = new CancellationTokenSource();
             _repairCancellation = cancellation;
             _repairServiceOwner = service;
             _repairBusy = true;
+            PublishBusyState();
             RunRepairActionAsync(action, service, cancellation);
         }
 
@@ -86,6 +90,7 @@ namespace FACM.Presentation.Glass
                 {
                     LeagueGameRepairResult result;
                     if (action == "window") result = await service.RepairWindowAsync(cancellation.Token);
+                    else if (LeagueGameRepairService.IsWindowAction(action)) result = await service.ManageWindowAsync(action, cancellation.Token);
                     else if (action == "settlement") result = await service.SkipSettlementAsync(cancellation.Token);
                     else result = await service.RestartClientUxAsync(cancellation.Token);
                     if (IsCurrentRepairOperation(cancellation))
@@ -106,9 +111,17 @@ namespace FACM.Presentation.Glass
                     _repairCancellation = null;
                     _repairServiceOwner = null;
                     _repairBusy = false;
+                    PublishBusyState();
                 }
                 cancellation.Dispose();
             }
+        }
+
+        private void PublishBusyState()
+        {
+            // A WebView navigation or disposal can invalidate the bridge while the action owns its token.
+            try { Sync(); }
+            catch (Exception exception) { AppLog.Info("Unified repair state publish failed: " + exception.GetType().Name); }
         }
 
         private bool IsCurrentRepairOperation(CancellationTokenSource cancellation)
@@ -148,6 +161,10 @@ namespace FACM.Presentation.Glass
                 delegate { throw new InvalidOperationException("Inactive repair adapter published."); },
                 () => null, () => null);
             inactive.Sync();
+            var brokenBridge = new UnifiedWorkspaceRepairAdapter(() => true,
+                delegate { throw new InvalidOperationException("Closed bridge"); }, () => null, () => null);
+            brokenBridge.PublishBusyState();
+            brokenBridge.Cancel();
             if (posted != 1 || adapter._repairBusy || inactive._repairBusy)
                 throw new InvalidOperationException("Repair adapter route isolation changed.");
         }

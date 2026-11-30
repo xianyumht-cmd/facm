@@ -73,7 +73,8 @@ namespace FACM.AppHost.Modules
             if (page != null && !cancellationToken.IsCancellationRequested)
             {
                 var enriched = await _service.EnrichIncompleteMatchesAsync(profile, page, cancellationToken);
-                if (enriched != null) page = enriched;
+                if (enriched == null) return null;
+                page = enriched;
                 var named = await _service.EnrichChampionNamesAsync(profile, page, cancellationToken);
                 if (named != null) page = named;
             }

@@ -35,6 +35,7 @@ namespace FACM.Presentation.Glass
         internal static async Task<MayhemRankingSnapshot> QueryAsync(string role,
             string traceId, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             role = CompactRiftRoleService.Normalize(role);
             if (role == null)
             {
@@ -57,6 +58,7 @@ namespace FACM.Presentation.Glass
             await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 lock (Sync)
                 {
                     MayhemRankingSnapshot existing;
@@ -78,6 +80,7 @@ namespace FACM.Presentation.Glass
                         UrlFor(role), TimeSpan.FromSeconds(8),
                         cancellationToken, false).ConfigureAwait(false);
                     var ranking = Parse(response.ReadUtf8(), role);
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (!MayhemRankingSourceService.IsComplete(ranking))
                     {
                         CompactTraceLog.Record(traceId, "rift", "parse", "incomplete",
@@ -165,11 +168,8 @@ namespace FACM.Presentation.Glass
                         globalRank <= 0 || globalRank > 2000) continue;
                     var hero = Clean(championCell.Groups["v"].Value);
                     if (string.IsNullOrWhiteSpace(hero)) continue;
-                    var rateMatch = Regex.Match(Clean(cells[3].Groups["v"].Value),
-                        @"(?<v>\d{1,2}(?:\.\d{1,2})?)\s*%");
                     double rate;
-                    if (!rateMatch.Success || !double.TryParse(rateMatch.Groups["v"].Value,
-                        NumberStyles.Float, CultureInfo.InvariantCulture, out rate)) continue;
+                    if (!MayhemRankingSourceService.TryParsePercent(Clean(cells[3].Groups["v"].Value), out rate)) continue;
                     var candidateTier = Clean(cells[2].Groups["v"].Value);
                     string tier = Regex.IsMatch(candidateTier, @"^(?:S\+|S|A|B|C|D|T[0-3])$",
                         RegexOptions.IgnoreCase) ? candidateTier : null;
@@ -230,11 +230,23 @@ namespace FACM.Presentation.Glass
                     MayhemRankingSourceService.FindRank(result, "Hero18").Rank != 17 ||
                     MayhemRankingSourceService.FindRank(result, "Hero4") != null)
                     throw new InvalidOperationException("Role-filtered Rift ranking fixture rejected.");
+                var maxRate = Parse(fixture.Replace("51.20%", "100%"), role);
+                if (!MayhemRankingSourceService.IsComplete(maxRate) || maxRate.TopTen[0].WinRate != 100 ||
+                    MayhemRankingSourceService.IsComplete(Parse(fixture.Replace("51.20%", "101%"), role)))
+                    throw new InvalidOperationException("Rift accepted a malformed or truncated percentage.");
                 if (MayhemRankingSourceService.IsComplete(Parse(fixture, other)))
                     throw new InvalidOperationException("One row of another lane became a full ranking.");
                 if (MayhemRankingSourceService.IsComplete(Parse(
                     fixture.Replace("Ranked mode", "ARAM Mayhem mode"), role)))
                     throw new InvalidOperationException("ARAM page accepted in the Rift source.");
+            }
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                var observed = false;
+                try { QueryAsync("top", null, canceled.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { observed = true; }
+                if (!observed) throw new InvalidOperationException("Canceled Rift query returned a ranking.");
             }
             if (UrlFor("fill") != null ||
                 MayhemRankingSourceService.IsComplete(Parse("", "top")))

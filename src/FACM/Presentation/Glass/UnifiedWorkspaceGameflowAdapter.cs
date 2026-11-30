@@ -1,6 +1,7 @@
 using System;
 using System.Web.Script.Serialization;
 using FACM.League;
+using FACM.Services;
 
 namespace FACM.Presentation.Glass
 {
@@ -8,7 +9,45 @@ namespace FACM.Presentation.Glass
     {
         private readonly Func<bool> _canPublish;
         private readonly Action<string> _publish;
-        private LeagueDashboardPhaseState _state;
+        private StatusProjection _state = StatusProjection.From(null);
+        private StatusProjection _published;
+        private bool _hasPublished;
+
+        // Compare only the actual browser contract; heartbeat timestamps, budget
+        // changes and ranked-queue evidence remain available to other consumers.
+        private struct StatusProjection
+        {
+            internal bool Connected, Observed, ClientProcess, GameProcess;
+            internal string Phase;
+
+            internal static StatusProjection From(LeagueDashboardPhaseState state)
+            {
+                var connected = state != null && state.Connected;
+                return new StatusProjection
+                {
+                    Connected = connected, Observed = state != null,
+                    ClientProcess = state != null && state.ClientProcessDetected,
+                    GameProcess = state != null && state.GameProcessDetected,
+                    Phase = connected ? (state.Phase ?? string.Empty) : string.Empty
+                };
+            }
+
+            internal bool SameAs(StatusProjection other)
+            {
+                return Connected == other.Connected && Observed == other.Observed &&
+                    ClientProcess == other.ClientProcess && GameProcess == other.GameProcess &&
+                    string.Equals(Phase, other.Phase, StringComparison.Ordinal);
+            }
+
+            internal string ToJson()
+            {
+                return new JavaScriptSerializer().Serialize(new
+                {
+                    type = "status", connected = Connected, phase = Phase,
+                    observed = Observed, clientProcess = ClientProcess, gameProcess = GameProcess
+                });
+            }
+        }
 
         internal UnifiedWorkspaceGameflowAdapter(Func<bool> canPublish, Action<string> publish)
         {
@@ -18,13 +57,39 @@ namespace FACM.Presentation.Glass
 
         internal void Update(LeagueDashboardPhaseState state)
         {
-            _state = state;
-            Sync();
+            _state = StatusProjection.From(state);
+            PublishState(false);
         }
 
         internal void Sync()
         {
-            if (_canPublish()) _publish(Serialize(_state));
+            // Explicit hydration is unconditional, including same-state reopen
+            // and recovery after a best-effort WebView suspension.
+            PublishState(true);
+        }
+
+        private void PublishState(bool force)
+        {
+            try
+            {
+                if (!_canPublish())
+                {
+                    _hasPublished = false;
+                    return;
+                }
+                var state = _state;
+                if (!force && _hasPublished && _published.SameAs(state)) return;
+                _publish(state.ToJson());
+                _published = state;
+                _hasPublished = true;
+            }
+            catch (Exception error)
+            {
+                // Failed bridge delivery must not suppress retry or interrupt
+                // the separate quick-tools phase observer.
+                _hasPublished = false;
+                AppLog.Info("Unified workspace gameflow publication unavailable: " + error.GetType().Name);
+            }
         }
 
         internal void PostPageStatus(string type, string status)
@@ -34,14 +99,7 @@ namespace FACM.Presentation.Glass
 
         private static string Serialize(LeagueDashboardPhaseState state)
         {
-            var connected = state != null && state.Connected;
-            return new JavaScriptSerializer().Serialize(new
-            {
-                type = "status", connected, phase = connected ? (state.Phase ?? string.Empty) : string.Empty,
-                observed = state != null,
-                clientProcess = state != null && state.ClientProcessDetected,
-                gameProcess = state != null && state.GameProcessDetected
-            });
+            return StatusProjection.From(state).ToJson();
         }
 
         internal static void ValidateForSmokeTest()
@@ -88,6 +146,48 @@ namespace FACM.Presentation.Glass
             hidden.PostPageStatus("mayhem-failed", "ready");
             visible.PostPageStatus("mayhem-failed", "ready");
             if (posted != 2) throw new InvalidOperationException("Gameflow adapter instance isolation failed.");
+
+            var count = 0;
+            var fail = false;
+            var open = true;
+            var adapter = new UnifiedWorkspaceGameflowAdapter(() => open, json =>
+            {
+                if (fail) throw new InvalidOperationException("Fixture bridge unavailable.");
+                count++;
+            });
+            var state = new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" };
+            adapter.Update(state);
+            for (var i = 0; i < 1000; i++)
+            {
+                state.UpdatedAtUtc = DateTime.UtcNow.AddSeconds(i);
+                state.IsRankedQueue = i % 2 == 0;
+                adapter.Update(state);
+            }
+            if (count != 1) throw new InvalidOperationException("Unchanged gameflow heartbeats were serialized.");
+            state.Phase = "ChampSelect";
+            adapter.Update(state);
+            state.GameProcessDetected = true;
+            adapter.Update(state);
+            state.ClientProcessDetected = true;
+            adapter.Update(state);
+            state.Connected = false;
+            adapter.Update(state);
+            state.Phase = "ignored-disconnected-phase";
+            adapter.Update(state);
+            if (count != 5) throw new InvalidOperationException("Gameflow projection lost a display transition.");
+            open = false;
+            adapter.Update(state);
+            open = true;
+            adapter.Update(state);
+            adapter.Sync();
+            if (count != 7) throw new InvalidOperationException("Gameflow visibility or explicit hydration lost state.");
+            fail = true;
+            adapter.Sync();
+            fail = false;
+            adapter.Update(state);
+            if (count != 8) throw new InvalidOperationException("Failed gameflow delivery suppressed retry.");
+            adapter.Update(null);
+            if (count != 9) throw new InvalidOperationException("Gameflow initial observation transition was lost.");
         }
     }
 }

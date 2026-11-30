@@ -7,8 +7,11 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action='))
-if ($repairActions.Count -ne 5) {
-  throw 'Repair page lost its five direct-action controls.'
+if ($repairActions.Count -ne 42) {
+  throw 'Repair page lost its forty-two direct-action controls.'
+}
+foreach ($action in @('window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow')) {
+  if (-not $source.Contains('data-repair-action="' + $action + '"')) { throw "Missing lobby window action: $action" }
 }
 if (-not $source.Contains('main>section:not(#home)>h2{display:none}') -or
     $source.Contains('轻触即可进入') -or
@@ -150,15 +153,55 @@ var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timer:14,ph
   initialPick:false,choiceRevision:2,teams:[],build:{
     status:'ready',source:'local-test',mode:'ARAM',tier:'S',rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
-      {category:'core',title:'Build fixture',evidence:'local'}]},
+      {category:'core',title:'Build fixture',evidence:'local',iconCount:2}]},
   guide:{champion:'Ashe',tier:'S',winRate:0.52,core:['A','B'],augments:[
-    {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5}]}};
+    {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5,description:'Fixture detail'}]}};
 window.__companionReceive({data:sample});
 window.__companionReceive({data:{type:'skin',id:'cloud-light',light:true,
  background:'#F4F7FD',surface:'#FFFFFF',surfaceRaised:'#EBF2FF',
  text:'#1A2743',muted:'#667797',accent:'#4E7EFF',border:'#D3DCEE',warning:'#EA8B39'}});
 window.__companionReceive({data:{type:'asset',key:'augment:0',value:
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+var initialBuild=document.querySelector('#recommend .rec'),initialAugment=document.querySelector('#augments .augment');
+var initialTeam=document.querySelector('#teams').firstChild;
+window.__companionReceive({data:Object.assign({},sample,{timer:13,guideChanged:false,guide:null})});
+var stablePass=document.querySelector('#recommend .rec')===initialBuild &&
+ document.querySelector('#augments .augment')===initialAugment &&
+ document.querySelector('#teams').firstChild===initialTeam &&
+ document.querySelector('#timer').textContent==='13s';
+window.__companionReceive({data:Object.assign({},sample,{timer:12,busy:true,guideChanged:false,guide:null})});
+stablePass=stablePass&&document.querySelector('#recommend .rec')===initialBuild &&
+ document.querySelector('#items').disabled;
+window.__companionReceive({data:Object.assign({},sample,{assetGeneration:2,guideChanged:false,guide:null})});
+var generationPass=!document.querySelector('#augments img');
+window.__companionReceive({data:{type:'asset',generation:0,key:'augment:0',value:
+ 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+generationPass=generationPass&&!document.querySelector('#augments img');
+var retainedBuild=document.querySelector('#recommend .rec');
+var retainedAugment=document.querySelector('#augments .augment');
+var detail=retainedAugment.querySelector('details');detail.open=true;
+window.__companionReceive({data:{type:'asset',generation:2,key:'augment:0',value:
+ 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
+generationPass=generationPass&&!!document.querySelector('#augments img')&&document.querySelector('#recommend .rec')===retainedBuild&&
+ document.querySelector('#augments .augment')===retainedAugment&&detail.open&&detail.isConnected;
+var imageValue='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:1',value:imageValue}});
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
+var iconOrder=Array.from(retainedBuild.querySelectorAll('.iconline img')).map(x=>x.dataset.assetIndex).join(',');
+generationPass=generationPass&&iconOrder==='0,1'&&document.querySelector('#recommend .rec')===retainedBuild&&
+ document.querySelector('#augments .augment')===retainedAugment;
+var commandCount=window.__companionCommands.length;
+window.__companionReceive({data:{type:'assets-reset',generation:3}});
+document.querySelector('[data-tab="build"]').click();
+window.__companionReceive({data:{type:'asset',generation:3,key:'build:1:0',value:imageValue}});
+generationPass=generationPass&&window.__companionCommands.length===commandCount&&
+ document.querySelector('#recommend .rec')===retainedBuild&&retainedBuild.querySelectorAll('img').length===2;
+window.__companionReceive({data:Object.assign({},sample,{assetGeneration:3,guideChanged:false,guide:null})});
+generationPass=generationPass&&!document.querySelector('#recommend img')&&
+ window.__companionCommands.slice(commandCount).some(x=>x.startsWith('asset-request:3:'));
+document.querySelector('[data-tab="augments"]').click();
+window.__companionReceive({data:sample});
 var slots=Array.from(document.querySelectorAll('#bench button'));
 var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[5].offsetTop===slots[9].offsetTop && slots[5].offsetTop>slots[0].offsetTop &&
@@ -206,7 +249,7 @@ var explicitTabKept=!document.querySelector('#buildSection').hidden &&
  document.querySelector('#runes').hidden &&
  document.querySelector('#items').getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 document.querySelector('[data-tab="augments"]').click();
-var pass=morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&
@@ -285,6 +328,27 @@ cases.forEach(function(pair){
 });
 sendFixture({type:'status',connected:false,observed:true,clientProcess:true,gameProcess:false});
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
+sendFixture('detail:repair');
+sendFixture({type:'repair-state',available:true,auto:false});
+['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow'].forEach(function(action){
+ var button=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
+ scenePass=scenePass&&!!button&&!button.disabled;
+ if(button)button.click();
+ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:'+action;
+ sendFixture({type:'repair-result',status:'success',message:'已确认窗口操作'});
+ scenePass=scenePass&&document.querySelector('#repairResult').textContent==='已确认窗口操作';
+});
+sendFixture({type:'repair-state',available:true,auto:false,queueMinimize:true});
+var queueMinimize=document.querySelector('#queueMinimize');
+scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
+queueMinimize.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='repair-action:queue-minimize';
+sendFixture({type:'repair-state',available:true,busy:true});
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&queueMinimize.disabled;
+sendFixture({type:'repair-state',available:true,busy:false});
+scenePass=scenePass&&!document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled;
+sendFixture({type:'repair-state',available:false});
+scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled;
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');
@@ -294,6 +358,474 @@ var keysPass=hotkey.value==='Ctrl+F7';
 sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
+document.querySelector('[data-action="insight-open"]').click();
+sendFixture({type:'quick-insights',rewards:'Reward overview',rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
+var rewardPanel=document.querySelector('#rewardDetailPanel'),rewardList=document.querySelector('#rewardDetailList'),rewardFilter=document.querySelector('#rewardFilter'),rewardKind=document.querySelector('#rewardKind');
+var rewardPass=!rewardPanel.hidden&&rewardList.children.length===2&&rewardList.textContent.includes('<img src=x>')&&!rewardList.querySelector('img');
+rewardFilter.value='essence';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.children.length===1&&rewardList.textContent.includes('Essence');
+rewardFilter.value='';rewardFilter.dispatchEvent(new Event('input'));rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&rewardList.children.length===1&&rewardList.textContent.includes('0/5');
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Partial',loot:null,missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='数据不可用';
+rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&rewardList.textContent==='无匹配记录';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:7,canRefresh:true,loot:['Old item','New chest'],newIndices:[2],missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardPanel.open=true;rewardFilter.value='new';rewardFilter.dispatchEvent(new Event('input'));
+var lootAck=rewardList.querySelector('button'),lootRefresh=document.querySelector('#lootRefresh');
+rewardPass=rewardPass&&!!lootAck&&!lootRefresh.disabled;
+if(lootAck)lootAck.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:ack:7:2'&&lootRefresh.disabled&&rewardPanel.open&&rewardFilter.value==='new';
+sendFixture({type:'quick-insights',lootStatus:'Confirmed',rewardDetails:{summary:'Inventory',revision:8,canRefresh:true,loot:['Old item','New chest'],newIndices:[],missions:[]}});
+rewardPass=rewardPass&&!rewardList.querySelector('button')&&rewardPanel.open&&rewardFilter.value==='new'&&!lootRefresh.disabled;
+lootRefresh.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:refresh:8:0'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:50,canRefresh:true,loot:['New A','New B'],newIndices:[1,2],lootMarkBatchCount:2,missions:[]}});
+var markBatch=document.querySelector('#lootAckBatch');
+rewardKind.value='missions';rewardKind.dispatchEvent(new Event('change'));rewardPass=rewardPass&&markBatch.hidden;
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!markBatch.hidden&&!markBatch.disabled&&markBatch.textContent.includes('2');
+markBatch.click();rewardPass=rewardPass&&markBatch.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:ack-batch:50:0';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:51,canRefresh:true,loot:['A','B'],newIndices:[],lootMarkBatchCount:0,missions:[]}});
+rewardPass=rewardPass&&markBatch.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:63,canRefresh:true,loot:['First page'],lootPage:1,lootPages:2,lootPrevious:false,lootNext:true}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));
+rewardFilter.value='First';rewardFilter.dispatchEvent(new Event('input'));
+var lootPrev=rewardList.querySelector('[data-loot-page="previous"]'),lootNext=rewardList.querySelector('[data-loot-page="next"]');
+rewardPass=rewardPass&&!!lootPrev&&lootPrev.disabled&&!!lootNext&&!lootNext.disabled;
+if(lootNext)lootNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-next:63:0'&&rewardFilter.value==='';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:64,canRefresh:true,loot:['Last item'],lootPage:2,lootPages:2,lootPrevious:true,lootNext:false,recipeIndices:[1]}});
+lootPrev=rewardList.querySelector('[data-loot-page="previous"]');lootNext=rewardList.querySelector('[data-loot-page="next"]');
+rewardPass=rewardPass&&!!lootPrev&&!lootPrev.disabled&&!!lootNext&&lootNext.disabled&&!!rewardList.querySelector('[data-loot-recipes="1"]');
+if(lootPrev)lootPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:loot-previous:64:0';
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:9,canRefresh:true,loot:['Old item','Forge material'],newIndices:[],recipeIndices:[2],missions:[]}});
+rewardKind.value='loot';rewardKind.dispatchEvent(new Event('change'));rewardFilter.value='forge';rewardFilter.dispatchEvent(new Event('input'));
+var recipeInspect=rewardList.querySelector('button');
+rewardPass=rewardPass&&!!recipeInspect&&recipeInspect.textContent==='查看配方';if(recipeInspect)recipeInspect.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipes:9:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:65,canRefresh:true,recipes:[{label:'First recipe',maxRepeat:0}],recipePage:1,recipePages:2,recipePrevious:false,recipeNext:true}});
+var recipePrev=rewardList.querySelector('[data-recipe-page="previous"]'),recipeNext=rewardList.querySelector('[data-recipe-page="next"]');
+rewardPass=rewardPass&&!!recipePrev&&recipePrev.disabled&&!!recipeNext&&!recipeNext.disabled;
+if(recipeNext)recipeNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipe-next:65:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:66,canRefresh:true,recipes:[{label:'Last recipe',maxRepeat:1,costs:[]}],recipePage:2,recipePages:2,recipePrevious:true,recipeNext:false}});
+recipePrev=rewardList.querySelector('[data-recipe-page="previous"]');recipeNext=rewardList.querySelector('[data-recipe-page="next"]');
+rewardPass=rewardPass&&!!recipePrev&&!recipePrev.disabled&&!!recipeNext&&recipeNext.disabled&&!!rewardList.querySelector('[data-loot-craft="1"]');
+if(recipePrev)recipePrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:recipe-previous:66:0';
+sendFixture({type:'quick-insights',lootStatus:'Recipes',rewardDetails:{summary:'Inventory',revision:10,canRefresh:true,loot:['Old item','Forge material'],recipeIndices:[2],newIndices:[],missions:[],recipes:[{label:'Locked',maxRepeat:0},{label:'Forge output',maxRepeat:3,costs:[{name:'Material',quantity:2},{name:'Second material',quantity:1}]}]}});
+var craftButton=rewardList.querySelector('[data-loot-craft="2"]'),craftRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&rewardKind.value==='recipes'&&rewardFilter.value===''&&!!craftButton&&!!craftRepeat&&!rewardList.querySelector('[data-loot-craft="1"]');
+if(craftButton&&craftRepeat){
+ craftRepeat.value='4';craftRepeat.dispatchEvent(new Event('input'));rewardPass=rewardPass&&craftButton.disabled;
+ craftRepeat.value='3';craftRepeat.dispatchEvent(new Event('input'));rewardPass=rewardPass&&!craftButton.disabled&&craftButton.textContent.includes('×6')&&craftButton.textContent.includes('Second material ×3');
+ craftButton.click();rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:10:2:3'&&lootRefresh.disabled;
+}
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:11,canRefresh:true,loot:['Remaining material'],recipeIndices:[1],newIndices:[],missions:[]}});
+rewardPass=rewardPass&&rewardKind.value==='loot'&&!rewardList.querySelector('[data-loot-craft]');
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:12,canRefresh:true,loot:['Rental','Permanent item'],redeemIndices:[2],recipeIndices:[],newIndices:[],missions:[]}});
+rewardFilter.value='permanent';rewardFilter.dispatchEvent(new Event('input'));
+var redeemButton=rewardList.querySelector('[data-loot-redeem="2"]');
+rewardPass=rewardPass&&!!redeemButton&&!rewardList.querySelector('[data-loot-redeem="1"]');
+if(redeemButton)redeemButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:12:2'&&lootRefresh.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{summary:'Inventory',revision:25,canRefresh:true,loot:['Rental skin · 7 days'],redeemIndices:[1],rentalIndices:[1],recipeIndices:[],newIndices:[],missions:[]}});
+rewardFilter.value='rental';rewardFilter.dispatchEvent(new Event('input'));
+var rentButton=rewardList.querySelector('[data-loot-redeem="1"]');
+rewardPass=rewardPass&&!!rentButton&&rentButton.textContent==='租用 1 件';
+if(rentButton)rentButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:redeem:25:1';
+sendFixture({type:'quick-insights',lootStatus:'Redeemed',rewardDetails:{summary:'Inventory',revision:13,canRefresh:true,loot:['Permanent item'],redeemIndices:[],recipeIndices:[],newIndices:[],missions:[]}});
+rewardFilter.value='permanent';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.textContent.includes('Permanent item')&&!rewardList.querySelector('[data-loot-redeem]')&&!lootRefresh.disabled;
+var milestoneButton=document.querySelector('#lootMilestones');
+rewardPass=rewardPass&&!!milestoneButton&&!milestoneButton.disabled;
+if(milestoneButton)milestoneButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:milestones:13:0'&&milestoneButton.disabled;
+sendFixture({type:'quick-insights',lootStatus:'Milestones',rewardDetails:{revision:14,canRefresh:true,loot:['Permanent item'],missions:[],milestonesLoaded:true,milestones:['<img src=x> goal 10','Goal 20']}});
+rewardPass=rewardPass&&rewardKind.value==='milestones'&&rewardFilter.value===''&&!rewardList.querySelector('img,button')&&rewardList.textContent.includes('<img src=x>');
+rewardFilter.value='20';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.textContent==='Goal 20';
+sendFixture({type:'quick-insights',rewardDetails:{revision:15,canRefresh:true,milestonesLoaded:true,milestones:null}});
+rewardPass=rewardPass&&rewardKind.value==='milestones'&&rewardList.textContent==='数据不可用';
+sendFixture({type:'quick-insights',rewardDetails:{revision:16,canRefresh:true,milestonesLoaded:true,milestones:['Group A tier 1','Group A tier 2'],milestoneClaimCounts:[2,2]}});
+var milestoneClaim=rewardList.querySelector('[data-milestone-claim="2"]');
+rewardPass=rewardPass&&!!milestoneClaim&&milestoneClaim.textContent.includes('2');
+if(milestoneClaim)milestoneClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:milestone-claim:16:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:16,canRefresh:true,milestonesLoaded:true,milestones:[]}});
+rewardPass=rewardPass&&rewardList.textContent==='无匹配记录';
+sendFixture({type:'quick-insights',rewardDetails:{revision:67,canRefresh:true,milestonesLoaded:true,milestones:['Group directory'],milestoneDetailIndices:[1]}});
+var milestoneInspect=rewardList.querySelector('[data-milestone-details="1"]');
+rewardPass=rewardPass&&!!milestoneInspect&&!rewardList.querySelector('[data-milestone-claim]');
+if(milestoneInspect)milestoneInspect.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:milestone-details:67:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:68,canRefresh:true,milestonesLoaded:true,milestones:['Tier page one'],milestoneClaimCounts:[2],milestoneScoped:true,milestonePage:1,milestonePages:2,milestonePrevious:false,milestoneNext:true}});
+var milestonePrev=rewardList.querySelector('[data-milestone-page="previous"]'),milestoneNext=rewardList.querySelector('[data-milestone-page="next"]');
+rewardPass=rewardPass&&!!milestonePrev&&milestonePrev.disabled&&!!milestoneNext&&!milestoneNext.disabled&&milestoneButton.textContent==='返回里程碑目录';
+if(milestoneNext)milestoneNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:milestone-next:68:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:69,canRefresh:true,milestonesLoaded:true,milestones:['Tier page two'],milestoneClaimCounts:[2],milestoneScoped:true,milestonePage:2,milestonePages:2,milestonePrevious:true,milestoneNext:false}});
+milestonePrev=rewardList.querySelector('[data-milestone-page="previous"]');milestoneNext=rewardList.querySelector('[data-milestone-page="next"]');
+rewardPass=rewardPass&&!!milestonePrev&&!milestonePrev.disabled&&!!milestoneNext&&milestoneNext.disabled&&!!rewardList.querySelector('[data-milestone-claim="1"]');
+milestoneButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:milestones:69:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:16,canRefresh:true,milestonesLoaded:true,milestones:[]}});
+var objectiveButton=document.querySelector('#objectivesRead');
+rewardPass=rewardPass&&!!objectiveButton&&!objectiveButton.disabled;
+if(objectiveButton)objectiveButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:objectives:16:0'&&objectiveButton.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:17,canRefresh:true,objectivesLoaded:true,missions:['Old task','New reward'],missionClaimIndices:[2],missionViewedIndices:[2]}});
+rewardPass=rewardPass&&rewardKind.value==='missions';
+rewardFilter.value='new';rewardFilter.dispatchEvent(new Event('input'));
+var missionClaim=rewardList.querySelector('[data-mission-claim="2"]');
+rewardPass=rewardPass&&!!missionClaim&&!!rewardList.querySelector('[data-mission-viewed="2"]');
+if(missionClaim)missionClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-claim:17:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:40,canRefresh:true,objectivesLoaded:true,missions:['Task · 奖励 1/2 · First ×3','Task · 奖励 2/2 · Second ×2'],missionClaimIndices:[1,2],missionViewedIndices:[1,2],missionViewBatchCount:1}});
+var choiceClaim=rewardList.querySelector('[data-mission-claim="2"]');
+var claimBatch=document.querySelector('#missionClaimBatch');
+rewardPass=rewardPass&&claimBatch.disabled&&!claimBatch.hidden;
+rewardPass=rewardPass&&!!choiceClaim&&!!rewardList.querySelector('[data-mission-claim="1"]')&&rewardList.textContent.includes('Second ×2');
+if(choiceClaim)choiceClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-claim:40:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:42,canRefresh:true,assetViewRequested:true,assets:['点券 · 0','英雄 · 未知','已拥有头像 · 1','已拥有表情 · 未知']}});
+var assetRead=document.querySelector('#assetRead');
+rewardPass=rewardPass&&rewardKind.value==='assets'&&rewardList.textContent.includes('点券 · 0')&&
+ rewardList.textContent.includes('已拥有头像 · 1')&&rewardList.textContent.includes('已拥有表情 · 未知')&&
+ !!assetRead&&!assetRead.disabled&&!rewardList.querySelector('button');
+if(assetRead)assetRead.click();
+rewardPass=rewardPass&&assetRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:asset-overview:42:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:53,canRefresh:true,loot:['Item'],missions:[]}});
+var seriesRead=document.querySelector('#seriesRead');
+rewardPass=rewardPass&&!!seriesRead&&!seriesRead.disabled;
+if(seriesRead)seriesRead.click();
+rewardPass=rewardPass&&seriesRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-catalog:53:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:54,canRefresh:true,objectivesLoaded:true,missions:['Series only'],seriesDetailIndices:[1]}});
+rewardPass=rewardPass&&rewardKind.value==='missions'&&!seriesRead.disabled&&!!rewardList.querySelector('[data-series-details="1"]')&&!rewardList.querySelector('[data-mission-claim]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:55,canRefresh:true,objectivesLoaded:true,missions:['Series first page'],seriesDetailIndices:[1],seriesPage:1,seriesPages:3,seriesPrevious:false,seriesNext:true}});
+var seriesPrev=rewardList.querySelector('[data-series-page="previous"]'),seriesNext=rewardList.querySelector('[data-series-page="next"]');
+rewardPass=rewardPass&&!!seriesPrev&&seriesPrev.disabled&&!!seriesNext&&!seriesNext.disabled;
+if(seriesNext)seriesNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-next:55:0'&&!rewardList.querySelector('[data-series-page]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:56,canRefresh:true,objectivesLoaded:true,missions:['Last series'],seriesDetailIndices:[1],seriesPage:3,seriesPages:3,seriesPrevious:true,seriesNext:false}});
+seriesPrev=rewardList.querySelector('[data-series-page="previous"]');seriesNext=rewardList.querySelector('[data-series-page="next"]');
+rewardPass=rewardPass&&!!seriesPrev&&!seriesPrev.disabled&&!!seriesNext&&seriesNext.disabled;
+if(seriesPrev)seriesPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-previous:56:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:61,canRefresh:true,objectivesLoaded:true,missions:['Task page one'],missionPage:1,missionPages:2,missionPrevious:false,missionNext:true,missionViewBatchCount:128,missionViewBatchTotal:501}});
+var missionPrev=rewardList.querySelector('[data-mission-page="previous"]'),missionNext=rewardList.querySelector('[data-mission-page="next"]');
+rewardPass=rewardPass&&!!missionPrev&&missionPrev.disabled&&!!missionNext&&!missionNext.disabled&&document.querySelector('#missionViewedAll').textContent==='批量标记已查看（128/501）';
+if(missionNext)missionNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-next:61:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:62,canRefresh:true,objectivesLoaded:true,missions:['Task page two'],missionPage:2,missionPages:2,missionPrevious:true,missionNext:false,missionClaimIndices:[1]}});
+missionPrev=rewardList.querySelector('[data-mission-page="previous"]');missionNext=rewardList.querySelector('[data-mission-page="next"]');
+rewardPass=rewardPass&&!!missionPrev&&!missionPrev.disabled&&!!missionNext&&missionNext.disabled&&!!rewardList.querySelector('[data-mission-claim="1"]');
+if(missionPrev)missionPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-previous:62:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:43,canRefresh:true,objectivesLoaded:true,missions:['Daily series','Scoped child'],seriesDetailIndices:[1]}});
+var seriesDetails=rewardList.querySelector('[data-series-details="1"]');
+rewardPass=rewardPass&&!!seriesDetails&&!rewardList.querySelector('[data-series-details="2"]');
+if(seriesDetails)seriesDetails.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-details:43:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:41,canRefresh:true,objectivesLoaded:true,missions:['Unknown series','Daily series'],seriesOptIndices:[2]}});
+var seriesOpt=rewardList.querySelector('[data-series-opt="2"]');
+rewardPass=rewardPass&&!!seriesOpt&&!rewardList.querySelector('[data-series-opt="1"]');
+if(seriesOpt)seriesOpt.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:series-opt:41:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:18,canRefresh:true,objectivesLoaded:true,missions:['Pending reward'],missionClaimIndices:[],missionViewedIndices:[1]}});
+var missionViewed=rewardList.querySelector('[data-mission-viewed="1"]');
+rewardPass=rewardPass&&!!missionViewed&&!rewardList.querySelector('[data-mission-claim]');
+if(missionViewed)missionViewed.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-viewed:18:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:26,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionViewedIndices:[1,2],missionViewBatchCount:2}});
+var viewedAll=document.querySelector('#missionViewedAll');
+rewardPass=rewardPass&&!viewedAll.hidden&&!viewedAll.disabled&&viewedAll.textContent.includes('2');
+rewardFilter.value='Task A';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&viewedAll.textContent.includes('2')&&rewardList.children.length===1;
+viewedAll.click();
+rewardPass=rewardPass&&viewedAll.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-viewed-all:26:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:27,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionViewBatchCount:0}});
+rewardPass=rewardPass&&viewedAll.disabled&&!viewedAll.hidden;
+sendFixture({type:'quick-insights',rewardDetails:{revision:46,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionClaimIndices:[1,2],missionClaimBatchCount:2}});
+rewardPass=rewardPass&&!claimBatch.hidden&&!claimBatch.disabled&&claimBatch.textContent.includes('2');
+claimBatch.click();
+rewardPass=rewardPass&&claimBatch.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mission-claim-batch:46:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:47,canRefresh:true,objectivesLoaded:true,missions:['Task A','Task B'],missionClaimBatchCount:0}});
+rewardPass=rewardPass&&claimBatch.disabled;
+var progressRead=document.querySelector('#progressRead');
+rewardPass=rewardPass&&!progressRead.disabled;
+progressRead.click();
+rewardPass=rewardPass&&progressRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-rewards:47:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:48,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Activity','Unknown event'],eventClaimCounts:[3,0]}});
+var eventRead=document.querySelector('#eventRead'),eventClaim=rewardList.querySelector('[data-event-claim="1"]');
+rewardPass=rewardPass&&!!eventRead&&!eventRead.disabled&&!!eventClaim&&eventClaim.textContent==='领取活动 3 项奖励'&&!rewardList.querySelector('[data-event-claim="2"]');
+if(eventClaim)eventClaim.click();
+rewardPass=rewardPass&&eventRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-claim:48:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:49,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Activity pending'],eventClaimCounts:[0]}});
+rewardPass=rewardPass&&!eventRead.disabled&&!rewardList.querySelector('[data-event-claim]');
+eventRead.click();
+rewardPass=rewardPass&&eventRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-rewards:49:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:149,canRefresh:true,progressRewardsLoaded:true,progressRewards:['First activity'],eventPage:1,eventPages:2,eventPrevious:false,eventNext:true,eventClaimCounts:[0]}});
+var eventPrev=rewardList.querySelector('[data-event-page="previous"]'),eventNext=rewardList.querySelector('[data-event-page="next"]');
+rewardPass=rewardPass&&!!eventPrev&&eventPrev.disabled&&!!eventNext&&!eventNext.disabled;
+rewardFilter.value='previous page';
+if(eventNext)eventNext.click();
+rewardPass=rewardPass&&rewardFilter.value===''&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-next:149:0'&&!rewardList.querySelector('[data-event-page]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:150,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Late activity','Other activity'],eventPage:2,eventPages:2,eventPrevious:true,eventNext:false,eventClaimCounts:[3,0]}});
+eventPrev=rewardList.querySelector('[data-event-page="previous"]');eventNext=rewardList.querySelector('[data-event-page="next"]');
+eventClaim=rewardList.querySelector('[data-event-claim="1"]');
+rewardPass=rewardPass&&!!eventPrev&&!eventPrev.disabled&&!!eventNext&&eventNext.disabled&&!!eventClaim;
+if(eventClaim)eventClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-claim:150:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:151,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Late activity','Other activity'],eventPage:2,eventPages:2,eventPrevious:true,eventNext:false,eventClaimCounts:[0,0]}});
+eventPrev=rewardList.querySelector('[data-event-page="previous"]');
+rewardPass=rewardPass&&!!eventPrev&&!rewardList.querySelector('[data-event-claim]');
+if(eventPrev)eventPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-previous:151:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:152,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Activity'],eventDetailIndices:[1],eventClaimCounts:[3]}});
+var eventDetails=rewardList.querySelector('[data-event-details="1"]');
+rewardPass=rewardPass&&!!eventDetails;
+if(eventDetails)eventDetails.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-details:152:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:153,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Activity details','Reward option'],eventDetailOpen:true,eventPage:1,eventPages:2,eventPrevious:false,eventNext:true}});
+rewardPass=rewardPass&&eventRead.textContent==='返回奖励目录'&&!rewardList.querySelector('[data-event-details]')&&!rewardList.querySelector('[data-event-claim]');
+eventNext=rewardList.querySelector('[data-event-page="next"]');
+if(eventNext)eventNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-next:153:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:154,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Activity details','Bonus option'],eventDetailOpen:true,eventPage:2,eventPages:2,eventPrevious:true,eventNext:false}});
+eventRead.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:event-rewards:154:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:28,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track','Locked track'],progressClaimCounts:[2,0]}});
+var progressClaim=rewardList.querySelector('[data-progress-claim="1"]');
+rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&rewardFilter.value===''&&!!progressClaim&&
+ progressClaim.textContent==='领取 2 组奖励'&&!rewardList.querySelector('[data-progress-claim="2"]');
+if(progressClaim)progressClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-claim:28:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:57,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','First page'],grantPage:1,grantPages:2,grantPrevious:false,grantNext:true}});
+var grantPrev=rewardList.querySelector('[data-grant-page="previous"]'),grantNext=rewardList.querySelector('[data-grant-page="next"]');
+rewardPass=rewardPass&&!!grantPrev&&grantPrev.disabled&&!!grantNext&&!grantNext.disabled;
+if(grantNext)grantNext.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-next:57:0'&&!rewardList.querySelector('[data-grant-page]');
+sendFixture({type:'quick-insights',rewardDetails:{revision:58,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Last page'],grantPage:2,grantPages:2,grantPrevious:true,grantNext:false}});
+grantPrev=rewardList.querySelector('[data-grant-page="previous"]');grantNext=rewardList.querySelector('[data-grant-page="next"]');
+rewardPass=rewardPass&&!!grantPrev&&!grantPrev.disabled&&!!grantNext&&grantNext.disabled;
+if(grantPrev)grantPrev.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-previous:58:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:59,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Nested reward'],grantDetailIndices:[2]}});
+var inspectGrant=rewardList.querySelector('[data-grant-details="2"]');
+rewardPass=rewardPass&&!!inspectGrant&&!rewardList.querySelector('[data-grant-details="1"]');
+if(inspectGrant)inspectGrant.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-details:59:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:60,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Random group','Child definition'],grantDetailOpen:true}});
+rewardPass=rewardPass&&rewardList.textContent.includes('Child definition')&&!rewardList.querySelector('[data-grant-open]')&&!rewardList.querySelector('[data-grant-details]')&&progressRead.textContent==='返回奖励目录';
+progressRead.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:progress-rewards:60:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:44,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Track','Reward choice','Other choice'],progressClaimCounts:[0,0,0],genericChoices:[null,{minimum:2,maximum:2,labels:['One ×1','Two ×1','Three ×1']},{minimum:1,maximum:1,labels:['Other ×1']}]}});
+rewardPass=rewardPass&&!rewardList.querySelector('[data-grant-option]')&&rewardList.querySelectorAll('[data-grant-open]').length===2;
+var otherGrant=rewardList.querySelector('[data-grant-open="3"]');if(otherGrant)otherGrant.click();
+rewardPass=rewardPass&&rewardList.querySelectorAll('[data-grant-option]').length===1;
+var openGrant=rewardList.querySelector('[data-grant-open="2"]');if(openGrant)openGrant.click();
+var grantClaim=rewardList.querySelector('[data-grant-claim="2"]'),grantOptions=rewardList.querySelectorAll('[data-grant-option]');
+rewardPass=rewardPass&&!rewardList.querySelector('[data-grant-claim="3"]');
+rewardPass=rewardPass&&!!grantClaim&&grantClaim.disabled&&grantOptions.length===3&&!rewardList.querySelector('[data-grant-claim="1"]');
+if(grantOptions.length===3){grantOptions[0].click();rewardPass=rewardPass&&grantClaim.disabled;grantOptions[2].click();rewardPass=rewardPass&&!grantClaim.disabled;grantOptions[1].click();rewardPass=rewardPass&&!grantOptions[1].checked;grantClaim.click();}
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-claim:44:2:1,3';
+sendFixture({type:'quick-insights',rewardDetails:{revision:52,canRefresh:true,progressRewardsLoaded:true,progressRewards:['All rewards'],genericChoices:[{minimum:3,maximum:3,all:true,labels:['One','Two','Three']}] }});
+var allGrant=rewardList.querySelector('[data-grant-open="1"]');if(allGrant)allGrant.click();
+var allOptions=Array.from(rewardList.querySelectorAll('[data-grant-option]')),allClaim=rewardList.querySelector('[data-grant-claim="1"]');
+rewardPass=rewardPass&&allOptions.length===3&&allOptions.every(function(x){return x.checked&&x.disabled;})&&!!allClaim&&!allClaim.disabled&&allClaim.textContent==='领取全部奖励';
+if(allClaim)allClaim.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:grant-claim:52:1:1,2,3';
+sendFixture({type:'quick-insights',rewardDetails:{revision:29,canRefresh:true,progressRewardsLoaded:true,progressRewards:['Main track'],progressClaimCounts:[0]}});
+rewardPass=rewardPass&&rewardKind.value==='progressRewards'&&!rewardList.querySelector('[data-progress-claim]')&&!progressRead.disabled;
+var storeRead=document.getElementById('storeRead');
+storeRead.click();
+rewardPass=rewardPass&&storeRead.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-catalog:29:0';
+sendFixture({type:'quick-insights',rewardDetails:{revision:30,canRefresh:true,storeCatalogLoaded:true,storeCatalog:Array.from({length:201},function(_,i){return 'Store item '+i;})}});
+rewardPass=rewardPass&&rewardKind.value==='storeCatalog'&&rewardList.querySelectorAll('[role=listitem]').length===200;
+var nextStorePage=Array.from(rewardList.querySelectorAll('button')).find(function(b){return b.textContent==='下一页';});
+if(nextStorePage)nextStorePage.click();
+rewardPass=rewardPass&&!!nextStorePage&&rewardList.textContent.includes('Store item 200');
+rewardFilter.value='Store item 200';rewardFilter.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&rewardList.querySelectorAll('[role=listitem]').length===1&&rewardList.textContent.includes('Store item 200');
+rewardFilter.value='';rewardFilter.dispatchEvent(new Event('input'));
+sendFixture({type:'quick-insights',rewardDetails:{revision:31,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon','Skin'],storePreviewIndices:[1]}});
+var previewStore=rewardList.querySelector('[data-store-preview="1"]');
+rewardPass=rewardPass&&!!previewStore&&!rewardList.querySelector('[data-store-purchase]')&&!rewardList.querySelector('[data-store-preview="2"]');
+if(previewStore)previewStore.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-preview:31:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:32,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon RP','Icon BE'],storePurchaseLabels:['100 点券','50 蓝色精萃']}});
+var buyStore=rewardList.querySelector('[data-store-purchase="2"]');
+rewardPass=rewardPass&&!!buyStore&&buyStore.textContent==='购买 · 50 蓝色精萃';
+if(buyStore)buyStore.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:32:2'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:34,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Chroma + Skin + Champion'],storePurchaseLabels:['100 点券 + 150 蓝色精萃']}});
+var mixedBuy=rewardList.querySelector('[data-store-purchase="1"]');
+rewardPass=rewardPass&&!!mixedBuy&&mixedBuy.textContent==='购买 · 100 点券 + 150 蓝色精萃'&&rewardList.textContent.includes('Chroma + Skin + Champion');
+sendFixture({type:'quick-insights',rewardDetails:{revision:35,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Rune · 1 件','Rune · 2 件','Rune · 3 件'],storePurchaseLabels:['20 玉石商城代币 · 1 件','40 玉石商城代币 · 2 件','60 玉石商城代币 · 3 件']}});
+var quantityBuy=rewardList.querySelector('[data-store-purchase="3"]');
+rewardPass=rewardPass&&!!quantityBuy&&quantityBuy.textContent==='购买 · 60 玉石商城代币 · 3 件';
+if(quantityBuy)quantityBuy.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:35:3'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:36,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Jade icon · 可购买','Jade SKU · 需在大厅核对支付方式','Special reward · 含特殊奖励选择'],storePreviewIndices:[1]}});
+rewardPass=rewardPass&&!!rewardList.querySelector('[data-store-preview="1"]')&&!rewardList.querySelector('[data-store-preview="2"]')&&!rewardList.querySelector('[data-store-preview="3"]')&&!rewardList.querySelector('[data-store-purchase]')&&rewardList.textContent.includes('需在大厅核对支付方式');
+sendFixture({type:'quick-insights',rewardDetails:{revision:37,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Material · 到账 5','Material · 到账 10'],storePurchaseLabels:['40 点券 · 1 份','80 点券 · 2 份']}});
+var grantBuy=rewardList.querySelector('[data-store-purchase="2"]');
+rewardPass=rewardPass&&!!grantBuy&&grantBuy.textContent==='购买 · 80 点券 · 2 份'&&rewardList.textContent.includes('到账 10');
+if(grantBuy)grantBuy.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:37:2'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:38,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Skin bundle · Skin 已拥有 / Icon 待领取'],storePurchaseLabels:['0 点券']}});
+var bundleBuy=rewardList.querySelector('[data-store-purchase="1"]');
+rewardPass=rewardPass&&!!bundleBuy&&bundleBuy.textContent==='购买 · 0 点券'&&rewardList.textContent.includes('Icon 待领取');
+if(bundleBuy)bundleBuy.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:38:1'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:39,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Jade bundle · Skin 已拥有 / Icon 待领取'],storePurchaseLabels:['80 点券 · 同意不可退款']}});
+var jadeBundleBuy=rewardList.querySelector('[data-store-purchase="1"]');
+rewardPass=rewardPass&&!!jadeBundleBuy&&jadeBundleBuy.textContent==='购买 · 80 点券 · 同意不可退款'&&rewardList.textContent.includes('Icon 待领取');
+if(jadeBundleBuy)jadeBundleBuy.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:store-purchase:39:1'&&storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:33,canRefresh:true,storeCatalogLoaded:true,storeCatalog:['Icon pending'],storePurchaseLabels:[null]}});
+rewardPass=rewardPass&&!rewardList.querySelector('[data-store-purchase]')&&!storeRead.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:19,canRefresh:true,loot:[]}});
+var massButton=document.querySelector('#massPreview');
+rewardPass=rewardPass&&!!massButton&&!massButton.disabled;
+if(massButton)massButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mass-preview:19:0'&&massButton.disabled;
+sendFixture({type:'quick-insights',rewardDetails:{revision:20,canRefresh:true,recipes:[{label:'Batch A',mass:true,maxRepeat:1,costs:[{name:'Shard',quantity:2}]}]}});
+var batchButton=rewardList.querySelector('[data-loot-craft="1"]');
+rewardPass=rewardPass&&rewardKind.value==='recipes'&&!!batchButton&&batchButton.textContent==='分解本组'&&rewardList.querySelector('input').hidden;
+if(batchButton)batchButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:20:1:1';
+sendFixture({type:'quick-insights',rewardDetails:{revision:22,canRefresh:true,recipes:[{label:'Editable batch',mass:true,maxRepeat:1,massCap:3,
+massOptions:[{name:'Shard A',quantity:2,maximum:2,unitValue:20,currency:'Essence',currencyKey:'E'},{name:'Shard B',quantity:1,maximum:2,unitValue:30,currency:'Essence',currencyKey:'E'}]}]}});
+var edit=rewardList.querySelector('details');edit.open=true;edit.ontoggle();
+var massChoices=edit.querySelector('select'),massAmount=edit.querySelector('input[type=number]'),editedButton=rewardList.querySelector('[data-loot-craft="1"]');
+rewardPass=rewardPass&&!!massChoices&&!!massAmount&&!!editedButton&&rewardList.textContent.includes('Essence +70');
+massChoices.value='2';massChoices.dispatchEvent(new Event('change'));massAmount.value='2';massAmount.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&editedButton.disabled;
+massChoices.value='1';massChoices.dispatchEvent(new Event('change'));massAmount.value='0';massAmount.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!editedButton.disabled&&rewardList.textContent.includes('Essence +60');
+if(!editedButton.disabled)editedButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:mass-craft:22:1:2=2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:21,canRefresh:true,recipes:[{label:'Open chest',recipeType:'OPEN',maxRepeat:10,costs:[{name:'Chest',quantity:1}]}]}});
+var openButton=rewardList.querySelector('[data-loot-craft="1"]');
+var openRepeat=rewardList.querySelector('input');
+rewardPass=rewardPass&&!!openButton&&openButton.textContent.includes('开启 1 次')&&openRepeat.max==='10';
+openRepeat.value='2';openRepeat.dispatchEvent(new Event('input'));
+if(openButton)openButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft:21:1:2';
+sendFixture({type:'quick-insights',rewardDetails:{revision:24,canRefresh:true,recipes:[{label:'Key fragments',recipeType:'FORGE',forceMaximum:true,maxRepeat:37,costs:[{name:'Fragment',quantity:2}]}]}});
+var maxButton=rewardList.querySelector('[data-loot-craft="1"]'),maxRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&!!maxButton&&maxRepeat.disabled&&maxRepeat.value==='37'&&maxRepeat.max==='37'&&maxButton.textContent.includes('Fragment ×74');
+maxRepeat.value='20';maxRepeat.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&maxButton.disabled;
+maxRepeat.value='37';maxRepeat.dispatchEvent(new Event('input'));maxButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:craft-max:24:1:37';
+sendFixture({type:'quick-insights',rewardDetails:{revision:23,canRefresh:true,recipes:[{label:'Free slots',recipeType:'FORGE',maxRepeat:20,slots:[
+{quantity:2,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},
+{quantity:1,options:[{key:'A',name:'Shard A',count:4},{key:'B',name:'Shard B',count:4}]},
+{quantity:1,options:[{key:'C',name:'Chest',count:10}]}]}]}});
+var slotEdit=rewardList.querySelector('details'),slotButton=rewardList.querySelector('[data-loot-craft="1"]');
+rewardPass=rewardPass&&!!slotEdit&&!!slotButton&&slotButton.disabled;
+slotEdit.open=true;slotEdit.ontoggle();
+var slot1=slotEdit.querySelector('[data-loot-slot="1"]'),slot2=slotEdit.querySelector('[data-loot-slot="2"]'),slot3=slotEdit.querySelector('[data-loot-slot="3"]');
+var slotRepeat=rewardList.querySelector('input[type=number]');
+rewardPass=rewardPass&&slot3.disabled&&slot3.value==='1';
+slot1.value='2';slot1.dispatchEvent(new Event('change'));slot2.value='2';slot2.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&!slotButton.disabled&&slotRepeat.max==='1'&&rewardList.textContent.includes('Shard B ×3');
+slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));
+rewardPass=rewardPass&&slotRepeat.value==='1';
+slot2.value='1';slot2.dispatchEvent(new Event('change'));
+rewardPass=rewardPass&&slotRepeat.max==='2';
+slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));slotButton.click();
+rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:slot-craft:23:1:2:2,1,1';
+sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
+document.querySelector('[data-room-action="read"]').click();
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
+var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
+var roomPass=!createCustom.disabled&&startCustom.disabled;
+createCustom.click();
+var customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
+roomPass=roomPass&&customMessage.startsWith('room:custom:')&&createCustom.disabled;
+if(customMessage.startsWith('room:custom:')){
+ var customCommand=JSON.parse(customMessage.substring('room:custom:'.length));
+ roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
+}
+sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled;
+startCustom.click();
+roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:false});
+roomPass=roomPass&&createCustom.disabled&&startCustom.disabled;
+sendFixture({type:'room-state',revision:5,available:true,canCreateCustomQueue:true,customQueues:[{id:1235,label:'ARAM',maxSize:3}]});
+var modernCustom=document.querySelector('[data-room-action="CustomQueue"]'),customSize=document.querySelector('#roomCustomSize'),customPolicy=document.querySelector('#roomCustomPolicy');
+roomPass=roomPass&&modernCustom.disabled&&createCustom.disabled;
+customSize.value='3';customSize.dispatchEvent(new Event('change'));customPolicy.value='3';customPolicy.dispatchEvent(new Event('change'));
+var customName=document.querySelector('#roomCustomName'),customPassword=document.querySelector('#roomCustomPassword');
+customName.value=' ';customName.dispatchEvent(new Event('input'));roomPass=roomPass&&modernCustom.disabled;
+customName.value='Named room';customName.dispatchEvent(new Event('input'));customPassword.value='test:123';customPassword.dispatchEvent(new Event('input'));
+roomPass=roomPass&&!modernCustom.disabled;modernCustom.click();
+customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
+roomPass=roomPass&&customMessage.startsWith('room:custom:')&&modernCustom.disabled&&customPassword.value==='';
+if(customMessage.startsWith('room:custom:')){
+ var customCommand=JSON.parse(customMessage.substring('room:custom:'.length));
+ roomPass=roomPass&&customCommand.Revision===5&&customCommand.Action==='CustomQueue'&&customCommand.Value===123533&&customCommand.Name==='Named room'&&customCommand.Password==='test:123';
+}
+sendFixture({type:'room-state',revision:6,available:false});roomPass=roomPass&&modernCustom.disabled;
+document.querySelector('[data-chat-action="read"]').click();
+var chatPass=window.__sceneCommands.includes('room:chat:read');
+sendFixture({type:'conversation-state',revision:3,available:true,active:'Fixture',selected:1,detailIndex:1,historyKnown:true,historyLimited:false,
+ rows:[{index:1,label:'Friend',canActivate:true,canDeactivate:true,canSend:true},{index:2,label:'Room',canActivate:true,canDeactivate:false,canSend:true}],
+ members:['Friend'],history:[{sender:'Friend',time:'12:00',body:'<img src=x> hello'}],presets:['Preset']});
+var chatTarget=document.querySelector('#conversationTarget'),chatText=document.querySelector('#conversationText'),chatHistory=document.querySelector('#conversationHistory');
+var chatSend=document.querySelector('[data-chat-action="Send"]'),historyNode=chatHistory.firstChild;
+chatPass=chatPass&&!document.querySelector('#conversationPanel').hidden&&chatHistory.textContent.includes('<img src=x>')&&
+ !chatHistory.querySelector('img')&&chatSend.disabled;
+chatText.value='draft';chatText.dispatchEvent(new Event('input'));
+chatPass=chatPass&&!chatSend.disabled&&chatHistory.firstChild===historyNode;
+chatTarget.value='2';chatTarget.dispatchEvent(new Event('change'));
+chatPass=chatPass&&chatText.value===''&&!chatHistory.textContent&&chatSend.disabled;
+var commandCount=window.__sceneCommands.length;
+document.querySelector('[data-chat-action="preset"]').click();
+chatPass=chatPass&&chatText.value==='Preset'&&window.__sceneCommands.length===commandCount&&!chatSend.disabled;
+chatSend.click();
+var chatCommand=window.__sceneCommands[window.__sceneCommands.length-1];
+chatPass=chatPass&&chatCommand.startsWith('room:chat:apply:')&&chatSend.disabled;
+if(chatCommand.startsWith('room:chat:apply:')){
+ var parsedChat=JSON.parse(chatCommand.substring('room:chat:apply:'.length));
+ chatPass=chatPass&&parsedChat.Revision===3&&parsedChat.Index===2&&parsedChat.Action==='Send'&&parsedChat.Message==='Preset';
+}
+sendFixture({type:'conversation-state',revision:4,result:'observed',available:true,selected:2,detailIndex:2,historyKnown:true,rows:[{index:2,label:'Room',canSend:true}],history:[],presets:[]});
+chatPass=chatPass&&chatText.value===''&&chatSend.disabled;
+sendFixture({type:'conversation-reset'});
+chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent;
+document.querySelector('[data-social-action="read"]').click();
+sendFixture({type:'social-state',revision:5,available:true,canRequest:true,canCreate:true,
+ rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true,canNote:true},
+ {index:2,label:'Group',kind:'group',canToggle:true,canGroupEdit:true,canGroupRemove:true},
+ {index:3,label:'Missing group',kind:'friend',group:42,note:' preserved ',canMove:true,canNote:false}],
+ groups:[{id:0,label:'Default'},{id:2,label:'Group'}]});
+var socialTarget=document.querySelector('#socialTarget'),socialText=document.querySelector('#socialText');
+var socialPass=socialText.value==='old'&&document.querySelector('[data-social-action="SetNote"]').disabled;
+socialTarget.value='3';socialTarget.dispatchEvent(new Event('change'));
+var socialGroup=document.querySelector('#socialGroup'),moveFriend=document.querySelector('[data-social-action="MoveFriend"]');
+socialPass=socialPass&&socialGroup.value===''&&moveFriend.disabled&&document.querySelector('[data-social-action="SetNote"]').disabled;
+socialGroup.value='2';socialGroup.dispatchEvent(new Event('change'));socialPass=socialPass&&!moveFriend.disabled;
+socialTarget.value='1';socialTarget.dispatchEvent(new Event('change'));socialPass=socialPass&&socialGroup.value==='0'&&moveFriend.disabled;
+socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
+var toggleGroup=document.querySelector('[data-social-action="ToggleGroup"]');
+socialPass=socialPass&&!toggleGroup.disabled&&socialText.value==='';
+toggleGroup.click();
+var socialCommand=window.__sceneCommands[window.__sceneCommands.length-1];
+socialPass=socialPass&&socialCommand.startsWith('room:social:apply:');
+if(socialCommand.startsWith('room:social:apply:')){
+ var parsedSocial=JSON.parse(socialCommand.substring('room:social:apply:'.length));
+ socialPass=socialPass&&parsedSocial.Revision===5&&parsedSocial.Index===2&&parsedSocial.Action==='ToggleGroup';
+}
+sendFixture({type:'social-reset'});
+socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0;
 sendFixture('detail:player');
 var gameId='9007199254740993';
 sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});
@@ -345,6 +877,20 @@ var guidePass=!currentGuide.disabled;
 currentGuide.click();guidePass=guidePass&&currentGuide.disabled&&window.__sceneCommands.includes('mayhem-current');
 sendFixture({type:'mayhem-failed',status:'current-unavailable'});
 guidePass=guidePass&&!currentGuide.disabled;
+var visualFixture='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
+sendFixture({type:'mayhem-details',generation:70,champion:'Fixture',items:['Item'],augments:['Augment']});
+sendFixture({type:'mayhem-icon',generation:69,kind:'champion',index:0,image:visualFixture});
+guidePass=guidePass&&!document.querySelector('#mayhemChampionIcon img');
+sendFixture({type:'mayhem-icon',generation:70,kind:'champion',index:0,image:visualFixture});
+guidePass=guidePass&&!!document.querySelector('#mayhemChampionIcon img');
+sendFixture({type:'mayhem-details',generation:71,champion:'Next',items:['Item'],augments:['Augment']});
+sendFixture({type:'mayhem-icon',generation:70,kind:'item',index:0,image:visualFixture});
+guidePass=guidePass&&!document.querySelector('#mayhemItems img');
+sendFixture({type:'mayhem-icon',generation:71,kind:'item',index:0,image:visualFixture});
+guidePass=guidePass&&!!document.querySelector('#mayhemItems img');
+sendFixture({type:'mayhem-failed',status:'canceled'});
+sendFixture({type:'mayhem-icon',generation:71,kind:'champion',index:0,image:visualFixture});
+guidePass=guidePass&&!document.querySelector('#mayhemChampionIcon img');
 sendFixture({type:'status',connected:true,phase:'Lobby'});
 guidePass=guidePass&&currentGuide.disabled;
 sendFixture('detail:recommendation');
@@ -356,10 +902,25 @@ apply.click();document.querySelector('#applyItems').dispatchEvent(new Event('cha
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture({type:'recommendation-result',status:'failed'});
 recommendationPass=recommendationPass&&!apply.disabled;
+sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
+sendFixture('detail:recommendation');
+recommendationPass=recommendationPass&&apply.disabled;
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[]});
+recommendationPass=recommendationPass&&apply.disabled;
+sendFixture({type:'status',connected:true,phase:'ChampSelect'});
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[{category:'runes',title:'Fixture'}]});
+recommendationPass=recommendationPass&&!apply.disabled;
+sendFixture({type:'status',connected:false,observed:true});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-pass=pass&&scenePass&&keysPass&&automationPass&&historyPass&&recommendationPass&&guidePass;
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass];
+pass=checks.every(Boolean);
+checks.forEach(function(ok,i){
+ var mark=document.createElement('span');
+ mark.style.cssText='position:fixed;left:'+((i+1)*16)+'px;top:0;width:12px;height:12px;z-index:2147483647;background:'+(ok?'#00ff00':'#ff0000');
+ document.body.appendChild(mark);
+});
 var marker=document.createElement('span');
 marker.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');
@@ -392,7 +953,14 @@ foreach ($skin in $skins) {
   $bitmap=[System.Drawing.Bitmap]::FromFile($imagePath)
   try{
     $marker=$bitmap.GetPixel(4,4)
-    if($marker.G -lt 180 -or $marker.R -gt 140){throw "Saved skin did not recolor unified home: $($skin.Id)"}
+    if($marker.G -lt 180 -or $marker.R -gt 140){
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards')
+      $failed=@(for($i=0;$i -lt $checks.Length;$i++){
+        $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
+        if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}
+      })
+      throw "Unified browser fixture failed: $($skin.Id); checks: $($failed -join ', ')"
+    }
   }finally{$bitmap.Dispose()}
   Write-Host "GGman skin rendered from native bridge: $($skin.Id)"
 }

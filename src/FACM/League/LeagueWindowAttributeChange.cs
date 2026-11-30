@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+
+namespace FACM.League
+{
+    internal delegate bool LeagueWindowAttributeRead<T>(out T value);
+
+    // Preserve both the last observed and requested value until an uncertain write is reconciled.
+    internal class LeagueWindowAttributeChange<T> where T : struct
+    {
+        private T? _original, _applied, _requested;
+        internal bool Pending => _original.HasValue;
+        private static bool Same(T left, T right) => EqualityComparer<T>.Default.Equals(left, right);
+
+        private bool Reconcile(T observed)
+        {
+            if (!Pending) return true;
+            if (Same(observed, _original.Value)) { Clear(); return true; }
+            if (_requested.HasValue)
+            {
+                if (!Same(observed, _requested.Value) && !Same(observed, _applied.Value)) return false;
+                _applied = observed;
+                _requested = null;
+                return true;
+            }
+            if (!Same(observed, _applied.Value)) Clear();
+            return true;
+        }
+
+        internal bool Apply(T desired, LeagueWindowAttributeRead<T> read, Func<T, bool> write, out bool changed)
+        {
+            changed = false;
+            if (!read(out var before) || !Reconcile(before)) return false;
+            if (Same(before, desired)) return true;
+            if (!Pending) _original = before;
+            _applied = before;
+            _requested = desired;
+            var sent = write(desired);
+            if (!read(out var observed)) return false;
+            changed = !Same(observed, before);
+            ObserveWrite(observed);
+            return sent && Same(observed, desired);
+        }
+
+        internal bool Restore(LeagueWindowAttributeRead<T> read, Func<T, bool> write, out bool changed)
+        {
+            changed = false;
+            if (!Pending) return true;
+            if (!read(out var before) || !Reconcile(before)) return false;
+            if (!Pending) return true;
+            var original = _original.Value;
+            _requested = original;
+            var sent = write(original);
+            if (!read(out var observed)) return false;
+            changed = !Same(observed, before);
+            ObserveWrite(observed);
+            return sent && Same(observed, original);
+        }
+
+        private void ObserveWrite(T observed)
+        {
+            if (Same(observed, _original.Value)) Clear();
+            else { _applied = observed; _requested = null; }
+        }
+
+        internal void Clear() { _original = _applied = _requested = null; }
+    }
+
+    internal sealed class LeagueWindowAttributeChange : LeagueWindowAttributeChange<int> { }
+}

@@ -145,7 +145,7 @@ namespace FACM.AppHost
             var leagueLive = new LeagueLiveModule(leagueClient, performance);
             var leagueAdvisor = new LeagueBuildAdvisorModule(settings, leagueClient, performance);
             var leagueEfficiency = new LeagueEfficiencyModule(settings, leagueClient, leagueDashboard);
-            var leagueGameRepair = new LeagueGameRepairModule(leagueClient);
+            var leagueGameRepair = new LeagueGameRepairModule(leagueClient, settings, leagueDashboard);
             var personalStats = new LeaguePersonalStatsModule(settings, cloudSync, leagueClient, leagueDashboard);
             var mayhem = new MayhemModule(leagueClient);
             var leagueHub = new LeagueHubModule(leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, personalStats, mayhem, leagueGameRepair);
@@ -164,8 +164,8 @@ namespace FACM.AppHost
                 "League Build Advisor must depend on Settings, LeagueClient and Performance.");
             Require(leagueEfficiency.Dependencies.SequenceEqual(new[] { SettingsModule.ModuleId, LeagueClientModule.ModuleId, LeagueDashboardModule.ModuleId }),
                 "League Efficiency must reuse Settings, the unique LeagueClient session, and shared Dashboard gameflow.");
-            Require(leagueGameRepair.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId }),
-                "League Game Repair must reuse the unique LeagueClient session instead of owning a second LCU stack.");
+            Require(leagueGameRepair.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId, SettingsModule.ModuleId, LeagueDashboardModule.ModuleId }),
+                "League Game Repair must reuse the unique LeagueClient session, local settings and shared Gameflow monitor.");
             Require(personalStats.Dependencies.SequenceEqual(new[]
             {
                 SettingsModule.ModuleId,

@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using FACM.Mayhem;
+
+namespace FACM.Services
+{
+    internal static class LeagueStartupDiagnostic
+    {
+        private const string Login = "/lol-login/v1/session";
+        private const string Config = "/lol-platform-config/v1/initial-configuration-complete";
+        private const string Settings = "/lol-settings/v2/ready";
+        private const string Summoner = "/lol-summoner/v1/summoner-requests-ready";
+        private static readonly string[] Paths = { Login, Config, Settings, Summoner };
+        private static readonly string[] Labels = { "StartupLogin", "StartupPlatformConfig", "StartupSettings", "StartupSummoner" };
+        private static readonly string[] LauncherNames = { "RiotClientServices", "RiotClientUx", "RiotClientUxRender" };
+
+        internal static string CanonicalLauncherExe(string value)
+        {
+            foreach (var name in LauncherNames)
+                if (string.Equals(value, name + ".exe", StringComparison.OrdinalIgnoreCase)) return name + ".exe";
+            return null;
+        }
+
+        internal static void AppendLauncherProcesses(StringBuilder builder)
+        {
+            // These are optional Riot launcher process names, not a census of Tencent launchers.
+            foreach (var name in LauncherNames)
+            {
+                Process[] processes = null;
+                try
+                {
+                    processes = Process.GetProcessesByName(name);
+                    builder.Append("LauncherProcess=").Append(name).Append(";Count=")
+                        .AppendLine(processes.Length.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception) { builder.Append("LauncherProcess=").Append(name).AppendLine(";Count=unknown"); }
+                finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
+            }
+        }
+
+        internal static string ClassifyBody(bool login, string body)
+        {
+            if (string.IsNullOrWhiteSpace(body) || body.Length > 32768) return "unknown";
+            if (!login)
+            {
+                var text = body.Trim();
+                return text == "true" ? "ready" : text == "false" ? "not_ready" : "unknown";
+            }
+            try
+            {
+                var data = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 24 }
+                    .DeserializeObject(body) as Dictionary<string, object>;
+                if (data == null || !data.TryGetValue("state", out var raw) || !(raw is string state) ||
+                    string.IsNullOrWhiteSpace(state)) return "unknown";
+                // Only SUCCEEDED has a verified meaning in the original client navigation gate.
+                return state == "SUCCEEDED" ? "succeeded" : "not_succeeded";
+            }
+            catch (ArgumentException) { return "unknown"; }
+            catch (InvalidOperationException) { return "unknown"; }
+        }
+
+        private static async Task<string> ReadAsync(HttpClient client, int index, CancellationToken token)
+        {
+            try
+            {
+                using (var response = await client.GetAsync(Paths[index], HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                {
+                    if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                        return "authorization_rejected";
+                    if (response.StatusCode == HttpStatusCode.NotFound) return "endpoint_unavailable";
+                    if (!response.IsSuccessStatusCode) return "http_error";
+                    if (response.Content == null) return "unknown";
+                    var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
+                    return ClassifyBody(index == 0, body);
+                }
+            }
+            catch (OperationCanceledException) { return "timeout"; }
+            catch (HttpRequestException) { return "transport_error"; }
+            catch (Exception) { return "unknown"; }
+        }
+
+        internal static async Task CaptureAsync(HttpClient client, StringBuilder builder, CancellationToken token)
+        {
+            var results = new string[Paths.Length];
+            var blocked = false;
+            var observed = 0;
+            var watch = Stopwatch.StartNew();
+            for (var index = 0; index < Paths.Length; index++)
+            {
+                var attempted = !blocked && !token.IsCancellationRequested;
+                var started = watch.ElapsedMilliseconds;
+                var result = blocked ? "not_run_authorization_rejected" : !attempted ? "not_run_deadline" :
+                    await ReadAsync(client, index, token).ConfigureAwait(false);
+                if (result == "authorization_rejected") blocked = true;
+                if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
+                results[index] = result;
+                builder.Append(Labels[index]).Append('=').AppendLine(result);
+                builder.Append(Labels[index]).Append("ElapsedMs=").AppendLine(attempted ?
+                    (watch.ElapsedMilliseconds - started).ToString(CultureInfo.InvariantCulture) : "unknown");
+            }
+            builder.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
+                observed == Paths.Length ? "complete" : "partial");
+            builder.Append("StartupAssessment=").AppendLine(Assess(results));
+            builder.Append("StartupProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+        }
+
+        internal static string Assess(string[] results)
+        {
+            if (results == null || results.Length != 4) return "insufficient_evidence";
+            foreach (var result in results)
+                if (result == "authorization_rejected") return "authorization_rejected";
+            if (results[0] == "not_succeeded") return "login_not_succeeded";
+            if (results[0] != "succeeded") return "login_unconfirmed";
+            if (results[1] == "not_ready") return "platform_config_not_ready";
+            if (results[1] != "ready") return "platform_config_unconfirmed";
+            if (results[2] == "not_ready") return "settings_not_ready";
+            if (results[2] != "ready") return "settings_unconfirmed";
+            if (results[3] == "not_ready") return "summoner_not_ready";
+            if (results[3] != "ready") return "summoner_unconfirmed";
+            return "readiness_observed";
+        }
+
+        private sealed class FixtureHandler : HttpMessageHandler
+        {
+            internal readonly List<string> Seen = new List<string>();
+            internal bool Reject;
+            internal bool MissingConfig, OversizedLogin;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Seen.Add(request.RequestUri.AbsolutePath);
+                var response = new HttpResponseMessage(Reject ? HttpStatusCode.Unauthorized :
+                    MissingConfig && request.RequestUri.AbsolutePath == Config ? HttpStatusCode.NotFound : HttpStatusCode.OK);
+                response.Content = new StringContent(OversizedLogin && Seen.Count == 1 ? new string('x', 32769) : Seen.Count == 1 ?
+                    "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
+                    Seen.Count == 2 ? "false" : "true");
+                return Task.FromResult(response);
+            }
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            Require(ClassifyBody(true, "{\"state\":\"SUCCEEDED\"}") == "succeeded");
+            Require(ClassifyBody(true, "{\"state\":\"unknown-private-value\"}") == "not_succeeded");
+            Require(ClassifyBody(true, "{\"state\":true}") == "unknown");
+            Require(ClassifyBody(false, "\"true\"") == "unknown" && ClassifyBody(false, "false") == "not_ready");
+            Require(Assess(new[] { "succeeded", "ready", "ready", "ready" }) == "readiness_observed");
+            Require(Assess(new[] { "succeeded", "ready", "not_ready", "unknown" }) == "settings_not_ready");
+            Require(Assess(new[] { "unknown", "ready", "ready", "ready" }) == "login_unconfirmed");
+            using (var handler = new FixtureHandler())
+            using (var client = new HttpClient(handler) { BaseAddress = new Uri("https://127.0.0.1/") })
+            {
+                var output = new StringBuilder();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                var text = output.ToString();
+                Require(handler.Seen.Count == 4 && handler.Seen[0] == Login && handler.Seen[3] == Summoner &&
+                    text.Contains("StartupAssessment=platform_config_not_ready") && !text.Contains("fixture-private") &&
+                    !text.Contains("fixture-secret") && text.Contains("StartupProbe=complete") &&
+                    text.Contains("StartupPlatformConfigElapsedMs="));
+                handler.Seen.Clear(); handler.MissingConfig = true; output.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && output.ToString().Contains("StartupPlatformConfig=endpoint_unavailable") &&
+                    output.ToString().Contains("StartupAssessment=platform_config_unconfirmed") &&
+                    output.ToString().Contains("StartupProbe=partial"));
+                handler.Seen.Clear(); handler.MissingConfig = false; handler.OversizedLogin = true; output.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && output.ToString().Contains("StartupLogin=unknown") &&
+                    output.ToString().Contains("StartupAssessment=login_unconfirmed"));
+                handler.Seen.Clear(); handler.OversizedLogin = false; handler.Reject = true; output.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 1 && output.ToString().Contains("StartupAssessment=authorization_rejected"));
+                handler.Seen.Clear(); output.Clear();
+                CaptureAsync(client, output, new CancellationToken(true)).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 0 && output.ToString().Contains("not_run_deadline") &&
+                    output.ToString().Contains("StartupLoginElapsedMs=unknown"));
+            }
+        }
+
+        private static void Require(bool condition)
+        {
+            if (!condition) throw new InvalidOperationException("League startup diagnostic projection failed.");
+        }
+    }
+}

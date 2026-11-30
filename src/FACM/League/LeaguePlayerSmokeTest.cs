@@ -1992,6 +1992,39 @@ namespace FACM.League
                 .LoadRecentMatchesAsync(own, 0, 10, true, CancellationToken.None).GetAwaiter().GetResult();
             Require(result != null && result.Matches.Count == 1 && result.Matches[0].GameId == 801 && fallback.Reads == 1,
                 "An expired local-history budget must leave an independent live deadline for the SGP fallback.");
+
+            var cachedRegional = new FakeSgpHistory(sgpSource);
+            var regionalApi = new FixtureApi("{\"puuid\":\"self\"}", "", null);
+            var regionalService = new LeaguePlayerDataService(regionalApi, new PerformanceBudgetProvider(), null, cachedRegional);
+            var regionalPage = regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            Require(regionalPage != null && regionalPage.PageSource == LeaguePlayerHistorySource.Sgp &&
+                regionalPage.VerifiedOwnerPuuid == "self" && cachedRegional.Reads == 1,
+                "Regional cache must retain the verified owner and source.");
+            var localOnly = regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self", localOnly: true).GetAwaiter().GetResult();
+            Require(localOnly == null && cachedRegional.Reads == 1,
+                "A local-only read must not reuse a previously cached regional page or call SGP.");
+            regionalApi.SecondProfile = "{\"puuid\":\"other\"}";
+            Require(regionalService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult() == null && cachedRegional.Reads == 1 &&
+                regionalService.TryGetCachedPage() == null,
+                "An explicit owner cannot receive or retain a cached page after a same-session account switch.");
+            var remoteApi = new FixtureApi("{\"puuid\":\"self\"}", "", null, null, null,
+                new Dictionary<string, string>
+                {
+                    { "self", CollectionHistory(CollectionGame(802, 22)) },
+                    { "target", CollectionHistory(CollectionGame(803, 22, "target")) }
+                });
+            var remoteService = new LeaguePlayerDataService(remoteApi, new PerformanceBudgetProvider());
+            var ownPage = remoteService.LoadRecentMatchesAsync(own, 0, 10, false, CancellationToken.None,
+                expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            var otherPage = remoteService.LoadRecentMatchesAsync(new LeaguePlayerProfile { PuuId = "target" },
+                0, 10, false, CancellationToken.None, expectedOwnerPuuid: "self").GetAwaiter().GetResult();
+            Require(ownPage != null && otherPage != null && otherPage.Matches.Count == 1 &&
+                otherPage.Matches[0].GameId == 803 &&
+                remoteService.TryGetCachedPage().Matches[0].GameId == 802,
+                "A verified remote target must not replace the current owner's regular page cache.");
             using (var cancel = new CancellationTokenSource())
             {
                 var cancelledFallback = new FakeSgpHistory(sgpSource);
@@ -2154,7 +2187,7 @@ namespace FACM.League
             var detail = "{\"gameId\":20001,\"gameCreation\":1700002000000,\"gameDuration\":900,\"gameMode\":\"ARAM\",\"queueId\":450,\"participantIdentities\":[{\"participantId\":4,\"player\":{\"puuid\":\"puuid-current\",\"summonerId\":9001}}],\"participants\":[{\"participantId\":4,\"championId\":99,\"stats\":{\"kills\":11,\"deaths\":3,\"assists\":18,\"totalMinionsKilled\":55,\"neutralMinionsKilled\":2,\"win\":true}}]}";
             var details = new Dictionary<long, string> { { 20001, detail } };
             var provider = new PerformanceBudgetProvider();
-            var api = new FixtureApi("{}", "{}", details);
+            var api = new FixtureApi("{\"puuid\":\"puuid-current\"}", "{}", details);
             var service = new LeaguePlayerDataService(api, provider);
 
             var enriched = service.EnrichIncompleteMatchesAsync(profile, page, CancellationToken.None).GetAwaiter().GetResult();

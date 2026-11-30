@@ -1,0 +1,53 @@
+name: HLMD Source Index
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/lcu/bundles/**'
+      - 'docs/lcu/source-index/**'
+      - 'docs/lcu/source-text/**'
+      - 'docs/lcu/tools-hlmd-source-text.py'
+      - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
+      - 'docs/lcu/PLUGIN-CAPABILITIES.md'
+      - 'docs/lcu/tools-hlmd-index.py'
+      - '.github/workflows/hlmd-source-index.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/lcu/bundles/**'
+      - 'docs/lcu/source-index/**'
+      - 'docs/lcu/source-text/**'
+      - 'docs/lcu/tools-hlmd-source-text.py'
+      - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
+      - 'docs/lcu/PLUGIN-CAPABILITIES.md'
+      - 'docs/lcu/tools-hlmd-index.py'
+      - '.github/workflows/hlmd-source-index.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify pinned research asset and text index
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify historical index and locator logic
+        run: |
+          python3 docs/lcu/tools-hlmd-index.py --self-test
+          python3 docs/lcu/tools-hlmd-index.py --check-recorded
+      - name: Verify archive and source locations
+        id: locations
+        run: python3 docs/lcu/tools-hlmd-index.py --check-locations
+      - name: Emit refreshed metadata for review if locator verification fails
+        if: steps.locations.outcome == 'failure'
+        run: python3 docs/lcu/tools-hlmd-index.py --scan --emit
+      - name: Verify complete source text against pinned archive
+        run: |
+          python3 docs/lcu/tools-hlmd-source-text.py --self-test
+          python3 docs/lcu/tools-hlmd-source-text.py --check

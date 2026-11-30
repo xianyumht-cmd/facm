@@ -138,7 +138,7 @@ html,body{font-size:12.6px;line-height:1.5}
 <div id="status"><span id="dot"></span><span id="statusText">连接英雄选择中…</span></div>
 <div id="champ"><div style="flex:1"><div id="champTitle">等待选定英雄</div></div><div id="tier"></div><button id="mute" title="静音全部可识别玩家" aria-label="静音全部可识别玩家" disabled>静音</button><button id="quit" class="warn" title="退出选人" aria-label="退出选人" disabled>退</button></div>
 <section class="section" id="benchSection" hidden>
-<div id="benchEmpty"></div><div id="bench" role="group" aria-label="可交换的英雄"></div>
+<div id="benchEmpty"></div><div id="bench" role="group" aria-label="可交换的英雄"></div><button id="reroll" hidden disabled></button><button id="masteryChoice" hidden disabled></button>
 </section>
 <nav id="tabs" aria-label="对局助手功能">
 <button data-tab="augments" aria-controls="augmentSection">强化排行</button>
@@ -154,7 +154,7 @@ html,body{font-size:12.6px;line-height:1.5}
 <div id="augmentFilters"><button data-filter="all" class="active">全部</button><button data-filter="prism">棱彩</button><button data-filter="gold">黄金</button><button data-filter="silver">白银</button></div>
 <input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:3px 0 5px;padding:5px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
 </section>
-<section class="section" id="teamSection" hidden><div id="teams" class="sub muted">等待队友数据…</div></section>
+<section class="section" id="teamSection" hidden><button id="draftSwaps" disabled></button><div id="swapRequests" class="sub"></div><div id="teams" class="sub muted">等待队友数据…</div></section>
 <section class="section" id="detailSection" hidden>
 <div id="champHint" class="muted sub"></div><div id="recent"></div><div id="source"></div><div id="guideInfo"></div>
 <div id="message" class="muted sub"></div>
@@ -169,8 +169,20 @@ const $ = id=>document.getElementById(id);
 const send = text=>{if(window.chrome && window.chrome.webview)window.chrome.webview.postMessage(text)};
 const elem=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e};
 const icons=new Map(),assetIcons=new Map(),requestedAssets=new Set();
-let augmentLimit=20,assetGeneration=0;
+let augmentLimit=20,assetGeneration=0,pendingAssetGeneration=null;
+let buildFingerprint=null,buildKeys=[],augmentFingerprint=null,augmentGuide=null,augmentKeys=[],teamsFingerprint=null;
+const buildIconSlots=new Map(),augmentIconSlots=new Map();
+function reconcileAssets(generation){
+ const next=Number(generation)||0;
+ pendingAssetGeneration=null;
+ if(next===assetGeneration)return;
+ assetGeneration=next;assetIcons.clear();requestedAssets.clear();
+ // Invalidate the content slots atomically with snapshot generation.
+ buildIconSlots.clear();augmentIconSlots.clear();
+ buildFingerprint=null;augmentFingerprint=null;
+}
 function requestAssets(keys){
+ if(pendingAssetGeneration!==null)return;
  const pending=Array.from(new Set(keys)).filter(k=>!assetIcons.has(k)&&!requestedAssets.has(k));
  for(let i=0;i<pending.length;i+=24){const batch=pending.slice(i,i+24);batch.forEach(k=>requestedAssets.add(k));send('asset-request:'+assetGeneration+':'+batch.join(','));}
 }
@@ -215,6 +227,9 @@ $('spells').onclick=()=>send('apply:spells');
 $('items').onclick=()=>send('apply:items');
 $('quit').onclick=()=>send('quit:yes');
 $('mute').onclick=()=>send('mute:all');
+$('draftSwaps').onclick=()=>{if(snapshot&&snapshot.canDraftSwap&&!snapshot.busy){$('swapRequests').replaceChildren();send('draft-swaps:read')}};
+$('reroll').onclick=()=>{if(snapshot&&snapshot.canReroll&&!snapshot.busy)send('reroll:'+(Number(snapshot.choiceRevision)||0))};
+$('masteryChoice').onclick=()=>{if(snapshot&&snapshot.canChooseMastery&&!snapshot.busy)send('mastery-choice:'+(Number(snapshot.choiceRevision)||0))};
 $('augmentFilters').querySelectorAll('button').forEach(b=>b.onclick=()=>{
  filter=b.dataset.filter;augmentLimit=20;$('augmentFilters').querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b));renderAugments();
 });
@@ -231,6 +246,12 @@ const ids=snapshot&&snapshot.bench&&Array.isArray(snapshot.choices)?
  Array.from(new Set(snapshot.choices.filter(id=>Number.isInteger(id)&&id>0))):[];
 const visible=!!(snapshot&&(snapshot.benchSurface||snapshot.bench));
 $('benchSection').hidden=!visible;
+$('reroll').hidden=!(snapshot&&snapshot.canReroll);
+$('reroll').disabled=!(snapshot&&snapshot.canReroll&&!snapshot.busy);
+$('reroll').textContent=snapshot&&snapshot.canReroll?(snapshot.rerollLabel||'')+' ('+snapshot.rerolls+')':'';
+$('masteryChoice').hidden=!(snapshot&&snapshot.canChooseMastery);
+$('masteryChoice').disabled=!(snapshot&&snapshot.canChooseMastery&&!snapshot.busy);
+$('masteryChoice').textContent=snapshot&&snapshot.masteryLabel||'';
 if(!visible){benchSlots=Array(10).fill(0);benchFingerprint='';host.replaceChildren();return;}
 const total=Math.max(10,Math.ceil(ids.length/5)*5);
 const remaining=new Set(ids);
@@ -264,27 +285,47 @@ for(const id of next){
 }
 }
 const categories={runes:'符文',spells:'召唤师技能','summoner-spells':'召唤师技能',skills:'技能加点',starter:'出门装','starter-items':'出门装',boots:'鞋子',core:'核心出装','core-items':'核心出装',counters:'克制分析',allyTeam:'队友配合',enemyTeam:'敌方阵容',items:'出装'};
+function updateBuildIcon(slot,value){
+ if(slot.image){slot.image.src=value;return;}
+ const image=elem('img');image.src=value;image.alt=slot.alt;
+ image.dataset.assetIndex=String(slot.index);
+ const following=Array.from(slot.host.children).find(node=>Number(node.dataset.assetIndex)>slot.index);
+ slot.host.insertBefore(image,following||null);
+ slot.image=image;
+ if(!slot.host.parentNode)slot.card.insertBefore(slot.host,slot.card.querySelector('.rec-text'));
+}
+function updateAugmentIcon(slot,value){
+ if(slot.image){slot.image.src=value;return;}
+ const image=elem('img','augmentIcon');image.src=value;image.alt=slot.alt;
+ slot.row.insertBefore(image,slot.body);slot.image=image;
+}
 function renderBuild(){
-const host=$('recommend');host.replaceChildren();const b=snapshot&&snapshot.build;const keys=[];
-$('source').textContent=b?nice(b.source,'来源待确认'):'';
-if(!b||!Array.isArray(b.rows)||!b.rows.length){
+const host=$('recommend'),b=snapshot&&snapshot.build;
+const fingerprint=JSON.stringify([snapshot&&snapshot.championId,snapshot&&snapshot.guideKind,
+ snapshot&&snapshot.buildLoading,b,assetGeneration]);
+if(fingerprint!==buildFingerprint){
+ buildFingerprint=fingerprint;host.replaceChildren();buildKeys=[];buildIconSlots.clear();
+ $('source').textContent=b?nice(b.source,'来源待确认'):'';
+ if(!b||!Array.isArray(b.rows)||!b.rows.length){
  host.appendChild(elem('div','muted sub',snapshot&&snapshot.buildLoading?'正在载入推荐…':'暂无可用的符文与出装推荐'));
 }else{
  b.rows.forEach((r,index)=>{
  if(snapshot.guideKind==='Mayhem'&&r.category==='runes')return;
  const card=elem('div','rec');card.appendChild(elem('div','rec-label',categories[r.category]||nice(r.category,'推荐')));
  const iconsHost=elem('div','iconline');
- for(let n=0;n<Math.min(9,r.iconCount||0);n++){
- const key='build:'+index+':'+n;keys.push(key);const asset=assetIcons.get(key);if(!asset)continue;
- const img=elem('img');img.src=asset;img.alt=nice(r.category,'推荐')+' 图标';iconsHost.appendChild(img);
- }
- if(iconsHost.childNodes.length)card.appendChild(iconsHost);
  card.appendChild(elem('div','rec-text',nice(r.title,'暂无数据')));
+ for(let n=0;n<Math.min(9,r.iconCount||0);n++){
+ const key='build:'+index+':'+n;buildKeys.push(key);
+ const slot={host:iconsHost,card:card,index:n,alt:nice(r.category,'推荐')+' 图标',image:null};
+ buildIconSlots.set(key,slot);
+ const asset=assetIcons.get(key);if(asset)updateBuildIcon(slot,asset);
+ }
  if(r.evidence)card.appendChild(disclosure(r.evidence,'build:'+snapshot.championId+':'+index));
  host.appendChild(card);
  });
 }
-if(activeTab==='build')requestAssets(keys);
+}
+if(activeTab==='build')requestAssets(buildKeys);
 const canApply=!!(b&&snapshot.connected&&!snapshot.busy&&snapshot.canApply);
 const mayhem=snapshot.guideKind==='Mayhem';
 $('runes').hidden=mayhem;$('runes').closest('.actions').classList.toggle('mayhem',mayhem);
@@ -293,25 +334,34 @@ $('quit').disabled=!snapshot.connected||!snapshot.canQuit||!!snapshot.busy;
  $('mute').disabled=!snapshot.connected||!snapshot.canMute||!!snapshot.busy;
 }
 function renderAugments(){
-const host=$('augments');host.replaceChildren();
-const guide=snapshot&&snapshot.guide;const all=guide&&Array.isArray(guide.augments)?guide.augments:[];
+const host=$('augments'),guide=snapshot&&snapshot.guide;
 const query=$('augmentSearch').value.trim().toLowerCase();
+const fingerprint=JSON.stringify([snapshot&&snapshot.championId,filter,query,augmentLimit,assetGeneration]);
+if(guide===augmentGuide&&fingerprint===augmentFingerprint){
+ if(activeTab==='augments')requestAssets(augmentKeys);
+ return;
+}
+augmentGuide=guide;augmentFingerprint=fingerprint;augmentKeys=[];augmentIconSlots.clear();host.replaceChildren();
+const all=guide&&Array.isArray(guide.augments)?guide.augments:[];
 const matched=all.filter(x=>(filter==='all'||x.rarity===filter)&&(!query||String(x.name||'').toLowerCase().includes(query)));
-const rows=matched.slice(0,augmentLimit);const keys=[];
+const rows=matched.slice(0,augmentLimit);
 $('augmentMore').hidden=matched.length<=augmentLimit;
 if(!rows.length){if(all.length)host.appendChild(elem('div','muted sub','当前筛选没有强化数据'));return;}
 for(const r of rows){
  const row=elem('div','augment');row.appendChild(elem('div','augmentRank',r.rank>0?'#'+r.rank:''));
- const key=r.assetKey||'augment:'+r.id;keys.push(key);const asset=assetIcons.get(key);
- if(asset){const image=elem('img','augmentIcon');image.src=asset;image.alt=nice(r.name,'强化');row.appendChild(image)}
- const body=elem('div','augmentBody');const name=elem('div','augmentName',nice(r.name));
+ const key=r.assetKey||'augment:'+r.id;augmentKeys.push(key);
+ const body=elem('div','augmentBody');row.appendChild(body);
+ const slot={row:row,body:body,alt:nice(r.name,'强化'),image:null};
+ augmentIconSlots.set(key,slot);
+ const asset=assetIcons.get(key);if(asset)updateAugmentIcon(slot,asset);
+ const name=elem('div','augmentName',nice(r.name));
  name.appendChild(elem('span','augmentRarity',({prism:'棱彩',gold:'黄金',silver:'白银'})[r.rarity]||nice(r.rarity,'')));
  body.appendChild(name);
  body.appendChild(elem('div','augmentMeta','胜率 '+fmtPoints(r.winRate)+' · 选取 '+fmtPoints(r.pickRate)+(r.games?' · '+r.games+' 场':'')));
  if(r.description)body.appendChild(disclosure(r.description,key));
- row.appendChild(body);host.appendChild(row);
+ host.appendChild(row);
 }
-if(activeTab==='augments')requestAssets(keys);
+if(activeTab==='augments')requestAssets(augmentKeys);
 }
 function render(){
 if(!snapshot)return;
@@ -343,12 +393,22 @@ $('guideInfo').textContent=g?[
 $('emptyGuide').textContent=snapshot.guideLoading?'加载中…':nice(snapshot.guideError,'暂无强化数据');
 $('emptyGuide').style.display=g&&Array.isArray(g.augments)&&g.augments.length?'none':'block';
 renderAugments();
-const teams=$('teams');teams.replaceChildren();
+$('draftSwaps').textContent=snapshot.swapLabel||'';
+$('draftSwaps').disabled=!snapshot.canDraftSwap||!!snapshot.busy;
+const swapHost=$('swapRequests');
+if(!snapshot.canDraftSwap||swapHost.dataset.choiceRevision!==String(snapshot.choiceRevision))swapHost.replaceChildren();
+for(const button of swapHost.querySelectorAll('button'))button.disabled=!!snapshot.busy;
+const teams=$('teams'),teamKey=JSON.stringify(snapshot.teams||[]);
+if(teamKey!==teamsFingerprint){
+teamsFingerprint=teamKey;teams.replaceChildren();
 for(const p of snapshot.teams||[]){
-teams.appendChild(elem('div','','['+nice(p.side,'队伍')+'] '+nice(p.name,'英雄')+
- ' · '+nice(p.position,'')+(p.local?' · 自己':'')));
+const side=p.side==='ally'?'己方':'敌方';
+const status=Number(p.championId)>0?'已选':Number(p.intent)>0?'预选':'待选';
+teams.appendChild(elem('div','','['+side+'] '+nice(p.name,status)+
+ (p.position?' · '+nice(p.position,''):'')+(p.local?' · 自己':'')));
 }
 if(!teams.childNodes.length)teams.textContent='等待队伍数据';
+}
 }
 if(window.chrome&&window.chrome.webview){
 window.chrome.webview.addEventListener('message',e=>{
@@ -356,11 +416,23 @@ const m=e.data||{};
 if(m.type==='snapshot'){
  if(snapshot&&snapshot.championId!==m.championId){$('augmentSearch').value='';augmentLimit=20;openedDetails.clear();}
  if(m.guideChanged===false&&snapshot&&snapshot.championId===m.championId)m.guide=snapshot.guide;
- snapshot=m;assetGeneration=Number(m.assetGeneration)||0;render()
+ reconcileAssets(m.assetGeneration);snapshot=m;render()
 }
 else if(m.type==='icon'){if(m.id&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')){icons.set(m.id,m.value);if(snapshot)renderBench()}}
-else if(m.type==='assets-reset'){assetIcons.clear();requestedAssets.clear();assetGeneration=Number(m.generation)||0;}
-else if(m.type==='asset'){if((m.generation===undefined||m.generation===assetGeneration)&&typeof m.key==='string'&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')){assetIcons.set(m.key,m.value);if(snapshot){renderBuild();renderAugments()}}}
+else if(m.type==='assets-reset'){
+ // The reset is advisory; the snapshot owns both the reference generation
+ // and the row content. Between messages do not request or apply images.
+ const next=Number(m.generation)||0;
+ if(next!==assetGeneration)pendingAssetGeneration=next;
+}
+else if(m.type==='asset'){
+ if(pendingAssetGeneration===null&&(m.generation===undefined||m.generation===assetGeneration)&&typeof m.key==='string'&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')&&assetIcons.get(m.key)!==m.value){
+  assetIcons.set(m.key,m.value);
+  const buildSlot=buildIconSlots.get(m.key),augmentSlot=augmentIconSlots.get(m.key);
+  if(buildSlot)updateBuildIcon(buildSlot,m.value);
+  if(augmentSlot)updateAugmentIcon(augmentSlot,m.value);
+ }
+}
 else if(m.type==='skin'){
  const values=[['--bg',m.background],['--panel',m.surface],['--tile',m.surfaceRaised],
   ['--text',m.text],['--soft',m.muted],['--cyan',m.accent],
@@ -369,6 +441,22 @@ else if(m.type==='skin'){
    document.documentElement.style.setProperty(pair[0],pair[1]);});
  document.documentElement.style.colorScheme=m.light?'light':'dark';
  document.documentElement.dataset.skin=m.id||'';
+}
+else if(m.type==='draft-swaps'){
+ const host=$('swapRequests');host.replaceChildren();
+ if(!snapshot||m.choiceRevision!==snapshot.choiceRevision)return;
+ host.dataset.choiceRevision=String(m.choiceRevision);
+ for(const item of m.rows||[]){
+  const row=elem('div','',item.label+' ');
+  for(const action of item.actions||[]){
+   const button=elem('button','',action.label);
+   button.disabled=!!snapshot.busy;
+   button.onclick=()=>{if(snapshot&&!snapshot.busy){host.replaceChildren();send('draft-swaps:apply:'+m.revision+':'+item.index+':'+action.value)}};
+   row.appendChild(button);
+  }
+  host.appendChild(row);
+ }
+ if(!host.childNodes.length)host.textContent=m.empty||'';
 }
 else if(m.type==='status'){showToast(m.message)}
 else if(m.type==='confirm'){confirm(nice(m.title,'确认'),nice(m.message,''),'confirm:yes')}

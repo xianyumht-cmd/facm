@@ -29,6 +29,7 @@ namespace FACM.Mayhem
         private DateTime _queryStartedAt;
         private string _stageText = MayhemUiCopy.Ready;
         private bool _busy;
+        private bool _resourcesReleased;
         private FacmStatusTone _statusTone = FacmStatusTone.Success;
 
         public MayhemLookupForm(ILeagueClientApi leagueClient)
@@ -153,17 +154,8 @@ namespace FACM.Mayhem
             _elapsedTimer.Tick += UpdateElapsed;
             AcceptButton = _search;
             FacmThemeRuntime.ThemeChanged += RefreshLookupPalette;
-            Disposed += delegate { FacmThemeRuntime.ThemeChanged -= RefreshLookupPalette; };
             FormClosing += delegate { CancelCurrentQuery(); };
-            FormClosed += delegate
-            {
-                _elapsedTimer.Stop();
-                _elapsedTimer.Dispose();
-                DisposeCancellation();
-                var image = _resultImage.Image;
-                _resultImage.Image = null;
-                if (image != null) image.Dispose();
-            };
+            FormClosed += delegate { ReleaseLookupResources(); };
         }
 
         private void SetStatusTone(FacmStatusTone tone)
@@ -206,7 +198,7 @@ namespace FACM.Mayhem
 
         private async Task SearchAsync()
         {
-            if (_busy) return;
+            if (_busy || _resourcesReleased || IsDisposed || Disposing) return;
             var text = _query.Text.Trim();
             if (text.Length == 0)
             {
@@ -215,22 +207,24 @@ namespace FACM.Mayhem
                 return;
             }
 
-            DisposeCancellation();
-            _queryCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(13));
+            var source = new CancellationTokenSource(TimeSpan.FromSeconds(13));
+            var token = source.Token;
+            _queryCancellation = source;
             _queryStartedAt = DateTime.UtcNow;
             _stageText = MayhemUiCopy.ReadingHero;
-            SetBusy(true);
-            var progress = new Progress<string>(message =>
-            {
-                _stageText = CleanProgressText(message);
-                UpdateStatusText();
-            });
 
             try
             {
-                var token = _queryCancellation.Token;
+                SetBusy(true);
+                var progress = new Progress<string>(message =>
+                {
+                    if (!OwnsQuery(source) || token.IsCancellationRequested) return;
+                    _stageText = CleanProgressText(message);
+                    UpdateStatusText();
+                });
                 var result = await OpggMayhemService.QueryAsync(text, progress, token);
-                if (IsDisposed) return;
+                if (!OwnsQuery(source)) return;
+                token.ThrowIfCancellationRequested();
                 if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
                 {
                     _stageText = CleanErrorText(result.ErrorMessage);
@@ -242,19 +236,27 @@ namespace FACM.Mayhem
                 _stageText = MayhemUiCopy.OrganizingAssets;
                 UpdateStatusText();
                 await RiotGameDataService.EnrichAsync(result, _leagueClient, token);
+                if (!OwnsQuery(source)) return;
+                token.ThrowIfCancellationRequested();
 
                 _stageText = MayhemUiCopy.ReadingAugments;
                 UpdateStatusText();
                 await MayhemRankedAugmentService.EnrichAsync(result, token);
+                if (!OwnsQuery(source)) return;
+                token.ThrowIfCancellationRequested();
                 await MayhemDecisionLocalizationService.EnrichAsync(result, _leagueClient, token);
+                if (!OwnsQuery(source)) return;
+                token.ThrowIfCancellationRequested();
                 SanitizeResult(result);
 
                 _stageText = MayhemUiCopy.Rendering;
                 UpdateStatusText();
                 var image = await MayhemCardRenderer.RenderAsync(result, _leagueClient, token);
-                if (IsDisposed)
+                if (!CanPublishQuery(_queryCancellation, source,
+                    _resourcesReleased || IsDisposed || Disposing, token))
                 {
-                    image.Dispose();
+                    image?.Dispose();
+                    token.ThrowIfCancellationRequested();
                     return;
                 }
                 SetResultImage(image);
@@ -266,7 +268,7 @@ namespace FACM.Mayhem
             }
             catch (OperationCanceledException)
             {
-                if (!IsDisposed)
+                if (OwnsQuery(source))
                 {
                     var elapsed = DateTime.UtcNow - _queryStartedAt;
                     _stageText = elapsed.TotalSeconds >= 12.5 ? MayhemUiCopy.Timeout : MayhemUiCopy.QueryCanceled;
@@ -277,7 +279,7 @@ namespace FACM.Mayhem
             catch (Exception exception)
             {
                 Services.AppLog.Error("Mayhem card rendering failed", exception);
-                if (!IsDisposed)
+                if (OwnsQuery(source))
                 {
                     _stageText = MayhemUiCopy.Failed;
                     SetStatusTone(FacmStatusTone.Error);
@@ -286,7 +288,35 @@ namespace FACM.Mayhem
             }
             finally
             {
-                if (!IsDisposed) SetBusy(false);
+                var owned = OwnsQuery(source);
+                if (ReferenceEquals(_queryCancellation, source)) _queryCancellation = null;
+                source.Dispose();
+                if (owned) SetBusy(false);
+            }
+        }
+
+        private bool OwnsQuery(CancellationTokenSource source) =>
+            !_resourcesReleased && !IsDisposed && !Disposing && ReferenceEquals(_queryCancellation, source);
+
+        private static bool CanPublishQuery(CancellationTokenSource current, CancellationTokenSource source,
+            bool closed, CancellationToken token) =>
+            !closed && source != null && ReferenceEquals(current, source) && !token.IsCancellationRequested;
+
+        internal static void ValidateQueryLifetimeForSmokeTest()
+        {
+            using (var first = new CancellationTokenSource())
+            using (var second = new CancellationTokenSource())
+            {
+                var token = first.Token;
+                if (!CanPublishQuery(first, first, false, token) ||
+                    CanPublishQuery(second, first, false, token) ||
+                    CanPublishQuery(null, first, false, token) ||
+                    CanPublishQuery(first, first, true, token))
+                    throw new InvalidOperationException("Native guide query publication lost its ownership boundary.");
+                first.Cancel();
+                if (CanPublishQuery(first, first, false, token) ||
+                    !CanPublishQuery(second, second, false, second.Token))
+                    throw new InvalidOperationException("Canceled native guide result could publish or cancel its successor.");
             }
         }
 
@@ -450,16 +480,13 @@ namespace FACM.Mayhem
                 _elapsedTimer.Start();
             }
             else
-            {
                 _elapsedTimer.Stop();
-                DisposeCancellation();
-            }
             UpdateStatusText(busy);
         }
 
         private void CancelCurrentQuery()
         {
-            if (_queryCancellation == null || _queryCancellation.IsCancellationRequested) return;
+            if (_resourcesReleased || _queryCancellation == null || _queryCancellation.IsCancellationRequested) return;
             _stageText = MayhemUiCopy.Canceling;
             SetStatusTone(FacmStatusTone.Warning);
             _queryCancellation.Cancel();
@@ -467,11 +494,33 @@ namespace FACM.Mayhem
             UpdateStatusText();
         }
 
-        private void DisposeCancellation()
+        // An active request disposes its source only after all awaited work settles.
+        private void ReleaseLookupResources()
         {
-            if (_queryCancellation == null) return;
-            _queryCancellation.Dispose();
-            _queryCancellation = null;
+            if (_resourcesReleased) return;
+            _resourcesReleased = true;
+            FacmThemeRuntime.ThemeChanged -= RefreshLookupPalette;
+            try { _queryCancellation?.Cancel(); }
+            finally
+            {
+                if (_elapsedTimer != null)
+                {
+                    _elapsedTimer.Stop();
+                    _elapsedTimer.Dispose();
+                }
+                if (_resultImage != null && !_resultImage.IsDisposed)
+                {
+                    var image = _resultImage.Image;
+                    _resultImage.Image = null;
+                    image?.Dispose();
+                }
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            try { if (disposing) ReleaseLookupResources(); }
+            finally { base.Dispose(disposing); }
         }
 
         private void UpdateElapsed(object sender, EventArgs e) { UpdateStatusText(); }

@@ -8,6 +8,126 @@ namespace FACM.League
         public static void Validate()
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
+            ValidateQueueWindowPolicy();
+            ValidateLobbyPlacement();
+            ValidateWindowAttributeChanges();
+            ValidateWindowGeometryOwnership();
+            Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-low-on", out var field, out var desired) &&
+                field == "potatoModeEnabled" && desired &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch(field, desired) == "{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":true}}" &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("unrelated", true) == null &&
+                !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-arbitrary", out _, out _),
+                "UX setting writes must be fixed and single-field.");
+            var ux = LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":false,\"motionEffectsDisabled\":\"true\"}}");
+            Require(LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "potatoModeEnabled") == false &&
+                LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "motionEffectsDisabled") == null &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":2,\"data\":{}}") == null,
+                "Never coerce unknown UX values or write another schema.");
+            var restrictions = new System.Collections.Generic.Dictionary<string, object> { { "PotatoModeForced", true } };
+            Require(!LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", restrictions) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions) &&
+                LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("closeLeagueClientDuringGame", restrictions) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", null),
+                "Do not bypass forced low-spec configuration or an unknown restriction.");
+            restrictions["PotatoModeForced"] = false;
+            Require(LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions),
+                "Explicit nonforced platform config permits motion settings.");
+            Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-off", out var previewField, out var previewDisabled) &&
+                previewField == "abilityPreviewsDisabled" && previewDisabled &&
+                LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-on", out _, out var enabledDisabled) && !enabledDisabled &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null, false) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null) &&
+                LeagueClientUxRepairWriteApiClient.CanModifyUxSetting(previewField, null, true),
+                "Preview requires an explicit enabled config and inverted stored setting.");
+            Require(LeagueClientUxRepairWriteApiClient.ParseBoolean("\"true\"") == null &&
+                LeagueClientUxRepairWriteApiClient.ParseBoolean("false") == false,
+                "Do not coerce client-config data.");
+            var audio = LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":true,\"musicEnabled\":true}}", 5);
+            Require(LeagueClientUxRepairWriteApiClient.CanModifyAudio(audio) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyAudio(null) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyAudio(LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":false,\"musicEnabled\":true}}", 5)) &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{}}", 5) == null &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("clientAmbienceMusicEnabled", false) == "{\"schemaVersion\":5,\"data\":{\"clientAmbienceMusicEnabled\":false}}",
+                "Audio settings require the audio schema and enabled parent channels.");
+            foreach (var pair in new[] { new[] { "lobby", "clientAmbienceMusicEnabled" },
+                new[] { "login", "loginMusicEnabled" }, new[] { "selection", "championSelectionMusicEnabled" } })
+            {
+                Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-" + pair[0] + "-music-on", out var key, out var on) &&
+                    key == pair[1] && on && LeagueClientUxRepairWriteApiClient.IsAudioField(key) &&
+                    LeagueClientUxRepairWriteApiClient.TryUxAction("ux-" + pair[0] + "-music-off", out var offKey, out var off) &&
+                    offKey == key && !off &&
+                    LeagueClientUxRepairWriteApiClient.BuildUxPatch(key, on) == "{\"schemaVersion\":5,\"data\":{\"" + key + "\":true}}",
+                    "Every music command uses the exact local audio field and boolean direction.");
+            }
+            Require(!LeagueClientUxRepairWriteApiClient.IsAudioField("abilityPreviewsDisabled") &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("abilityPreviewsDisabled", false) == "{\"schemaVersion\":3,\"data\":{\"abilityPreviewsDisabled\":false}}" &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("musicVolume", true) == null &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("masterSoundEnabled", true) == null &&
+                !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-lobby-music-toggle", out _, out _),
+                "Never send preview to audio or allow arbitrary audio settings writes.");
+            Require(LeagueClientUxRepairWriteApiClient.IsReadAction("ux-notifications-status") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-invites-block") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-unknown"),
+                "Only explicit status actions bypass the idle-phase mutation guard.");
+            foreach (var pair in new[] { new[] { "ux-esports-off", "ux-esports-on", "disableEsportsNotifications" },
+                new[] { "ux-collections-off", "ux-collections-on", "disableCollectionsNotifications" },
+                new[] { "ux-invites-block", "ux-invites-allow", "blockNonFriendGameInvites" } })
+            {
+                Require(LeagueClientUxRepairWriteApiClient.TryUxAction(pair[0], out var flag, out var disable) &&
+                    flag == pair[2] && disable && LeagueClientUxRepairWriteApiClient.IsNotificationField(flag) &&
+                    LeagueClientUxRepairWriteApiClient.TryUxAction(pair[1], out var allowFlag, out var allow) &&
+                    allowFlag == flag && !allow &&
+                    LeagueClientUxRepairWriteApiClient.BuildUxPatch(flag, disable) == "{\"schemaVersion\":1,\"data\":{\"" + flag + "\":true}}",
+                    "Notification preferences use the account schema, correct field and direction.");
+            }
+            Require(LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":1,\"data\":{\"blockNonFriendGameInvites\":false}}", 1) != null &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{}}", 1) == null &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount(null, null) &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "fixture-b") &&
+                LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "fixture-a") &&
+                LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":123}") == null,
+                "Account preferences reject missing, changed and malformed identity or wrong schema.");
+            Require(LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":\"fixture-account_1\"}") == "fixture-account_1" &&
+                LeagueClientUxRepairWriteApiClient.ParseAccountPuuid("{\"puuid\":\"fixture account\"}") == null &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("fixture-a", "Fixture-a") &&
+                !LeagueClientUxRepairWriteApiClient.SameAccount("bad value", "bad value"),
+                "Account scope uses a valid opaque case-sensitive identity.");
+            Require(LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-notifications-status", null) ==
+                LeagueClientUxRepairWriteApiClient.NotificationsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-invites-block", "blockNonFriendGameInvites") ==
+                LeagueClientUxRepairWriteApiClient.NotificationsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-audio-status", null) ==
+                LeagueClientUxRepairWriteApiClient.AudioSettingsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-status", null) ==
+                LeagueClientUxRepairWriteApiClient.UxSettingsPath &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-unknown", "arbitrary") == null,
+                "Account, local audio and local UX routes cannot be confused.");
+            foreach (var action in new[] { "ux-notifications-status", "ux-esports-off", "ux-esports-on", "ux-collections-off", "ux-collections-on", "ux-invites-block", "ux-invites-allow", "ux-status", "ux-low-on", "ux-low-off", "ux-motion-on", "ux-motion-off", "ux-unload-on", "ux-unload-off", "ux-preview-on", "ux-preview-off", "ux-audio-status", "ux-lobby-music-on", "ux-lobby-music-off", "ux-login-music-on", "ux-login-music-off", "ux-selection-music-on", "ux-selection-music-off" })
+                Require(LeagueGameRepairService.IsWindowAction(action), "UX settings must reach the existing repair dispatch.");
+            Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
+                !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
+                !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),
+                "Outer geometry does not establish usable CEF content layout.");
+            Require(LeagueGameRepairService.ContentLayoutMatches(new Rectangle(-1900, 30, 1280, 720),
+                    new Rectangle(-1898, 32, 1278, 718)) &&
+                !LeagueGameRepairService.ContentLayoutMatches(new Rectangle(-1900, 30, 1280, 720),
+                    new Rectangle(-1800, 30, 1280, 720)),
+                "CEF size alone cannot confirm its position within the root client area.");
+            Require(LeagueGameRepairService.IsWindowAction("window-pin") && LeagueGameRepairService.IsWindowAction("window-reset") &&
+                LeagueGameRepairService.IsWindowAction("window-next-monitor") && !LeagueGameRepairService.IsWindowAction("window-arbitrary"),
+                "Only explicit lobby window actions may reach the native owner.");
+            Require(LeagueGameRepairService.CenterWindow(new Rectangle(200, 300, 1280, 720), new Rectangle(-1920, 0, 1920, 1040)) ==
+                new Rectangle(-1600, 160, 1280, 720), "Positioning preserves dimensions on a negative-coordinate monitor.");
+            Require(LeagueGameRepairService.CenterWindow(new Rectangle(0, 0, 1280, 720), new Rectangle(0, 0, 800, 600)) == null,
+                "Do not silently resize or move an oversized window offscreen.");
+            Require(LeagueGameRepairService.CenterWindow(Rectangle.Empty, new Rectangle(0, 0, 1920, 1080)) == null,
+                "Reject unknown window dimensions.");
+            var targetArea = new Rectangle(-1920, 0, 1920, 1040);
+            var target = new Rectangle(-1600, 160, 1280, 720);
+            Require(LeagueGameRepairService.ConfirmWindowPosition(target, target, targetArea) &&
+                !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1700, 160, 1280, 720), target, targetArea) &&
+                !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1600, 160, 1200, 675), target, targetArea),
+                "Do not report a rejected center or DPI-resized window as the exact requested position.");
 
             var hdWork = new Rectangle(0, 0, 1920, 1040);
             Require(LeagueWindowRepairPlanner.IsSane(new Rectangle(120, 80, 1280, 720), hdWork),
@@ -46,6 +166,251 @@ namespace FACM.League
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateWindowAttributeChanges()
+        {
+            var state = new LeagueWindowAttributeChange();
+            var fixture = new AttributeFixture { Value = -1 };
+            Require(state.Apply(217, fixture.Read, fixture.Write, out var changed) && changed && state.Pending &&
+                state.Apply(179, fixture.Read, fixture.Write, out changed) && changed &&
+                state.Restore(fixture.Read, fixture.Write, out changed) && changed && fixture.Value == -1 && !state.Pending,
+                "Repeated alpha changes restore the original ordinary window, not an arbitrary 100% layer.");
+            fixture.Value = 240;
+            Require(state.Apply(217, fixture.Read, fixture.Write, out _) && state.Pending &&
+                state.Restore(fixture.Read, fixture.Write, out _) && fixture.Value == 240, "Existing alpha is preserved.");
+            Require(state.Apply(217, fixture.Read, fixture.Write, out _), "Second alpha change failed.");
+            fixture.Value = 200;
+            Require(state.Restore(fixture.Read, fixture.Write, out changed) && !changed && fixture.Value == 200 && !state.Pending,
+                "External alpha change takes precedence over an obsolete restore.");
+            fixture.Value = -1; fixture.FailReadAfterWrite = true;
+            Require(!state.Apply(217, fixture.Read, fixture.Write, out _) && state.Pending,
+                "Unreadable readback keeps the possible mutation restorable.");
+            fixture.FailReadAfterWrite = false; fixture.ReadBlocked = false;
+            Require(state.Restore(fixture.Read, fixture.Write, out _) && fixture.Value == -1 && !state.Pending,
+                "Later observed desired alpha can restore the original state.");
+            fixture.Value = -1; fixture.PartialWrite = true;
+            Require(!state.Apply(217, fixture.Read, fixture.Write, out changed) && changed && state.Pending && fixture.Value == -2,
+                "A failed alpha initialization remains owned and recoverable.");
+            fixture.PartialWrite = false;
+            Require(state.Restore(fixture.Read, fixture.Write, out changed) && changed && fixture.Value == -1 && !state.Pending,
+                "Restoring an owned incomplete layer removes it rather than forcing an arbitrary alpha.");
+            fixture.Value = 7; fixture.RejectWrite = true;
+            Require(!state.Apply(0, fixture.Read, fixture.Write, out _) && !state.Pending && fixture.Value == 7,
+                "Rejected frame write leaves the original intact.");
+        }
+
+        private static void ValidateWindowGeometryOwnership()
+        {
+            var state = new LeagueWindowAttributeChange<Rectangle>();
+            var original = new Rectangle(20, 30, 1280, 720);
+            var first = new Rectangle(80, 90, 1280, 720);
+            var second = new Rectangle(160, 180, 1152, 648);
+            var observed = original;
+            var blocked = false;
+            var writes = 0;
+            LeagueWindowAttributeRead<Rectangle> read = (out Rectangle value) => { value = observed; return !blocked; };
+            Func<Rectangle, bool> write = value => { writes++; observed = value; return true; };
+            Require(state.Apply(first, read, write, out _) && state.Pending, "Own the initial actual geometry.");
+            Require(!state.Apply(second, read, value => { blocked = true; return false; }, out _) && state.Pending,
+                "Unreadable second write must retain the previous applied geometry.");
+            blocked = false;
+            Require(state.Restore(read, write, out _) && observed == original && !state.Pending,
+                "A rejected second adjustment still restores the original geometry.");
+            Require(!state.Apply(second, read, value => { observed = value; blocked = true; return true; }, out _) && state.Pending,
+                "Unobserved geometry mutation remains restorable.");
+            blocked = false;
+            Require(state.Restore(read, write, out _) && observed == original && !state.Pending,
+                "Later observed requested geometry restores the original.");
+            Require(state.Apply(first, read, write, out _), "Establish owned geometry again.");
+            observed = second;
+            var count = writes;
+            Require(state.Restore(read, write, out _) && writes == count && observed == second,
+                "Do not overwrite a later manual adjustment.");
+            var pin = new LeagueWindowAttributeChange<bool>();
+            var pinned = false;
+            LeagueWindowAttributeRead<bool> readPin = (out bool value) => { value = pinned; return !blocked; };
+            Require(!pin.Apply(true, readPin, value => { pinned = value; blocked = true; return true; }, out _) && pin.Pending,
+                "An unobserved pin request retains original state.");
+            blocked = false;
+            Require(pin.Restore(readPin, value => { pinned = value; return true; }, out _) && !pinned && !pin.Pending,
+                "Restore the same observed pin even after failed readback.");
+        }
+
+        private sealed class AttributeFixture
+        {
+            internal int Value;
+            internal bool ReadBlocked, FailReadAfterWrite, RejectWrite, PartialWrite;
+            internal bool Read(out int value) { value = Value; return !ReadBlocked; }
+            internal bool Write(int value)
+            {
+                if (RejectWrite) return false;
+                if (PartialWrite) { Value = -2; return false; }
+                Value = value; ReadBlocked = FailReadAfterWrite; return true;
+            }
+        }
+
+        private static void ValidateLobbyPlacement()
+        {
+            var left = new Rectangle(-1920, 0, 1920, 1040);
+            var saved = LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-1600, 160, 1280, 720), left);
+            Require(saved != null && LeagueLobbyWindowPlacement.Parse(saved.Encode()).Resolve(left) == new Rectangle(-1600, 160, 1280, 720),
+                "Local placement round-trips negative-coordinate monitor bounds.");
+            var small = new Rectangle(0, 0, 960, 600);
+            var fitted = saved.Resolve(small);
+            Require(fitted.HasValue && small.Contains(fitted.Value) && fitted.Value.Width == 960 && fitted.Value.Height == 540,
+                "Remembered geometry fits a changed monitor while preserving aspect.");
+            Require(saved.Resolve(new Rectangle(0, 0, 600, 350)) == null &&
+                LeagueLobbyWindowPlacement.Parse("DISPLAY2|10001|0|1280|720") == null &&
+                LeagueLobbyWindowPlacement.Parse("DISPLAY2|0|0|2147483647|720") == null &&
+                LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-2100, 0, 1280, 720), left) == null,
+                "Invalid saved geometry and inaccessible monitors are rejected.");
+            var original = new Rectangle(-1600, 160, 1280, 720);
+            var bigger = LeagueLobbyWindowPlacement.Scale(original, left, true);
+            var smaller = LeagueLobbyWindowPlacement.Scale(original, left, false);
+            Require(bigger.HasValue && bigger.Value.Size == new Size(1408, 792) && left.Contains(bigger.Value) &&
+                smaller.HasValue && smaller.Value.Size == new Size(1152, 648), "Resize only proportionally within the working area.");
+            var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=" + saved.Encode() });
+            Require(settings.LeagueLobbyWindowPlacement == saved.Encode() &&
+                Array.IndexOf(settings.BuildLines(), "LeagueLobbyWindowPlacement=" + saved.Encode()) >= 0 &&
+                FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=bad" }).LeagueLobbyWindowPlacement == string.Empty,
+                "Placement survives local settings round-trip and malformed records are cleared.");
+        }
+
+        private static void ValidateQueueWindowPolicy()
+        {
+            var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueQueueMinimizeEnabled=True" });
+            Require(settings.LeagueQueueMinimizeEnabled &&
+                System.Array.IndexOf(settings.BuildLines(), "LeagueQueueMinimizeEnabled=True") >= 0 &&
+                !FACM.Services.AppSettings.ParseLines(new string[0]).LeagueQueueMinimizeEnabled,
+                "Queue minimize is a default-off local persisted setting.");
+            var window = new QueueFixture();
+            var policy = new LeagueQueueWindowPolicy();
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 0, "Disabled automation never touches the lobby.");
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && window.RestoreCalls == 0, "One request per queue episode.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 1, "Restore the same owned window once after leaving queue.");
+            window.IsMinimized = false;
+            policy.Observe(false, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "New queue episode can minimize again.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 2 && window.RestoreCalls == 1, "Manual restoration wins without re-minimizing.");
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.MinimizeCalls == 2 && window.RestoreCalls == 1, "A previously minimized lobby is never restored by this owner.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 2, "Leaving queue before async minimize readback still requests nonactivating restoration.");
+            window.IsMinimized = false;
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(true, () => window);
+            window.IsCurrent = false;
+            var replacement = new QueueFixture();
+            policy.Observe(false, () => replacement);
+            Require(replacement.RestoreCalls == 0 && window.RestoreCalls == 2, "Never restore a replacement HWND.");
+            policy.Observe(true, () => replacement);
+            replacement.IsMinimized = true; replacement.FailRestore = true;
+            policy.Observe(false, () => replacement);
+            policy.Observe(false, () => replacement);
+            policy.Observe(false, () => replacement);
+            Require(replacement.RestoreCalls == 2, "Rejected restoration is bounded.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            var lookups = 0;
+            policy.Observe(true, () => { lookups++; return null; });
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(policy.Observe(true, () => { lookups++; return window; }) == "minimize-requested" &&
+                window.MinimizeCalls == 1 && lookups == 3, "A late available window can be found within a bounded episode budget.");
+            window.IsMaximized = true;
+            Require(policy.Observe(false, () => window) == "manual-window-change" && window.RestoreCalls == 0,
+                "An observed manual maximize is not forcibly restored to a normal window.");
+            policy = new LeagueQueueWindowPolicy(); lookups = 0;
+            for (var i = 0; i < 10; i++) policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 3, "Unresolved target lookup never becomes a resident search loop.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 4, "A distinct queue episode receives a fresh lookup budget.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            Require(policy.NeedsObservation, "An accepted async minimize requires bounded local readback.");
+            for (var i = 0; i < 3; i++) policy.Observe(true, () => window);
+            Require(!policy.NeedsObservation && window.MinimizeCalls == 1, "Unobserved minimize cannot cause an endless timer or a second minimize.");
+            window.IsMinimized = true;
+            policy.Observe(false, () => window);
+            Require(policy.NeedsObservation && window.RestoreCalls == 1, "Phase exit arms restoration readback.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window);
+            Require(window.RestoreCalls == 2 && policy.NeedsObservation, "Accepted but unobserved restore gets one bounded retry.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window);
+            Require(!policy.NeedsObservation && window.RestoreCalls == 2, "Unconfirmed restore stops follow-ups without claiming completion.");
+            window.IsMinimized = false;
+            Require(policy.Observe(false, null) == "restore-state-normal", "A later observation can reconcile the same owned window.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            policy.Observe(false, () => window);
+            policy.Observe(false, () => window);
+            window.IsMinimized = true;
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && policy.NeedsObservation, "Late minimize remains owned even when a new queue starts.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && !policy.NeedsObservation, "Do not overlap a new minimize with an unresolved earlier restore.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window, false);
+            for (var i = 0; i < 20; i++) policy.Observe(true, () => window, false);
+            Require(policy.NeedsObservation && window.MinimizeCalls == 1, "Unrelated settings notifications do not exhaust the timed minimize budget.");
+            window.IsMinimized = true;
+            policy.Observe(false, () => window, false);
+            for (var i = 0; i < 20; i++) policy.Observe(false, () => window, false);
+            Require(policy.NeedsObservation && window.RestoreCalls == 1, "Unrelated notifications cannot accelerate the timed restoration retry.");
+            for (var i = 0; i < 3; i++) policy.Observe(false, () => window, true);
+            Require(window.RestoreCalls == 2, "Timed follow-ups can retry the accepted but unobserved restore.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true; window.FailRestore = true;
+            policy.Observe(false, null);
+            policy.Observe(false, null);
+            window.IsMinimized = false;
+            Require(policy.Observe(false, null) == "restore-state-normal", "Rejected restoration can later reconcile a manually restored window.");
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "A reconciled failed restore does not block a later queue episode.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true;
+            Require(policy.Stop() == "shutdown-restore-requested-unverified" && window.RestoreCalls == 1 &&
+                !policy.NeedsObservation, "Shutdown restores the same owned window best-effort, without claiming readback.");
+        }
+
+        private sealed class QueueFixture : ILeagueQueueWindow
+        {
+            internal bool IsCurrent = true, IsMinimized, IsMaximized, FailRestore;
+            internal int MinimizeCalls, RestoreCalls;
+            public bool Current => IsCurrent;
+            public bool Minimized => IsMinimized;
+            public bool Normal => IsCurrent && !IsMinimized && !IsMaximized;
+            public bool Minimize() { MinimizeCalls++; return true; }
+            public bool Restore() { RestoreCalls++; return !FailRestore; }
         }
 
         private static void Require(bool condition, string message)

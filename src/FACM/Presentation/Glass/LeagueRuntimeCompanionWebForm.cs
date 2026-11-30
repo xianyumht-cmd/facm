@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -56,13 +55,20 @@ namespace FACM.Presentation.Glass
         private string _lastIconKey;
         private int _iconGeneration;
         private int _assetGeneration;
-        private string _assetKey;
         private MayhemChampionResult _publishedGuide;
-        private readonly Dictionary<string, string> _assetReferences = new Dictionary<string, string>(StringComparer.Ordinal);
+        private int _publishedGuideChampionId;
+        private readonly CompanionVisualCatalog _visualCatalog = new CompanionVisualCatalog();
         private readonly HashSet<string> _requestedAssets = new HashSet<string>(StringComparer.Ordinal);
         private readonly SemaphoreSlim _assetGate = new SemaphoreSlim(1, 1);
+        private readonly CompanionVisualRequestScope _iconRequests = new CompanionVisualRequestScope();
+        private readonly CompanionVisualRequestScope _assetRequests = new CompanionVisualRequestScope();
+        private readonly CompanionSnapshotDispatch _snapshotDispatch = new CompanionSnapshotDispatch();
         private LeagueRuntimeCompanionApplyPreparation _pendingLoadout;
         private LeagueItemSetPlan _pendingItems;
+        private LeagueRuntimeCompanionSnapshot _swapSnapshot;
+        private LeagueDraftSwapObservation[] _swapItems = Array.Empty<LeagueDraftSwapObservation>();
+        private int _swapListRevision;
+        private DateTime _swapListExpires;
 
         internal event Action BrowserUnavailable;
 
@@ -247,6 +253,8 @@ namespace FACM.Presentation.Glass
         {
             if (_unavailable || IsDisposed) return;
             _unavailable = true;
+            _iconRequests.Stop();
+            _assetRequests.Stop();
             UnifiedWebView2Bundle.InvalidateEnvironment(_environmentCreation);
             _startupTimer.Stop();
             _refreshTimer.Stop();
@@ -292,15 +300,22 @@ namespace FACM.Presentation.Glass
 
         private void HandleSnapshotChanged(object sender, LeagueRuntimeCompanionUpdateEventArgs args)
         {
-            if (!_ready || IsDisposed || _unavailable) return;
-            if (InvokeRequired)
+            if (!_ready || IsDisposed || _unavailable || !_snapshotDispatch.TrySchedule()) return;
+            try
             {
-                try { BeginInvoke(new Action(delegate { PublishSnapshot(args.Snapshot); })); }
-                catch (ObjectDisposedException) { }
-                catch (InvalidOperationException) { }
-                return;
+                // Several independent request completions may arrive before the UI processes a message.
+                BeginInvoke(new Action(DrainLatestSnapshot));
             }
-            PublishSnapshot(args.Snapshot);
+            catch (ObjectDisposedException) { _snapshotDispatch.CancelScheduled(); }
+            catch (InvalidOperationException) { _snapshotDispatch.CancelScheduled(); }
+        }
+
+        private void DrainLatestSnapshot()
+        {
+            if (!_snapshotDispatch.TryDrain() || !_ready || IsDisposed || _unavailable) return;
+            try { PublishSnapshot(_controller.CurrentSnapshot); }
+            catch (ObjectDisposedException) { }
+            catch (Exception error) { AppLog.Info("Runtime Companion snapshot publish unavailable: " + error.GetType().Name); }
         }
 
         private void PublishSnapshot(LeagueRuntimeCompanionSnapshot snapshot)
@@ -315,36 +330,17 @@ namespace FACM.Presentation.Glass
             var ids = snapshot.BenchEnabled && snapshot.BenchChampionIds != null
                 ? snapshot.BenchChampionIds.Where(id => id > 0).Distinct().ToArray()
                 : new int[0];
-            var augmentRows = guide == null || guide.AugmentRows == null
-                ? new MayhemAugmentRow[0] : guide.AugmentRows.Where(x => x != null).Take(512).ToArray();
-            var assets = new List<KeyValuePair<string, string>>();
-            if (recommendation != null && recommendation.Rows != null)
+            if (_visualCatalog.Update(snapshot.LocalChampionId, guide, recommendation))
             {
-                var rows = recommendation.Rows.Take(30).ToArray();
-                for (var i = 0; i < rows.Length; i++)
-                {
-                    var references = rows[i] == null ? null : rows[i].IconReferences;
-                    if (references == null) continue;
-                    for (var j = 0; j < Math.Min(9, references.Count); j++)
-                        if (!string.IsNullOrWhiteSpace(references[j]))
-                            assets.Add(new KeyValuePair<string, string>("build:" + i + ":" + j, references[j]));
-                }
-            }
-            for (var i = 0; i < augmentRows.Length; i++)
-                if (!string.IsNullOrWhiteSpace(augmentRows[i].IconUrl))
-                    assets.Add(new KeyValuePair<string, string>("augment:" + i, augmentRows[i].IconUrl));
-            var assetKey = snapshot.LocalChampionId + "|" + string.Join("|", assets.Select(x => x.Key + ":" + x.Value));
-            if (!string.Equals(assetKey, _assetKey, StringComparison.Ordinal))
-            {
-                _assetKey = assetKey;
-                _assetReferences.Clear();
                 _requestedAssets.Clear();
-                foreach (var item in assets) _assetReferences[item.Key] = item.Value;
-                Post(new { type = "assets-reset", generation = ++_assetGeneration });
+                _assetGeneration++;
+                _assetRequests.Renew();
+                Post(new { type = "assets-reset", generation = _assetGeneration });
             }
-            var guideChanged = !ReferenceEquals(guide, _publishedGuide);
-            _publishedGuide = guide;
-            Post(new
+            var guideChanged = snapshot.LocalChampionId != _publishedGuideChampionId ||
+                !ReferenceEquals(guide, _publishedGuide);
+            var augmentRows = _visualCatalog.AugmentRows;
+            if (!Post(new
             {
                 type = "snapshot",
                 assetGeneration = _assetGeneration,
@@ -352,6 +348,13 @@ namespace FACM.Presentation.Glass
                 connected = snapshot.SessionAvailable,
                 canQuit = _controller.SupportsChampSelectQuit && snapshot.CanQuit,
                 canMute = _controller.SupportsChampSelectMute && snapshot.SessionAvailable,
+                canDraftSwap = _controller.SupportsDraftSwaps && snapshot.SessionAvailable,
+                swapLabel = Copy(LeagueRuntimeCompanionUiTextKeys.SwapMenu),
+                canChooseMastery = snapshot.CanChooseMastery,
+                masteryLabel = Copy(LeagueRuntimeCompanionUiTextKeys.MasteryChoose),
+                canReroll = _controller.SupportsReroll && snapshot.CanReroll,
+                rerolls = snapshot.RerollsRemaining,
+                rerollLabel = Copy(LeagueRuntimeCompanionUiTextKeys.RerollShort),
                 championId = snapshot.LocalChampionId,
                 name = build == null ? string.Empty : build.ChampionName,
                 timer = Math.Max(0, snapshot.TimerMillisecondsLeft / 1000),
@@ -366,8 +369,12 @@ namespace FACM.Presentation.Glass
                 initialPick = snapshot.InitialCardSelection,
                 choiceRevision = snapshot.ChoiceRevision,
                 busy = _busy,
-                teams = snapshot.Players == null ? new object[0] : snapshot.Players.Take(12).Select(p => new {
-                    side = p.Side, championId = p.ChampionId, name = p.DisplayName,
+                teams = snapshot.Players == null ? new object[0] : snapshot.Players
+                    .Where(p => p != null && (p.Side == "ally" || p.Side == "enemy" &&
+                        (p.ChampionId > 0 || !string.IsNullOrWhiteSpace(p.AccountName))))
+                    .OrderBy(p => p.Side).ThenBy(p => p.CellId).Take(12).Select(p => new {
+                    side = p.Side, championId = p.ChampionId, name = p.AccountName,
+                    intent = p.Side == "ally" ? p.ChampionPickIntent : 0,
                     position = p.Position, local = p.IsLocalPlayer
                 }).ToArray(),
                 build = build == null ? null : new
@@ -407,46 +414,46 @@ namespace FACM.Presentation.Glass
                 buildLoading = snapshot.BuildLoading,
                 guideError = snapshot.GuideError,
                 buildError = snapshot.BuildError
-            });
+            })) return;
+            // Only advance the delta baseline after a successful bridge post.
+            _publishedGuide = guide;
+            _publishedGuideChampionId = snapshot.LocalChampionId;
             var key = string.Join(",", ids);
             if (!string.Equals(key, _lastIconKey, StringComparison.Ordinal))
             {
                 _lastIconKey = key;
-                _ = LoadIconsAsync(ids, ++_iconGeneration);
+                _iconGeneration++;
+                _iconRequests.Renew();
+                _ = LoadIconsAsync(ids, _iconGeneration);
             }
         }
 
         private async Task LoadIconsAsync(int[] ids, int generation)
         {
-            foreach (var id in ids.Take(20))
+            using (var request = _iconRequests.Acquire())
             {
-                if (!Current(generation)) return;
-                try
+                if (request == null || !Current(generation)) return;
+                foreach (var id in ids.Take(20))
                 {
-                    var bytes = await _controller.LoadBenchChampionIconAsync(id, _lifetimeToken);
-                    if (!Current(generation) || bytes == null || bytes.Length == 0 || bytes.Length > 2097152) continue;
-                    using (var input = new MemoryStream(bytes, false))
-                    using (var original = Image.FromStream(input))
-                    using (var resized = new Bitmap(36, 36))
-                    using (var output = new MemoryStream())
+                    if (!Current(generation)) return;
+                    try
                     {
-                        using (var graphics = Graphics.FromImage(resized))
-                            graphics.DrawImage(original, new Rectangle(0, 0, 36, 36));
-                        resized.Save(output, ImageFormat.Png);
-                        if (output.Length <= 24576)
-                            Post(new { type = "icon", id, value = "data:image/png;base64," +
-                                Convert.ToBase64String(output.ToArray()) });
+                        var bytes = await _controller.LoadBenchChampionIconAsync(id, request.Token);
+                        if (!Current(generation)) return;
+                        var value = await MayhemThumbnailProjection.FromBenchBytesAsync(bytes, request.Token);
+                        if (!Current(generation)) return;
+                        if (value != null) Post(new { type = "icon", id, value });
                     }
+                    catch (OperationCanceledException) { return; }
+                    catch (ObjectDisposedException) { return; }
+                    catch (Exception e) { AppLog.Info("Runtime Companion icon unavailable: " + e.GetType().Name); }
                 }
-                catch (OperationCanceledException) { return; }
-                catch (ObjectDisposedException) { return; }
-                catch (Exception e) { AppLog.Info("Runtime Companion icon unavailable: " + e.GetType().Name); }
             }
         }
 
         private bool CurrentAsset(int generation)
         {
-            return !IsDisposed && !_unavailable && _ready && !_lifetime.IsCancellationRequested && generation == _assetGeneration;
+            return !IsDisposed && !_unavailable && _ready && !_lifetimeToken.IsCancellationRequested && generation == _assetGeneration;
         }
 
         private async Task LoadRequestedAssetsAsync(string command)
@@ -459,52 +466,48 @@ namespace FACM.Presentation.Glass
             foreach (var key in parts[2].Split(',').Take(24))
             {
                 string reference;
-                if (_assetReferences.TryGetValue(key, out reference) && _requestedAssets.Add(key))
+                if (_visualCatalog.TryGetReference(key, out reference) && _requestedAssets.Add(key))
                     assets.Add(new KeyValuePair<string, string>(key, reference));
             }
             if (assets.Count == 0) return;
-            try { await _assetGate.WaitAsync(_lifetimeToken); }
-            catch (OperationCanceledException) { return; }
-            try
+            using (var request = _assetRequests.Acquire())
             {
-            foreach (var asset in assets)
-            {
-                if (!CurrentAsset(generation)) return;
+                if (request == null || !CurrentAsset(generation)) return;
+                try { await _assetGate.WaitAsync(request.Token); }
+                catch (OperationCanceledException) { return; }
                 try
                 {
-                    using (var image = await _controller.LoadGuideAssetAsync(asset.Value, _lifetimeToken))
+                    foreach (var asset in assets)
                     {
-                        if (!CurrentAsset(generation) || image == null) continue;
-                        using (var thumb = new Bitmap(28, 28))
-                        using (var output = new MemoryStream())
+                        if (!CurrentAsset(generation)) return;
+                        try
                         {
-                            using (var graphics = Graphics.FromImage(thumb))
-                                graphics.DrawImage(image, new Rectangle(0, 0, 28, 28));
-                            thumb.Save(output, ImageFormat.Png);
-                            if (output.Length <= 22000)
-                                Post(new { type = "asset", generation, key = asset.Key,
-                                    value = "data:image/png;base64," +
-                                        Convert.ToBase64String(output.ToArray()) });
+                            using (var image = await _controller.LoadGuideAssetAsync(asset.Value, request.Token))
+                            {
+                                if (!CurrentAsset(generation) || image == null) continue;
+                                var value = await MayhemThumbnailProjection.FromGuideAsync(image, false, request.Token);
+                                if (!CurrentAsset(generation)) return;
+                                if (value != null) Post(new { type = "asset", generation, key = asset.Key, value });
+                            }
                         }
+                        catch (OperationCanceledException) { return; }
+                        catch (ObjectDisposedException) { return; }
+                        catch (Exception e) { AppLog.Info("Runtime Companion visual unavailable: " + e.GetType().Name); }
                     }
                 }
-                catch (OperationCanceledException) { return; }
-                catch (ObjectDisposedException) { return; }
-                catch (Exception e) { AppLog.Info("Runtime Companion visual unavailable: " + e.GetType().Name); }
+                finally { _assetGate.Release(); }
             }
-            }
-            finally { _assetGate.Release(); }
         }
 
         private bool Current(int generation)
         {
             return !IsDisposed && !_unavailable && _ready &&
-                !_lifetime.IsCancellationRequested && generation == _iconGeneration;
+                !_lifetimeToken.IsCancellationRequested && generation == _iconGeneration;
         }
 
         private async Task RefreshAsync()
         {
-            if (!_ready || _refreshing || IsDisposed || _unavailable || _lifetime.IsCancellationRequested) return;
+            if (!_ready || _refreshing || IsDisposed || _unavailable || _lifetimeToken.IsCancellationRequested) return;
             _refreshing = true;
             try { await _controller.RefreshAsync(_lifetimeToken); }
             catch (OperationCanceledException) { }
@@ -518,11 +521,15 @@ namespace FACM.Presentation.Glass
             return LeagueRuntimeCompanionText.Get(_ui, key);
         }
 
-        private void Post(object payload)
+        private bool Post(object payload)
         {
-            if (!_ready || IsDisposed || _unavailable || _web.CoreWebView2 == null) return;
-            try { _web.CoreWebView2.PostWebMessageAsJson(_json.Serialize(payload)); }
-            catch (InvalidOperationException) { }
+            if (!_ready || IsDisposed || _unavailable || _web.CoreWebView2 == null) return false;
+            try
+            {
+                _web.CoreWebView2.PostWebMessageAsJson(_json.Serialize(payload));
+                return true;
+            }
+            catch (InvalidOperationException) { return false; }
         }
 
         private void HandleWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -587,6 +594,24 @@ namespace FACM.Presentation.Glass
             if (command == "confirm:yes") { _ = ApplyPreparedAsync(); return; }
             if (command == "quit:yes") { _ = QuitAsync(); return; }
             if (command == "mute:all") { _ = MuteAllAsync(); return; }
+            if (command == "draft-swaps:read") { _ = ReadDraftSwapsAsync(); return; }
+            if (command.StartsWith("draft-swaps:apply:", StringComparison.Ordinal))
+            {
+                var parts = command.Split(':');
+                int revision, index, action;
+                if (parts.Length == 5 && int.TryParse(parts[2], out revision) &&
+                    int.TryParse(parts[3], out index) && int.TryParse(parts[4], out action) &&
+                    Enum.IsDefined(typeof(LeagueDraftSwapAction), action))
+                    _ = HandleDraftSwapAsync(revision, index, (LeagueDraftSwapAction)action);
+                return;
+            }
+            if (command.StartsWith("reroll:", StringComparison.Ordinal) || command.StartsWith("mastery-choice:", StringComparison.Ordinal))
+            {
+                var mastery = command.StartsWith("mastery-choice:", StringComparison.Ordinal);
+                int revision;
+                if (int.TryParse(command.Substring(mastery ? 15 : 7), out revision)) _ = RerollOrMasteryAsync(revision, mastery);
+                return;
+            }
             if (command.StartsWith("swap:", StringComparison.Ordinal) ||
                 command.StartsWith("pick:", StringComparison.Ordinal))
             {
@@ -745,6 +770,90 @@ namespace FACM.Presentation.Glass
             finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
         }
 
+        private async Task ReadDraftSwapsAsync()
+        {
+            if (_busy || !_controller.SupportsDraftSwaps) return;
+            _busy = true;
+            var expected = _controller.CurrentSnapshot;
+            PublishSnapshot(expected);
+            try
+            {
+                _swapItems = await _controller.ReadDraftSwapsAsync(expected, _lifetimeToken);
+                _swapSnapshot = expected;
+                _swapListExpires = DateTime.UtcNow.AddSeconds(10);
+                _swapListRevision++;
+                Post(new { type = "draft-swaps", revision = _swapListRevision, choiceRevision = expected.ChoiceRevision,
+                    empty = Copy(LeagueRuntimeCompanionUiTextKeys.SwapNone),
+                    rows = _swapItems.Select((item, index) => new { index,
+                        label = Copy(LeagueRuntimeCompanionText.SwapKindKey(item.Kind)) +
+                            (item.Kind == LeagueDraftSwapKind.Champion && item.RequestedChampionId > 0
+                                ? " #" + item.RequestedChampionId.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty),
+                        actions = new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel }
+                            .Where(item.Allows).Select(action => new { value = (int)action,
+                                label = Copy(LeagueRuntimeCompanionText.SwapActionKey(action)) }).ToArray() }).ToArray() });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                _swapItems = Array.Empty<LeagueDraftSwapObservation>();
+                AppLog.Info("Runtime Companion HTML swap list failed: " + error.GetType().Name);
+                Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.SwapUnverified) });
+            }
+            finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
+        }
+
+        private async Task HandleDraftSwapAsync(int revision, int index, LeagueDraftSwapAction action)
+        {
+            if (_busy || revision != _swapListRevision || DateTime.UtcNow > _swapListExpires ||
+                _swapSnapshot == null || _swapSnapshot.ChoiceRevision != _controller.CurrentSnapshot.ChoiceRevision ||
+                index < 0 || index >= _swapItems.Length || !_swapItems[index].Allows(action)) return;
+            var item = _swapItems[index];
+            var expected = _swapSnapshot;
+            _swapItems = Array.Empty<LeagueDraftSwapObservation>();
+            _swapSnapshot = null;
+            _busy = true;
+            PublishSnapshot(_controller.CurrentSnapshot);
+            try
+            {
+                var result = await _controller.TryHandleDraftSwapAsync(expected, item, action, _lifetimeToken);
+                Post(new { type = "status", message = Copy(result.Success ? LeagueRuntimeCompanionUiTextKeys.SwapConfirmed :
+                    LeagueRuntimeCompanionUiTextKeys.SwapUnverified) });
+                await _controller.RefreshAsync(_lifetimeToken);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Runtime Companion HTML swap failed: " + error.GetType().Name);
+                Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.SwapUnverified) });
+            }
+            finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
+        }
+
+        private async Task RerollOrMasteryAsync(int revision, bool mastery)
+        {
+            var expected = _controller.CurrentSnapshot;
+            if (_busy || expected.ChoiceRevision != revision ||
+                (mastery ? !expected.CanChooseMastery : !_controller.SupportsReroll || !expected.CanReroll)) return;
+            var success = mastery ? LeagueRuntimeCompanionUiTextKeys.MasteryChosen : LeagueRuntimeCompanionUiTextKeys.RerollSuccess;
+            var unverified = mastery ? LeagueRuntimeCompanionUiTextKeys.MasteryUnavailable : LeagueRuntimeCompanionUiTextKeys.RerollUnverified;
+            _busy = true;
+            PublishSnapshot(expected);
+            try
+            {
+                var result = mastery ? await _controller.TryChooseMasteryAsync(expected, _lifetimeToken) :
+                    await _controller.TryRerollAsync(expected, _lifetimeToken);
+                Post(new { type = "status", message = Copy(result.Success ? success : unverified) });
+                await _controller.RefreshAsync(_lifetimeToken);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e)
+            {
+                AppLog.Info("Runtime Companion HTML bench choice failed: " + e.GetType().Name);
+                Post(new { type = "status", message = Copy(unverified) });
+            }
+            finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
+        }
+
         private async Task MuteAllAsync()
         {
             if (_busy || !_controller.SupportsChampSelectMute || !_controller.CurrentSnapshot.SessionAvailable) return;
@@ -776,9 +885,12 @@ namespace FACM.Presentation.Glass
         {
             if (_resourcesReleased) return;
             _resourcesReleased = true;
+            _snapshotDispatch.Stop();
             _ready = false;
             _unavailable = true;
             _assetGeneration++;
+            _iconRequests.Stop();
+            _assetRequests.Stop();
             _startupTimer.Stop();
             _refreshTimer.Stop();
             _controller.SnapshotChanged -= HandleSnapshotChanged;

@@ -16,12 +16,75 @@ namespace FACM.Mayhem
         private const string VersionsUrl = "https://ddragon.leagueoflegends.com/api/versions.json";
         private const string CdnBase = "https://ddragon.leagueoflegends.com/cdn/";
         private static readonly HttpClient Client = CreateClient();
-        private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-        private static readonly object Sync = new object();
-        private static DateTime _cacheTime;
-        private static string _version;
-        private static Dictionary<string, object> _champions;
-        private static Dictionary<string, object> _items;
+        private static readonly MetadataCache Metadata = new MetadataCache();
+        private static JavaScriptSerializer CreateJson() => new JavaScriptSerializer
+        {
+            MaxJsonLength = CancelableHttpContentReader.DefaultTextLimitBytes
+        };
+
+        private sealed class MetadataSnapshot
+        {
+            internal string Version;
+            internal Dictionary<string, object> Champions;
+            internal Dictionary<string, object> Items;
+            internal DateTime SavedUtc;
+        }
+
+        private sealed class MetadataCache
+        {
+            private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+            private readonly object _sync = new object();
+            private MetadataSnapshot _current;
+
+            private MetadataSnapshot ReadFresh(DateTime now)
+            {
+                lock (_sync)
+                {
+                    if (_current == null) return null;
+                    var age = now - _current.SavedUtc;
+                    return age >= TimeSpan.Zero && age < TimeSpan.FromMinutes(30) ? _current : null;
+                }
+            }
+
+            internal async Task<MetadataSnapshot> ReadAsync(
+                Func<string, CancellationToken, Task<string>> fetch, Func<DateTime> now, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var cached = ReadFresh(now());
+                if (cached != null) return cached;
+                await _gate.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    cached = ReadFresh(now());
+                    if (cached != null) return cached;
+                    var versions = CreateJson().Deserialize<string[]>(
+                        await fetch(VersionsUrl, token).ConfigureAwait(false));
+                    token.ThrowIfCancellationRequested();
+                    var version = versions?.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+                    Version parsedVersion;
+                    if (string.IsNullOrWhiteSpace(version) || version.Length > 24 ||
+                        !Version.TryParse(version, out parsedVersion) || parsedVersion.Build < 0 ||
+                        parsedVersion.Revision >= 0 || parsedVersion.ToString() != version) return null;
+
+                    var championsTask = fetch(CdnBase + version + "/data/zh_CN/champion.json", token);
+                    var itemsTask = fetch(CdnBase + version + "/data/zh_CN/item.json", token);
+                    await Task.WhenAll(championsTask, itemsTask).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    var champions = ReadDictionary(CreateJson().DeserializeObject(championsTask.Result)
+                        as Dictionary<string, object>, "data");
+                    var items = ReadDictionary(CreateJson().DeserializeObject(itemsTask.Result)
+                        as Dictionary<string, object>, "data");
+                    if (champions == null || champions.Count == 0 || items == null || items.Count == 0) return null;
+                    token.ThrowIfCancellationRequested();
+                    var snapshot = new MetadataSnapshot { Version = version, Champions = champions,
+                        Items = items, SavedUtc = now() };
+                    lock (_sync) _current = snapshot;
+                    return snapshot;
+                }
+                finally { _gate.Release(); }
+            }
+        }
 
         public static async Task EnrichAsync(MayhemChampionResult result, CancellationToken token)
         {
@@ -32,17 +95,12 @@ namespace FACM.Mayhem
                 var ct = timeout.Token;
                 try
                 {
-                    await EnsureMetadataAsync(ct).ConfigureAwait(false);
-                    string version;
-                    Dictionary<string, object> champions;
-                    Dictionary<string, object> items;
-                    lock (Sync)
-                    {
-                        version = _version;
-                        champions = _champions;
-                        items = _items;
-                    }
-                    if (string.IsNullOrWhiteSpace(version) || champions == null) return;
+                    var metadata = await Metadata.ReadAsync(GetStringAsync, () => DateTime.UtcNow, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (metadata == null) return;
+                    var version = metadata.Version;
+                    var champions = metadata.Champions;
+                    var items = metadata.Items;
 
                     var championPair = FindChampion(champions, result.ChampionSlug, result.ChampionName);
                     if (!string.IsNullOrWhiteSpace(championPair.Key) && championPair.Value != null)
@@ -52,11 +110,16 @@ namespace FACM.Mayhem
                         if (!string.IsNullOrWhiteSpace(officialName)) result.ChampionName = officialName;
                         result.ChampionIconUrl = CdnBase + version + "/img/champion/" + Uri.EscapeDataString(championPair.Key) + ".png";
                         result.ChampionSplashUrl = CdnBase + "img/champion/splash/" + Uri.EscapeDataString(championPair.Key) + "_0.jpg";
-                        await EnrichSkillsAsync(result, version, championPair.Key, ct).ConfigureAwait(false);
                     }
 
+                    // Shared metadata is already available; optional champion detail
+                    // must not prevent the item and ranking icon projections.
+                    ct.ThrowIfCancellationRequested();
                     EnrichItems(result, version, items);
                     EnrichTopTen(result, version, champions);
+                    if (!string.IsNullOrWhiteSpace(championPair.Key) && championPair.Value != null &&
+                        RiotGameDataService.NeedsSkillFallback(result))
+                        await EnrichSkillsAsync(result, version, championPair.Key, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -69,46 +132,15 @@ namespace FACM.Mayhem
             }
         }
 
-        private static async Task EnsureMetadataAsync(CancellationToken token)
-        {
-            lock (Sync)
-            {
-                if (!string.IsNullOrWhiteSpace(_version) && _champions != null && _items != null && DateTime.UtcNow - _cacheTime < TimeSpan.FromMinutes(30))
-                    return;
-            }
-
-            var versionsJson = await GetStringAsync(VersionsUrl, token).ConfigureAwait(false);
-            var versions = Json.Deserialize<string[]>(versionsJson);
-            var version = versions == null ? null : versions.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-            if (string.IsNullOrWhiteSpace(version)) return;
-
-            var championTask = GetStringAsync(CdnBase + version + "/data/zh_CN/champion.json", token);
-            var itemTask = GetStringAsync(CdnBase + version + "/data/zh_CN/item.json", token);
-            await Task.WhenAll(championTask, itemTask).ConfigureAwait(false);
-
-            var championRoot = Json.DeserializeObject(championTask.Result) as Dictionary<string, object>;
-            var itemRoot = Json.DeserializeObject(itemTask.Result) as Dictionary<string, object>;
-            var champions = ReadDictionary(championRoot, "data");
-            var items = ReadDictionary(itemRoot, "data");
-            if (champions == null || items == null) return;
-
-            lock (Sync)
-            {
-                _version = version;
-                _champions = champions;
-                _items = items;
-                _cacheTime = DateTime.UtcNow;
-            }
-        }
-
         private static async Task EnrichSkillsAsync(MayhemChampionResult result, string version, string championId, CancellationToken token)
         {
             var json = await GetStringAsync(CdnBase + version + "/data/zh_CN/champion/" + Uri.EscapeDataString(championId) + ".json", token).ConfigureAwait(false);
-            var root = Json.DeserializeObject(json) as Dictionary<string, object>;
+            token.ThrowIfCancellationRequested();
+            var root = CreateJson().DeserializeObject(json) as Dictionary<string, object>;
             var data = ReadDictionary(root, "data");
             if (data == null) return;
             object detailObject;
-            if (!data.TryGetValue(championId, out detailObject)) detailObject = data.Values.FirstOrDefault();
+            if (!data.TryGetValue(championId, out detailObject)) return;
             var detail = detailObject as Dictionary<string, object>;
             if (detail == null) return;
             var spells = ReadArray(detail, "spells");
@@ -128,26 +160,21 @@ namespace FACM.Mayhem
         private static void EnrichItems(MayhemChampionResult result, string version, Dictionary<string, object> items)
         {
             if (items == null) return;
-            result.CoreItemIconUrls.Clear();
-            foreach (var requested in result.CoreItems)
+            var candidates = items.Values.OfType<Dictionary<string, object>>().ToArray();
+            var output = new List<string>();
+            for (var i = 0; i < result.CoreItems.Count; i++)
             {
-                var normalized = Normalize(requested);
-                Dictionary<string, object> match = null;
-                foreach (var itemObject in items.Values)
+                if (i < result.CoreItemIconUrls.Count && !string.IsNullOrWhiteSpace(result.CoreItemIconUrls[i]))
                 {
-                    var item = itemObject as Dictionary<string, object>;
-                    var name = Normalize(ReadString(item, "name"));
-                    if (name.Length == 0) continue;
-                    if (name == normalized || normalized.Contains(name) || name.Contains(normalized))
-                    {
-                        match = item;
-                        break;
-                    }
+                    output.Add(result.CoreItemIconUrls[i]);
+                    continue;
                 }
-                var image = ReadDictionary(match, "image");
-                var filename = ReadString(image, "full");
-                result.CoreItemIconUrls.Add(string.IsNullOrWhiteSpace(filename) ? null : CdnBase + version + "/img/item/" + Uri.EscapeDataString(filename));
+                var filename = RiotGameDataService.ResolveNamedIcon(candidates, result.CoreItems[i],
+                    row => ReadString(ReadDictionary(row, "image"), "full"));
+                output.Add(string.IsNullOrWhiteSpace(filename) ? null :
+                    CdnBase + version + "/img/item/" + Uri.EscapeDataString(filename));
             }
+            result.CoreItemIconUrls = output;
         }
 
         private static void EnrichTopTen(MayhemChampionResult result, string version, Dictionary<string, object> champions)
@@ -175,7 +202,8 @@ namespace FACM.Mayhem
                 var id = Normalize(ReadString(row, "id"));
                 var officialName = Normalize(ReadString(row, "name"));
                 var key = Normalize(pair.Key);
-                if (id == normalizedSlug || key == normalizedSlug || officialName == normalizedName || officialName == normalizedSlug)
+                if ((normalizedSlug.Length > 0 && (id == normalizedSlug || key == normalizedSlug || officialName == normalizedSlug)) ||
+                    (normalizedName.Length > 0 && officialName == normalizedName))
                     return new KeyValuePair<string, Dictionary<string, object>>(pair.Key, row);
             }
             return default(KeyValuePair<string, Dictionary<string, object>>);
@@ -229,6 +257,78 @@ namespace FACM.Mayhem
                 if (char.IsLetterOrDigit(c) || c > 127) builder.Append(c);
             }
             return builder.ToString();
+        }
+
+        internal static async Task ValidateMetadataCacheForSmokeTestAsync()
+        {
+            var model = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "Boots", "Existing", "Blade" },
+                CoreItemIconUrls = new List<string> { null, "preserved", null }
+            };
+            Func<string, string, object> item = (name, icon) => new Dictionary<string, object>
+            {
+                { "name", name }, { "image", new Dictionary<string, object> { { "full", icon } } }
+            };
+            EnrichItems(model, "16.23.1", new Dictionary<string, object>
+            {
+                { "1", item("Boots Plus", "wrong.png") }, { "2", item("Boots", "right.png") },
+                { "3", item("Blade One", "one.png") }, { "4", item("Blade Two", "two.png") }
+            });
+            if (model.CoreItemIconUrls[0] != CdnBase + "16.23.1/img/item/right.png" ||
+                model.CoreItemIconUrls[1] != "preserved" || model.CoreItemIconUrls[2] != null)
+                throw new InvalidOperationException("Data Dragon primary item icon matched a wrong or ambiguous row.");
+
+            var cache = new MetadataCache();
+            var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var versionReads = 0;
+            var dataReads = 0;
+            Func<string, CancellationToken, Task<string>> fetch = (url, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                if (url == VersionsUrl)
+                {
+                    Interlocked.Increment(ref versionReads);
+                    entered.TrySetResult(true);
+                    return release.Task;
+                }
+                Interlocked.Increment(ref dataReads);
+                return Task.FromResult("{\"data\":{\"fixture\":{\"name\":\"fixture\"}}}");
+            };
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            using (var canceled = new CancellationTokenSource())
+            {
+                var first = cache.ReadAsync(fetch, () => now, deadline.Token);
+                try
+                {
+                    await entered.Task.ConfigureAwait(false);
+                    var peer = cache.ReadAsync(fetch, () => now, deadline.Token);
+                    var abandoned = cache.ReadAsync(fetch, () => now, canceled.Token);
+                    canceled.Cancel();
+                    var observed = false;
+                    try { await abandoned.ConfigureAwait(false); }
+                    catch (OperationCanceledException) { observed = true; }
+                    release.TrySetResult("[\"16.23.1\"]");
+                    var snapshots = await Task.WhenAll(first, peer).ConfigureAwait(false);
+                    if (!observed || versionReads != 1 || dataReads != 2 || snapshots[0] == null ||
+                        !ReferenceEquals(snapshots[0], snapshots[1]))
+                        throw new InvalidOperationException("Data Dragon metadata refresh duplicated or lost waiter isolation.");
+                    if (await cache.ReadAsync(fetch, () => now.AddMinutes(29), deadline.Token).ConfigureAwait(false) != snapshots[0])
+                        throw new InvalidOperationException("Fresh Data Dragon metadata was not reused.");
+                    var refreshed = await cache.ReadAsync(fetch, () => now.AddMinutes(30), deadline.Token).ConfigureAwait(false);
+                    if (refreshed == null || ReferenceEquals(refreshed, snapshots[0]) || versionReads != 2 || dataReads != 4)
+                        throw new InvalidOperationException("Expired metadata was not refreshed exactly once.");
+                    var invalid = new MetadataCache();
+                    var invalidResult = await invalid.ReadAsync((url, token) => Task.FromResult(url == VersionsUrl ?
+                        "[\"16.23.1\"]" : "{\"data\":{}}"), () => now, deadline.Token).ConfigureAwait(false);
+                    if (invalidResult != null ||
+                        await invalid.ReadAsync(fetch, () => now, deadline.Token).ConfigureAwait(false) == null)
+                        throw new InvalidOperationException("Incomplete metadata poisoned future refresh.");
+                }
+                finally { release.TrySetResult("[\"16.23.1\"]"); }
+            }
         }
 
         private static HttpClient CreateClient()

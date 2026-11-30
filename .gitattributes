@@ -1,1 +1,5 @@
 src/FACM/Presentation/Glass/GGman-Glass-Prototype.html -text
+
+# Preserve exact UTF-8 JSONL research text bytes across Windows checkouts.
+docs/lcu/source-text/**/*.jsonl -text
+docs/lcu/source-text/**/manifest.json -text

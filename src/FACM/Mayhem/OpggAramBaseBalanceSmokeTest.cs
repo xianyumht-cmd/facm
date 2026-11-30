@@ -142,9 +142,40 @@ Energy Regen -
                     throw new InvalidOperationException("Unknown spaced signed balance fields must also reject a false complete state.");
 
                 var oldPatch = OpggAramBaseBalanceService.ParseForSmokeTest(seraphine.Replace("16.15", "16.14"), "26.15");
-                if (oldPatch.Status != "syncing" || oldPatch.Changes.Count != 0)
+                if (oldPatch.Status != "syncing" || oldPatch.CurrentPatchVerified || oldPatch.Changes.Count != 0)
                     throw new InvalidOperationException("Outdated complete values must be hidden during patch transition.");
 
+                var heading = OpggAramBaseBalanceService.ParseForSmokeTest("Balance adjustment", "26.15");
+                if (heading.Complete || heading.ErrorClass != "balance_fields_missing")
+                    throw new InvalidOperationException("Heading-only balance was reported as neutral.");
+                var conflict = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    "Patch 16.15 Balance adjustment Damage Dealt +5% Damage Dealt -5% Summoner spells", "26.15");
+                if (conflict.Complete || conflict.ErrorClass != "conflicting_balance_values")
+                    throw new InvalidOperationException("Conflicting balance fields were accepted.");
+                var multipliers = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    "Patch 16.15 Balance adjustment Damage Dealt 100% Damage Taken 0% Healing +0% Summoner spells", "26.15");
+                if (!multipliers.Complete || multipliers.Changes.Count != 1 ||
+                    multipliers.Changes[0].Key != "damage_taken" || multipliers.Changes[0].Direction != "buff")
+                    throw new InvalidOperationException("Neutral multipliers or zero-percent damage taken were misclassified.");
+                var followingSection = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    "Balance adjustment Build Damage Taken +20%", "26.15");
+                if (followingSection.Complete)
+                    throw new InvalidOperationException("Later section supplied false balance data.");
+                var incompleteNeutral = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    "Patch 16.15 Balance adjustment Damage Dealt - Summoner spells", "26.15");
+                if (incompleteNeutral.Complete || incompleteNeutral.ErrorClass != "neutral_balance_incomplete")
+                    throw new InvalidOperationException("One neutral field became a complete no-adjustment card.");
+                var neutral = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    seraphine.Replace("+20%", "-").Replace("-20%", "-").Replace("-20", "-"), "26.15");
+                if (!neutral.Complete || neutral.Status != "none" || neutral.Changes.Count != 0)
+                    throw new InvalidOperationException("Complete neutral balance card was rejected.");
+                var malformed = OpggAramBaseBalanceService.ParseForSmokeTest(
+                    "Patch 16.15 Balance adjustment Damage Taken -12.3.4% Summoner spells", "26.15");
+                if (malformed.Complete)
+                    throw new InvalidOperationException("Malformed balance number was truncated into a valid modifier.");
+                var unknownPatch = OpggAramBaseBalanceService.ParseForSmokeTest(seraphine, null);
+                if (!unknownPatch.Complete || unknownPatch.CurrentPatchVerified || unknownPatch.Status != "unverified")
+                    throw new InvalidOperationException("Unknown expected patch was incorrectly verified.");
                 return 0;
             }
             catch (Exception exception)

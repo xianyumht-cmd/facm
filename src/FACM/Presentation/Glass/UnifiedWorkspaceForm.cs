@@ -55,6 +55,9 @@ namespace FACM.Presentation.Glass
         private bool _closing;
         private bool _browserUnavailable;
         private bool _userMovedWindow;
+        private Size _roundedRegionSize;
+        private int _roundedRegionArc;
+        private readonly UnifiedWorkspaceIdleBrowser _idleBrowser = new UnifiedWorkspaceIdleBrowser();
         internal event Action BrowserUnavailable;
         internal event Action WorkspaceReady;
 
@@ -141,8 +144,12 @@ namespace FACM.Presentation.Glass
                 _startupStopwatch.Stop();
                 UnhookCloudEvents();
                 UnhookLocalStats();
+                _idleBrowser.VisibilityChanged(false);
+                QueueIdleSuspend();
                 return;
             }
+            _idleBrowser.VisibilityChanged(true);
+            ResumeIdleBrowser();
             if (!_ready)
             {
                 if (_starting) ResumeStartupBudget();
@@ -151,6 +158,85 @@ namespace FACM.Presentation.Glass
             SyncWebNavigation();
             SyncGameflowState();
             SyncThemeOptions();
+            UnifiedWorkspaceShardCatalog.Ready(this, _navigation.Current);
+        }
+
+        private bool CanSuspendIdleBrowser()
+        {
+            return !Visible && _ready && !_closing && !_resourcesReleased && !_browserUnavailable && !IsDisposed &&
+                _navigation.IsHome && !RequiresForcedOnlineUpdate && !OnlineInstalling && !HasActiveCleanup &&
+                _browser.CoreWebView2 != null;
+        }
+
+        private void QueueIdleSuspend()
+        {
+            try
+            {
+                if (!CanSuspendIdleBrowser() || !IsHandleCreated || !_idleBrowser.TryQueue()) return;
+                // Let WinForms propagate the hidden state to the native controller first.
+                BeginInvoke(new Action(RunIdleSuspend));
+            }
+            catch (Exception error)
+            {
+                _idleBrowser.CancelQueued();
+                AppLog.Info("Unified workspace idle scheduling unavailable: " + error.GetType().Name);
+            }
+        }
+
+        private async void RunIdleSuspend()
+        {
+            bool eligible;
+            try { eligible = CanSuspendIdleBrowser(); }
+            catch (Exception error)
+            {
+                _idleBrowser.CancelQueued();
+                AppLog.Info("Unified workspace idle eligibility unavailable: " + error.GetType().Name);
+                return;
+            }
+            if (!_idleBrowser.TryBegin(eligible, out var generation)) return;
+            var accepted = false;
+            try
+            {
+                var core = _browser.CoreWebView2;
+                if (core != null) accepted = core.IsSuspended || await core.TrySuspendAsync();
+                if (CanSuspendIdleBrowser())
+                    AppLog.Info(accepted ? "Unified workspace browser idle suspension accepted." :
+                        "Unified workspace browser idle suspension declined.");
+            }
+            catch (Exception error) { AppLog.Info("Unified workspace idle suspension unavailable: " + error.GetType().Name); }
+            finally
+            {
+                var action = _idleBrowser.Complete(generation);
+                if (!_closing && !_resourcesReleased && !_browserUnavailable && !IsDisposed)
+                {
+                    try
+                    {
+                        if (action == UnifiedWorkspaceIdleBrowser.Completion.Resume || !CanSuspendIdleBrowser())
+                        {
+                            ResumeIdleBrowser();
+                            if (Visible && _ready)
+                            {
+                                SyncWebNavigation();
+                                SyncGameflowState();
+                                SyncThemeOptions();
+                            }
+                        }
+                        else if (action == UnifiedWorkspaceIdleBrowser.Completion.QueueAgain) QueueIdleSuspend();
+                    }
+                    catch (Exception error) { AppLog.Info("Unified workspace idle reconciliation unavailable: " + error.GetType().Name); }
+                }
+            }
+        }
+
+        private void ResumeIdleBrowser()
+        {
+            if (!_ready || _closing || _resourcesReleased || _browserUnavailable || IsDisposed) return;
+            try
+            {
+                var core = _browser.CoreWebView2;
+                if (core != null && core.IsSuspended) core.Resume();
+            }
+            catch (Exception error) { AppLog.Info("Unified workspace idle resume unavailable: " + error.GetType().Name); }
         }
 
         private void ReleaseWorkspaceResources()
@@ -158,6 +244,7 @@ namespace FACM.Presentation.Glass
             if (_resourcesReleased) return;
             _resourcesReleased = true;
             _closing = true;
+            _idleBrowser.Stop();
             VisibleChanged -= HandleWorkspaceVisibility;
             _startupTimer.Stop();
             _startupTimer.Dispose();
@@ -320,11 +407,21 @@ namespace FACM.Presentation.Glass
             SyncGameflowState();
             SyncThemeOptions();
             if (Visible) UnifiedWorkspaceShardCatalog.Ready(this, _navigation.Current);
+            else QueueIdleSuspend();
         }
 
         private static bool HasCompletedStartup(bool navigationSucceeded, bool documentReady)
         {
             return navigationSucceeded && documentReady;
+        }
+
+        private bool DispatchObservationOnUi(Action work)
+        {
+            if (IsDisposed || _closing || !IsHandleCreated) return false;
+            // Always defer, including UI-thread service events, to avoid reentrant
+            // rendering and let multiple changes share a single state publication.
+            try { BeginInvoke(work); return true; }
+            catch (InvalidOperationException) { return false; }
         }
 
         private bool CanPublishOnRoute(string route, string relatedRoute = null)
@@ -501,6 +598,8 @@ namespace FACM.Presentation.Glass
             var original = Location;
             MinimumSize = Size.Empty;
             ClientSize = size;
+            // A route can change radius without raising Resize if dimensions match.
+            ApplyRoundedRegion();
             if (!_userMovedWindow && _ownerBall.Visible)
             {
                 _ownerBall.PositionUnifiedWorkspace(this);
@@ -511,21 +610,30 @@ namespace FACM.Presentation.Glass
                 Math.Max(area.Top + 2, Math.Min(original.Y, area.Bottom - Height - 2)));
         }
 
+        private static int ResolveRoundedRegionArc(Size size, bool home, float scale)
+        {
+            if (size.Width < 30 || size.Height < 30) return 0;
+            var radius = Math.Max(8, (int)Math.Round((home ? 16 : 12) * Math.Max(1F, scale)));
+            return Math.Min(radius * 2, Math.Min(size.Width, size.Height) / 2);
+        }
+
         private void ApplyRoundedRegion()
         {
-            if (Width < 30 || Height < 30 || IsDisposed) return;
-            var radius = Math.Max(8, (int)Math.Round((_navigation.IsHome ? 16 : 12) *
-                Math.Max(1F, DeviceDpi / 96F)));
-            var arc = Math.Min(radius * 2, Math.Min(Width, Height) / 2);
+            if (IsDisposed || _closing) return;
+            var size = Size;
+            var arc = ResolveRoundedRegionArc(size, _navigation.IsHome, DeviceDpi / 96F);
+            if (arc == 0 || (_roundedRegionSize == size && _roundedRegionArc == arc && Region != null)) return;
             using (var path = new GraphicsPath())
             {
                 path.AddArc(0, 0, arc, arc, 180, 90);
-                path.AddArc(Width - arc - 1, 0, arc, arc, 270, 90);
-                path.AddArc(Width - arc - 1, Height - arc - 1, arc, arc, 0, 90);
-                path.AddArc(0, Height - arc - 1, arc, arc, 90, 90);
+                path.AddArc(size.Width - arc - 1, 0, arc, arc, 270, 90);
+                path.AddArc(size.Width - arc - 1, size.Height - arc - 1, arc, arc, 0, 90);
+                path.AddArc(0, size.Height - arc - 1, arc, arc, 90, 90);
                 path.CloseFigure();
                 var previous = Region;
                 Region = new Region(path);
+                _roundedRegionSize = size;
+                _roundedRegionArc = arc;
                 if (previous != null) previous.Dispose();
             }
         }
@@ -575,6 +683,17 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             UnifiedWorkspaceNavigation.ValidateForSmokeTest();
+            UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
+            CompanionSnapshotDispatch.ValidateForSmokeTest();
+            CompanionVisualRequestScope.ValidateForSmokeTest();
+            CompanionVisualCatalog.ValidateForSmokeTest();
+            var roundedSize = new Size(400, 360);
+            if (ResolveRoundedRegionArc(roundedSize, true, 1F) != 32 ||
+                ResolveRoundedRegionArc(roundedSize, false, 1F) != 24 ||
+                ResolveRoundedRegionArc(roundedSize, true, 1.5F) != 48 ||
+                ResolveRoundedRegionArc(new Size(30, 30), true, 2F) != 15 ||
+                ResolveRoundedRegionArc(new Size(29, 360), true, 1F) != 0)
+                throw new InvalidOperationException("Workspace region must follow dimensions, route and DPI.");
             UnifiedWorkspaceShardCatalog.ValidateForSmokeTest();
             UnifiedWorkspaceDashboardAdapter.ValidateForSmokeTest();
             UnifiedWorkspaceLiveAdapter.ValidateForSmokeTest();

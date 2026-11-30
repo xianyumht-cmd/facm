@@ -1,0 +1,89 @@
+{
+  "rcp-fe-lol-loot": [
+    "resetRecipeSlotStates",
+    "decoratedRecipeSlotStates",
+    "autofillSlots",
+    "lootMilestoneIds",
+    "lootMilestonesId",
+    "counterValue",
+    "readyToClaimMilestones",
+    "claimedMilestones",
+    "currenciesUsingCapWallets",
+    "MATERIAL_key_fragment",
+    "REDEEMABLE_RENTAL",
+    "maxLootItemsSizeMassCraft",
+    "deltaCount",
+    "player-loot-map",
+    "lootNames",
+    "lootName",
+    "recipeName",
+    "slotNumber",
+    "singleOpen",
+    "LOOTTABLE",
+    "TOKENSHARDUPGRADE",
+    "TOKENESSENCEUPGRADE"
+  ],
+  "rcp-fe-lol-objectives": [
+    "SELECT_REWARDS",
+    "REWARDS_PENDING",
+    "rewardGroup",
+    "markMissionsViewed",
+    "missionIds",
+    "seriesIds",
+    "objectivesCategories",
+    "currentProgress",
+    "totalCount",
+    "select-bulk"
+  ],
+  "rcp-fe-lol-store": [
+    "bulk-purchases",
+    "purchaseItems",
+    "catalogEntryId",
+    "paymentOptions",
+    "purchaseTimeOut",
+    "storeId"
+  ],
+  "rcp-fe-lol-champ-select": [
+    "selectChampion",
+    "championClicked",
+    "pendingRequest",
+    "rerollsDisabled",
+    "rerollsRemaining",
+    "showQuitButton",
+    "allowBattleBoost",
+    "SWAP_SESSION_SERVICE_CALL_PATHS",
+    "SWAP_SERVICE_CALL_METHODS",
+    "obfuscatedSummonerId",
+    "obfuscatedPuuid"
+  ],
+  "rcp-fe-lol-parties": [
+    "_postMemberAction",
+    "removePlayerFromParty",
+    "transferLeadershipToPlayer",
+    "sendInvitePrivilegeAction",
+    "invitationsWithContext",
+    "botUuid",
+    "position-preferences"
+  ],
+  "rcp-fe-lol-social": [
+    "friend-groups",
+    "friend-requests",
+    "blocked-players",
+    "statusMessage",
+    "availability",
+    "inviteContext"
+  ],
+  "rcp-fe-lol-postgame": [
+    "honor-player",
+    "eligibleAllies",
+    "eligibleOpponents",
+    "dismiss-stats",
+    "play-again"
+  ],
+  "rcp-fe-lol-navigation": [
+    "skip-pre-end-of-game",
+    "showQuitButton",
+    "markMissionsViewed",
+    "MATERIAL_key_fragment"
+  ]
+}

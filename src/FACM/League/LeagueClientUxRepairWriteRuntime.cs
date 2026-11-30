@@ -5,6 +5,9 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text;
+using System.Web.Script.Serialization;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -13,17 +16,23 @@ namespace FACM.League
         Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken);
     }
 
+    internal interface ILeagueClientUxSettingsApi
+    {
+        Task<LeagueGameRepairResult> ApplyUxSettingAsync(string action, CancellationToken token);
+    }
+
     /// <summary>
     /// Dedicated repair writer. It shares LeagueClientModule's single session provider and exposes
-    /// no arbitrary path API: the only possible write is Riot's client UX restart endpoint.
+    /// no arbitrary path API: writes are restricted to client UX restart and typed local UX/audio and account notification settings.
     /// </summary>
-    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, IDisposable
+    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
         internal const string RestartUxPath = "/riotclient/kill-and-restart-ux";
 
         private readonly LeagueClientSessionProvider _sessions;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
-        private bool _disposed;
+        private volatile bool _disposed;
+        private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
         public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions)
         {
@@ -32,6 +41,15 @@ namespace FACM.League
 
         public async Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return null;
+            try { return await RestartUxCoreAsync(cancellationToken).ConfigureAwait(false); }
+            finally { _settingsGate.Release(); }
+        }
+
+        private async Task<LeagueClientWriteResponse> RestartUxCoreAsync(CancellationToken cancellationToken)
+        {
+            if (_disposed) return null;
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
             if (session == null) return null;
@@ -77,6 +95,293 @@ namespace FACM.League
                     return null;
                 }
             }
+        }
+
+        internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
+        internal const string AudioSettingsPath = "/lol-settings/v1/local/lol-audio";
+        internal const string NotificationsPath = "/lol-settings/v2/account/LCUPreferences/lol-notifications";
+        private const string CurrentSummonerPath = "/lol-summoner/v1/current-summoner";
+        private const string AbilityPreviewConfigPath = "/lol-client-config/v3/client-config/lol.client_settings.champ_select.enable_ability_previews";
+        private const string ReadyPath = "/lol-settings/v2/ready";
+        private const string OverridesPath = "/lol-platform-config/v1/namespaces/LcuUxSettings";
+        private const string PhasePath = "/lol-gameflow/v1/gameflow-phase";
+
+        internal static bool TryUxAction(string action, out string field, out bool desired)
+        {
+            field = null; desired = false;
+            switch (action)
+            {
+                case "ux-low-on": field = "potatoModeEnabled"; desired = true; break;
+                case "ux-low-off": field = "potatoModeEnabled"; break;
+                case "ux-motion-on": field = "motionEffectsDisabled"; desired = true; break;
+                case "ux-motion-off": field = "motionEffectsDisabled"; break;
+                case "ux-unload-on": field = "closeLeagueClientDuringGame"; desired = true; break;
+                case "ux-unload-off": field = "closeLeagueClientDuringGame"; break;
+                case "ux-preview-on": field = "abilityPreviewsDisabled"; break;
+                case "ux-preview-off": field = "abilityPreviewsDisabled"; desired = true; break;
+                case "ux-lobby-music-on": field = "clientAmbienceMusicEnabled"; desired = true; break;
+                case "ux-lobby-music-off": field = "clientAmbienceMusicEnabled"; break;
+                case "ux-login-music-on": field = "loginMusicEnabled"; desired = true; break;
+                case "ux-login-music-off": field = "loginMusicEnabled"; break;
+                case "ux-selection-music-on": field = "championSelectionMusicEnabled"; desired = true; break;
+                case "ux-selection-music-off": field = "championSelectionMusicEnabled"; break;
+                case "ux-esports-off": field = "disableEsportsNotifications"; desired = true; break;
+                case "ux-esports-on": field = "disableEsportsNotifications"; break;
+                case "ux-collections-off": field = "disableCollectionsNotifications"; desired = true; break;
+                case "ux-collections-on": field = "disableCollectionsNotifications"; break;
+                case "ux-invites-block": field = "blockNonFriendGameInvites"; desired = true; break;
+                case "ux-invites-allow": field = "blockNonFriendGameInvites"; break;
+                case "ux-notifications-status":
+                case "ux-audio-status":
+                case "ux-status": return true;
+                default: return false;
+            }
+            return true;
+        }
+
+        internal static bool IsNotificationField(string field) =>
+            field == "disableEsportsNotifications" || field == "disableCollectionsNotifications" ||
+            field == "blockNonFriendGameInvites";
+
+        internal static bool IsReadAction(string action) =>
+            TryUxAction(action, out var field, out _) && field == null;
+
+        internal static string ParseAccountPuuid(string json)
+        {
+            var data = ParseObject(json);
+            if (data == null || !data.TryGetValue("puuid", out var raw) || !(raw is string value) ||
+                !LeagueDynamicMessageService.SafePuuid(value)) return null;
+            return value;
+        }
+
+        internal static bool SameAccount(string expected, string current) =>
+            LeagueDynamicMessageService.SafePuuid(expected) && LeagueDynamicMessageService.SafePuuid(current) &&
+            string.Equals(expected, current, StringComparison.Ordinal);
+
+        internal static string SettingsPathFor(string action, string field)
+        {
+            if (IsNotificationField(field) || (field == null && action == "ux-notifications-status")) return NotificationsPath;
+            if (IsAudioField(field) || (field == null && action == "ux-audio-status")) return AudioSettingsPath;
+            if (field == "potatoModeEnabled" || field == "motionEffectsDisabled" || field == "closeLeagueClientDuringGame" ||
+                field == "abilityPreviewsDisabled" || (field == null && action == "ux-status")) return UxSettingsPath;
+            return null;
+        }
+
+        internal static bool IsAudioField(string field) =>
+            field == "clientAmbienceMusicEnabled" || field == "loginMusicEnabled" || field == "championSelectionMusicEnabled";
+
+        internal static bool CanModifyAudio(Dictionary<string, object> data) =>
+            ReadFlag(data, "masterSoundEnabled") == true && ReadFlag(data, "musicEnabled") == true;
+
+        internal static bool? ParseBoolean(string json)
+        {
+            var value = (json ?? "").Trim();
+            return value == "true" ? (bool?)true : value == "false" ? (bool?)false : null;
+        }
+
+        internal static Dictionary<string, object> ParseUxData(string json, int expectedSchema = 3)
+        {
+            var root = ParseObject(json);
+            if (root == null || !root.TryGetValue("schemaVersion", out var schema) ||
+                !(schema is int version) || version != expectedSchema ||
+                !root.TryGetValue("data", out var data)) return null;
+            return data as Dictionary<string, object>;
+        }
+
+        private static Dictionary<string, object> ParseObject(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Length > 32768) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 24 }.DeserializeObject(json) as Dictionary<string, object>; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        internal static bool? ReadFlag(Dictionary<string, object> data, string key) =>
+            data != null && data.TryGetValue(key, out var raw) && raw is bool value ? (bool?)value : null;
+
+        internal static string BuildUxPatch(string field, bool desired)
+        {
+            var audio = IsAudioField(field);
+            var notification = IsNotificationField(field);
+            if (!audio && !notification && field != "potatoModeEnabled" && field != "motionEffectsDisabled" &&
+                field != "closeLeagueClientDuringGame" && field != "abilityPreviewsDisabled") return null;
+            return "{\"schemaVersion\":" + (notification ? "1" : audio ? "5" : "3") + ",\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
+        }
+
+        internal static bool CanModifyUxSetting(string field, Dictionary<string, object> overrides, bool? previewAvailable = null)
+        {
+            if (field == "closeLeagueClientDuringGame") return true;
+            if (field == "abilityPreviewsDisabled") return previewAvailable == true;
+            if (field != "potatoModeEnabled" && field != "motionEffectsDisabled") return false;
+            return overrides != null && (!overrides.ContainsKey("PotatoModeForced") ||
+                ReadFlag(overrides, "PotatoModeForced") == false);
+        }
+
+        private static string PreviewStatus(bool? disabled) => StatusText(disabled.HasValue ? (bool?)!disabled.Value : null);
+        private static string StatusText(bool? value) => !value.HasValue ? "未知" : value.Value ? "开启" : "关闭";
+        private static LeagueGameRepairResult UxResult(bool ok, bool changed, string state, string message) =>
+            new LeagueGameRepairResult { Success = ok, Changed = changed, State = state, Message = message, Diagnostic = "ux-settings:" + state };
+
+        private bool SameSession(LeagueClientSession expected) =>
+            !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.GetSession());
+
+        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token)
+        {
+            if (!SameSession(session)) return null;
+            using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+            {
+                if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    _sessions.Invalidate(session);
+                    // Do not continue this operation even if discovery returns the same credentials.
+                    throw new HttpRequestException("Client settings authorization rejected.");
+                }
+                if (!response.IsSuccessStatusCode) return null;
+                return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
+            }
+        }
+
+        public async Task<LeagueGameRepairResult> ApplyUxSettingAsync(string action, CancellationToken token)
+        {
+            if (!TryUxAction(action, out var field, out var desired))
+                return UxResult(false, false, "invalid", "客户端设置操作无效");
+            if (!await _settingsGate.WaitAsync(0, token).ConfigureAwait(false))
+                return UxResult(false, false, "busy", "客户端设置正在处理中");
+            var submitted = false;
+            try
+            {
+                var session = _sessions.GetSession();
+                if (session == null || _disposed) return UxResult(false, false, "unavailable", "客户端未连接");
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                using (var lease = _clients.Acquire(session))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(8));
+                    var ct = deadline.Token;
+                    var client = lease.Client;
+                    var ready = await ReadUxAsync(client, session, ReadyPath, ct).ConfigureAwait(false);
+                    if ((ready ?? "").Trim() != "true" || !SameSession(session))
+                        return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
+                    var audio = action == "ux-audio-status" || IsAudioField(field);
+                    var notification = action == "ux-notifications-status" || IsNotificationField(field);
+                    var path = SettingsPathFor(action, field);
+                    if (path == null) return UxResult(false, false, "invalid", "客户端设置操作无效");
+                    var schema = notification ? 1 : audio ? 5 : 3;
+                    var account = notification ? ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false)) : null;
+                    if (notification && account == null)
+                        return UxResult(false, false, "unavailable", "当前账号身份未确认");
+                    var data = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
+                    if (data == null || !SameSession(session))
+                        return UxResult(false, false, "unavailable", "无法读取当前客户端设置");
+                    if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                    var needsOverrides = !audio && !notification && (field == null || field == "potatoModeEnabled" || field == "motionEffectsDisabled");
+                    var needsPreview = !audio && !notification && (field == null || field == "abilityPreviewsDisabled");
+                    var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false)) : null;
+                    var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
+                    if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
+                    var forced = ReadFlag(overrides, "PotatoModeForced");
+                    var overrideKnown = overrides != null && (!overrides.ContainsKey("PotatoModeForced") || forced.HasValue);
+                    if (field == null && notification)
+                        return UxResult(true, false, "observed", "赛事通知：" + PreviewStatus(ReadFlag(data, "disableEsportsNotifications")) +
+                            "；收藏通知：" + PreviewStatus(ReadFlag(data, "disableCollectionsNotifications")) +
+                            "；陌生人邀请屏蔽：" + StatusText(ReadFlag(data, "blockNonFriendGameInvites")));
+                    if (field == null && audio)
+                        return UxResult(true, false, "observed", "总声音：" + StatusText(ReadFlag(data, "masterSoundEnabled")) +
+                            "；总音乐：" + StatusText(ReadFlag(data, "musicEnabled")) +
+                            "；大厅：" + StatusText(ReadFlag(data, "clientAmbienceMusicEnabled")) +
+                            "；登录：" + StatusText(ReadFlag(data, "loginMusicEnabled")) +
+                            "；选人：" + StatusText(ReadFlag(data, "championSelectionMusicEnabled")) +
+                            (CanModifyAudio(data) ? "" : "；总声音或音乐未开启，子项受限"));
+                    if (field == null)
+                        return UxResult(true, false, "observed", "低配：" + StatusText(forced == true ? true : ReadFlag(data, "potatoModeEnabled")) +
+                            "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
+                            "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
+                            "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
+                                previewAvailable == false ? "不支持" : "可用性未知") +
+                            (!overrideKnown ? "；强制配置未知" : forced == true ? "；低配受客户端强制配置限制" : ""));
+                    if (!notification && (audio ? !CanModifyAudio(data) : !CanModifyUxSetting(field, overrides, previewAvailable)))
+                        return UxResult(false, false, "restricted", audio ? "请先开启客户端总声音及音乐，未修改" : "客户端设置受限制，未修改");
+                    var before = ReadFlag(data, field);
+                    if (!before.HasValue) return UxResult(false, false, "unavailable", "当前设置值未知，未修改");
+                    if (before.Value == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
+                    // Revalidate the selected field and platform restriction before the final phase guard.
+                    var latest = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
+                    var latestValue = ReadFlag(latest, field);
+                    if (!SameSession(session) || !latestValue.HasValue)
+                        return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (audio && !CanModifyAudio(latest))
+                        return UxResult(false, false, "restricted", "客户端总声音或音乐状态已变化，未修改");
+                    if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", "客户端配置已变化，未修改");
+                    if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", "技能预览可用性已变化，未修改");
+                    if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "stale", "当前账号已变化，未修改");
+                    if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
+                    if (latestValue == desired) return UxResult(true, false, "unchanged", "客户端设置已处于目标状态");
+                    if (latestValue != before) return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "stale", "当前账号已变化，未修改");
+                    var phase = (await ReadUxAsync(client, session, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
+                    if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
+                        return UxResult(false, false, "restricted", "请在空闲大厅修改客户端设置");
+                    using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), path))
+                    {
+                        request.Content = new StringContent(BuildUxPatch(field, desired), Encoding.UTF8, "application/json");
+                        ct.ThrowIfCancellationRequested();
+                        if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
+                        submitted = true;
+                        using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        {
+                            if (!response.IsSuccessStatusCode)
+                            {
+                                if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                                    _sessions.Invalidate(session);
+                                // A server error after submission cannot establish that persistence did not happen.
+                                if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout)
+                                    return UxResult(false, false, "unverified", "修改结果尚未确认，请先查询设置");
+                                return UxResult(false, false, "rejected", "客户端拒绝设置修改");
+                            }
+                        }
+                    }
+                    // Two bounded reads only; never resend a PATCH because persistence has not caught up.
+                    for (var attempt = 0; attempt < 2; attempt++)
+                    {
+                        if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
+                        if (!SameSession(session)) break;
+                        if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                            break;
+                        var observed = ParseUxData(await ReadUxAsync(client, session, path, ct).ConfigureAwait(false), schema);
+                        if (!SameSession(session)) break;
+                        if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                            break;
+                        if (!SameSession(session)) break;
+                        if (ReadFlag(observed, field) != desired) continue;
+                        // The stored value and the current eligibility are separate evidence.
+                        if (audio && !CanModifyAudio(observed))
+                            return UxResult(false, true, "partial", "设置已更新，但总声音或音乐已关闭");
+                        if (needsPreview && !CanModifyUxSetting(field, null, ParseBoolean(
+                            await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false))))
+                            return UxResult(false, true, "partial", "设置已更新，但技能预览当前可用性未确认");
+                        if (needsOverrides && !CanModifyUxSetting(field, ParseObject(
+                            await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
+                            return UxResult(false, true, "partial", "设置已更新，但客户端强制配置状态未确认");
+                        if (!SameSession(session)) break;
+                        return UxResult(true, true, "confirmed", "已确认客户端设置更新");
+                    }
+                    return UxResult(false, false, "unverified", "已请求修改，客户端设置尚未确认，请先查询设置");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (token.IsCancellationRequested) throw;
+                return UxResult(false, false, submitted ? "unverified" : "unavailable", submitted ? "修改结果尚未确认，请先查询设置" : "客户端设置读取超时");
+            }
+            catch (Exception)
+            {
+                return UxResult(false, false, submitted ? "unverified" : "unavailable", submitted ? "修改结果尚未确认，请先查询设置" : "客户端设置不可用");
+            }
+            finally { _settingsGate.Release(); }
         }
 
         internal static bool IsAllowedTargetForSmokeTest(string method, string path)

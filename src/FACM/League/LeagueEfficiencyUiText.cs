@@ -8,6 +8,13 @@ namespace FACM.League
     {
         public const string Menu = "LeagueEfficiencyMenu";
         public const string InsightOpen = "LeagueEfficiencyInsightOpen";
+        public const string RoomManage = "LeagueEfficiencyRoomManage";
+        public const string RoomQueue = "LeagueEfficiencyRoomQueue";
+        public const string RoomLeave = "LeagueEfficiencyRoomLeave";
+        public const string RoomKick = "LeagueEfficiencyRoomKick";
+        public const string RoomPromote = "LeagueEfficiencyRoomPromote";
+        public const string RoomNone = "LeagueEfficiencyRoomNone";
+        public const string RoomUnavailable = "LeagueEfficiencyRoomUnavailable";
         public const string InsightBack = "LeagueEfficiencyInsightBack";
         public const string InsightRefresh = "LeagueEfficiencyInsightRefresh";
         public const string InsightLoading = "LeagueEfficiencyInsightLoading";
@@ -15,6 +22,70 @@ namespace FACM.League
         public const string InsightQueue = "LeagueEfficiencyInsightQueue";
         public const string InsightFriends = "LeagueEfficiencyInsightFriends";
         public const string InsightRewards = "LeagueEfficiencyInsightRewards";
+        public const string AssetOverview = "LeagueEfficiencyAssetOverview";
+        public const string SeriesDetails = "LeagueEfficiencySeriesDetails";
+        public const string SeriesCatalog = "LeagueEfficiencySeriesCatalog";
+        public const string SeriesPrevious = "LeagueEfficiencySeriesPrevious";
+        public const string SeriesNext = "LeagueEfficiencySeriesNext";
+        public const string RewardLoot = "LeagueEfficiencyRewardLoot";
+        public const string RewardMissions = "LeagueEfficiencyRewardMissions";
+        public const string RewardSearch = "LeagueEfficiencyRewardSearch";
+        public const string LootRefresh = "LeagueEfficiencyLootRefresh";
+        public const string LootAcknowledge = "LeagueEfficiencyLootAcknowledge";
+        public const string LootAcknowledgeBatch = "LeagueEfficiencyLootAcknowledgeBatch";
+        public const string LootAcknowledgeBatchCount = "LeagueEfficiencyLootAcknowledgeBatchCount";
+        public const string LootRedeem = "LeagueEfficiencyLootRedeem";
+        public const string LootRent = "LeagueEfficiencyLootRent";
+        public const string LootRecipes = "LeagueEfficiencyLootRecipes";
+        public const string LootMilestones = "LeagueEfficiencyLootMilestones";
+        public const string LootReadMilestones = "LeagueEfficiencyLootReadMilestones";
+        public const string MassPreview = "LeagueEfficiencyMassPreview";
+        public const string MassExecute = "LeagueEfficiencyMassExecute";
+        public const string MassSearch = "LeagueEfficiencyMassSearch";
+        public const string MassItem = "LeagueEfficiencyMassItem";
+        public const string MassQuantity = "LeagueEfficiencyMassQuantity";
+        public const string MassCount = "LeagueEfficiencyMassCount";
+        public const string LootSlot = "LeagueEfficiencyLootSlot";
+        public const string LootChooseMaterial = "LeagueEfficiencyLootChooseMaterial";
+        public const string LootOpen = "LeagueEfficiencyLootOpen";
+        public const string LootReroll = "LeagueEfficiencyLootReroll";
+        public const string LootUpgrade = "LeagueEfficiencyLootUpgrade";
+        public const string LootDisenchant = "LeagueEfficiencyLootDisenchant";
+        public const string MilestoneInspect = "LeagueEfficiencyMilestoneInspect";
+        public const string MilestoneBack = "LeagueEfficiencyMilestoneBack";
+        public const string MilestoneClaim = "LeagueEfficiencyMilestoneClaim";
+        public const string MilestoneClaimCount = "LeagueEfficiencyMilestoneClaimCount";
+        public const string ObjectivesRead = "LeagueEfficiencyObjectivesRead";
+        public const string MissionClaim = "LeagueEfficiencyMissionClaim";
+        public const string MissionClaimBatch = "LeagueEfficiencyMissionClaimBatch";
+        public const string MissionClaimBatchCount = "LeagueEfficiencyMissionClaimBatchCount";
+        public const string MissionViewed = "LeagueEfficiencyMissionViewed";
+        public const string SeriesOpt = "LeagueEfficiencySeriesOpt";
+        public const string MissionViewedAll = "LeagueEfficiencyMissionViewedAll";
+        public const string MissionViewedAllCount = "LeagueEfficiencyMissionViewedAllCount";
+        public const string MissionViewedPartialCount = "LeagueEfficiencyMissionViewedPartialCount";
+        public const string StoreCatalog = "LeagueEfficiencyStoreCatalog";
+        public const string StoreRead = "LeagueEfficiencyStoreRead";
+        public const string StorePreview = "LeagueEfficiencyStorePreview";
+        public const string StoreBuy = "LeagueEfficiencyStoreBuy";
+        public const string StoreBuyPrice = "LeagueEfficiencyStoreBuyPrice";
+        public const string ProgressRewards = "LeagueEfficiencyProgressRewards";
+        public const string ProgressRead = "LeagueEfficiencyProgressRead";
+        public const string EventRead = "LeagueEfficiencyEventRead";
+        public const string EventDetails = "LeagueEfficiencyEventDetails";
+        public const string EventClaim = "LeagueEfficiencyEventClaim";
+        public const string EventClaimCount = "LeagueEfficiencyEventClaimCount";
+        public const string GenericGrantDetails = "LeagueEfficiencyGenericGrantDetails";
+        public const string GenericGrantBack = "LeagueEfficiencyGenericGrantBack";
+        public const string GenericGrantClaim = "LeagueEfficiencyGenericGrantClaim";
+        public const string GenericGrantClaimAll = "LeagueEfficiencyGenericGrantClaimAll";
+        public const string GenericGrantChoices = "LeagueEfficiencyGenericGrantChoices";
+        public const string ProgressClaim = "LeagueEfficiencyProgressClaim";
+        public const string ProgressClaimCount = "LeagueEfficiencyProgressClaimCount";
+        public const string LootInspectRecipes = "LeagueEfficiencyLootInspectRecipes";
+        public const string LootCraft = "LeagueEfficiencyLootCraft";
+        public const string LootCraftRepeat = "LeagueEfficiencyLootCraftRepeat";
+        public const string LootCraftCost = "LeagueEfficiencyLootCraftCost";
         public const string InsightRanked = "LeagueEfficiencyInsightRanked";
         public const string InsightPostgame = "LeagueEfficiencyInsightPostgame";
         public const string WindowTitle = "LeagueEfficiencyWindowTitle";
@@ -169,6 +240,8 @@ namespace FACM.League
         public const string AdvancedIgnoreIntent = "LeagueEfficiencyAdvancedIgnoreIntent";
         public const string AdvancedBenchSwap = "LeagueEfficiencyAdvancedBenchSwap";
         public const string AdvancedBenchUpgrade = "LeagueEfficiencyAdvancedBenchUpgrade";
+        public const string AdvancedBenchMastery = "LeagueEfficiencyAdvancedBenchMastery";
+        public const string AdvancedBenchMinMastery = "LeagueEfficiencyAdvancedBenchMinMastery";
         public const string AdvancedTrade = "LeagueEfficiencyAdvancedTrade";
         public const string AdvancedBenchDelay = "LeagueEfficiencyAdvancedBenchDelay";
         public const string AdvancedImportAkari = "LeagueEfficiencyAdvancedImportAkari";
@@ -533,6 +606,13 @@ namespace FACM.League
         {
             { LeagueEfficiencyUiTextKeys.Menu, "快捷工具" },
             { LeagueEfficiencyUiTextKeys.InsightOpen, "数据概览" },
+            { LeagueEfficiencyUiTextKeys.RoomManage, "房间管理" },
+            { LeagueEfficiencyUiTextKeys.RoomQueue, "创建/切换队列" },
+            { LeagueEfficiencyUiTextKeys.RoomLeave, "退出房间" },
+            { LeagueEfficiencyUiTextKeys.RoomKick, "踢出队员" },
+            { LeagueEfficiencyUiTextKeys.RoomPromote, "转让队长" },
+            { LeagueEfficiencyUiTextKeys.RoomNone, "未加入房间" },
+            { LeagueEfficiencyUiTextKeys.RoomUnavailable, "房间状态不可用" },
             { LeagueEfficiencyUiTextKeys.InsightBack, "快捷操作" },
             { LeagueEfficiencyUiTextKeys.InsightRefresh, "刷新" },
             { LeagueEfficiencyUiTextKeys.InsightLoading, "读取中…" },
@@ -540,6 +620,70 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.InsightQueue, "排队时间" },
             { LeagueEfficiencyUiTextKeys.InsightFriends, "好友动态" },
             { LeagueEfficiencyUiTextKeys.InsightRewards, "奖励" },
+            { LeagueEfficiencyUiTextKeys.AssetOverview, "资产总览" },
+            { LeagueEfficiencyUiTextKeys.SeriesDetails, "查看系列任务" },
+            { LeagueEfficiencyUiTextKeys.SeriesCatalog, "系列任务目录" },
+            { LeagueEfficiencyUiTextKeys.SeriesPrevious, "上一页" },
+            { LeagueEfficiencyUiTextKeys.SeriesNext, "下一页" },
+            { LeagueEfficiencyUiTextKeys.RewardLoot, "战利品" },
+            { LeagueEfficiencyUiTextKeys.RewardMissions, "任务" },
+            { LeagueEfficiencyUiTextKeys.RewardSearch, "搜索奖励明细" },
+            { LeagueEfficiencyUiTextKeys.LootRefresh, "刷新库存" },
+            { LeagueEfficiencyUiTextKeys.LootAcknowledge, "清除新增标记" },
+            { LeagueEfficiencyUiTextKeys.LootAcknowledgeBatch, "批量清除新增标记" },
+            { LeagueEfficiencyUiTextKeys.LootAcknowledgeBatchCount, "批量清除新增标记（{0}）" },
+            { LeagueEfficiencyUiTextKeys.LootRedeem, "兑换 1 件" },
+            { LeagueEfficiencyUiTextKeys.LootRent, "租用 1 件" },
+            { LeagueEfficiencyUiTextKeys.LootRecipes, "配方" },
+            { LeagueEfficiencyUiTextKeys.LootMilestones, "里程碑" },
+            { LeagueEfficiencyUiTextKeys.LootReadMilestones, "查看里程碑" },
+            { LeagueEfficiencyUiTextKeys.MassPreview, "批量分解" },
+            { LeagueEfficiencyUiTextKeys.MassExecute, "分解本组" },
+            { LeagueEfficiencyUiTextKeys.MassSearch, "搜索碎片" },
+            { LeagueEfficiencyUiTextKeys.MassItem, "选择碎片" },
+            { LeagueEfficiencyUiTextKeys.MassQuantity, "分解数量" },
+            { LeagueEfficiencyUiTextKeys.MassCount, "{0}/{1} 件" },
+            { LeagueEfficiencyUiTextKeys.LootSlot, "槽位 {0} · ×{1}" },
+            { LeagueEfficiencyUiTextKeys.LootChooseMaterial, "选择材料" },
+            { LeagueEfficiencyUiTextKeys.LootOpen, "开启" },
+            { LeagueEfficiencyUiTextKeys.LootReroll, "重铸" },
+            { LeagueEfficiencyUiTextKeys.LootUpgrade, "升级" },
+            { LeagueEfficiencyUiTextKeys.LootDisenchant, "分解" },
+            { LeagueEfficiencyUiTextKeys.MilestoneInspect, "查看明细" },
+            { LeagueEfficiencyUiTextKeys.MilestoneBack, "返回里程碑目录" },
+            { LeagueEfficiencyUiTextKeys.MilestoneClaim, "领取本组奖励" },
+            { LeagueEfficiencyUiTextKeys.MilestoneClaimCount, "领取本组 {0} 项奖励" },
+            { LeagueEfficiencyUiTextKeys.ObjectivesRead, "查看任务" },
+            { LeagueEfficiencyUiTextKeys.MissionClaim, "领取奖励" },
+            { LeagueEfficiencyUiTextKeys.MissionClaimBatch, "批量领取单选任务" },
+            { LeagueEfficiencyUiTextKeys.MissionClaimBatchCount, "批量领取单选任务（{0}）" },
+            { LeagueEfficiencyUiTextKeys.MissionViewed, "标记已查看" },
+            { LeagueEfficiencyUiTextKeys.SeriesOpt, "参与活动任务" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedAll, "全部标记已查看" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedAllCount, "全部标记已查看（{0}）" },
+            { LeagueEfficiencyUiTextKeys.MissionViewedPartialCount, "批量标记已查看（{0}/{1}）" },
+            { LeagueEfficiencyUiTextKeys.StoreCatalog, "商城" },
+            { LeagueEfficiencyUiTextKeys.StoreRead, "查看商城" },
+            { LeagueEfficiencyUiTextKeys.StorePreview, "查看支付方式" },
+            { LeagueEfficiencyUiTextKeys.StoreBuy, "购买" },
+            { LeagueEfficiencyUiTextKeys.StoreBuyPrice, "购买 · {0}" },
+            { LeagueEfficiencyUiTextKeys.ProgressRewards, "进度奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressRead, "查看进度奖励" },
+            { LeagueEfficiencyUiTextKeys.EventRead, "查看活动奖励" },
+            { LeagueEfficiencyUiTextKeys.EventDetails, "查看活动明细" },
+            { LeagueEfficiencyUiTextKeys.EventClaim, "领取活动奖励" },
+            { LeagueEfficiencyUiTextKeys.EventClaimCount, "领取活动 {0} 项奖励" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantDetails, "查看奖励组明细" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantBack, "返回奖励目录" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantClaim, "领取所选奖励" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantClaimAll, "领取全部奖励" },
+            { LeagueEfficiencyUiTextKeys.GenericGrantChoices, "选择奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressClaim, "领取本轨道奖励" },
+            { LeagueEfficiencyUiTextKeys.ProgressClaimCount, "领取 {0} 组奖励" },
+            { LeagueEfficiencyUiTextKeys.LootInspectRecipes, "查看配方" },
+            { LeagueEfficiencyUiTextKeys.LootCraft, "合成" },
+            { LeagueEfficiencyUiTextKeys.LootCraftRepeat, "合成次数" },
+            { LeagueEfficiencyUiTextKeys.LootCraftCost, "共消耗 {0} ×{1}" },
             { LeagueEfficiencyUiTextKeys.InsightRanked, "段位" },
             { LeagueEfficiencyUiTextKeys.InsightPostgame, "赛后统计" },
             { LeagueEfficiencyUiTextKeys.WindowTitle, "GGman · 快捷工具" },
@@ -694,6 +838,8 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.AdvancedIgnoreIntent, "忽略队友的英雄预选" },
             { LeagueEfficiencyUiTextKeys.AdvancedBenchSwap, "自动换候选席英雄（需开启自动选人）" },
             { LeagueEfficiencyUiTextKeys.AdvancedBenchUpgrade, "发现更高优先级英雄时继续换" },
+            { LeagueEfficiencyUiTextKeys.AdvancedBenchMastery, "按熟练度自动换人" },
+            { LeagueEfficiencyUiTextKeys.AdvancedBenchMinMastery, "最低熟练度" },
             { LeagueEfficiencyUiTextKeys.AdvancedTrade, "按优先级自动接受或拒绝交换" },
             { LeagueEfficiencyUiTextKeys.AdvancedBenchDelay, "候选席等待（秒）" },
             { LeagueEfficiencyUiTextKeys.AdvancedImportAkari, "导入 Akari" },

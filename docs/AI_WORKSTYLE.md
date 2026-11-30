@@ -1,3 +1,27 @@
+## 2026-11-29 — Persistent HLMD text-first access (owner approved)
+
+Use the repository's [text research entry point](lcu/source-index/README.md) for every takeover. Keep summarized source-derived contracts and the lossless source text representation of the existing archive directly readable through text connectors in FACM itself, as clarified by the owner. Use a real Git worktree as auxiliary. Do not make repeated attachment uploads, separate repositories or archive extraction a normal per-turn dependency. Preserve original ZIP identity; research-only text must not enter GGman runtime or release.
+
+## 2026-11-29 — HLMD source-first completion
+
+The owner requires the original Tencent 16.23 plugin JS to be used before stopping work on a supposedly unknown client contract. The archive was uploaded after the active branch was created, on an older branch; [canonical provenance and local extraction](lcu/bundles/README.md) prevent repetition of this mistake. Audit previously partial/unknown/read-only candidates against the actual plugin call chains; implement coherent business modules, not isolated endpoint slices, and retain the original feature scope. Do not ask for a repeat upload of a verified existing asset. A tool that cannot read ZIP bytes must be identified as such, not equated with absence of research. Source analysis and final consolidated live acceptance remain separate.
+
+## 2026-11-29 — Deep execution budget (owner preference)
+
+Aim for approximately 18–20 minutes of substantive per-turn engineering when the task warrants it and the platform allows: evidence review, implementation, integration, independent regression review, tests and commit verification. Do not self-impose token/time savings or stop after the first working operation while related grounded work remains. Do not pad time or claim a guaranteed runtime; platform execution and tool limits still apply. Record blockers and actual tests, not elapsed time or line count as a substitute for quality.
+
+## 2026-11-29 — Owner-approved business-module batches
+
+Batch related functionality, existing code audit, both presentation surfaces, deterministic tests and canonical documentation before CI. Prefer a complete business stage (typically five to ten related operations when evidence supports them) rather than requiring the owner to trigger a turn for every button. Do not use commit count or lines of code as completion metrics. Report precise remaining evidence gaps, preserve prior verified scope, and keep production authorization separate.
+
+## 2026-11-29 — Cleanup summary and performance feedback
+
+The owner prefers quantity and aggregate file size rather than per-file names in ordinary cleanup previews. Preserve an explicit reviewed deletion scope and all path/permission protections; distinguish ordinary cache/log cleanup from security component removal. The owner has not observed actual GGman gameplay performance impact; do not sacrifice responsiveness or functionality based on a single diagnostics export resource snapshot.
+
+## 2026-11-28 — HLMD full-coverage development mandate (owner scope correction)
+
+The owner names the November 28 Tencent 16.23 reverse-engineering corpus **HLMD** and directs ongoing work to follow [the master implementation plan](lcu/PRODUCT-INTEGRATION-PLAN.md). Strengthen every existing GGman feature, cover all playbook operations and six additional L1 groups, and retain the original 61 matrix IDs. Exactly seven new proposals are explicitly excluded by the owner: A1 login-session collection/storage, A5 and I1 multiple-instance restrictions, C1 artificial matchmaking activity, E1 and F3 game-process features, I6 mandatory-client-update avoidance. The other 54 capability goals remain in scope. Do not invent substitute projects for excluded IDs. Do not substitute GGman-only advertising, layout, theme, performance or workbench features for the original League Client lobby goals. Preserve actual lobby and inline placement targets, measure actual client performance, and record unsupported technical gaps without presenting interim alternatives as completion. Ordinary lobby enhancement is distinct from anti-cheat or game-process work; do not generalize one experiment into proof of universal compatibility. Preserve lightweight architecture, reuse existing business owners, work in substantive batches without repeated manual experiments, and continue on the same task PR. Production publication remains separately authorized.
+
 ## 2026-11-23 — Direct actions and visible close controls
 
 GGman's owner approved the code-based compact UI previews for the home, all-functions, Efficiency and Champion Select companion views, and requests a single signed production online update instead of a detached test build. For reachable app-owned actions, **one intentional click should execute**; omit supplementary second-confirmation dialogs, including the official update installation. A forced update can still require an upgrade to use the app, but the close X must remain visible and must exit rather than trap the user. A running optional download can be canceled from X without leaving a stuck busy window. Keep explicit preflight + execution when scanning irreversible filesystem targets; that is not a modal re-confirmation, and keep all existing safety and integrity guards.

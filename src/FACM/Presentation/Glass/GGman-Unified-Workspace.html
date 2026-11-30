@@ -556,6 +556,9 @@ main>section:not(#home)>h2{display:none}
 #quicktools .tool-row{min-height:44px;padding:9px 12px;gap:8px;align-items:center}
 #quicktools .tool-row strong{font-size:12.5px}
 #repairPage .tools{gap:8px}
+#repairPage .repair-group{font-size:12px;color:var(--muted);margin:8px 2px 0;font-weight:600}
+#repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+body[data-mode="repair"] #repairPage{overflow:visible}
 #repairPage .tool-row{padding:0;border:0;background:transparent;display:block}
 #repairPage .tool-row button{display:block;width:100%;text-align:left;min-height:43px;padding:10px 13px;border:1px solid var(--line);border-radius:10px}
 #repairPage .tool-row button[data-repair-action="exit"]{border-color:color-mix(in srgb,#e18c94 55%,var(--line));color:#f4aeb1}
@@ -693,7 +696,44 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="actions"><button data-route="matchmaking-settings">排队设置</button><button data-route="auto-selection">自动选禁</button><button data-route="postgame-settings">赛后处理</button><button data-route="efficiency-advanced">高级工具</button></div>
     </div>
     <div id="quickInsights" style="display:none">
-      <div class="actions"><button data-action="insight-refresh">刷新</button></div>
+      <div class="actions"><button data-action="insight-refresh">刷新</button><button data-room-action="read">房间管理</button><button data-social-action="read">社交管理</button><button data-chat-action="read">会话管理</button></div>
+      <div id="roomPanel" hidden>
+        <div class="tool-row"><strong id="roomDescription">—</strong><button data-room-action="read">刷新房间</button></div>
+        <div class="actions"><select id="roomQueue" aria-label="队列" disabled></select><button data-room-action="Queue" disabled>创建/切换队列</button><button data-room-action="Leave" disabled>退出房间</button></div>
+        <div class="actions"><select id="roomCustomQueue" aria-label="自定义模式" disabled></select><select id="roomCustomSize" aria-label="队伍规模" disabled><option value="1">1v1</option><option value="2">2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="5" selected>5v5</option></select><select id="roomCustomPolicy" aria-label="观战权限" disabled><option value="1">禁止观战</option><option value="2">房间内</option><option value="3">好友</option><option value="4">所有人</option></select></div>
+        <div class="actions"><input id="roomCustomName" aria-label="房间名称" placeholder="房间名称" maxlength="64" value="GGman 自定义" disabled><input id="roomCustomPassword" aria-label="房间密码（选填）" placeholder="房间密码（选填）" type="password" autocomplete="off" maxlength="32" disabled></div>
+        <div class="actions"><button data-room-action="CustomQueue" disabled>创建自定义</button><button data-room-action="CustomCreate" disabled>传统峡谷5v5</button><button data-room-action="CustomStart" disabled>开始选人</button></div>
+        <div class="actions"><select id="roomMember" aria-label="队员" disabled></select><button data-room-action="Kick" disabled>踢出队员</button><button data-room-action="Promote" disabled>转让队长</button></div>
+        <div class="actions"><select id="roomFriend" aria-label="好友" disabled></select><button data-room-action="JoinFriend" disabled>加入队伍</button><button data-room-action="InviteFriend" disabled>邀请好友</button></div>
+        <div class="actions"><select id="roomBotChoice" aria-label="人机英雄与难度" disabled></select><select id="roomBotTeam" aria-label="人机队伍" disabled><option value="1">蓝队</option><option value="2">红队</option></select><button data-room-action="BotAdd" disabled>添加人机</button></div>
+        <div class="actions"><select id="roomBot" aria-label="现有人机" disabled></select><button data-room-action="BotEdit" disabled>修改人机</button><button data-room-action="BotRemove" disabled>移除人机</button></div>
+        <div class="actions"><button data-room-action="GrantInvite" disabled>授予邀请权限</button><button data-room-action="RevokeInvite" disabled>撤销邀请权限</button></div>
+        <div class="actions"><select id="roomFirstRole" aria-label="首选位置" disabled></select><select id="roomSecondRole" aria-label="次选位置" disabled></select><button data-room-action="Positions" disabled>设置位置</button></div>
+        <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button></div>
+        <div id="roomStatus" class="muted" role="status" aria-live="polite"></div>
+      </div>
+      <div id="socialPanel" hidden>
+        <div class="tool-row"><strong>社交管理</strong><button data-social-action="read">刷新社交</button></div>
+        <label>好友 / 请求 / 分组 / 黑名单<select id="socialTarget" disabled></select></label>
+        <label>目标分组<select id="socialGroup" disabled></select></label>
+        <input id="socialText" type="text" maxlength="128" placeholder="Riot ID、备注或分组名称" aria-label="好友名称、备注或分组名称" disabled>
+        <div class="actions"><button data-social-action="Request" disabled>添加好友</button><button data-social-action="Accept" disabled>接受请求</button><button data-social-action="Reject" disabled>拒绝请求</button><button data-social-action="Cancel" disabled>取消请求</button></div>
+        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
+        <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
+        <div class="actions"><button data-social-action="Block" disabled>屏蔽玩家</button><button data-social-action="Unblock" disabled>解除屏蔽</button></div>
+        <div id="socialStatus" class="muted" role="status" aria-live="polite"></div>
+      </div>
+      <div id="conversationPanel" hidden>
+        <div class="tool-row"><strong id="conversationActive">—</strong><button data-chat-action="read">刷新会话</button></div>
+        <label>会话<select id="conversationTarget" disabled></select></label>
+        <div class="actions"><button data-chat-action="View" disabled>查看记录</button><button data-chat-action="Activate" disabled>切换会话</button><button data-chat-action="Deactivate" disabled>取消当前会话</button></div>
+        <div id="conversationMembers" class="muted"></div>
+        <div id="conversationHistory" role="log" aria-label="聊天记录" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
+        <div class="actions"><select id="conversationPreset" aria-label="快捷消息" disabled></select><button data-chat-action="preset" disabled>填入</button></div>
+        <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
+        <div class="actions"><button data-chat-action="Send" disabled>发送</button></div>
+        <div id="conversationStatus" class="muted" role="status" aria-live="polite"></div>
+      </div>
       <div id="quickInsightRows" class="dashboard-cards" role="status" aria-live="polite">
         <div class="dashboard-card"><span class="small">排队限制</span><strong id="insightPenalty">—</strong></div>
         <div class="dashboard-card"><span class="small">排队时间</span><strong id="insightQueue">—</strong></div>
@@ -702,6 +742,8 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
       </div>
+        <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootAckBatch" hidden disabled>批量清除新增标记</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="seriesRead" disabled>系列任务目录</button><button id="missionClaimBatch" hidden disabled>批量领取单选任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="eventRead" disabled>查看活动奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
+      <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
     </div>
   </section>
   <section id="advancedDashboardPage">
@@ -1068,15 +1110,56 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
   </section>
   <section id="repairPage">
     <h2>游戏修复</h2>
-    
+    <p id="repairResult" role="status" aria-live="polite"></p>
     <div class="tools">
+      <h3 class="repair-group">大厅窗口</h3>
       <div class="tool-row"><button data-repair-action="window">恢复窗口</button></div>
       <div class="tool-row"><button id="repairAuto" data-repair-action="auto">启用自动修复</button></div>
+      <div class="tool-row"><button data-repair-action="window-pin">大厅置顶</button></div>
+      <div class="tool-row"><button data-repair-action="window-unpin">取消大厅置顶</button></div>
+      <div class="tool-row"><button data-repair-action="window-center">大厅居中</button></div>
+      <div class="tool-row"><button data-repair-action="window-next-monitor">移动到下一显示器</button></div>
+      <div class="tool-row"><button data-repair-action="window-smaller">缩小大厅</button></div>
+      <div class="tool-row"><button data-repair-action="window-larger">放大大厅</button></div>
+      <div class="tool-row"><button data-repair-action="window-save-placement">记住大厅位置</button></div>
+      <div class="tool-row"><button data-repair-action="window-load-placement">恢复记忆位置</button></div>
+      <div class="tool-row"><button data-repair-action="window-borderless">大厅无边框</button></div>
+      <div class="tool-row"><button data-repair-action="window-opacity-85">大厅不透明度 85%</button></div>
+      <div class="tool-row"><button data-repair-action="window-opacity-70">大厅不透明度 70%</button></div>
+      <div class="tool-row"><button data-repair-action="window-appearance-reset">还原大厅外观</button></div>
+      <div class="tool-row"><button data-repair-action="window-reset">还原大厅窗口设置</button></div>
+      <div class="tool-row"><button id="queueMinimize" data-repair-action="queue-minimize">排队自动最小化</button></div>
+      <h3 class="repair-group">客户端性能</h3>
+      <div class="tool-row"><button data-repair-action="ux-status">查询客户端性能设置</button></div>
+      <div class="tool-row"><button data-repair-action="ux-low-on">开启客户端低配模式</button></div>
+      <div class="tool-row"><button data-repair-action="ux-low-off">关闭客户端低配模式</button></div>
+      <div class="tool-row"><button data-repair-action="ux-motion-on">减少客户端动画</button></div>
+      <div class="tool-row"><button data-repair-action="ux-motion-off">恢复客户端动画</button></div>
+      <div class="tool-row"><button data-repair-action="ux-unload-on">游戏中关闭大厅</button></div>
+      <div class="tool-row"><button data-repair-action="ux-unload-off">游戏中保留大厅</button></div>
+      <div class="tool-row"><button data-repair-action="ux-preview-on">开启英雄技能预览</button></div>
+      <div class="tool-row"><button data-repair-action="ux-preview-off">关闭英雄技能预览</button></div>
+      <h3 class="repair-group">客户端音乐</h3>
+      <div class="tool-row"><button data-repair-action="ux-audio-status">查询客户端音乐设置</button></div>
+      <div class="tool-row"><button data-repair-action="ux-lobby-music-on">开启大厅背景音乐</button></div>
+      <div class="tool-row"><button data-repair-action="ux-lobby-music-off">关闭大厅背景音乐</button></div>
+      <div class="tool-row"><button data-repair-action="ux-login-music-on">开启登录音乐</button></div>
+      <div class="tool-row"><button data-repair-action="ux-login-music-off">关闭登录音乐</button></div>
+      <div class="tool-row"><button data-repair-action="ux-selection-music-on">开启选人音乐</button></div>
+      <div class="tool-row"><button data-repair-action="ux-selection-music-off">关闭选人音乐</button></div>
+      <h3 class="repair-group">账号通知</h3>
+      <div class="tool-row"><button data-repair-action="ux-notifications-status">查询客户端通知设置</button></div>
+      <div class="tool-row"><button data-repair-action="ux-esports-off">关闭赛事通知</button></div>
+      <div class="tool-row"><button data-repair-action="ux-esports-on">开启赛事通知</button></div>
+      <div class="tool-row"><button data-repair-action="ux-collections-off">关闭收藏通知</button></div>
+      <div class="tool-row"><button data-repair-action="ux-collections-on">开启收藏通知</button></div>
+      <div class="tool-row"><button data-repair-action="ux-invites-block">屏蔽陌生人组队邀请</button></div>
+      <div class="tool-row"><button data-repair-action="ux-invites-allow">允许陌生人组队邀请</button></div>
+      <h3 class="repair-group">游戏修复</h3>
       <div class="tool-row"><button data-repair-action="settlement">跳过结算</button></div>
       <div class="tool-row"><button data-repair-action="restart">重启客户端界面</button></div>
       <div class="tool-row"><button data-repair-action="exit">退出当前游戏</button></div>
     </div>
-    <p id="repairResult" role="status" aria-live="polite"></p>
   </section>
   <section id="postgameSettings">
     <h2>赛后处理</h2>
@@ -1276,7 +1359,665 @@ function modeName(value){
   });
 });
 function post(action){if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(action);}
+var roomRevision=0;
+function roomLoading(){
+  get("roomPanel").hidden=false;
+  get("roomStatus").textContent="读取中…";
+  get("roomCustomPassword").value="";
+  get("roomPanel").querySelectorAll("button,select,input").forEach(function(x){x.disabled=true;});
+}
+function renderRoom(state){
+  var panel=get("roomPanel");panel.hidden=false;
+  roomRevision=Number(state.revision)||0;
+  get("roomDescription").textContent=String(state.description||"房间状态不可用");
+  get("roomStatus").textContent=String(state.status||"");
+  var queues=get("roomQueue"),members=get("roomMember"),first=get("roomFirstRole"),second=get("roomSecondRole");
+  queues.replaceChildren();members.replaceChildren();first.replaceChildren();second.replaceChildren();
+  var customQueue=get("roomCustomQueue"),customSize=get("roomCustomSize"),customPolicy=get("roomCustomPolicy");
+  customQueue.replaceChildren();
+  (state.customQueues||[]).forEach(function(row){
+    var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
+    customQueue.appendChild(option);
+  });
+  customQueue.disabled=customSize.disabled=customPolicy.disabled=!state.canCreateCustomQueue;
+  var customName=get("roomCustomName"),customPassword=get("roomCustomPassword");
+  customName.disabled=customPassword.disabled=!(state.canCreateCustom||state.canCreateCustomQueue);
+  customPassword.value="";
+  var friends=get("roomFriend"),botChoice=get("roomBotChoice"),botTeam=get("roomBotTeam"),bots=get("roomBot");
+  [[friends,state.friends],[botChoice,state.botChoices],[bots,state.bots]].forEach(function(pair){
+    pair[0].replaceChildren();
+    (pair[1]||[]).forEach(function(row){
+      var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
+      pair[0].appendChild(option);
+    });
+  });
+  friends.disabled=!friends.options.length;
+  botChoice.disabled=botTeam.disabled=!state.canBots||!botChoice.options.length;
+  bots.disabled=!state.canBots||!bots.options.length;
+  (state.roles||[]).forEach(function(row){
+    [first,second].forEach(function(select){
+      var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
+      select.appendChild(option);
+    });
+  });
+  first.value=String(state.firstRole||0);second.value=String(state.secondRole||0);
+  first.disabled=second.disabled=!state.canSetPositions;
+  (state.queues||[]).forEach(function(row){
+    var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
+    queues.appendChild(option);
+  });
+  if(Array.from(queues.options).some(function(x){return x.value===String(state.queueId);}))queues.value=String(state.queueId);
+  (state.members||[]).forEach(function(row){
+    var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
+    members.appendChild(option);
+  });
+  queues.disabled=!state.canQueue;members.disabled=!state.canManage;
+  function updateActions(){
+    var member=(state.members||[]).find(function(row){return String(row.id)===members.value;});
+    var friend=(state.friends||[]).find(function(row){return String(row.id)===friends.value;});
+    var bot=(state.bots||[]).find(function(row){return String(row.id)===bots.value;});
+    var team=Number(botTeam.value);
+    var custom=(state.customQueues||[]).find(function(row){return String(row.id)===customQueue.value;});
+    var validOptions=customName.value.length>0&&customName.value.length<=64&&customName.value===customName.value.trim()&&!/[\x00-\x1f\x7f-\x9f]/.test(customName.value)&&customPassword.value.length<=32&&!/[\x00-\x1f\x7f-\x9f]/.test(customPassword.value);
+    var roomAvailable=Number(state.maxTeamSize)>0&&(team===1?Number(state.blueCount):Number(state.redCount))<Number(state.maxTeamSize);
+    panel.querySelectorAll("button[data-room-action]").forEach(function(button){
+      var action=button.dataset.roomAction;
+      button.disabled=action==="read"?false:action==="Queue"?!state.canQueue:action==="Leave"?!state.canLeave:
+        action==="CustomCreate"?(!state.canCreateCustom||!validOptions):action==="CustomStart"?!state.canStartCustom:
+        action==="CustomQueue"?(!validOptions||!state.canCreateCustomQueue||!custom||Number(customSize.value)<1||Number(customSize.value)>Number(custom.maxSize)||Number(customPolicy.value)<1||Number(customPolicy.value)>4):
+        action==="Positions"?(!state.canSetPositions||Number(first.value)<=0||Number(second.value)<=0||first.value===second.value):
+        action==="Spectator"?!state.canSpectate:action==="GrantInvite"?!(member&&member.canGrant):
+        action==="RevokeInvite"?!(member&&member.canRevoke):action==="JoinFriend"?!(friend&&friend.canJoin):
+        action==="InviteFriend"?!(friend&&friend.canInvite):action==="BotAdd"?(!state.canBots||!botChoice.value||!roomAvailable):
+        action==="BotEdit"?(!state.canBots||!bot||!botChoice.value||!(roomAvailable||Number(bot.team)===team)):
+        action==="BotRemove"?(!state.canBots||!bot):!state.canManage;
+    });
+  }
+  members.onchange=first.onchange=second.onchange=friends.onchange=botChoice.onchange=botTeam.onchange=bots.onchange=customQueue.onchange=customSize.onchange=customPolicy.onchange=updateActions;
+  customName.oninput=customPassword.oninput=updateActions;
+  updateActions();
+}
+var socialRevision=0,socialState=null;
+function socialLoading(){
+  get("socialPanel").hidden=false;
+  get("socialStatus").textContent="读取中…";
+  get("socialPanel").querySelectorAll("button,select,input").forEach(function(x){x.disabled=true;});
+}
+function renderSocial(state){
+  socialState=state;socialRevision=Number(state.revision)||0;
+  get("socialPanel").hidden=false;
+  var target=get("socialTarget"),group=get("socialGroup"),text=get("socialText");
+  target.replaceChildren();group.replaceChildren();text.value="";
+  [[target,state.rows,"index"],[group,state.groups,"id"]].forEach(function(pair){
+    (pair[1]||[]).forEach(function(row){
+      var option=document.createElement("option");option.value=String(row[pair[2]]);
+      option.textContent=String(row.label||"");pair[0].appendChild(option);
+    });
+  });
+  target.disabled=!state.available||!target.options.length;
+  group.disabled=!state.available||!group.options.length;text.disabled=!state.available;
+  get("socialStatus").textContent=String(state.status||"");
+  function update(){
+    var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
+    var value=text.value.trim(),kind=row?row.kind:"";
+    get("socialPanel").querySelectorAll("button[data-social-action]").forEach(function(button){
+      var action=button.dataset.socialAction;
+      var allowed=action==="read"||action==="Request"&&state.canRequest&&/^[^#]{1,32}#[^#]{1,16}$/.test(value)||
+        action==="CreateGroup"&&state.canCreate&&value.length>0&&value.length<=40||
+        action==="Accept"&&kind==="request"&&row.canRequestAction&&row.direction==="in"||
+        action==="Reject"&&kind==="request"&&row.canRequestAction&&row.direction==="in"||
+        action==="Cancel"&&kind==="request"&&row.canRequestAction&&row.direction==="out"||
+        action==="RenameGroup"&&row&&row.canGroupEdit&&value.length>0&&value.length<=40||
+        action==="RemoveGroup"&&row&&row.canGroupRemove||
+        action==="ToggleGroup"&&row&&row.canToggle||
+        action==="MoveFriend"&&kind==="friend"&&row.canMove&&group.value!==""&&Number(group.value)!==Number(row.group)||
+        action==="SetNote"&&kind==="friend"&&row.canNote&&text.value.length<=128&&text.value!==(row.note||"")||
+        action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||
+        action==="Unblock"&&kind==="blocked";
+      button.disabled=!allowed;
+    });
+  }
+  function selectSocialRow(){
+    var row=(state.rows||[]).find(function(x){return String(x.index)===target.value;});
+    text.value=row&&row.kind==="friend"?String(row.note||""):"";
+    group.selectedIndex=-1;
+    if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
+    update();
+  }
+  target.onchange=selectSocialRow;group.onchange=text.oninput=update;selectSocialRow();
+}
+function resetSocialPanel(){
+  get("socialPanel").hidden=true;socialRevision=0;socialState=null;
+  get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialText").value="";
+}
+var conversationRevision=0,conversationState=null;
+function resetConversation(){
+  conversationRevision=0;conversationState=null;get("conversationPanel").hidden=true;
+  get("conversationTarget").replaceChildren();get("conversationPreset").replaceChildren();
+  get("conversationHistory").replaceChildren();get("conversationMembers").textContent="";
+  get("conversationText").value="";get("conversationStatus").textContent="";get("conversationActive").textContent="—";
+}
+function conversationLoading(){
+  get("conversationPanel").hidden=false;get("conversationStatus").textContent="读取中…";
+  get("conversationPanel").querySelectorAll("button,select,textarea").forEach(function(x){x.disabled=true;});
+}
+function normalizedConversationText(text){
+  var lines=String(text||"").replace(/\r\n?/g,"\n").split("\n").map(function(x){return x.trim();}).filter(Boolean);
+  if(!lines.length||lines.length>4||lines.some(function(x){return /[\u0000-\u001f\u007f-\u009f]/.test(x);}))return "";
+  var result=lines.join("\n");return result.length<=300?result:"";
+}
+function renderConversation(state){
+  conversationState=state;conversationRevision=Number(state.revision)||0;
+  get("conversationPanel").hidden=false;
+  get("conversationActive").textContent=String(state.active||"—");
+  get("conversationStatus").textContent=String(state.status||"");
+  var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
+  target.replaceChildren();preset.replaceChildren();
+  (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
+  (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
+  if(state.selected>0&&Array.from(target.options).some(function(x){return x.value===String(state.selected);}))target.value=String(state.selected);
+  if(state.result==="observed"||state.result==="stale"||!state.result||!state.available||!state.detailIndex)input.value="";
+  function selectedRow(){return (state.rows||[]).find(function(x){return String(x.index)===target.value;});}
+  function update(){
+    var row=selectedRow();
+    target.disabled=!state.available||!target.options.length;
+    input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
+    get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
+      var a=b.dataset.chatAction;
+      b.disabled=!(a==="read"||a==="View"&&row||a==="Activate"&&row&&row.canActivate||
+        a==="Deactivate"&&row&&row.canDeactivate||a==="preset"&&!preset.disabled||
+        a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value));
+    });
+  }
+  function renderDetail(){
+    var row=selectedRow(),detail=Number(target.value)===Number(state.detailIndex)&&!!row;
+    var history=get("conversationHistory");history.replaceChildren();
+    get("conversationMembers").textContent=detail&&Array.isArray(state.members)?"成员 · "+state.members.join("、"):"";
+    if(!detail)return;
+    if(!state.historyKnown){history.textContent="聊天记录不可用";return;}
+    if(!state.history.length){history.textContent="暂无聊天记录";return;}
+    if(state.historyLimited){var note=document.createElement("div");note.className="muted";note.textContent="仅显示最近80条聊天消息";history.appendChild(note);}
+    state.history.forEach(function(x){
+      var row=document.createElement("div");
+      row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+String(x.body||"");
+      history.appendChild(row);
+    });
+    history.scrollTop=history.scrollHeight;
+  }
+  target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
+  input.oninput=update;preset.onchange=update;renderDetail();update();
+}
+var rewardDetails=null;
+function renderRewardDetails(data){
+  rewardDetails=data||null;
+  var panel=get("rewardDetailPanel"),list=get("rewardDetailList"),filter=get("rewardFilter"),kind=get("rewardKind");
+  panel.hidden=!rewardDetails;
+  get("assetRead").disabled=get("lootRefresh").disabled=!rewardDetails||!rewardDetails.canRefresh;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=get("seriesRead").disabled=get("massPreview").disabled=get("storeRead").disabled=get("eventRead").disabled=get("progressRead").disabled=get("lootRefresh").disabled;
+  get("progressRead").textContent=rewardDetails&&rewardDetails.grantDetailOpen===true?"返回奖励目录":"查看进度奖励";
+  get("eventRead").textContent=rewardDetails&&rewardDetails.eventDetailOpen===true?"返回奖励目录":"查看活动奖励";
+  get("lootMilestones").textContent=rewardDetails&&rewardDetails.milestoneScoped===true?"返回里程碑目录":"查看里程碑";
+  kind.disabled=filter.disabled=!rewardDetails;
+  var viewedAll=get("missionViewedAll"),claimBatch=get("missionClaimBatch"),markBatch=get("lootAckBatch");
+  markBatch.hidden=markBatch.disabled=true;
+  viewedAll.hidden=claimBatch.hidden=true;viewedAll.disabled=claimBatch.disabled=true;
+  if(!rewardDetails){panel.open=false;filter.value="";kind.value="loot";list.replaceChildren();get("rewardDetailSummary").textContent="";return;}
+  get("rewardDetailSummary").textContent=String(rewardDetails.summary||"");
+  if(rewardDetails.assetViewRequested){kind.value="assets";filter.value="";}
+  else if(rewardDetails.storeCatalogLoaded){kind.value="storeCatalog";filter.value="";}
+  else if(rewardDetails.progressRewardsLoaded){kind.value="progressRewards";filter.value="";}
+  else if(rewardDetails.objectivesLoaded){kind.value="missions";filter.value="";}
+  else if(rewardDetails.milestonesLoaded){kind.value="milestones";filter.value="";}
+  else if(Array.isArray(rewardDetails.recipes)){kind.value="recipes";filter.value="";}
+  else if(kind.value==="recipes"||kind.value==="milestones"||kind.value==="progressRewards"||kind.value==="storeCatalog"||kind.value==="assets"&&!Array.isArray(rewardDetails.assets)){kind.value="loot";filter.value="";}
+  var massSelections=new Map(),slotSelections=new Map(),grantSelections=new Map(),activeGrant=-1,storePage=0;
+  function draw(){
+    list.replaceChildren();
+    var marks=Number(rewardDetails&&rewardDetails.lootMarkBatchCount||0);
+    markBatch.hidden=kind.value!=="loot";markBatch.disabled=!rewardDetails||!rewardDetails.canRefresh||!Number.isInteger(marks)||marks<1||marks>8;
+    markBatch.textContent="批量清除新增标记"+(markBatch.disabled?"":"（"+marks+"）");
+    var n=Number(rewardDetails&&rewardDetails.missionViewBatchCount||0);
+    viewedAll.hidden=kind.value!=="missions";viewedAll.disabled=!rewardDetails||!rewardDetails.canRefresh||!Number.isInteger(n)||n<1||n>128;
+    var viewTotal=Number(rewardDetails&&rewardDetails.missionViewBatchTotal||n);
+    viewedAll.textContent=!viewedAll.disabled&&Number.isInteger(viewTotal)&&viewTotal>n?"批量标记已查看（"+n+"/"+viewTotal+"）":
+      "全部标记已查看"+(viewedAll.disabled?"":"（"+n+"）");
+    var claims=Number(rewardDetails&&rewardDetails.missionClaimBatchCount||0);
+    claimBatch.hidden=kind.value!=="missions";claimBatch.disabled=!rewardDetails||!rewardDetails.canRefresh||!rewardDetails.objectivesLoaded||!Number.isInteger(claims)||claims<1||claims>8;
+    claimBatch.textContent="批量领取单选任务"+(claimBatch.disabled?"":"（"+claims+"）");
+    var rows=rewardDetails&&rewardDetails[kind.value],query=filter.value.trim().toLowerCase();
+    if(!Array.isArray(rows)){list.textContent="数据不可用";return;}
+    var fragment=document.createDocumentFragment();
+    var store=kind.value==="storeCatalog",pageSize=200;
+    var indexed=rows.map(function(row,index){return {row:row,index:index};});
+    if(store)indexed=indexed.filter(function(entry){return String(entry.row).toLowerCase().includes(query);});
+    var start=store?storePage*pageSize:0;
+    indexed.slice(start,start+(store?pageSize:500)).forEach(function(entry){
+      var row=entry.row,index=entry.index;
+      var label=kind.value==="recipes"?String(row.label||""):String(row);
+      if(!label.toLowerCase().includes(query))return;
+      var item=document.createElement("div");item.setAttribute("role","listitem");item.textContent=label;
+      if(store&&rewardDetails.canRefresh&&rewardDetails.storeCatalogLoaded){
+        var buyLabel=(rewardDetails.storePurchaseLabels||[])[index];
+        if(typeof buyLabel==="string"&&buyLabel){
+          var buy=document.createElement("button");buy.dataset.storePurchase=String(index+1);
+          buy.textContent="购买 · "+buyLabel;buy.onclick=function(){applyLoot("store-purchase",index+1);};item.appendChild(buy);
+        }else if((rewardDetails.storePreviewIndices||[]).includes(index+1)){
+          var preview=document.createElement("button");preview.dataset.storePreview=String(index+1);
+          preview.textContent="查看支付方式";preview.onclick=function(){applyLoot("store-preview",index+1);};item.appendChild(preview);
+        }
+      }
+      if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded){
+        if((rewardDetails.grantDetailIndices||[]).includes(index+1)){
+          var inspectGrant=document.createElement("button");inspectGrant.dataset.grantDetails=String(index+1);inspectGrant.textContent="查看奖励组明细";
+          inspectGrant.onclick=function(){applyLoot("grant-details",index+1);};item.appendChild(inspectGrant);
+        }
+        var choice=(rewardDetails.genericChoices||[])[index];
+        if(choice&&Array.isArray(choice.labels)&&Number.isInteger(choice.minimum)&&Number.isInteger(choice.maximum)&&
+           choice.minimum>=1&&choice.maximum>=choice.minimum&&choice.maximum<=choice.labels.length&&choice.labels.length<=128&&
+           (choice.all!==true||choice.minimum===choice.labels.length&&choice.maximum===choice.labels.length)){
+          var openGrant=document.createElement("button");openGrant.dataset.grantOpen=String(index+1);
+          openGrant.textContent=activeGrant===index?"收起奖励":choice.all===true?"查看全部奖励":"选择奖励";
+          openGrant.onclick=function(){activeGrant=activeGrant===index?-1:index;grantSelections.clear();draw();};item.appendChild(openGrant);
+          if(activeGrant===index){
+            var chosen=grantSelections.get(index);if(!chosen){chosen=new Set();if(choice.all===true)choice.labels.forEach(function(_,i){chosen.add(i+1);});grantSelections.set(index,chosen);}
+            var options=document.createElement("div"),claimGrant=document.createElement("button");
+            claimGrant.dataset.grantClaim=String(index+1);claimGrant.textContent=choice.all===true?"领取全部奖励":"领取所选奖励";
+            choice.labels.forEach(function(label,i){
+              var line=document.createElement("label"),check=document.createElement("input");
+              check.type="checkbox";check.dataset.grantOption=String(i+1);check.checked=chosen.has(i+1);check.disabled=choice.all===true;
+              check.onchange=function(){if(check.checked){if(chosen.size>=choice.maximum){check.checked=false;return;}chosen.add(i+1);}else chosen.delete(i+1);
+                claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;};
+              line.append(check,document.createTextNode(String(label)));options.appendChild(line);options.appendChild(document.createElement("div"));
+            });
+            claimGrant.disabled=chosen.size<choice.minimum||chosen.size>choice.maximum;
+            claimGrant.onclick=function(){applyGrantChoice(index+1,chosen);};item.append(options,claimGrant);
+          }
+        }
+        if((rewardDetails.eventDetailIndices||[]).includes(index+1)){
+          var eventDetail=document.createElement("button");eventDetail.dataset.eventDetails=String(index+1);
+          eventDetail.textContent="查看活动明细";eventDetail.onclick=function(){applyLoot("event-details",index+1);};item.appendChild(eventDetail);
+        }
+        var eventCount=Number((rewardDetails.eventClaimCounts||[])[index]||0);
+        if(Number.isInteger(eventCount)&&eventCount>0&&eventCount<=2147483647&&index<16){
+          var eventClaim=document.createElement("button");eventClaim.dataset.eventClaim=String(index+1);
+          eventClaim.textContent="领取活动 "+eventCount+" 项奖励";
+          eventClaim.onclick=function(){applyLoot("event-claim",index+1);};item.appendChild(eventClaim);
+        }
+        var groups=Number((rewardDetails.progressClaimCounts||[])[index]||0);
+        if(Number.isInteger(groups)&&groups>0&&groups<=128){
+          var claimProgress=document.createElement("button");claimProgress.dataset.progressClaim=String(index+1);
+          claimProgress.textContent="领取 "+groups+" 组奖励";
+          claimProgress.onclick=function(){applyLoot("progress-claim",index+1);};item.appendChild(claimProgress);
+        }
+      }
+      if(kind.value==="milestones"&&rewardDetails.canRefresh&&rewardDetails.milestonesLoaded){
+        if((rewardDetails.milestoneDetailIndices||[]).includes(index+1)){
+          var milestoneInspect=document.createElement("button");milestoneInspect.dataset.milestoneDetails=String(index+1);milestoneInspect.textContent="查看明细";
+          milestoneInspect.onclick=function(){applyLoot("milestone-details",index+1);};item.appendChild(milestoneInspect);
+        }
+        var count=Number((rewardDetails.milestoneClaimCounts||[])[index]||0);
+        if(Number.isInteger(count)&&count>0){
+          var milestoneClaim=document.createElement("button");milestoneClaim.dataset.milestoneClaim=String(index+1);
+          milestoneClaim.textContent="领取本组 "+count+" 项奖励";
+          milestoneClaim.onclick=function(){applyLoot("milestone-claim",index+1);};item.appendChild(milestoneClaim);
+        }
+      }
+      if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded){
+        if((rewardDetails.missionClaimIndices||[]).includes(index+1)){
+          var claim=document.createElement("button");claim.dataset.missionClaim=String(index+1);claim.textContent="领取奖励";
+          claim.onclick=function(){applyLoot("mission-claim",index+1);};item.appendChild(claim);
+        }
+        if((rewardDetails.seriesDetailIndices||[]).includes(index+1)){
+          var details=document.createElement("button");details.dataset.seriesDetails=String(index+1);details.textContent="查看系列任务";
+          details.onclick=function(){applyLoot("series-details",index+1);};item.appendChild(details);
+        }
+        if((rewardDetails.seriesOptIndices||[]).includes(index+1)){
+          var opt=document.createElement("button");opt.dataset.seriesOpt=String(index+1);opt.textContent="参与活动任务";
+          opt.onclick=function(){applyLoot("series-opt",index+1);};item.appendChild(opt);
+        }
+        if((rewardDetails.missionViewedIndices||[]).includes(index+1)){
+          var viewed=document.createElement("button");viewed.dataset.missionViewed=String(index+1);viewed.textContent="标记已查看";
+          viewed.onclick=function(){applyLoot("mission-viewed",index+1);};item.appendChild(viewed);
+        }
+      }
+      if(kind.value==="loot"&&rewardDetails&&rewardDetails.canRefresh&&(rewardDetails.newIndices||[]).includes(index+1)){
+        var button=document.createElement("button");button.textContent="清除新增标记";button.onclick=function(){applyLoot("ack",index+1);};item.appendChild(button);
+      }
+      if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.redeemIndices||[]).includes(index+1)){
+        var redeem=document.createElement("button");redeem.dataset.lootRedeem=String(index+1);redeem.textContent=(rewardDetails.rentalIndices||[]).includes(index+1)?"租用 1 件":"兑换 1 件";redeem.onclick=function(){applyLoot("redeem",index+1);};item.appendChild(redeem);
+      }
+      if(kind.value==="loot"&&rewardDetails.canRefresh&&(rewardDetails.recipeIndices||[]).includes(index+1)){
+        var inspect=document.createElement("button");inspect.dataset.lootRecipes=String(index+1);inspect.textContent="查看配方";inspect.onclick=function(){applyLoot("recipes",index+1);};item.appendChild(inspect);
+      }
+      if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&row.mass&&Array.isArray(row.massOptions)){
+        var selection=massSelections.get(index);
+        if(!selection){selection=new Map();row.massOptions.forEach(function(opt,i){if(Number(opt.quantity)>0)selection.set(i+1,Number(opt.quantity));});massSelections.set(index,selection);}
+        var summary=document.createElement("div"),selectedText=document.createElement("div"),massButton=document.createElement("button");
+        massButton.dataset.lootCraft=String(index+1);massButton.textContent="分解本组";
+        var editor=document.createElement("details"),editTitle=document.createElement("summary");
+        editTitle.textContent="调整数量";editor.appendChild(editTitle);
+        function updateMass(){
+          var count=0,gains=new Map(),valid=true;
+          selection.forEach(function(n,i){var opt=row.massOptions[i-1];if(!opt||!Number.isInteger(n)||n<1||n>Number(opt.maximum)){valid=false;return;}
+            count+=n;var key=String(opt.currencyKey||opt.currency);var gain=gains.get(key)||{name:String(opt.currency),value:0};gain.value+=n*Number(opt.unitValue);gains.set(key,gain);});
+          summary.textContent=count+"/"+Number(row.massCap)+" 件 · "+Array.from(gains.values()).map(function(g){return g.name+" +"+g.value;}).join(" · ");
+          selectedText.textContent=Array.from(selection.entries()).sort(function(a,b){return a[0]-b[0];})
+            .map(function(pair){return row.massOptions[pair[0]-1].name+" ×"+pair[1];}).join(" · ");
+          massButton.disabled=!valid||count<1||count>Number(row.massCap);
+        }
+        editor.ontoggle=function(){
+          if(!editor.open||editor.childNodes.length>1)return;
+          var search=document.createElement("input");search.type="search";search.placeholder="搜索碎片";search.maxLength=80;
+          var choices=document.createElement("select");choices.setAttribute("aria-label","选择碎片");choices.style.maxWidth="100%";
+          var amount=document.createElement("input");amount.type="number";amount.min="0";amount.value="0";amount.style.width="60px";
+          amount.setAttribute("aria-label","分解数量");
+          var prev=document.createElement("button"),next=document.createElement("button"),pageText=document.createElement("span");
+          prev.textContent="上一页";next.textContent="下一页";var page=0;
+          function syncAmount(){var i=Number(choices.value),opt=row.massOptions[i-1];amount.disabled=!opt;
+            amount.max=String(opt?opt.maximum:0);amount.value=String(selection.get(i)||0);}
+           function populate(preferred){var matches=[],q=search.value.trim().toLowerCase();
+            row.massOptions.forEach(function(opt,i){if(String(opt.name).toLowerCase().includes(q))matches.push(i+1);});
+            var pages=Math.max(1,Math.ceil(matches.length/50));page=Math.min(page,pages-1);
+            choices.replaceChildren();matches.slice(page*50,page*50+50).forEach(function(i){var opt=row.massOptions[i-1],option=document.createElement("option");
+              option.value=String(i);option.textContent=String(opt.name)+" · "+(selection.get(i)||0)+"/"+opt.maximum;choices.appendChild(option);});
+            if(preferred&&Array.from(choices.options).some(function(o){return Number(o.value)===preferred;}))choices.value=String(preferred);
+            prev.disabled=page===0;next.disabled=page+1>=pages;pageText.textContent=(page+1)+"/"+pages;syncAmount();}
+          search.oninput=function(){page=0;populate();};prev.onclick=function(){page--;populate();};next.onclick=function(){page++;populate();};
+          choices.onchange=syncAmount;amount.onchange=function(){var i=Number(choices.value),opt=row.massOptions[i-1],n=Number(amount.value);
+            if(!opt||!Number.isInteger(n)||n<0||n>Number(opt.maximum)){syncAmount();return;}
+            if(n===0)selection.delete(i);else selection.set(i,n);populate(i);updateMass();};
+          editor.appendChild(search);editor.appendChild(choices);editor.appendChild(amount);
+          editor.appendChild(prev);editor.appendChild(pageText);editor.appendChild(next);
+          populate();
+        };
+        massButton.onclick=function(){if(!massButton.disabled)applyMassSelection(index+1,selection);};
+        updateMass();item.appendChild(editor);item.appendChild(selectedText);item.appendChild(summary);item.appendChild(massButton);
+      } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0&&Array.isArray(row.slots)){
+        var chosen=slotSelections.get(index);
+        if(!chosen){chosen=row.slots.map(function(slot){return slot.options.length===1?1:0;});slotSelections.set(index,chosen);}
+        var editor=document.createElement("details"),heading=document.createElement("summary"),cost=document.createElement("div");
+        heading.textContent="选择材料";editor.appendChild(heading);
+        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.value="1";repeat.style.width="56px";
+        repeat.setAttribute("aria-label","合成次数");
+        var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
+        var actionName=({OPEN:"开启",REROLL:"重铸",UPGRADE:"升级",TOKENSHARDUPGRADE:"升级",TOKENESSENCEUPGRADE:"升级",DISENCHANT:"分解"})[row.recipeType]||"合成";
+        function updateSlots(){
+          var plan=slotPlan(row,chosen),max=plan?plan.max:0;
+          repeat.max=String(Math.max(1,max));repeat.disabled=max===0;
+          if(Number(repeat.value)>max&&max>0)repeat.value=String(max);
+          var n=Number(repeat.value);craft.disabled=!plan||!Number.isInteger(n)||n<1||n>max;
+          craft.textContent=actionName+(craft.disabled?"":" "+n+" 次");
+          cost.textContent=craft.disabled?"请选择可用材料":Array.from(plan.inputs.values()).map(function(x){return x.name+" ×"+(x.quantity*n);}).join(" · ")+" · 最多 "+max+" 次";
+        }
+        editor.ontoggle=function(){
+          if(!editor.open||editor.childNodes.length>1)return;
+          row.slots.forEach(function(slot,i){
+            var line=document.createElement("div"),label=document.createElement("label"),select=document.createElement("select");
+            label.textContent="槽位 "+(i+1)+" · ×"+slot.quantity;select.setAttribute("aria-label",label.textContent);select.dataset.lootSlot=String(i+1);
+            select.style.maxWidth="100%";var empty=document.createElement("option");empty.value="0";empty.textContent="选择材料";select.appendChild(empty);
+            slot.options.forEach(function(opt,j){var choice=document.createElement("option");choice.value=String(j+1);choice.textContent=opt.name+" · "+opt.count;select.appendChild(choice);});
+            select.value=String(chosen[i]);select.disabled=slot.options.length===1;
+            select.onchange=function(){chosen[i]=Number(select.value);updateSlots();};
+            line.appendChild(label);line.appendChild(select);editor.appendChild(line);
+          });
+        };
+        repeat.oninput=updateSlots;craft.onclick=function(){if(!craft.disabled)applySlotSelection(index+1,chosen,Number(repeat.value));};
+        updateSlots();item.appendChild(editor);item.appendChild(cost);item.appendChild(repeat);item.appendChild(craft);
+      } else if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number(row.maxRepeat)>0){
+        var repeat=document.createElement("input");repeat.type="number";repeat.min="1";repeat.max=String(row.forceMaximum?Number(row.maxRepeat):Math.min(20,Number(row.maxRepeat)));repeat.value=row.forceMaximum?repeat.max:"1";
+        repeat.setAttribute("aria-label","合成次数");repeat.style.width="56px";repeat.hidden=!!row.mass;repeat.disabled=!!row.forceMaximum;
+        var craft=document.createElement("button");craft.dataset.lootCraft=String(index+1);
+        function update(){var n=Number(repeat.value);craft.disabled=!Number.isInteger(n)||n<1||n>Number(repeat.max)||(row.forceMaximum&&n!==Number(repeat.max));
+          var costs=Array.isArray(row.costs)?row.costs:[];
+          var actionName=({OPEN:"开启",REROLL:"重铸",UPGRADE:"升级",TOKENSHARDUPGRADE:"升级",TOKENESSENCEUPGRADE:"升级",DISENCHANT:"分解"})[row.recipeType]||"合成";
+          craft.textContent=row.mass?"分解本组":craft.disabled?actionName:actionName+" "+n+" 次 · 消耗 "+costs.map(function(c){return String(c.name)+" ×"+(Number(c.quantity)*n);}).join(" · ");}
+        repeat.oninput=update;craft.onclick=function(){if(!craft.disabled)applyLoot("craft",index+1,Number(repeat.value));};update();
+        item.appendChild(repeat);item.appendChild(craft);
+      }
+      fragment.appendChild(item);
+    });
+    list.appendChild(fragment);
+    if(!list.childNodes.length)list.textContent="无匹配记录";
+    if(kind.value==="milestones"&&rewardDetails.canRefresh&&rewardDetails.milestonesLoaded&&Number.isInteger(rewardDetails.milestonePage)&&
+       Number.isInteger(rewardDetails.milestonePages)&&rewardDetails.milestonePage>=1&&rewardDetails.milestonePage<=rewardDetails.milestonePages&&rewardDetails.milestonePages>1){
+      var milestoneNav=document.createElement("div"),milestonePrev=document.createElement("button"),milestoneNext=document.createElement("button"),milestonePage=document.createElement("span");
+      milestonePrev.dataset.milestonePage="previous";milestoneNext.dataset.milestonePage="next";
+      milestonePrev.textContent="上一页";milestoneNext.textContent="下一页";milestonePage.textContent=rewardDetails.milestonePage+"/"+rewardDetails.milestonePages;
+      milestonePrev.disabled=rewardDetails.milestonePrevious!==true||rewardDetails.milestonePage<=1;
+      milestoneNext.disabled=rewardDetails.milestoneNext!==true||rewardDetails.milestonePage>=rewardDetails.milestonePages;
+      milestonePrev.onclick=function(){applyLoot("milestone-previous",0);};milestoneNext.onclick=function(){applyLoot("milestone-next",0);};
+      milestoneNav.append(milestonePrev,milestonePage,milestoneNext);list.prepend(milestoneNav);
+    }
+    if(kind.value==="recipes"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.recipePage)&&
+       Number.isInteger(rewardDetails.recipePages)&&rewardDetails.recipePage>=1&&rewardDetails.recipePage<=rewardDetails.recipePages&&rewardDetails.recipePages>1){
+      var recipeNav=document.createElement("div"),recipePrev=document.createElement("button"),recipeNext=document.createElement("button"),recipePage=document.createElement("span");
+      recipePrev.dataset.recipePage="previous";recipeNext.dataset.recipePage="next";
+      recipePrev.textContent="上一页";recipeNext.textContent="下一页";recipePage.textContent=rewardDetails.recipePage+"/"+rewardDetails.recipePages;
+      recipePrev.disabled=rewardDetails.recipePrevious!==true||rewardDetails.recipePage<=1;
+      recipeNext.disabled=rewardDetails.recipeNext!==true||rewardDetails.recipePage>=rewardDetails.recipePages;
+      recipePrev.onclick=function(){applyLoot("recipe-previous",0);};recipeNext.onclick=function(){applyLoot("recipe-next",0);};
+      recipeNav.append(recipePrev,recipePage,recipeNext);list.prepend(recipeNav);
+    }
+    if(kind.value==="loot"&&rewardDetails.canRefresh&&Number.isInteger(rewardDetails.lootPage)&&
+       Number.isInteger(rewardDetails.lootPages)&&rewardDetails.lootPage>=1&&rewardDetails.lootPage<=rewardDetails.lootPages&&rewardDetails.lootPages>1){
+      var lootNav=document.createElement("div"),lootPrev=document.createElement("button"),lootNext=document.createElement("button"),lootPage=document.createElement("span");
+      lootPrev.dataset.lootPage="previous";lootNext.dataset.lootPage="next";
+      lootPrev.textContent="上一页";lootNext.textContent="下一页";lootPage.textContent=rewardDetails.lootPage+"/"+rewardDetails.lootPages;
+      lootPrev.disabled=rewardDetails.lootPrevious!==true||rewardDetails.lootPage<=1;
+      lootNext.disabled=rewardDetails.lootNext!==true||rewardDetails.lootPage>=rewardDetails.lootPages;
+      lootPrev.onclick=function(){applyLoot("loot-previous",0);};lootNext.onclick=function(){applyLoot("loot-next",0);};
+      lootNav.append(lootPrev,lootPage,lootNext);list.prepend(lootNav);
+    }
+    if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.missionPage)&&
+       Number.isInteger(rewardDetails.missionPages)&&rewardDetails.missionPage>=1&&rewardDetails.missionPage<=rewardDetails.missionPages&&rewardDetails.missionPages>1){
+      var missionNav=document.createElement("div"),missionPrev=document.createElement("button"),missionNext=document.createElement("button"),missionPage=document.createElement("span");
+      missionPrev.dataset.missionPage="previous";missionNext.dataset.missionPage="next";
+      missionPrev.textContent="上一页";missionNext.textContent="下一页";missionPage.textContent=rewardDetails.missionPage+"/"+rewardDetails.missionPages;
+      missionPrev.disabled=rewardDetails.missionPrevious!==true||rewardDetails.missionPage<=1;
+      missionNext.disabled=rewardDetails.missionNext!==true||rewardDetails.missionPage>=rewardDetails.missionPages;
+      missionPrev.onclick=function(){applyLoot("mission-previous",0);};missionNext.onclick=function(){applyLoot("mission-next",0);};
+      missionNav.append(missionPrev,missionPage,missionNext);list.prepend(missionNav);
+    }
+    if(kind.value==="missions"&&rewardDetails.canRefresh&&rewardDetails.objectivesLoaded&&Number.isInteger(rewardDetails.seriesPage)&&
+       Number.isInteger(rewardDetails.seriesPages)&&rewardDetails.seriesPage>=1&&rewardDetails.seriesPage<=rewardDetails.seriesPages&&rewardDetails.seriesPages>1){
+      var seriesNav=document.createElement("div"),seriesPrev=document.createElement("button"),seriesNext=document.createElement("button"),seriesPage=document.createElement("span");
+      seriesPrev.dataset.seriesPage="previous";seriesNext.dataset.seriesPage="next";
+      seriesPrev.textContent="上一页";seriesNext.textContent="下一页";seriesPage.textContent=rewardDetails.seriesPage+"/"+rewardDetails.seriesPages;
+      seriesPrev.disabled=rewardDetails.seriesPrevious!==true||rewardDetails.seriesPage<=1;
+      seriesNext.disabled=rewardDetails.seriesNext!==true||rewardDetails.seriesPage>=rewardDetails.seriesPages;
+      seriesPrev.onclick=function(){applyLoot("series-previous",0);};seriesNext.onclick=function(){applyLoot("series-next",0);};
+      seriesNav.append(seriesPrev,seriesPage,seriesNext);list.prepend(seriesNav);
+    }
+    if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded&&Number.isInteger(rewardDetails.grantPage)&&
+       Number.isInteger(rewardDetails.grantPages)&&rewardDetails.grantPage>=1&&rewardDetails.grantPage<=rewardDetails.grantPages&&rewardDetails.grantPages>1){
+      var grantNav=document.createElement("div"),grantPrev=document.createElement("button"),grantNext=document.createElement("button"),grantPage=document.createElement("span");
+      grantPrev.dataset.grantPage="previous";grantNext.dataset.grantPage="next";
+      grantPrev.textContent="上一页";grantNext.textContent="下一页";grantPage.textContent=rewardDetails.grantPage+"/"+rewardDetails.grantPages;
+      grantPrev.disabled=rewardDetails.grantPrevious!==true||rewardDetails.grantPage<=1;
+      grantNext.disabled=rewardDetails.grantNext!==true||rewardDetails.grantPage>=rewardDetails.grantPages;
+      grantPrev.onclick=function(){applyLoot("grant-previous",0);};grantNext.onclick=function(){applyLoot("grant-next",0);};
+      grantNav.append(grantPrev,grantPage,grantNext);list.prepend(grantNav);
+    }
+    if(kind.value==="progressRewards"&&rewardDetails.canRefresh&&rewardDetails.progressRewardsLoaded&&Number.isInteger(rewardDetails.eventPage)&&
+       Number.isInteger(rewardDetails.eventPages)&&rewardDetails.eventPage>=1&&rewardDetails.eventPage<=rewardDetails.eventPages&&rewardDetails.eventPages>1){
+      var eventNav=document.createElement("div"),eventPrev=document.createElement("button"),eventNext=document.createElement("button"),eventPage=document.createElement("span");
+      eventPrev.dataset.eventPage="previous";eventNext.dataset.eventPage="next";
+      eventPrev.textContent="上一页";eventNext.textContent="下一页";eventPage.textContent=rewardDetails.eventPage+"/"+rewardDetails.eventPages;
+      eventPrev.disabled=rewardDetails.eventPrevious!==true||rewardDetails.eventPage<=1;
+      eventNext.disabled=rewardDetails.eventNext!==true||rewardDetails.eventPage>=rewardDetails.eventPages;
+      eventPrev.onclick=function(){applyLoot("event-previous",0);};eventNext.onclick=function(){applyLoot("event-next",0);};
+      eventNav.append(eventPrev,eventPage,eventNext);list.prepend(eventNav);
+    }
+    if(store&&indexed.length>pageSize){
+      var nav=document.createElement("div"),prev=document.createElement("button"),next=document.createElement("button"),page=document.createElement("span");
+      prev.textContent="上一页";next.textContent="下一页";page.textContent=(storePage+1)+"/"+Math.ceil(indexed.length/pageSize);
+      prev.disabled=storePage===0;next.disabled=(storePage+1)*pageSize>=indexed.length;
+      prev.onclick=function(){if(storePage>0){storePage--;draw();}};
+      next.onclick=function(){if(!next.disabled){storePage++;draw();}};
+      nav.append(prev,page,next);list.appendChild(nav);
+    }
+  }
+  get("lootRefresh").onclick=function(){applyLoot("refresh",0);};
+  markBatch.onclick=function(){applyLoot("ack-batch",0);};
+  get("assetRead").onclick=function(){applyLoot("asset-overview",0);};
+  get("lootMilestones").onclick=function(){applyLoot("milestones",0);};
+  get("massPreview").onclick=function(){applyLoot("mass-preview",0);};
+  get("objectivesRead").onclick=function(){applyLoot("objectives",0);};
+  get("seriesRead").onclick=function(){applyLoot("series-catalog",0);};
+  viewedAll.onclick=function(){applyLoot("mission-viewed-all",0);};
+  claimBatch.onclick=function(){applyLoot("mission-claim-batch",0);};
+  get("progressRead").onclick=function(){applyLoot("progress-rewards",0);};
+  get("eventRead").onclick=function(){applyLoot("event-rewards",0);};
+  get("storeRead").onclick=function(){applyLoot("store-catalog",0);};
+  filter.oninput=kind.onchange=function(){storePage=0;draw();};
+  draw();
+}
+function slotPlan(row,chosen){
+  if(!row||!Array.isArray(row.slots)||row.slots.length!==chosen.length||chosen.length<1||chosen.length>8)return null;
+  var max=Number(row.maxRepeat),inputs=new Map();
+  for(var i=0;i<row.slots.length;i++){
+    var slot=row.slots[i],index=chosen[i],opt=slot.options[index-1],quantity=Number(slot.quantity);
+    if(!Number.isInteger(index)||index<1||!opt||!Number.isInteger(quantity)||quantity<1)return null;
+    var entry=inputs.get(opt.key)||{name:opt.name,count:Number(opt.count),quantity:0};
+    if(entry.count!==Number(opt.count))return null;
+    entry.quantity+=quantity;inputs.set(opt.key,entry);
+  }
+  inputs.forEach(function(x){max=Math.min(max,Math.floor(x.count/x.quantity));});
+  return Number.isInteger(max)&&max>0?{max:max,inputs:inputs}:null;
+}
+function applySlotSelection(index,chosen,repeat){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0||get("rewardKind").value!=="recipes")return;
+  var row=(rewardDetails.recipes||[])[index-1],plan=slotPlan(row,chosen);
+  if(!plan||!Number.isInteger(repeat)||repeat<1||repeat>plan.max||repeat>20)return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:slot-craft:"+revision+":"+index+":"+repeat+":"+chosen.join(","));
+}
+function applyMassSelection(index,selection){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0||get("rewardKind").value!=="recipes")return;
+  var row=(rewardDetails.recipes||[])[index-1];if(!row||!row.mass||Number(row.maxRepeat)!==1||!Array.isArray(row.massOptions))return;
+  var parts=[],total=0,valid=true;
+  selection.forEach(function(n,i){var opt=row.massOptions[i-1];if(!Number.isInteger(i)||i<1||!opt||!Number.isInteger(n)||n<1||n>Number(opt.maximum)){valid=false;return;}
+    total+=n;parts.push(i+"="+n);});
+  if(!valid||total<1||total>Number(row.massCap)||total>20)return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:mass-craft:"+revision+":"+index+":"+parts.join(","));
+}
+function applyGrantChoice(index,chosen){
+  if(!rewardDetails||!rewardDetails.canRefresh||!rewardDetails.progressRewardsLoaded||get("rewardKind").value!=="progressRewards"||
+     !Number.isInteger(index)||index<1||index>500||Number(rewardDetails.revision)<=0)return;
+  var plan=(rewardDetails.genericChoices||[])[index-1];
+  if(!plan||!Array.isArray(plan.labels)||!Number.isInteger(plan.minimum)||!Number.isInteger(plan.maximum)||
+     plan.minimum<1||plan.maximum<plan.minimum||plan.maximum>plan.labels.length||plan.labels.length>128||chosen.size<plan.minimum||chosen.size>plan.maximum)return;
+  if(plan.all===true&&(plan.minimum!==plan.labels.length||plan.maximum!==plan.labels.length||chosen.size!==plan.labels.length))return;
+  var ids=Array.from(chosen).sort(function(a,b){return a-b;});
+  if(ids.some(function(i){return !Number.isInteger(i)||i<1||i>plan.labels.length;}))return;
+  var revision=Number(rewardDetails.revision);lootLoading();post("room:loot:grant-claim:"+revision+":"+index+":"+ids.join(","));
+}
+function applyLoot(action,index,repeat){
+  if(!rewardDetails||!rewardDetails.canRefresh||Number(rewardDetails.revision)<=0)return;
+  if(action==="store-preview"||action==="store-purchase"){
+    if(get("rewardKind").value!=="storeCatalog"||!rewardDetails.storeCatalogLoaded||
+       !Number.isInteger(index)||index<1||index>5003)return;
+    if(action==="store-preview"&&!(rewardDetails.storePreviewIndices||[]).includes(index))return;
+    if(action==="store-purchase"&&!(typeof (rewardDetails.storePurchaseLabels||[])[index-1]==="string"&&
+       (rewardDetails.storePurchaseLabels||[])[index-1]))return;
+  }
+  if(action==="milestone-details"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
+      !(rewardDetails.milestoneDetailIndices||[]).includes(index)))return;
+  if(action==="milestone-previous"||action==="milestone-next"){
+    var milestonePage=rewardDetails.milestonePage,milestonePages=rewardDetails.milestonePages;
+    if(index!==0||get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||!Number.isInteger(milestonePage)||!Number.isInteger(milestonePages)||
+       milestonePage<1||milestonePage>milestonePages||(action==="milestone-previous"?rewardDetails.milestonePrevious!==true||milestonePage<=1:rewardDetails.milestoneNext!==true||milestonePage>=milestonePages))return;
+  }
+  if(action==="milestone-claim"&&(get("rewardKind").value!=="milestones"||!rewardDetails.milestonesLoaded||
+      !(Number((rewardDetails.milestoneClaimCounts||[])[index-1])>0)))return;
+  if(action==="event-rewards"&&index!==0)return;
+  if(action==="event-details"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !(rewardDetails.eventDetailIndices||[]).includes(index)))return;
+  if(action==="event-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !Number.isInteger(index)||index<1||index>16||!Number.isInteger(Number((rewardDetails.eventClaimCounts||[])[index-1]))||
+      Number((rewardDetails.eventClaimCounts||[])[index-1])<1||Number((rewardDetails.eventClaimCounts||[])[index-1])>2147483647))return;
+  if(action==="progress-claim"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !Number.isInteger(index)||index<1||index>16||!(Number((rewardDetails.progressClaimCounts||[])[index-1])>0)||
+      Number((rewardDetails.progressClaimCounts||[])[index-1])>128))return;
+  if(action==="mission-viewed-all"&&(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !Number.isInteger(Number(rewardDetails.missionViewBatchCount))||Number(rewardDetails.missionViewBatchCount)<1||
+      Number(rewardDetails.missionViewBatchCount)>128))return;
+  if(action==="mission-claim-batch"&&(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !Number.isInteger(Number(rewardDetails.missionClaimBatchCount))||Number(rewardDetails.missionClaimBatchCount)<1||
+      Number(rewardDetails.missionClaimBatchCount)>8))return;
+  if(action==="asset-overview"&&index!==0)return;
+  if(action==="series-catalog"&&index!==0)return;
+  if(action==="grant-details"&&(get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||
+      !(rewardDetails.grantDetailIndices||[]).includes(index)))return;
+  if(action==="grant-previous"||action==="grant-next"){
+    var grantPage=rewardDetails.grantPage,grantPages=rewardDetails.grantPages;
+    if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(grantPage)||
+       !Number.isInteger(grantPages)||grantPage<1||grantPage>grantPages||(action==="grant-previous"?rewardDetails.grantPrevious!==true||grantPage<=1:rewardDetails.grantNext!==true||grantPage>=grantPages))return;
+  }
+  if(action==="event-previous"||action==="event-next"){
+    var eventPage=rewardDetails.eventPage,eventPages=rewardDetails.eventPages;
+    if(index!==0||get("rewardKind").value!=="progressRewards"||!rewardDetails.progressRewardsLoaded||!Number.isInteger(eventPage)||
+       !Number.isInteger(eventPages)||eventPage<1||eventPage>eventPages||(action==="event-previous"?rewardDetails.eventPrevious!==true||eventPage<=1:rewardDetails.eventNext!==true||eventPage>=eventPages))return;
+  }
+  if(action==="recipe-previous"||action==="recipe-next"){
+    var recipePage=rewardDetails.recipePage,recipePages=rewardDetails.recipePages;
+    if(index!==0||get("rewardKind").value!=="recipes"||!Number.isInteger(recipePage)||!Number.isInteger(recipePages)||
+       recipePage<1||recipePage>recipePages||(action==="recipe-previous"?rewardDetails.recipePrevious!==true||recipePage<=1:rewardDetails.recipeNext!==true||recipePage>=recipePages))return;
+  }
+  if(action==="loot-previous"||action==="loot-next"){
+    var lootPage=rewardDetails.lootPage,lootPages=rewardDetails.lootPages;
+    if(index!==0||get("rewardKind").value!=="loot"||!Number.isInteger(lootPage)||!Number.isInteger(lootPages)||
+       lootPage<1||lootPage>lootPages||(action==="loot-previous"?rewardDetails.lootPrevious!==true||lootPage<=1:rewardDetails.lootNext!==true||lootPage>=lootPages))return;
+  }
+  if(action==="mission-previous"||action==="mission-next"){
+    var missionPage=rewardDetails.missionPage,missionPages=rewardDetails.missionPages;
+    if(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||!Number.isInteger(missionPage)||
+       !Number.isInteger(missionPages)||missionPage<1||missionPage>missionPages||(action==="mission-previous"?rewardDetails.missionPrevious!==true||missionPage<=1:rewardDetails.missionNext!==true||missionPage>=missionPages))return;
+  }
+  if(action==="series-previous"||action==="series-next"){
+    var page=rewardDetails.seriesPage,pages=rewardDetails.seriesPages;
+    if(index!==0||get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||!Number.isInteger(page)||
+       !Number.isInteger(pages)||page<1||page>pages||(action==="series-previous"?rewardDetails.seriesPrevious!==true||page<=1:rewardDetails.seriesNext!==true||page>=pages))return;
+  }
+  if(action==="series-details"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !(rewardDetails.seriesDetailIndices||[]).includes(index)))return;
+  if(action==="series-opt"&&(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+      !(rewardDetails.seriesOptIndices||[]).includes(index)))return;
+  if(action==="mission-claim"||action==="mission-viewed"){
+    if(get("rewardKind").value!=="missions"||!rewardDetails.objectivesLoaded||
+       !(rewardDetails[action==="mission-claim"?"missionClaimIndices":"missionViewedIndices"]||[]).includes(index))return;
+  }
+  if(action==="ack-batch"&&(index!==0||get("rewardKind").value!=="loot"||
+      !Number.isInteger(Number(rewardDetails.lootMarkBatchCount))||Number(rewardDetails.lootMarkBatchCount)<1||
+      Number(rewardDetails.lootMarkBatchCount)>8))return;
+  if(action==="ack"&&(get("rewardKind").value!=="loot"||!(rewardDetails.newIndices||[]).includes(index)))return;
+  if(action==="recipes"&&(get("rewardKind").value!=="loot"||!(rewardDetails.recipeIndices||[]).includes(index)))return;
+  if(action==="redeem"&&(get("rewardKind").value!=="loot"||!(rewardDetails.redeemIndices||[]).includes(index)))return;
+  if(action==="craft"){
+    var recipe=(rewardDetails.recipes||[])[index-1];
+    if(get("rewardKind").value!=="recipes"||!recipe||!Number.isInteger(repeat)||repeat<1||repeat>Number(recipe.maxRepeat)||
+       (recipe.forceMaximum?repeat!==Number(recipe.maxRepeat):repeat>20))return;
+    if(recipe.forceMaximum)action="craft-max";
+  }
+  var revision=Number(rewardDetails.revision);
+  if(action==="loot-previous"||action==="loot-next"||action==="recipe-previous"||action==="recipe-next"||action==="event-previous"||action==="event-next")get("rewardFilter").value="";
+  lootLoading();
+  post("room:loot:"+action+":"+revision+":"+index+((action==="craft"||action==="craft-max")?":"+repeat:""));
+}
+function lootLoading(){
+  rewardDetails=null;
+  get("assetRead").disabled=get("lootAckBatch").disabled=get("lootRefresh").disabled=true;
+  get("lootMilestones").disabled=get("objectivesRead").disabled=get("seriesRead").disabled=get("massPreview").disabled=get("missionViewedAll").disabled=get("missionClaimBatch").disabled=get("eventRead").disabled=get("progressRead").disabled=get("storeRead").disabled=true;
+  get("rewardKind").disabled=get("rewardFilter").disabled=true;
+  get("rewardDetailList").replaceChildren();
+  get("rewardDetailSummary").textContent="";
+  get("lootActionStatus").textContent="读取中…";
+}
 function resetQuickInsights(open){
+  get("lootActionStatus").textContent="";
+  renderRewardDetails(null);
+  get("roomPanel").hidden=true;roomRevision=0;
+  get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
+  resetSocialPanel();resetConversation();
   get("quickToolsActions").style.display=open?"none":"block";
   get("quickInsights").style.display=open?"block":"none";
   document.querySelector("[data-action=insight-open]").setAttribute("aria-pressed",String(open));
@@ -1291,6 +2032,9 @@ function setMode(next,title){
   document.getElementById("home").style.display=mode==="home"?"block":"none";
   document.getElementById("routeTitle").textContent=mode==="more"?"全部功能":(titles[title]||"LOL 工作台");
   if(previous!==mode){
+    if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
+      recommendationCanApply=false;updateRecommendationControls();
+    }
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
@@ -1528,6 +2272,50 @@ document.addEventListener("click",function(event){
     get("toolResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
   }
+  if(mode==="quicktools"&&target.dataset.chatAction&&get("quickInsights").style.display!=="none"){
+    if(target.disabled)return;
+    var action=target.dataset.chatAction;
+    if(action==="read"){conversationLoading();post("room:chat:read");return;}
+    if(action==="preset"){
+      var preset=conversationState&&conversationState.presets[Number(get("conversationPreset").value)];
+      if(typeof preset==="string"){get("conversationText").value=preset;get("conversationText").oninput();}return;
+    }
+    if(conversationRevision>0&&conversationState){
+      var message=action==="Send"?normalizedConversationText(get("conversationText").value):"";
+      var command={Revision:conversationRevision,Index:Number(get("conversationTarget").value),Action:action,Message:message};
+      if(command.Index>0&&(action!=="Send"||message)){conversationLoading();post("room:chat:apply:"+JSON.stringify(command));}
+    }return;
+  }
+  if(mode==="quicktools"&&target.dataset.socialAction&&get("quickInsights").style.display!=="none"){
+    if(target.disabled)return;
+    var action=target.dataset.socialAction;
+    if(action==="read"){socialLoading();post("room:social:read");return;}
+    if(socialRevision>0&&socialState){
+      var command={Revision:socialRevision,Action:action,Index:Number(get("socialTarget").value)||0,
+        Group:get("socialGroup").value===""?-1:Number(get("socialGroup").value),Text:action==="SetNote"?get("socialText").value:get("socialText").value.trim()};
+      socialLoading();post("room:social:apply:"+JSON.stringify(command));
+    }return;
+  }
+  if(mode==="quicktools"&&target.dataset.roomAction&&get("quickInsights").style.display!=="none"){
+    if(target.disabled)return;
+    var roomAction=target.dataset.roomAction;
+    if(roomAction==="read"){roomLoading();post("room:read");return;}
+    var roomValue=roomAction==="Queue"?get("roomQueue").value:
+      roomAction==="CustomQueue"?String(Number(get("roomCustomQueue").value)*100+Number(get("roomCustomSize").value)*10+Number(get("roomCustomPolicy").value)):
+      roomAction==="CustomCreate"?"5":roomAction==="Leave"||roomAction==="Spectator"||roomAction==="CustomStart"?"0":roomAction==="Positions"?
+      String(Number(get("roomFirstRole").value)*10+Number(get("roomSecondRole").value)):
+      roomAction==="JoinFriend"||roomAction==="InviteFriend"?get("roomFriend").value:
+      roomAction==="BotRemove"?get("roomBot").value:
+      roomAction==="BotAdd"||roomAction==="BotEdit"?String((roomAction==="BotEdit"?Number(get("roomBot").value)*1000000:0)+
+        Number(get("roomBotChoice").value)+Number(get("roomBotTeam").value)*10):get("roomMember").value;
+    if(roomRevision>0&&/^\d+$/.test(roomValue)){
+      if(roomAction==="CustomCreate"||roomAction==="CustomQueue"){
+        var command=JSON.stringify({Revision:roomRevision,Action:roomAction,Value:Number(roomValue),Name:get("roomCustomName").value,Password:get("roomCustomPassword").value});
+        roomLoading();post("room:custom:"+command);
+      }else{roomLoading();post("room:apply:"+roomRevision+":"+roomAction+":"+roomValue);}
+    }
+    return;
+  }
   if(mode==="quicktools"&&["insight-open","insight-close","insight-refresh"].includes(target.dataset.action)){
     if(target.dataset.action==="insight-open")resetQuickInsights(true);
     else if(target.dataset.action==="insight-close")resetQuickInsights(false);
@@ -1690,6 +2478,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-icon"){renderMayhemIcon(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-failed"){
     mayhemBusy=false;updateMayhemControls();
+    mayhemAugmentData=null;mayhemAugmentIcons.clear();mayhemRequestedIcons.clear();
     get("mayhemOutput").hidden=true;
     var err={ready:"输入英雄名称开始查询",invalid:"请输入有效的英雄名称",unavailable:"攻略服务暂时不可用",canceled:"查询已取消",
       timeout:"查询超时，请稍后重试","current-unavailable":"未确认当前海斗英雄，请手动查询","context-changed":"游戏会话已变更，请重新查询","no-data":"当前英雄没有可用的攻略数据"};
@@ -1756,7 +2545,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-state"){
     get("repairAuto").textContent=e.data.auto?"关闭自动修复":"启用自动修复";
-    document.querySelectorAll("[data-repair-action]").forEach(function(b){b.disabled=!e.data.available;});
+    get("queueMinimize").textContent=e.data.queueMinimize?"关闭排队自动最小化":"排队自动最小化";
+    document.querySelectorAll("[data-repair-action]").forEach(function(b){b.disabled=!e.data.available||e.data.busy===true;});
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-result"){
@@ -1886,11 +2676,35 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("saveMatchmaking").disabled=false;
     document.getElementById("matchmakingResult").textContent=e.data.ok?"设置已保存":String(e.data.message||"设置保存失败");return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="social-reset"){resetSocialPanel();return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-reset"){resetConversation();return;}
+  if(e.data&&typeof e.data==="object"&&(e.data.type==="conversation-state"||e.data.type==="conversation-loading")){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      if(e.data.type==="conversation-loading")conversationLoading();else renderConversation(e.data);
+    }return;
+  }
+  if(e.data&&typeof e.data==="object"&&(e.data.type==="social-state"||e.data.type==="social-loading")){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      if(e.data.type==="social-loading")socialLoading();else renderSocial(e.data);
+    }return;
+  }
+  if(e.data&&typeof e.data==="object"&&(e.data.type==="room-state"||e.data.type==="room-loading")){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      if(e.data.type==="room-loading")roomLoading();else renderRoom(e.data);
+    }return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="loot-loading"){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      lootLoading();
+    }return;
+  }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="quick-insights"||e.data.type==="quick-insights-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
       ["Penalty","Queue","Friends","Rewards","Ranked","Postgame"].forEach(function(key){
         get("insight"+key).textContent=e.data.type==="quick-insights-loading"?"读取中…":String(e.data[key.toLowerCase()]||"未知");
       });
+      renderRewardDetails(e.data.type==="quick-insights"?e.data.rewardDetails:null);
+      get("lootActionStatus").textContent=e.data.type==="quick-insights"?String(e.data.lootStatus||""):"";
     }return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-tools"){
@@ -1944,7 +2758,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
-    if(mode==="recommendation"&&(!e.data.connected||e.data.phase!=="ChampSelect")){
+    if(!e.data.connected||e.data.phase!=="ChampSelect"){
       recommendationCanApply=false;updateRecommendationControls();
     }
     return;
@@ -2269,7 +3083,7 @@ function renderItemIcons(items){
 function renderMayhemIcon(data){
   if(mode!=="mayhem"||typeof data.image!=="string"||
       !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image)||data.image.length>35000)return;
-  if(data.kind==="augment"&&data.generation!==undefined&&(!mayhemAugmentData||data.generation!==mayhemAugmentData.generation))return;
+  if(mayhemBusy||!mayhemAugmentData||data.generation!==mayhemAugmentData.generation)return;
   if(data.kind==="augment")mayhemAugmentIcons.set(data.index,data.image);
   var holder=null;
   if(data.kind==="champion")holder=get("mayhemChampionIcon");

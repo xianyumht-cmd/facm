@@ -1,3 +1,165 @@
+## 2026-11-30 — Probe status and fractional percentages
+
+PR Mayhem job has continue-on-error; green workflow summary is not proof the executable ran successfully. Inspect job and stderr artifact. Empty stdout must not prevent reporting stderr/exit code. JSON fractional-to-percent multiplication can introduce IEEE-754 rounding; assert non-null and narrow numeric tolerance, not exact double equality for computed rates.
+
+## 2026-11-30 — Guide statistics and partial build boundaries
+
+A percent-marked augment value is already in percent units. Deduplicate before ranking candidate arrays and before applying row limits. Route text must be backed by its own available metrics, not a zero substituted for missing stats. A final build row must stop before another equipment section and preserve HTML image document order, not attribute-order groups. Separate full build completeness from fields a particular fallback can recover.
+
+## 2026-11-30 — Base ARAM version and neutral evidence
+
+Cache the observed balance data, not the first caller's patch verification. On every read, project its actual page version against that caller's expected patch; a mismatch must hide modifiers and cannot set CurrentPatchVerified. Try the existing alternate locale when the first is outdated, but an unknown-version alternate is not evidence against a known mismatch. Do not equate a balance heading or a single neutral row with the full no-modifier card. Preserve a source's actual parse failure when a subsequent network read fails.
+
+## 2026-11-30 — Ranking percent cells and cached analysis freshness
+
+Percent-marked HTML values are already percentages: 0.25% is 0.25, not 25, and 100% cannot be read as 00%. Use the shared explicit-percent parser for rank cells and keep JSON fractional metrics separate. Reject nonfinite values at the common snapshot validation boundary, including optional full lists. For roster analysis, do not depend on unrelated remote reads incidentally evicting the self cache; explicit recovery and fresh roster snapshots need deliberate freshness while ordinary history pages retain their cache policy. Exact-head CI 386dc6e passed all five gates.
+
+## 2026-11-29 — Reward fixture state and bulk selection provenance
+
+Glass run 46229162045 reported a combined skin marker failure after the rental fixture inherited the permanent-item filter. Test the actual row with the intended filter; preserve existing assertions and split visual diagnostic markers by check group. A green Windows fixture does not establish the browser result.
+
+Do not confuse mission viewed batching with mission series selection or progression rewards. Kiwi Hub constructs the bulk selection from visible reached milestones, actual pending grants and all reward IDs in the bound grant; its static lock and prerequisite boon rules matter. Never post arbitrary IDs from the browser. Missing grants, changed/malformed group definitions and unresolved partial responses are not evidence of entitlement or successful ownership. Report observed grant status change separately from verified reward fulfillment.
+
+## 2026-11-29 — Distinguish forced craft maximum, receipt-only output and rental status
+
+The 16.23 client forces the full affordable count only for MATERIAL_key_fragment_forge; ordinary 20-repeat product caps must not silently reduce this special action, and a changed inventory must invalidate the preview. A random FORGE result is an actual receipt, not a predicted table item. Do not classify malformed output schemas as random. An enabled redeem_rental context-menu action and rentalGames/rentalSeconds are distinct from the permanent upgrade price; check no unexpected currency charge, exact consumed count and ALREADY_RENTED rather than inventing a permanent ownership state. Fixture success is not live Tencent validation.
+
+## 2026-11-29 — Binary connector limits are not missing HLMD assets
+
+Library metadata and Git blob identity can prove a ZIP is present even when a text-only connector or raw materialization cannot read its bytes. Use committed text contracts/catalog and source-locator metadata first; for genuinely new semantics read the exact source-text JSONL parts in the same FACM repository or use an auxiliary worktree. Do not infer fields from a route occurrence, request repeated uploads or introduce a second repository. Do not include research source in runtime, release assets or CI logs.
+
+## 2026-11-29 — Do not mix map and legacy inventory authority
+
+When an operation previews and reads back the official keyed inventory map, use the same map-first source for pre-write verification. A stale legacy list can falsely authorize an old count or new flag; a missing legacy endpoint can reject an otherwise valid map-only operation. Fallback only when no map bytes are returned, not for a valid empty map or nonempty malformed payload. Test map-only, conflicting legacy and malformed/empty responses as separate cases.
+
+## 2026-11-29 — Free-slot picker must aggregate before calculating repeat
+
+Original loot JS constructs slot state from the recipe slots array (140900–144500) and submits that exact order (151033–151600). Do not enumerate the Cartesian product or treat per-slot count limits independently when a lootId appears in multiple slots. Reconstruct exact selected material quantities before computing maximum repeat, reject incomplete/invalid ordinals and stale identities, and compare the fresh plan before one explicit write. Single eligible option autofill is a GGman choice; official autofill is based on a single declared ID. Source-specific forced maximum for key-fragment forge is a separate remaining contract.
+
+## 2026-11-29 — Cross-layer signature and empty-label regressions
+
+The editable mass-selection change updated both UI callers, LeagueClientModule and LeagueLootActionService, but omitted LeagueEfficiencyModule between them. Windows and Glass both failed CS1501 at 25afa27a. Trace new optional arguments from each UI through every facade to the service before pushing; checking the leaf method alone is insufficient. The UI text scanner also rejects a direct empty string literal assignment to Text; use string.Empty for clearing non-content rather than bypassing the gate. Preserve the existing disposal/phase checks.
+
+## 2026-11-29 — Edited mass selection must not reuse the default plan
+
+Original loot FE 804600–808900 provides a default proposed category selection. GGman quantity editing must retain candidates excluded only by the default batch cap, use revision-bound indices (not arbitrary identities), omit zero counts from the POST, and rebuild both selected preview and current plan before writing. Last unowned shard protection, configured/local cap and shared unresolved-spend fence still apply. A default label must not misrepresent the user's actual selection; display current selected items and currency totals.
+
+## 2026-11-29 — Inventory map keys, slot order, random receipts and wallet authority
+
+Original loot FE sends slots in array order, not sorted by slotNumber; its mass lootNames field is built from the inventory map key (lootId), whereas direct redemption uses lootName. Preserve those separate identities and source-derived rarity selection. OPEN has a 10-unit multi-open cap and specific single-open exceptions. Random/auto-redeemed results are actual added/redeemed deltas, not predictable inventory outputs; require valid receipt and matching net counts, distinguish auto-redeemed receipt from ownership. If receipt is missing, do not let consumed inputs alone clear the unresolved spending fence. When config routes CURRENCY_champion through capped wallets, obtain lol_blue_essence on explicit transactions; never treat unavailable wallet as zero or add wallet amount to stale map amount. Revalidate balance source before mutation and readback.
+
+## 2026-11-29 — Mass disenchant is not repeated ordinary crafting
+
+Original FE sends recipeName, lootNames (not lootIds), repeat per entry, requires enabled configuration, uses configured total quantity cap and preserves last unowned shard. Display exact consumed items and output currency before explicit category batch; do not treat a currency lootName as inventory lootId without observed identity. Do not retry ambiguous writes or bypass shared spending fence. Alphabetical selection and 20-unit local cap are conservative GGman choices, not official rarity sorting or complete editable selection.
+
+## 2026-11-29 — Milestone click claims a group, not a tier
+
+Original loot JS calls the group id even when clicking one ready tier. Counter membership, not a threshold alone, authorizes a group-wide claim. Revalidate the full set of ready IDs and reward configuration before a single explicit write; a partial or stale receipt is not sufficient. Confirm COMPLETED with exact claimed tier IDs and counter state; retain unresolved group fences and avoid retrying a mutation. A bounded catalog projection cannot authorize a claim when the full group is uncertain.
+
+## 2026-11-29 — HLMD playbook is not the original JS contract
+
+Independent ZIP validation and direct objectives source inspection revealed SELECT_REWARDS rather than COMPLETED as claim eligibility, and /lol-missions/v1/player with missionIds/empty seriesIds is mark-viewed rather than series choice. The official task page reads grouped objectives rather than the legacy flat missions projection. Follow source call chain, correct the playbook, and do not label REWARDS_PENDING as completed or an HTTP success as actual issuance. A source-derived fixture is not a live capture.
+
+## 2026-11-29 — HLMD archive lost from active branch, not from repository
+
+The owner uploaded the original 16.23 plugin ZIP to the old champion-select branch after the new HLMD task branch was created. Repeated checks of main and the active branch alone incorrectly treated absent source on those branches as absent evidence. The original commit is bb7451e98199d68f3763919c7c28e172ced695bf, ZIP blob ae94f171d251ee7877e50a4d2c34a58623e49be8. Check canonical pinned provenance and relevant refs/history before declaring missing research; synchronize the existing Git blob, not unrelated old branch changes. Text-only connector inability to read binary archives is an access limitation; use an extraction-capable worktree and record actual member-level analysis rather than inferring client fields from public older schemas. No new requests for an already verified upload.
+
+## 2026-11-29 — Milestone configuration is not claim eligibility
+
+The milestone catalog provides configured thresholds and rewards, while actual counter and claim progress are separate resources. An active group does not establish a claimable tier. Preserve unknown eligibility and do not infer the current counter from a target or issue a claim on that basis. Public 26.20 metadata also leaves the list response type unspecified; array and coherent keyed projections are candidate support, not proven Tencent format.
+
+## 2026-11-29 — Display caps and non-spending mutation reconciliation
+
+A bounded visible inventory is not an incomplete transport response. Use the full validated inventory map for mark eligibility and readback rather than rejecting every selection beyond 500 holdings. Conversely, a duplicate/malformed inventory cannot authorize a write. Do not clear an unresolved mark on a missing row, conflict or rate limit; keep it scoped to that item so unrelated marks do not inherit the failure.
+
+## 2026-11-29 — Redemption identity and pending state across view lifetimes
+
+The redeem route accepts lootName, whereas the selected inventory row uses lootId. Do not silently substitute one for the other or infer ownership from a missing row, skin shard or HTTP success. Require explicit redeemability/nonrental/zero essence cost and unique name, then verify exact selected item count decrement and permanent ownership; confirm receipt only if the redeemed delta identifies the same item. Keep an unresolved spending fence shared across craft and direct redeem; reopening a view must not re-enable an unresolved mutation. Ordinary reads should not clear a pending transaction from a potentially stale snapshot. This in-memory guard does not survive client/app restart or guarantee reconciliation across account/session changes. Modern Tencent field and response compatibility remains unverified.
+
+## 2026-11-29 — Recipe request evidence and spending readback
+
+The HLMD craft example and historical concrete JSON array use body lootIds ordered by slotNumber plus repeat query; a newer generated endpoint listing names playerLootList as a query parameter. Do not automatically retry an asset-spending request with another protocol. The exact modern Tencent contract still requires field evidence. Never infer inventory availability from the displayed 500 rows: use a complete unique count projection, sum material requirements for repeated slots, verify involved balances and recipe before each explicit write, and distinguish 2xx plus matching balances from observed changes without a confirmed response. A lootName output need not be an entitlement; unknown/randomized/upgrade outputs are not proven by inventory readback. Keep variable slots and extra conditions preview-only until their actual contract is established.
+
+## 2026-11-29 — Reward UI text and non-spending transaction semantics
+
+UI Text Contract failure 46209693980 on 51badd98 came from literal combo-box choices and AccessibleName in LeagueEfficiencyForm; use the existing LeagueEfficiencyText key/default pattern even for accessibility copy. For loot acknowledgement, keep the selected item identity and quantity tied to the exact observed snapshot; a filtered row index is not its inventory index. Verify isNew=false and unchanged quantity after a selected mark clear, and never equate an HTTP success or missing row with acknowledgement confirmation. Refresh is a request plus a readable snapshot, not a claim of changed inventory or a reward grant. Keep actual mission claim group IDs and eligibility evidence separate from the documented request shape.
+
+## 2026-11-29 — Verify production module wiring and loot ownership semantics
+
+A typed write interface on the transport plus a fixture implementation can pass CI while the real feature is unreachable: LeagueClientModule did not implement ILeagueLobbyCustomWriteApi, so the room service rejected named custom creation before any HTTP call. Require production module forwarding for every new typed transport, and check it in integration smoke. Do not count skin shards as owned skin entitlements. Distinguish raw inventory rows, positive unique kinds, unit totals, missing status and duplicate IDs. A mission marked completed is not necessarily claimable; a CAP mission DTO is not proof of the Tencent missions response shape. Keep read projections separate from mutations and do not infer spend/claim eligibility.
+
+## 2026-11-29 — Do not infer room password protection from room creation
+
+The custom creation request supports lobbyName and lobbyPassword, but matching name, map, queue and team configuration does not prove the password is enforced. Keep password input masked and transient, exclude it from logs, settings and view snapshots, and report password protection as unverified when the observed DTO does not establish it. Do not test protection by attempting unauthorized joins. A generic team route with a string parameter is not evidence of the red/blue enum.
+
+## 2026-11-29 — Modern custom queues are not matchmaking queues
+
+A legacy queue-zero custom creation fixture passing CI does not establish modern Tencent compatibility. The 2026-10-16 external implementation reports a queue-based change since 25.18. Separate explicit custom queues from the ordinary matchmaking catalog; never offer a restricted or hidden custom queue, or use a legacy write after modern rejection. Validate map/mode/capacity again before the write and confirm the exact requested settings. Historical schema and current external code are evidence, not live Tencent acceptance.
+
+## 2026-11-29 — Room mutation and choice freshness
+
+Do not confuse ordinary queue creation with custom creation; check observed isCustom and the chosen configuration. A successful ordinary room operation previously dropped friend/bot choices, and a choice mutation copied old capabilities into the new snapshot. Refresh the visible view on demand after a confirmed operation, with no persistent background worker and no repeated write. Keep the verified result if an optional refresh fails, but clear untrusted presentation. Account/session and phase must bracket the read. Custom start readiness must be explicit, not inferred from leader status alone.
+
+## 2026-11-29 — Avoid implicit group destinations
+
+A missing current group must not silently select the first or last previously selected destination. Reset the destination on every target change, then restore only an observed matching selectable group. Keep display ordering independent of command indices. A group rename is not confirmed if another paired field changed; note whitespace must not cause an untouched editor to become a mutation.
+
+## 2026-11-29 — UI text and conversation evidence
+
+The UI text gate failed e6a2d9aa on a direct native Text assignment. Fix the registered default and use UiTextRuntime.Text; do not weaken the guard. A route inventory does not establish a conversation creation type/body: current external schema and HLMD support list, messages, participants and active ID operations, but group creation details remain unproven. See https://lcu.kebs.dev/ and https://github.com/WordlessMeteor/LoL-DIY-Programs. Do not report message delivery from HTTP success or restore historical messages as new sends. Request disappearance is ambiguous if it became a friend. Clear private presentation data when the view or gameflow context changes; never carry drafts to a different selected recipient. Account change must be rejected before reading the old target's data. A delayed observed message must resolve the earlier same-text send without emitting a new request.
+
+## 2026-11-29 — Social identities and partial catalog failure
+
+Friend id, PUUID and group ID are different identifiers; preserve observed IDs and escape one path segment. Request direction controls accept/reject versus cancel. A missing or malformed collection is not an empty collection; never confirm deletion from unavailable data. HLMD records PUT accept and id block payload; a public historical implementation also uses POST accept and puuid block payload. Do not retry alternative write contracts automatically. Keep group ID and note together when moving or editing a friend. Default and system groups must not be removed; empty-group deletion only. New WebView commands must be recognized at the Shard dispatch boundary as well as the adapter; both use the same bounded social parser.
+
+## 2026-11-29 — Party joins and bot identity
+
+The join route alone is not evidence of an eligible party: require explicit open friend presence and a fresh matching target, never a free-form party ID or private party join. A bot champion ID is not a bot instance ID. Require observed botId, botUuid, team and a complete roster for mutation/readback; missing fields disable bot management rather than guessing. Do not infer availability from a static difficulty enum when the local catalog can report it. For historical public contracts see https://github.com/hzSouai/ARAM-Navigator/blob/main/src/index.js, https://lcu.kebs.dev/, and https://gist.github.com/MoonSoo9079/a3ed5cd075e7cf5326af15987be2a59f.
+
+## 2026-11-29 — Partial ChampSelect fallback and cell identity
+
+A nonempty fallback roster is not necessarily complete. Merge only missing already visible ally rows in the same proven draft, not missing values on existing rows, and do not backfill enemy data. Check draft identity before copying compatibility context; zero is a valid local cell and missing must not parse as zero. Picked counts are not identity counts. No inference of hidden names or old draft membership.
+
+## 2026-11-29 — Repeated global Mayhem page downloads
+
+A per-champion result cache does not prevent downloading identical global ranking pages on champion changes. Share only fixed global URLs with bounded lifetime and size, validate before retention, and isolate cooldown per source. Never interpret cancelled consumers as provider failure; a 503/429 is evidence for temporary cooldown, not permanent unavailability. Preserve existing official-version comparison and independent alternatives.
+
+## 2026-11-29 — Closed response stream at the deadline
+
+A disposed HTTP body stream can report a plain InvalidOperationException rather than ObjectDisposedException. Only normalize the plain type at the body-read boundary with its own cancelled token; never globally classify parser or unrelated invalid operations as cancellation. Do not infer a memory leak from a single diagnostics export snapshot or prioritize aggressive resource reductions without measured gameplay impact.
+
+## 2026-11-29 — Room capability readback
+
+Role preference request field names differ from localMember response field names. Confirm both requested roles, not HTTP alone. Spectator slot entry requires explicit custom-room eligibility and local spectator readback; it is distinct from launching a spectator client. Invite privilege changes require explicit local toggle authority and known target permission; missing permission is not false. Include these values in the room snapshot fence.
+
+## 2026-11-28 — Queue catalog is not entitlement
+
+A queue ID or queue name in a historical list does not establish current availability. Require explicit Available and isVisible from the local queue catalog and recheck it before explicit room creation/switch; do not infer account entitlement from catalog presence. Reject duplicate identifiers, do not use stale fallback IDs when the catalog is unavailable, and keep non-queue room actions independent.
+
+## 2026-11-28 — Lobby invitation and leadership confirmation
+
+Checking the session in a controller does not pin the transport; pass the expected session to the writer. Do not interpret a missing invitation as accepted/declined or an HTTP 2xx as a transferred leader. Use target-specific terminal state and same-party leader readback. Automatic promotion must reuse the manual room transaction rather than overwrite an unresolved operation independently.
+
+## 2026-11-28 — Unresolved room mutation ownership
+
+A one-record uncertainty fence keyed only by action/value can be overwritten by a different manual action in the same unchanged room. Fence all mutations against that unchanged observed room until a changed snapshot or a definitive rejection; do not treat HTTP 408 or redirects as definitive rejection. Check cancellation before recording the transport attempt. This is room-service-local arbitration, not a claim of coordination across independent automatic controllers.
+
+## 2026-11-28 — Research corpus visibility and room verification
+
+A reported upload is not a readable source until the exact repository ref/path is verified; inspect nontruncated trees and current workflow heads, preserve concurrent commits and distinguish absent access from absent research. Do not use slash-expanded method-name exports to invent request bodies. Lobby queue switch is POST with queueId, not PUT. Leaving a party is distinct from closing the client process. The leader, local member, party and current roster must be freshly checked; accepted status alone does not prove the intended member/queue change. Unknown outcomes remain explicit and do not trigger automatic replay. Preserve 64-bit summoner IDs as strings when crossing JavaScript.
+
+## 2026-11-28 — Swap and mastery evidence
+
+The slash-expanded endpoint export is not an exact URI contract. Use the hyphenated plugin paths for the three swap families; do not infer clear/request body/state from type names. The native experiment chose the first bench hero on missing mastery; the production explicit mastery action must instead report unknown and avoid an arbitrary swap. A missing terminal trade record does not prove an accept, decline or cancel. Scope the result to the observed ID and client/draft, and do not assume an HTTP response proves the role or champion changed.
+
+## 2026-11-28 — Draft readback and reroll evidence
+
+An accepted combined PATCH is not a confirmed action. Read the original action even after completion, with the same local cell/context; keep request-count tests aligned with the new bounded readback. Unknown writes must not consume another automatic request or reroll. The plugin-derived rerollsDisabled may be UI-computed; do not infer that an absent raw field means enabled. Actual ARAM support still requires live evidence.
+
+## 2026-11-28 — HLMD evidence distinctions and postgame/presence defects
+
+A positive ballot game ID is not proof that vote count and eligible candidates are ready. A decreased vote count does not identify the recipient; another game's choice data is not confirmation. An unknown transport outcome must not trigger blind resubmission. The HLMD schema export lists type names only; exact route spelling in plugin/event evidence outranks inferred function-name paths, and different mock versus production payloads need real confirmation. Connected LCU does not establish that the game executable is absent: the historical phase service skipped process observation whenever connected. Presence enablement must not depend solely on a successful chat event handshake; fence asynchronous writes to the current session, avoid steady polling and preserve unrelated fields. Candidate changes are not physical runtime evidence.
+
 ## 2026-11-28 — Optional source scope ownership
 
 Returning the first usable ranking or an unresolved champion must not dispose a linked cancellation source while started child requests still depend on it. Cancel and observe remaining tasks before scope disposal. Normalize closed-stream and wrapped transport failures as cancellation only when the relevant token is cancelled; an ordinary I/O failure is still a failure. Caller cancellation wins over stale-cache fallback. Preserve the available sibling result and the existing source budgets. A historical closed-stream log is evidence of a symptom, not proof of which disposal path triggered it.

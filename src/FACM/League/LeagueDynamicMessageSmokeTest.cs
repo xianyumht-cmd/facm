@@ -2748,8 +2748,14 @@ namespace FACM.League
                     fake.Paths.Count(p => p.Contains("game-timelines")) == 2,
                     "ChampSelect to InProgress must preserve reusable player history without repeat timeline GETs.");
                 fake.ChangeHistory = true;
+                var historyReads = fake.Paths.Count(p => p.Contains("/self/matches?"));
                 var changedHistory = await service.LoadAsync(CancellationToken.None).ConfigureAwait(false);
-                Require(changedHistory != null && changedHistory.Players[0].JungleSamples == null,
+                Require(changedHistory != null && changedHistory.Players[0].JungleSamples == null &&
+                    changedHistory.Players[0].History != null &&
+                    changedHistory.Players[0].History.Matches.Count == 1 &&
+                    changedHistory.Players[0].History.Matches[0].GameId == 3 &&
+                    fake.Paths.Count(p => p.Contains("/self/matches?")) == historyReads + 1 &&
+                    fake.Paths.Count(p => p.Contains("game-timelines")) == 2,
                     "Changed match history reused stale cached jungle data.");
                 fake.ChangeHistory = false;
                 var recached = await service.LoadAsync(CancellationToken.None).ConfigureAwait(false);
@@ -2814,6 +2820,19 @@ namespace FACM.League
                     !LeagueDynamicMessageService.TargetNeedsHistory(snapshot, "friendly"),
                     "An explicitly selected player with missing initial history was not recovered with serialized reads.");
 
+                // A previously populated self cache must not mask a failed explicit recovery.
+                snapshot.Players[0].History = null;
+                fake.NoLocalHistory = true;
+                before = fake.Paths.Count(p => p.Contains("/self/matches?"));
+                Require(!await service.EnsureHistoriesAsync(snapshot, new HashSet<string> { "self" },
+                    CancellationToken.None).ConfigureAwait(false) && snapshot.Players[0].History == null &&
+                    fake.Paths.Count(p => p.Contains("/self/matches?")) == before + 1,
+                    "Explicit recovery must not restore stale cached history when the source is unavailable.");
+                fake.NoLocalHistory = false;
+                Require(await service.EnsureHistoriesAsync(snapshot, new HashSet<string> { "self" },
+                    CancellationToken.None).ConfigureAwait(false) && snapshot.Players[0].History != null,
+                    "Explicit recovery must succeed again when the history source returns.");
+
                 var retryFake = new Fake { NoLocalHistory = true };
                 using (var retryService = new LeagueDynamicMessageService(retryFake,
                     new PerformanceBudgetProvider(), () => session, () => phase))
@@ -2827,6 +2846,19 @@ namespace FACM.League
                         retry.Players[0].History == null,
                         "Failed explicit card reload must not manufacture a history.");
                     retryFake.NoLocalHistory = false;
+                    var metadataRead = false;
+                    retryFake.OnRead = path =>
+                    {
+                        if (path != LeaguePlayerDataService.ChampionSummaryPath) return;
+                        metadataRead = true;
+                        retryFake.ProfilePuuid = "replacement";
+                    };
+                    Require(!await retryService.EnsureHistoriesAsync(retry,
+                        new HashSet<string> { "self" }, CancellationToken.None).ConfigureAwait(false) &&
+                        metadataRead && retry.Players[0].History == null,
+                        "A same-session owner change during metadata enrichment must reject the recovered history.");
+                    retryFake.OnRead = null;
+                    retryFake.ProfilePuuid = "self";
                     Require(await retryService.EnsureHistoriesAsync(retry,
                         new HashSet<string> { "self" }, CancellationToken.None).ConfigureAwait(false) &&
                         retry.Players[0].History != null &&

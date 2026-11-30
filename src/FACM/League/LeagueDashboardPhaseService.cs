@@ -19,45 +19,54 @@ namespace FACM.League
         private readonly ILeagueClientApi _client;
         private readonly PerformanceBudgetProvider _budgets;
         private readonly bool _captureRankedQueue;
+        private readonly Func<string[], bool?> _processProbe;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private bool _selectionQueueChecked;
         private bool _gameQueueChecked;
         private bool? _rankedQueue;
 
         public LeagueDashboardPhaseService(ILeagueClientApi client, PerformanceBudgetProvider budgets,
-            bool captureRankedQueue = false)
+            bool captureRankedQueue = false, Func<string[], bool?> processProbe = null)
         {
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _budgets = budgets ?? throw new ArgumentNullException(nameof(budgets));
             _captureRankedQueue = captureRankedQueue;
+            _processProbe = processProbe ?? ProbeProcessPresence;
         }
 
         public async Task<LeagueDashboardPhaseState> RefreshAsync(CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
                 var bytes = await _client.TryGetBytesAsync(PhasePath, timeout.Token).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 var connected = bytes != null && bytes.Length > 0;
                 var phase = connected ? ParsePhase(bytes) : null;
+                // Stage the per-episode evidence until the observation is accepted.
+                // A caller-canceled optional read must not consume the one-shot queue probe.
+                var selectionQueueChecked = _selectionQueueChecked;
+                var gameQueueChecked = _gameQueueChecked;
+                var rankedQueue = _rankedQueue;
                 if (_captureRankedQueue && (!connected || phase == "Lobby" || phase == "None" ||
                     phase == "Matchmaking" || phase == "ReadyCheck"))
                 {
-                    _selectionQueueChecked = false;
-                    _gameQueueChecked = false;
-                    _rankedQueue = null;
+                    selectionQueueChecked = false;
+                    gameQueueChecked = false;
+                    rankedQueue = null;
                 }
-                else if (_captureRankedQueue && !_rankedQueue.HasValue)
+                else if (_captureRankedQueue && !rankedQueue.HasValue)
                 {
                     var selection = phase == "ChampSelect";
                     var game = phase == "GameStart" || phase == "InProgress" || phase == "Reconnect";
-                    if ((selection && !_selectionQueueChecked) || (game && !_gameQueueChecked))
+                    if ((selection && !selectionQueueChecked) || (game && !gameQueueChecked))
                     {
-                        if (selection) _selectionQueueChecked = true;
-                        if (game) _gameQueueChecked = true;
+                        if (selection) selectionQueueChecked = true;
+                        if (game) gameQueueChecked = true;
                         try
                         {
-                            _rankedQueue = ParseRankedQueue(
+                            rankedQueue = ParseRankedQueue(
                                 await _client.TryGetBytesAsync(SessionPath, timeout.Token).ConfigureAwait(false));
                         }
                         catch (OperationCanceledException)
@@ -71,25 +80,28 @@ namespace FACM.League
                     }
                 }
 
-                var clientProcessDetected = connected;
-                var gameProcessDetected = false;
-                if (!connected)
-                {
-                    clientProcessDetected = IsAnyProcessRunning(ClientProcessNames);
-                    gameProcessDetected = IsAnyProcessRunning(GameProcessNames);
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                // A connected LCU proves client presence, not the presence or absence of the game executable.
+                var clientProcessDetected = connected || _processProbe(ClientProcessNames) == true;
+                var gameProcessObserved = _processProbe(GameProcessNames);
+                var gameProcessDetected = gameProcessObserved == true;
 
                 var activity = LeagueGameflowActivityMapper.Map(
                     phase,
                     connected,
                     clientProcessDetected,
                     gameProcessDetected);
+                cancellationToken.ThrowIfCancellationRequested();
+                _selectionQueueChecked = selectionQueueChecked;
+                _gameQueueChecked = gameQueueChecked;
+                _rankedQueue = rankedQueue;
                 _budgets.UpdateLeagueActivity(activity);
                 return new LeagueDashboardPhaseState
                 {
                     Connected = connected,
                     ClientProcessDetected = clientProcessDetected,
                     GameProcessDetected = gameProcessDetected,
+                    GameProcessObserved = gameProcessObserved,
                     Phase = phase,
                     IsRankedQueue = _rankedQueue,
                     Activity = activity,
@@ -142,7 +154,13 @@ namespace FACM.League
 
         internal static bool IsAnyProcessRunning(string[] processNames)
         {
-            if (processNames == null) return false;
+            return ProbeProcessPresence(processNames) == true;
+        }
+
+        internal static bool? ProbeProcessPresence(string[] processNames)
+        {
+            if (processNames == null || processNames.Length == 0) return null;
+            var unavailable = false;
             foreach (var processName in processNames)
             {
                 Process[] processes = null;
@@ -153,7 +171,7 @@ namespace FACM.League
                 }
                 catch
                 {
-                    // Process presence is only a fallback signal; LCU remains authoritative when available.
+                    unavailable = true;
                 }
                 finally
                 {
@@ -163,7 +181,7 @@ namespace FACM.League
                     }
                 }
             }
-            return false;
+            return unavailable ? (bool?)null : false;
         }
     }
 }

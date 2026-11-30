@@ -17,7 +17,7 @@ namespace FACM.Presentation.Glass
         private readonly Action<string> _publish;
         private CancellationTokenSource _cancellation;
         private int _generation;
-        private CancellationTokenSource _iconsCancellation;
+        private readonly CompanionVisualRequestScope _iconRequests = new CompanionVisualRequestScope();
         private MayhemModule _iconModule;
         private LeagueClientSession _iconSession;
         private string[] _augmentIconReferences = new string[0];
@@ -89,7 +89,7 @@ namespace FACM.Presentation.Glass
                     .Where(row => row != null && !string.IsNullOrWhiteSpace(row.Name)).Take(MayhemRankedAugmentService.MaximumRows).ToArray();
                 _iconModule = module;
                 _iconSession = session;
-                _iconsCancellation = new CancellationTokenSource();
+                _iconRequests.Renew();
                 _augmentIconReferences = rows.Select(row => row.IconUrl).ToArray();
                 _publish(SerializeGuide(result, rows, generation));
                 published = true;
@@ -176,7 +176,7 @@ namespace FACM.Presentation.Glass
             if (string.IsNullOrWhiteSpace(reference)) return;
             var image = await module.ReadUnifiedIconAsync(reference, source.Token);
             if (string.IsNullOrEmpty(image) || !Current(module, session, source, generation)) return;
-            _publish(new JavaScriptSerializer().Serialize(new { type = "mayhem-icon", kind, index, image }));
+            _publish(new JavaScriptSerializer().Serialize(new { type = "mayhem-icon", kind, index, image, generation }));
         }
 
         internal async void RequestAugmentIcons(string command)
@@ -184,36 +184,39 @@ namespace FACM.Presentation.Glass
             if (string.IsNullOrEmpty(command) || command.Length > 512 || !_canPublish()) return;
             var parts = command.Split(new[] { ':' }, 2);
             int generation;
-            if (parts.Length != 2 || !int.TryParse(parts[0], out generation) || generation != _generation || _iconsCancellation == null) return;
+            if (parts.Length != 2 || !int.TryParse(parts[0], out generation) || generation != _generation) return;
             var module = _iconModule;
             var session = _iconSession;
-            var source = _iconsCancellation;
-            var token = source.Token;
-            var pending = new List<KeyValuePair<int, string>>();
-            foreach (var value in parts[1].Split(',').Take(24))
+            using (var request = _iconRequests.Acquire())
             {
-                int index;
-                if (int.TryParse(value, out index) && index >= 0 && index < _augmentIconReferences.Length && _requestedIcons.Add(index))
-                    pending.Add(new KeyValuePair<int, string>(index, _augmentIconReferences[index]));
-            }
-            if (pending.Count == 0 || module == null) return;
-            try
-            {
-                await _iconGate.WaitAsync(token);
+                if (request == null || module == null) return;
+                var token = request.Token;
+                var pending = new List<KeyValuePair<int, string>>();
+                foreach (var value in parts[1].Split(',').Take(24))
+                {
+                    int index;
+                    if (int.TryParse(value, out index) && index >= 0 && index < _augmentIconReferences.Length && _requestedIcons.Add(index))
+                        pending.Add(new KeyValuePair<int, string>(index, _augmentIconReferences[index]));
+                }
+                if (pending.Count == 0 || module == null) return;
                 try
                 {
-                    foreach (var item in pending)
+                    await _iconGate.WaitAsync(token);
+                    try
                     {
-                        if (!IconCurrent(module, session, token, generation)) return;
-                        var image = await module.ReadUnifiedIconAsync(item.Value, token);
-                        if (!string.IsNullOrEmpty(image) && IconCurrent(module, session, token, generation))
-                            _publish(new JavaScriptSerializer().Serialize(new { type = "mayhem-icon", kind = "augment", index = item.Key, image, generation }));
+                        foreach (var item in pending)
+                        {
+                            if (!IconCurrent(module, session, token, generation)) return;
+                            var image = await module.ReadUnifiedIconAsync(item.Value, token);
+                            if (!string.IsNullOrEmpty(image) && IconCurrent(module, session, token, generation))
+                                _publish(new JavaScriptSerializer().Serialize(new { type = "mayhem-icon", kind = "augment", index = item.Key, image, generation }));
+                        }
                     }
+                    finally { _iconGate.Release(); }
                 }
-                finally { _iconGate.Release(); }
+                catch (OperationCanceledException) { }
+                catch (Exception exception) { AppLog.Info("Unified Mayhem icon skipped: " + exception.GetType().Name); }
             }
-            catch (OperationCanceledException) { }
-            catch (Exception exception) { AppLog.Info("Unified Mayhem icon skipped: " + exception.GetType().Name); }
         }
 
         private bool IconCurrent(MayhemModule module, LeagueClientSession session, CancellationToken token, int generation)
@@ -244,16 +247,18 @@ namespace FACM.Presentation.Glass
         internal void Cancel()
         {
             _generation++;
-            var icons = _iconsCancellation;
-            _iconsCancellation = null;
             _iconModule = null;
             _iconSession = null;
             _augmentIconReferences = new string[0];
             _requestedIcons.Clear();
-            if (icons != null) { icons.Cancel(); icons.Dispose(); }
+            _iconRequests.Clear();
             var source = _cancellation;
             _cancellation = null;
-            if (source != null && !source.IsCancellationRequested) source.Cancel();
+            if (source != null && !source.IsCancellationRequested)
+            {
+                try { source.Cancel(); }
+                catch (AggregateException error) { AppLog.Info("Unified Mayhem cancellation unavailable: " + error.GetType().Name); }
+            }
         }
 
         internal static void ValidateForSmokeTest()

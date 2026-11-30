@@ -109,7 +109,8 @@ namespace FACM.Presentation.Glass
         public void Ready(UnifiedWorkspaceForm workspace) { workspace.SyncLocalProfile(); }
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         { workspace.SyncLocalProfile(); }
-        public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute) { }
+        public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)
+        { if (nextRoute != Route) workspace.UnhookLocalStats(); }
     }
 
     internal sealed class RepairShard : IUnifiedWorkspaceShard

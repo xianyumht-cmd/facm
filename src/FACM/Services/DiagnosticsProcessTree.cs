@@ -16,31 +16,44 @@ namespace FACM.Services
             internal string Name;
         }
 
+        internal static List<int> GetHostWebViewIds(int hostId) => SelectWebViewDescendants(hostId, ReadSnapshot());
+
+        internal static bool IsHostWebView(Process process, DateTime hostStart) =>
+            string.Equals(process.ProcessName, "msedgewebview2", StringComparison.OrdinalIgnoreCase) &&
+            process.StartTime.ToUniversalTime() >= hostStart && !process.HasExited;
+
         internal static void AppendWebViewMetrics(StringBuilder builder)
         {
             try
             {
                 using (var host = Process.GetCurrentProcess())
                 {
-                    var entries = ReadSnapshot();
-                    var ids = SelectWebViewDescendants(host.Id, entries);
-                    long working = 0, privateBytes = 0, threads = 0;
+                    var ids = GetHostWebViewIds(host.Id);
+                    long working = 0, peak = 0, privateBytes = 0, threads = 0, handles = 0, cpuMs = 0;
                     int sampled = 0;
                     var hostStart = host.StartTime.ToUniversalTime();
+                    var attempted = 0;
                     foreach (var id in ids)
                     {
+                        if (attempted++ >= 64) break;
                         try
                         {
                             using (var process = Process.GetProcessById(id))
                             {
-                                if (!string.Equals(process.ProcessName, "msedgewebview2", StringComparison.OrdinalIgnoreCase) ||
-                                    process.StartTime.ToUniversalTime() < hostStart) continue;
+                                if (!IsHostWebView(process, hostStart)) continue;
                                 var ws = process.WorkingSet64;
+                                var peakWs = process.PeakWorkingSet64;
                                 var priv = process.PrivateMemorySize64;
                                 var count = process.Threads.Count;
+                                var handleCount = process.HandleCount;
+                                var totalCpu = (long)process.TotalProcessorTime.TotalMilliseconds;
+                                if (process.HasExited) continue;
                                 working += ws;
+                                peak += peakWs;
                                 privateBytes += priv;
                                 threads += count;
+                                handles += handleCount;
+                                cpuMs += totalCpu;
                                 sampled++;
                             }
                         }
@@ -52,6 +65,9 @@ namespace FACM.Services
                     Append(builder, "WebViewWorkingSetSumBytes", working);
                     Append(builder, "WebViewPrivateMemorySumBytes", privateBytes);
                     Append(builder, "WebViewThreadSum", threads);
+                    Append(builder, "WebViewHandleSum", handles);
+                    Append(builder, "WebViewIndividualPeakWorkingSetSumBytes", peak);
+                    Append(builder, "WebViewTotalCpuSumMs", cpuMs);
                     builder.Append("WebViewMetricsState=").AppendLine(sampled == ids.Count ? "complete_snapshot" : "partial_snapshot");
                 }
             }
@@ -68,21 +84,31 @@ namespace FACM.Services
 
         private static List<int> SelectWebViewDescendants(int root, List<Entry> entries)
         {
-            var descendants = new HashSet<int> { root };
-            bool changed;
-            do
-            {
-                changed = false;
-                foreach (var entry in entries)
-                    if (entry.Id > 0 && descendants.Contains(entry.Parent))
-                        changed |= descendants.Add(entry.Id);
-            } while (changed);
-
-            var result = new List<int>();
+            var children = new Dictionary<int, List<Entry>>();
+            var unique = new HashSet<int>();
             foreach (var entry in entries)
-                if (entry.Id != root && descendants.Contains(entry.Id) &&
-                    string.Equals(entry.Name, "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase))
-                    result.Add(entry.Id);
+            {
+                if (entry.Id <= 0) continue;
+                if (!unique.Add(entry.Id)) throw new InvalidOperationException("Process snapshot contains duplicate identity.");
+                if (!children.TryGetValue(entry.Parent, out var list))
+                    children.Add(entry.Parent, list = new List<Entry>());
+                list.Add(entry);
+            }
+            var visited = new HashSet<int> { root };
+            var pending = new Queue<int>();
+            var result = new List<int>();
+            pending.Enqueue(root);
+            while (pending.Count != 0)
+            {
+                if (!children.TryGetValue(pending.Dequeue(), out var list)) continue;
+                foreach (var child in list)
+                {
+                    if (!visited.Add(child.Id)) continue;
+                    pending.Enqueue(child.Id);
+                    if (string.Equals(child.Name, "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase))
+                        result.Add(child.Id);
+                }
+            }
             return result;
         }
 
@@ -118,6 +144,23 @@ namespace FACM.Services
             });
             if (ids.Count != 2 || !ids.Contains(2) || !ids.Contains(3))
                 throw new InvalidOperationException("Diagnostic browser scope included unrelated processes.");
+            var chain = new List<Entry>();
+            for (var id = 2048; id >= 2; id--)
+                chain.Add(new Entry { Id = id, Parent = id - 1, Name = id == 2048 ? "msedgewebview2.exe" : "other.exe" });
+            chain.Add(new Entry { Id = 1, Parent = 2048, Name = "host.exe" });
+            var deep = SelectWebViewDescendants(1, chain);
+            if (deep.Count != 1 || deep[0] != 2048)
+                throw new InvalidOperationException("Diagnostic process traversal lost a reverse-ordered chain or failed to fence a cycle.");
+            chain.Add(new Entry { Id = 2048, Parent = 5, Name = "msedgewebview2.exe" });
+            try
+            {
+                SelectWebViewDescendants(1, chain);
+                throw new InvalidOperationException("Duplicate process identity accepted.");
+            }
+            catch (InvalidOperationException error)
+            {
+                if (error.Message != "Process snapshot contains duplicate identity.") throw;
+            }
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

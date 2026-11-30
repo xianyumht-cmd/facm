@@ -66,6 +66,9 @@ namespace FACM.AppHost.Modules
         private LeaguePostGameAutomationController _postGame;
         private LeagueMatchmakingAutomationController _matchmaking;
         private LeagueMatchmakingStopController _matchmakingStop;
+        private readonly LeagueLobbyRoomService _lobbyRoom;
+        private readonly LeagueSocialManagementService _social;
+        private readonly LeagueConversationService _conversations;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
         private LeagueLobbyInvitationController _lobbyInvitations;
@@ -94,6 +97,12 @@ namespace FACM.AppHost.Modules
             _settingsModule = settingsModule ?? throw new ArgumentNullException(nameof(settingsModule));
             _leagueClient = leagueClient ?? throw new ArgumentNullException(nameof(leagueClient));
             _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
+            _lobbyRoom = new LeagueLobbyRoomService(_leagueClient, (ILeagueLobbyRoomWriteApi)_leagueClient,
+                () => _leagueClient.CurrentSession);
+            _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
+                () => _leagueClient.CurrentSession);
+            _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
+                () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
             _encounterDetails = new LeagueEncounterMatchDetailService(_leagueClient,
@@ -157,7 +166,7 @@ namespace FACM.AppHost.Modules
             ConfigureAutoSelect();
             _lobbyInvitations = new LeagueLobbyInvitationController(_leagueClient,
                 matchmakingWriter, (ILeagueLobbyNoticeWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession);
+                () => _leagueClient.CurrentSession, _lobbyRoom);
             ConfigureLobbyInvitations();
             _friendInvitations = new LeagueFriendInvitationController(_leagueClient,
                 (ILeagueLobbyInviteWriteApi)_leagueClient, (ILeagueLobbyNoticeWriteApi)_leagueClient,
@@ -168,7 +177,8 @@ namespace FACM.AppHost.Modules
                 new LeaguePresenceService(_leagueClient, (ILeaguePresenceWriteApi)_leagueClient));
             ConfigureLoginSignature();
             _offlineLock = new LeagueOfflineStatusLockController(
-                new LeaguePresenceService(_leagueClient, (ILeaguePresenceWriteApi)_leagueClient));
+                new LeaguePresenceService(_leagueClient, (ILeaguePresenceWriteApi)_leagueClient),
+                sessionProvider: () => _leagueClient.CurrentSession);
             _offlineLock.Configure(LockOfflineStatusEnabled);
             _autoReply = new LeagueAutoReplyController(_leagueClient, (ILeaguePrivateChatWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession, _offlineLock);
@@ -265,6 +275,55 @@ namespace FACM.AppHost.Modules
                 var state = _dashboard.CurrentGameflowState;
                 return state != null && state.Connected ? state.Phase : null;
             }
+        }
+
+        internal Task<LeagueConversationSnapshot> ReadConversationsAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ReadAsync(token);
+        }
+
+        internal Task<LeagueConversationResult> ApplyConversationAsync(LeagueConversationSnapshot expected, LeagueConversationAction action,
+            int index, string message, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ApplyAsync(expected, action, index, message, token);
+        }
+
+        internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.ReadAsync(token);
+        }
+
+        internal Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+            int index, int group, string text, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.ApplyAsync(expected, action, index, group, text, token);
+        }
+
+        internal Task<LeagueLobbyRoomSnapshot> ReadLobbyRoomAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _lobbyRoom.ReadAsync(token);
+        }
+
+        internal Task<LeagueLobbyRoomResult> ApplyLobbyRoomAsync(LeagueLobbyRoomSnapshot expected,
+            LeagueLobbyRoomAction action, long value, CancellationToken token, LeagueLobbyCustomOptions options = null)
+        {
+            ThrowIfDisposed();
+            return _lobbyRoom.ApplyAsync(expected, action, value, token, options);
+        }
+
+        internal async Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
+            LeagueRewardDetail selected, CancellationToken token, int recipeIndex = 0, int repeat = 0,
+            IReadOnlyDictionary<int, int> materialSelection = null)
+        {
+            ThrowIfDisposed();
+            if (expected == null || expected.Phase != InsightPhase) return new LeagueLootActionResult { State = "stale" };
+            var result = await _leagueClient.ApplyLootActionAsync(expected, action, selected, token, recipeIndex, repeat, materialSelection).ConfigureAwait(false);
+            return !_disposed && expected.Phase == InsightPhase ? result : new LeagueLootActionResult { State = "stale" };
         }
 
         internal async Task<LeagueInsightSnapshot> ReadInsightsAsync(string phase, CancellationToken token)

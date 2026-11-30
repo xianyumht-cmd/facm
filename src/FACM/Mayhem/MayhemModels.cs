@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace FACM.Mayhem
@@ -110,5 +111,54 @@ namespace FACM.Mayhem
         public bool AugmentSourceStale { get; set; }
         public string SourceNote { get; set; }
         public string ErrorMessage { get; set; }
+
+        // Public query data is subsequently enriched in-place by each caller.
+        // Copy every mutable branch before crossing the query cache boundary.
+        internal MayhemChampionResult Copy()
+        {
+            var copy = (MayhemChampionResult)MemberwiseClone();
+            copy.CoreItems = CopyList(CoreItems);
+            copy.CoreBuilds = CopyList(CoreBuilds, path => path == null ? null : new MayhemBuildPath
+            {
+                Rank = path.Rank, Items = CopyList(path.Items, CopyItem)
+            });
+            copy.StarterItems = CopyList(StarterItems, CopyItem);
+            copy.BootItems = CopyList(BootItems, CopyItem);
+            copy.SummonerSpells = CopyList(SummonerSpells, CopyItem);
+            copy.SkillPriority = CopyList(SkillPriority, row => row == null ? null : new MayhemSkillPriority
+            {
+                Key = row.Key, Name = row.Name, IconUrl = row.IconUrl
+            });
+            copy.Augments = CopyList(Augments);
+            copy.AugmentRows = CopyList(AugmentRows, row => row == null ? null : new MayhemAugmentRow
+            {
+                Id = row.Id, Rank = row.Rank, Name = row.Name, Slug = row.Slug, Rarity = row.Rarity,
+                WinRate = row.WinRate, PickRate = row.PickRate, Games = row.Games,
+                Description = row.Description, IconUrl = row.IconUrl
+            });
+            copy.AugmentRoutes = CopyList(AugmentRoutes, row => row == null ? null : new MayhemDecisionRoute
+            {
+                Title = row.Title, AugmentName = row.AugmentName, Hint = row.Hint, Score = row.Score
+            });
+            copy.TopTen = CopyList(TopTen, row => row == null ? null : new MayhemTopChampion
+            {
+                Rank = row.Rank, Name = row.Name, Slug = row.Slug, WinRate = row.WinRate,
+                Tier = row.Tier, IconUrl = row.IconUrl
+            });
+            copy.SkillIconUrls = SkillIconUrls == null ? null :
+                new Dictionary<string, string>(SkillIconUrls, SkillIconUrls.Comparer);
+            copy.CoreItemIconUrls = CopyList(CoreItemIconUrls);
+            copy.AugmentIconUrls = CopyList(AugmentIconUrls);
+            return copy;
+        }
+
+        private static List<string> CopyList(List<string> source) =>
+            source == null ? null : new List<string>(source);
+
+        private static List<T> CopyList<T>(List<T> source, Func<T, T> copy) =>
+            source == null ? null : source.ConvertAll(item => copy(item));
+
+        private static MayhemBuildItem CopyItem(MayhemBuildItem item) =>
+            item == null ? null : new MayhemBuildItem { Id = item.Id, Name = item.Name, IconUrl = item.IconUrl };
     }
 }

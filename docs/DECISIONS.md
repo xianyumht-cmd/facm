@@ -1,3 +1,43 @@
+## 2026-11-29 — Owner storefront scope correction and mission selection
+
+Owner stopped additional work on Jade permanent-entitlement bundles, other combination bundles, fiat/SKU payment and top-up, and BP storefront; preserve verified code. This is an operation-level scope change, not a change to the original matrix count. Prioritize remaining WP6 tasks/rewards before WP7. For mission choices use the source-confirmed explicit selected reward group, not an automatic first choice; keep pending fence at mission identity and deduplicate viewed/counts.
+
+## 2026-11-29 — Jade member-price bundle route
+
+Jade's dedicated bundle modal differs from Mythic's primary-skin adjustment: sum each first-option member price and subtract owned members. Use only verified permanent distinct unit-quantity entitlements with first-option RP prices and no unresolved prerequisite, retaining the source root key and quantity one. Show non-refundable agreement directly in the explicit purchase action rather than a generic hidden acknowledgment. Do not infer a fiat payment from a SKU or start a top-up automatically. Preserve other fulfillment and official cash routes as unfinished.
+
+## 2026-11-29 — Specific skin/icon bundle contract
+
+Use only the explicit SKIN_WITH_BORDER_ICON marker and validated primary-skin/icon fulfillment members for the Mythic bundle route. Do not infer a discount from arbitrary multi-unit products. Keep raw first-unit payment key; apply the source's owned-primary effective quote only when no unowned prerequisite remains. Reject ambiguous secondary pricing and revalidate member identity/ownership before purchase. The server controls actual acceptance and charging. Preserve Jade separate fiat/fallback bundle route for later implementation.
+
+## 2026-11-29 — Source-backed fixed grant purchases
+
+Use currency asset mappings, not guessed wallet keys, and exact loot identity rather than assuming an absent inventory row means zero. Require verified destination count and explicit package quote; reconcile terminal receipt plus full credit. For now only fixed currency and chest/material grants are supported, with same-wallet debit/credit, random grants and ambiguous fulfillment left read-only. Preserve separate contracts and all prior spending fences. Bound quote enumeration to 5000 rows, a local engineering cap.
+
+## 2026-11-29 — Wallet-only Jade and metadata routing
+
+Use source-provided row/slot SKU and chase tags rather than inferring payment type from displayed price. Do not send ordinary wallet requests for SKU-tagged entries until their separate payment/fallback contract is implemented. Keep unresolved server prerequisites read-only; source-defined non-expiring ordinary offers may be quoted, but malformed dates are unavailable. Check Jade champion IDs with the source-defined 60000 offset and retain numeric parent-skin ownership. Preserve all prior quantity and receipt fences.
+
+## 2026-11-29 — Distinct quantity and entitlement reconciliation
+
+Implement Jade rune/page count rules as a separate purchase shape rather than allowing repeated permanent-entitlement writes. Use selected count in the direct Jade body and total cost in each explicit quantity/payment row. Three free pages count toward page capacity; missing or zero quantity follows the original client fallback. Require full inventory count readback after terminal success, keep unresolved writes fenced and never retry automatically. Bound candidate quote enumeration to 5000 rows; this is a local engineering limit, not a source limit. Do not treat generic Jade fiat or special bundle contracts as equivalent.
+
+## 2026-11-29 — Linked prerequisites and aggregate checkout
+
+Use the official prerequisiteCatalogEntries link rather than guessing purchasable dependencies by item name. Owned prerequisites are omitted, unowned source-linked prerequisites appear with explicit itemized costs, and the selected complete currency combination is revalidated before one request. Verify aggregate currency affordability, shared limits and all purchased entitlements. Keep the official missing-parent disclaimer and special bundle pricing as separate unimplemented shapes. The local quote/prerequisite bounds are candidate design choices, not source-imposed limits.
+
+## 2026-11-29 — Payment selection and receipt-backed purchase
+
+Use a separate explicit localized payment quote instead of a purchase button on an unverified directory row. Each source payment key has an independent price; only the user-selected current quote is submitted once. A token is not a successful transaction; authoritative Success/Failure and observed ownership govern the outcome and pending fence. The first scoped single-entitlement implementation is not full storefront parity. Keep unknown and complex purchase shapes preview-only until their actual contracts are implemented.
+
+## 2026-11-29 — Separate task viewing and progression reward bulk actions
+
+Use the original objectives batch viewed request for explicit task marking and Kiwi Hub's track-bound bulk selection for explicit progress rewards. Keep series opt-in and general selectable reward grants separate until their actual eligibility/selection semantics are verified. The progress catalog is read only on user action, using source-discovered track IDs and bounded parallel reads; the typed writer revalidates the selected complete grant set. No background registrations/polling or automatic reward spend. Observe per-grant state change without claiming permanent ownership; partial/ambiguous outcomes keep unresolved grant IDs fenced.
+
+## 2026-11-29 — HLMD text-first research assets (owner approved)
+
+Adopt checked-in historical plugin pages, original-source locators, reviewed semantic contracts and a lossless text representation of the exact already checked-in ZIP in FACM itself, as clarified by the owner on 2026-11-29. Do not create another repository or require repeated uploads. The pinned ZIP is canonical; a source-capable worktree is auxiliary. Exact text is research-only and never included in GGman, release assets or raw CI logs. Permanent CI is read-only and verifies provenance, deterministic metadata and every text part against the original archive; no production runtime dependency. Exact source accessibility is not complete semantic or live review.
+
 ## 2026-11-27 — Public asset policy and EXE route audit
 
 ## 2026-11-27 — Release 3.5.90 closure candidate

@@ -36,7 +36,7 @@ namespace FACM.League
         public async Task<LeagueClientWriteResponse> TrySetBlockedAsync(
             string playerId, bool blocked, CancellationToken cancellationToken)
         {
-            if (string.IsNullOrWhiteSpace(playerId)) throw new ArgumentException("playerId", nameof(playerId));
+            if (!LeagueSocialManagementService.SafeId(playerId)) throw new ArgumentException("playerId", nameof(playerId));
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
             if (session == null) return null;
@@ -50,11 +50,11 @@ namespace FACM.League
                 try
                 {
                     using (var request = new HttpRequestMessage(blocked ? HttpMethod.Post : HttpMethod.Delete,
-                               BlockedPlayersPath))
+                               blocked ? BlockedPlayersPath : BlockedPlayersPath + "/" + Uri.EscapeDataString(playerId)))
                     {
-                        request.Content = new StringContent(
-                            "{\"id\":\"" + playerId.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}",
-                            Encoding.UTF8, "application/json");
+                        if (blocked)
+                            request.Content = new StringContent(new JavaScriptSerializer().Serialize(new { id = playerId }),
+                                Encoding.UTF8, "application/json");
                         using (var response = await lease.Client.SendAsync(
                             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                         {

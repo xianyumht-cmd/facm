@@ -64,7 +64,7 @@ namespace FACM.League
         private readonly RepairSection _windowSection;
         private readonly RepairSection _lobbySection;
         private FacmStatusTone _statusTone = FacmStatusTone.Neutral;
-        private Button _autoButton;
+        private Button _autoButton, _queueMinimizeButton;
         private bool _arranging;
 
         public LeagueGameRepairForm(LeagueGameRepairService repair, LeagueEfficiencyModule efficiency)
@@ -99,7 +99,84 @@ namespace FACM.League
                 LeagueGameRepairUiText.FixAutoHint, ToggleAutoRepairAsync, FacmButtonTone.Secondary,
                 delegate(Button button) { _autoButton = button; }));
 
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowPin,
+                LeagueGameRepairUiText.WindowPinHint, () => ManageWindowAsync("window-pin"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowUnpin,
+                LeagueGameRepairUiText.WindowUnpinHint, () => ManageWindowAsync("window-unpin"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowCenter,
+                LeagueGameRepairUiText.WindowCenterHint, () => ManageWindowAsync("window-center"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowNextMonitor,
+                LeagueGameRepairUiText.WindowNextMonitorHint, () => ManageWindowAsync("window-next-monitor"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowSmaller,
+                LeagueGameRepairUiText.WindowSmallerHint, () => ManageWindowAsync("window-smaller"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowLarger,
+                LeagueGameRepairUiText.WindowLargerHint, () => ManageWindowAsync("window-larger"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowSavePlacement,
+                LeagueGameRepairUiText.WindowSavePlacementHint, () => ManageWindowAsync("window-save-placement"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowLoadPlacement,
+                LeagueGameRepairUiText.WindowLoadPlacementHint, () => ManageWindowAsync("window-load-placement"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowBorderless,
+                LeagueGameRepairUiText.WindowBorderlessHint, () => ManageWindowAsync("window-borderless"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowOpacity85,
+                LeagueGameRepairUiText.WindowOpacity85Hint, () => ManageWindowAsync("window-opacity-85"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowOpacity70,
+                LeagueGameRepairUiText.WindowOpacity70Hint, () => ManageWindowAsync("window-opacity-70"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowAppearanceReset,
+                LeagueGameRepairUiText.WindowAppearanceResetHint, () => ManageWindowAsync("window-appearance-reset"), FacmButtonTone.Secondary));
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.WindowReset,
+                LeagueGameRepairUiText.WindowResetHint, () => ManageWindowAsync("window-reset"), FacmButtonTone.Secondary));
+
+            _windowSection.Rows.Add(CreateRow(_windowSection, LeagueGameRepairUiText.QueueMinimize,
+                LeagueGameRepairUiText.QueueMinimizeHint, ToggleQueueMinimizeAsync, FacmButtonTone.Secondary,
+                delegate(Button button) { _queueMinimizeButton = button; }));
+
             _lobbySection = CreateSection(LeagueGameRepairUiText.LobbyGroup);
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxStatus,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLowOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-low-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLowOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-low-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxMotionOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-motion-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxMotionOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-motion-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxUnloadOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-unload-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxUnloadOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-unload-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxPreviewOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-preview-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxPreviewOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-preview-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxAudioStatus,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-audio-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLobbyMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-lobby-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLobbyMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-lobby-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLoginMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-login-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLoginMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-login-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOn,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOff,
+                LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxNotificationsStatus,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-notifications-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-esports-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-esports-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxCollectionsOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-collections-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxCollectionsOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-collections-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxInvitesBlock,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-block"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxInvitesAllow,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-allow"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,
@@ -110,12 +187,14 @@ namespace FACM.League
             _statusSurface = new Panel
             {
                 BackColor = FacmDesignSystem.SurfaceRaised,
+                Dock = DockStyle.Bottom,
+                Height = 44,
                 TabStop = false
             };
             _status = MakeLabel(LeagueGameRepairUiText.Ready, 9F, FontStyle.Regular, FacmDesignSystem.TextMuted);
             _statusSurface.Controls.Add(_status);
-            _viewport.Controls.Add(_statusSurface);
             Controls.Add(_viewport);
+            Controls.Add(_statusSurface);
 
             _viewport.Resize += delegate { LayoutRepair(); };
             Shown += delegate { RefreshAutoButton(); LayoutRepair(); };
@@ -231,10 +310,10 @@ namespace FACM.League
 
                 var statusHeight = Math.Max(U(44),
                     TextHeight(_status, width - U(32), U(26)) + U(16));
-                _statusSurface.SetBounds(padding, y, width, statusHeight);
-                _status.SetBounds(U(16), U(8), Math.Max(U(100), width - U(32)),
+                if (_statusSurface.Height != statusHeight) _statusSurface.Height = statusHeight;
+                _status.SetBounds(padding + U(16), U(8), Math.Max(U(100), width - U(32)),
                     statusHeight - U(16));
-                _viewport.AutoScrollMinSize = new Size(0, y + statusHeight + padding);
+                _viewport.AutoScrollMinSize = new Size(0, y + padding);
             }
             finally
             {
@@ -340,6 +419,12 @@ namespace FACM.League
             };
         }
 
+        private async Task ManageWindowAsync(string action)
+        {
+            var result = await _repair.ManageWindowAsync(action, CancellationToken.None).ConfigureAwait(true);
+            if (!IsDisposed) ShowRepairResult(result);
+        }
+
         private async Task RepairWindowAsync()
         {
             var result = await _repair.RepairWindowAsync(CancellationToken.None).ConfigureAwait(true);
@@ -391,8 +476,18 @@ namespace FACM.League
             }
         }
 
+        private Task ToggleQueueMinimizeAsync()
+        {
+            var result = _repair.SetQueueMinimizeEnabled(!_repair.QueueMinimizeEnabled);
+            RefreshAutoButton();
+            ShowRepairResult(result);
+            return Task.CompletedTask;
+        }
+
         private void RefreshAutoButton()
         {
+            if (_queueMinimizeButton != null && !_queueMinimizeButton.IsDisposed)
+                _queueMinimizeButton.Text = _repair.QueueMinimizeEnabled ? LeagueGameRepairUiText.QueueMinimizeDisable : LeagueGameRepairUiText.QueueMinimize;
             if (_autoButton == null || _autoButton.IsDisposed) return;
             _autoButton.Text = _repair.AutoRepairEnabled
                 ? LeagueGameRepairUiText.FixAutoDisable

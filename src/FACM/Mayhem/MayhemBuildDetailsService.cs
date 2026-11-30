@@ -16,6 +16,7 @@ namespace FACM.Mayhem
 
         public static async Task EnrichAsync(MayhemChampionResult result, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             if (result == null) return;
             if (HasDetailedBuild(result))
             {
@@ -32,6 +33,7 @@ namespace FACM.Mayhem
                         TimeSpan.FromSeconds(1.8),
                         token,
                         true).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
                     if (response != null)
                     {
                         ApplyHtml(result, response.ReadUtf8());
@@ -52,13 +54,27 @@ namespace FACM.Mayhem
                 }
             }
 
+            token.ThrowIfCancellationRequested();
             ProjectLegacyBuild(result);
             EnsureFallbackSkillPriority(result);
         }
 
         internal static bool HasUsableCoreBuild(MayhemChampionResult result)
         {
-            return result != null && (result.CoreBuilds.Count > 0 || result.CoreItems.Count >= 3);
+            return result != null && (result.CoreBuilds.Any(IsCompleteCore) ||
+                result.CoreItems.Count(name => !string.IsNullOrWhiteSpace(name)) >= 3);
+        }
+
+        private static bool IsCompleteCore(MayhemBuildPath path)
+        {
+            return path != null && path.Items != null &&
+                path.Items.Count(item => item != null && !string.IsNullOrWhiteSpace(item.Name)) >= 3;
+        }
+
+        internal static bool NeedsAramMayhemFallback(MayhemChampionResult result)
+        {
+            return result != null && (!HasUsableCoreBuild(result) || result.StarterItems.Count == 0 ||
+                result.BootItems.Count == 0 || string.IsNullOrWhiteSpace(result.SkillOrder));
         }
 
         // Use the existing champion-detail transport as a text-first fallback when OP.GG is blocked.
@@ -76,7 +92,7 @@ namespace FACM.Mayhem
                     "Other completed items", 16000), 3);
                 if (core.Count >= 3)
                 {
-                    result.CoreBuilds.Add(new MayhemBuildPath { Rank = 1, Items = core });
+                    result.CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath { Rank = 1, Items = core } };
                     result.CoreItems = core.Select(item => item.Name).ToList();
                     result.CoreItemIconUrls = core.Select(item => item.IconUrl).ToList();
                     filled++;
@@ -161,19 +177,27 @@ namespace FACM.Mayhem
             if (result == null || string.IsNullOrWhiteSpace(html)) return;
             var normalized = NormalizeEscapedHtml(html);
 
-            var core = ExtractItemRows(normalized, "core_items", 3, 5).Take(MaximumCoreBuilds).ToList();
+            var core = ExtractItemRows(normalized, "core_items", 3, 5).ToList();
             var starterRows = ExtractItemRows(normalized, "starter_items", 2, 3);
             var bootRows = ExtractItemRows(normalized, "boots", 2, 1);
             var summoner = ExtractSummonerSpells(normalized);
             var skills = ExtractSkillPriority(normalized);
 
-            if (core.Count > 0) result.CoreBuilds = core;
-            if (starterRows.Count > 0) result.StarterItems = starterRows[0].Items.Take(3).ToList();
+            var completeCore = core.Where(IsCompleteCore).Take(MaximumCoreBuilds).ToList();
+            var existingComplete = result.CoreBuilds.Count(IsCompleteCore);
+            var replaceCore = completeCore.Count > 0 && completeCore.Count >= existingComplete;
+            if (replaceCore) result.CoreBuilds = completeCore;
+            else if (!HasUsableCoreBuild(result) && result.CoreBuilds.Count == 0 && core.Count > 0)
+                result.CoreBuilds = core.Take(MaximumCoreBuilds).ToList();
+            if (starterRows.Count > 0 && starterRows[0].Items.Count >= result.StarterItems.Count)
+                result.StarterItems = starterRows[0].Items.Take(3).ToList();
             if (bootRows.Count > 0) result.BootItems = bootRows[0].Items.Take(1).ToList();
-            if (summoner.Count > 0) result.SummonerSpells = summoner.Take(2).ToList();
-            if (skills.Count > 0) result.SkillPriority = skills.Take(3).ToList();
+            if (summoner.Count > 0 && summoner.Count >= result.SummonerSpells.Count)
+                result.SummonerSpells = summoner.Take(2).ToList();
+            if (skills.Count > 0 && skills.Count >= result.SkillPriority.Count)
+                result.SkillPriority = skills.Take(3).ToList();
 
-            if (result.CoreBuilds.Count > 0)
+            if (result.CoreBuilds.Count > 0 && (replaceCore || !HasUsableCoreBuild(result)))
             {
                 var first = result.CoreBuilds[0].Items.Take(5).ToList();
                 result.CoreItems = first.Select(item => item.Name).Where(value => !string.IsNullOrWhiteSpace(value)).ToList();
@@ -194,6 +218,13 @@ namespace FACM.Mayhem
                 if (start < 0) continue;
                 var nextMarker = prefix + "_" + (index + 1);
                 var next = html.IndexOf(nextMarker, start + marker.Length, StringComparison.OrdinalIgnoreCase);
+                // A final row must not consume equipment from the next section.
+                foreach (var boundary in new[] { "core_items_", "starter_items_", "boots_", "SummonerSpells Table", "SkillOrder Table" })
+                {
+                    if (boundary == prefix + "_") continue;
+                    var at = html.IndexOf(boundary, start + marker.Length, StringComparison.OrdinalIgnoreCase);
+                    if (at > start && (next < 0 || at < next)) next = at;
+                }
                 var length = next > start ? next - start : Math.Min(9000, html.Length - start);
                 if (length <= 0) continue;
                 var segment = html.Substring(start, Math.Min(length, 9000));
@@ -227,30 +258,18 @@ namespace FACM.Mayhem
         private static List<MayhemBuildItem> ExtractHtmlItems(string segment, int maxItems, bool requireItemUrl)
         {
             var output = new List<MayhemBuildItem>();
-            CollectHtmlImages(output, segment, maxItems, requireItemUrl,
-                "<img\\b[^>]*src\\s*=\\s*[\\\"'](?<src>[^\\\"']+)[\\\"'][^>]*alt\\s*=\\s*[\\\"'](?<name>[^\\\"']+)[\\\"'][^>]*>");
-            if (output.Count < maxItems)
+            foreach (Match tag in Regex.Matches(segment ?? string.Empty, @"<img\b[^>]*>",
+                RegexOptions.IgnoreCase | RegexOptions.Singleline))
             {
-                CollectHtmlImages(output, segment, maxItems, requireItemUrl,
-                    "<img\\b[^>]*alt\\s*=\\s*[\\\"'](?<name>[^\\\"']+)[\\\"'][^>]*src\\s*=\\s*[\\\"'](?<src>[^\\\"']+)[\\\"'][^>]*>");
-            }
-            return output;
-        }
-
-        private static void CollectHtmlImages(
-            List<MayhemBuildItem> output,
-            string segment,
-            int maxItems,
-            bool requireItemUrl,
-            string pattern)
-        {
-            foreach (Match match in Regex.Matches(segment ?? string.Empty, pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline))
-            {
-                var item = BuildItem(null, match.Groups["name"].Value, match.Groups["src"].Value);
+                var src = Regex.Match(tag.Value, @"(?:^|\s)src\s*=\s*[""'](?<v>[^""']+)[""']", RegexOptions.IgnoreCase);
+                var alt = Regex.Match(tag.Value, @"(?:^|\s)alt\s*=\s*[""'](?<v>[^""']+)[""']", RegexOptions.IgnoreCase);
+                if (!src.Success || !alt.Success) continue;
+                var item = BuildItem(null, alt.Groups["v"].Value, src.Groups["v"].Value);
                 if (!IsUsefulItem(item, requireItemUrl) || ContainsItem(output, item)) continue;
                 output.Add(item);
-                if (output.Count >= maxItems) return;
+                if (output.Count >= maxItems) break;
             }
+            return output;
         }
 
         private static List<MayhemBuildItem> ExtractSummonerSpells(string html)
@@ -389,7 +408,8 @@ namespace FACM.Mayhem
 
         private static void ProjectLegacyBuild(MayhemChampionResult result)
         {
-            if (result == null || result.CoreBuilds.Count > 0 || result.CoreItems.Count == 0) return;
+            if (result == null || result.CoreItems.Count == 0 || result.CoreBuilds.Any(IsCompleteCore)) return;
+            if (result.CoreBuilds.Count > 0 && result.CoreItems.Count(name => !string.IsNullOrWhiteSpace(name)) < 3) return;
             var items = new List<MayhemBuildItem>();
             for (var i = 0; i < result.CoreItems.Count && i < 5; i++)
             {
@@ -399,13 +419,15 @@ namespace FACM.Mayhem
                     IconUrl = i < result.CoreItemIconUrls.Count ? result.CoreItemIconUrls[i] : null
                 });
             }
-            if (items.Count > 0) result.CoreBuilds.Add(new MayhemBuildPath { Rank = 1, Items = items });
+            if (items.Count > 0)
+                result.CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath { Rank = 1, Items = items } };
         }
 
         private static void EnsureFallbackSkillPriority(MayhemChampionResult result)
         {
             if (result == null || result.SkillPriority.Count >= 3 || string.IsNullOrWhiteSpace(result.SkillOrder)) return;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(result.SkillPriority.Where(item => item != null)
+                .Select(item => item.Key), StringComparer.OrdinalIgnoreCase);
             foreach (Match match in Regex.Matches(result.SkillOrder.ToUpperInvariant(), "[QWER]"))
             {
                 var key = match.Value;
@@ -417,10 +439,12 @@ namespace FACM.Mayhem
             }
         }
 
-        private static bool HasDetailedBuild(MayhemChampionResult result)
+        internal static bool HasDetailedBuild(MayhemChampionResult result)
         {
-            return result.CoreBuilds.Count > 0 || result.StarterItems.Count > 0 || result.BootItems.Count > 0 ||
-                   result.SummonerSpells.Count > 0 || result.SkillPriority.Count > 0;
+            return HasUsableCoreBuild(result) && result.CoreBuilds.Any(IsCompleteCore) &&
+                result.StarterItems.Count > 0 && result.BootItems.Count > 0 &&
+                result.SummonerSpells.Count >= 2 && result.SkillPriority.Where(item => item != null &&
+                    (item.Key == "Q" || item.Key == "W" || item.Key == "E")).Select(item => item.Key).Distinct().Count() == 3;
         }
 
         private static string CleanValue(string value)

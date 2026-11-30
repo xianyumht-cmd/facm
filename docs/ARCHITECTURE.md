@@ -1,3 +1,235 @@
+## 2026-11-30 — Runtime companion snapshot dispatch (WP8 candidate)
+
+Glass companion coalesces independent controller snapshot notifications into one outstanding UI callback. The callback reads latest controller state rather than retaining event snapshot copies; the slot is released before rendering so concurrent completions may enqueue one further callback. Explicit user action flows and backend refresh remain unchanged. Gate stops before controller disposal. No new timer or worker.
+
+## 2026-11-30 — Comparative GGman and client diagnostics (WP8 candidate)
+
+Explicit diagnostics collects five CPU groups within one shared short sampling interval: LeagueClient, Ux, UxRender, GGmanHost and GGmanWebView. The latter is scoped to a process-tree snapshot rooted at current host and rechecks executable/start time, not all WebView processes on the machine. Indexed breadth-first traversal replaces repeated full snapshot scans and bounds metric reads. Host peak and WebView aggregate handles/cumulative CPU/individual peak sums supplement existing metrics; separate samples are not simultaneous aggregate peaks. No background sampling, no claimed savings without field measurements.
+
+## 2026-11-30 — Hidden unified workspace browser lifecycle (WP8 candidate)
+
+The existing unified workspace keeps one WebView2 owner. A UI-thread-only idle state fences deferred TrySuspendAsync to eligible hidden-home visibility episodes, resumes the existing controller before visible navigation/state synchronization, and reconciles a late suspend completion with current visibility. No timer, new environment, browser process or change to resident League modules. Forced updates/install/cleanup and unready/nonhome routes are excluded. Native suspension is best effort, not a guaranteed memory saving.
+
+## 2026-11-30 — Client startup readiness evidence (A2 candidate)
+
+Existing explicit diagnostics uses its existing LCU HTTP lease for four fixed GET-only startup readiness endpoints sourced from original navigation. Phase failure does not suppress readiness collection; auth rejection stops collection. A single four-second deadline, bounded JSON, fixed projected states and ordered first-unconfirmed-gate assessment; no raw login body, user identifier, credentials, new resident tasks or network destination. Optional Riot launcher counts are not Tencent launcher coverage. No conclusion about login root cause or usable rendered lobby from readiness alone.
+
+## 2026-11-30 — Scoped account notification settings (WP7 candidate)
+
+The existing serialized UX settings transport additionally owns the three fixed account notification fields under LCUPreferences/lol-notifications schema 1. Session and current summoner identity are checked around account reads, before a single idle-phase write and around readback; identity is not exported. This reduces account-switch risk but the upstream endpoint does not provide an atomic account precondition. Auth failures abort the operation; ambiguous submission outcomes do not trigger resend. Native and Glass share the owner, with visible status and Glass busy gating. Not a blanket popup suppressor.
+
+## 2026-11-30 — Actual local audio and skill preview settings (WP7 candidate)
+
+The existing UX settings owner additionally accepts fixed skill-preview and three local audio-channel preferences. Preview is gated by its original client-config flag and inverted disable boolean; audio uses local schema 5, known master/music enabled state and partial single-field writes. The same gate excludes concurrent UX restart; bounded readback verifies persisted data and current eligibility separately. Native and Glass dispatch stay shared. No file replacement, custom music playback or resident monitoring.
+
+## 2026-11-30 — Actual League UX performance settings (WP7 candidate)
+
+The existing LeagueClientModule and UX repair transport own explicit fixed single-field settings actions through the same session provider and HTTP pool. Source-backed schema-3 local settings are read only when ready; writes are restricted to idle client phase and do not bypass forced low-spec/motion overrides. A single PATCH is followed by bounded readback, not automatic repeat. Native/Glass repair use the same explicit dispatch and preserve all unrelated data. No additional polling or persistent worker. Settings readback does not prove actual rendering or performance benefit.
+
+## 2026-11-30 — On-demand CPU and dump fault mapping (WP7 candidate)
+
+LeagueClientDiagnosticEvidence now uses one explicit export-only short sample for actual client CPU deltas. Match samples by process identity and normalize elapsed monotonic time by logical processor count; report churn/partial samples separately. Bounded minidump module-list parsing maps the exception address to a fixed known module label and relative image offset; no absolute address, arbitrary module names or dump memory exported. No background sampling or new dependencies.
+
+## 2026-11-30 — Unified window attribute ownership (WP7 candidate)
+
+LeagueWindowAttributeChange now tracks original, last observed and pending requested values for frame, alpha, pin and geometry. The existing native owner reconciles uncertain writes, preserves externally changed geometry, and attempts full restoration on explicit reset, owner replacement and disposal. Hidden/non-normal windows and unavailable original display bounds refuse geometry writes. No new process or poller.
+
+## 2026-11-30 — League diagnostic evidence (WP7 candidate)
+
+The existing explicit DiagnosticsExportService invokes LeagueClientDiagnosticEvidence once per export. A separate bounded text entry contains resource snapshots grouped by the three exact client executable names, allowlisted Windows crash/hang/WER fields and default WER minidump structure/exception code only. The collector does not retain raw event/dump data or create new dump files, background tasks, LCU sessions or registry settings. No absence-of-crash or root-cause conclusion follows from missing evidence.
+
+## 2026-11-30 — Bounded queue window readback (WP7 candidate)
+
+The native repair owner consumes transition-only Gameflow events and uses a one-shot local timer for bounded unresolved window discovery and ShowWindowAsync state observation. It reads the latest shared phase, never creates an LCU poller, keeps the same HWND identity, avoids overlapping queue episodes and stops scheduling once the observation budget is exhausted. Disposal cancels the timer and requests best-effort nonactivating restore; no shutdown readback is implied.
+
+## 2026-11-30 — Reversible lobby appearance (WP7 candidate)
+
+The existing native repair service exposes frame and alpha-only controls on the validated unique lobby window. LeagueWindowAttributeChange records original/last observed values and keeps uncertain writes fenced; explicit appearance reset/full reset and disposal use the same restoration logic. Only system frame bits and layered alpha are changed, incompatible class/attribute modes are refused. No new worker, third-party module, process injection or client file write. Native and Glass reuse existing repair commands. Actual CEF rendering and field compatibility remain unverified.
+
+## 2026-11-30 — Local lobby placement and scale (WP7 candidate)
+
+LeagueLobbyWindowPlacement validates a bounded local record (monitor device name, relative travel ratios, physical width/height). LeagueGameRepairService captures it only on explicit save, checks actual settings commit and restores only on explicit command using current monitor work area. Proportional outer-window resizing and restore share the same identity, geometry readback and manual-change rollback gate. The monitor fallback uses the current screen rather than an obsolete absolute desktop position. AppSettings exposes a boolean save outcome while retaining existing Save callers. No cloud transfer, new poller or injected code.
+
+## 2026-11-29 — Queue window lifecycle (WP7 candidate)
+
+LeagueGameRepairModule depends on existing Settings and Dashboard modules and subscribes to their existing change events. LeagueGameRepairService shares its unique native window identity and lock with the queue policy, drives asynchronous nonactivating minimize/restore only when explicitly enabled and Gameflow is in Matchmaking, releases manual or replaced windows and unsubscribes on disposal. The setting is device-local, default off; no independent poller, LCU write or tray hiding. Actual field verification remains open.
+
+## 2026-11-29 — Actual lobby window management (WP7 candidate)
+
+The existing LeagueGameRepairService owns explicit standard Win32 lobby window pin/unpin, position, next monitor and reset. Unique visible LeagueClientUx RCLIENT root and process creation time fence each action; no game process targeting, injection or credential access. Geometry moves preserve size and reject insufficient working area; original observed state is scoped to the window lifetime and reset respects manual changes. Dispose restores owned topmost state. Existing event-driven repair and explicit movement coordinate via the shared lock/generation; both Native repair and Glass RepairShard use the same owner. No additional background work. Remaining B12 features and field validation are not complete.
+
+## 2026-11-29 — Mission reward choice projection
+
+A SELECT_REWARDS mission may project multiple revision-scoped choice rows, one per observed nonempty reward group. The existing mission ID remains the unique transaction and viewed identity; selection resolves exact mission and group and fingerprints the entire reward list. Counts and viewed batches deduplicate by mission ID. The existing Native/Glass reward list and scoped mission writer are reused without another runtime dependency or background poll.
+
+## 2026-11-29 — Jade RP bundle quote specialization
+
+Jade permanent-entitlement bundle members retain their first RP payment option separately from the root transport key. The quote sums only unowned members; all members and prices participate in stale-quote comparison. The existing scoped root purchase and full-member receipt reconciliation are reused. Purchase label includes explicit non-refundable agreement. Cash/SKU and top-up remain distinct official payment routes; no automatic recharge, new dependencies or recurring reads.
+
+## 2026-11-29 — Multi-entitlement skin bundle reconciliation
+
+The store projection records exact member type/instance identity for the source-defined skin/icon bundle. Read all member inventories and localized names; retain one root catalog purchase line and original payment key, with separate effective quote cost and observed ownership vector. The spending fence checks all member entitlements rather than only the first skin. Ordinary entitlements, fixed grants and quantity purchases retain their respective validation paths. No new dependency or recurring refresh.
+
+## 2026-11-29 — Fixed stackable grant reconciliation
+
+Store checkout lines distinguish package count, source fulfillment amount, debit currency and destination wallet or exact loot identity. Fixed grant purchases use package count for price and source delta times count for request quantity. The existing receipt owner records observed starting balance and expected full credit; refresh includes pending wallet even if the offer disappears, and compares full inventory counts and identity for loot. The existing snapshot/row bridge is unchanged.
+
+## 2026-11-29 — Jade wallet and special-payment separation
+
+The storefront projection identifies SKU and chase-tagged entries from source-defined row and slot metadata across active store records. Ordinary untagged Jade entitlements share the existing quote, scoped writer and ownership reconciliation; quantity, tagged SKU, choice rewards and pass/bundle fulfillment remain distinct purchase shapes. A fresh catalog whose routing changed invalidates a previously selected quote, preserving a read-only row with status rather than silently changing the payment path. Jade champion identity offset is checked during numeric ownership validation. No new dependency or background refresh.
+
+## 2026-11-29 — Quantity-based Jade checkout
+
+The shared store purchase line now retains an explicit quantity, unit price, observed numeric content count and ownership cap for quantity-based products. Jade rune/page counts come from the source-defined inventory types, not UUID entitlement ownership. The existing selected-row/revision transport remains unchanged; only freshly generated quote rows can be submitted. The receipt fence retains the expected purchased line counts and reconciles a complete count increase, independently of receipt retention. No recurring poll or new UI/runtime dependency.
+
+## 2026-11-29 — Prerequisite checkout
+
+The storefront owner keeps hidden prerequisite catalog entries attached to their parent offer, not independent public rows. It joins actual source references, distinguishes numeric owned content IDs from entitlement UUIDs, and builds bounded complete payment combinations for explicit root plus unowned linked lines. The quote fingerprint and typed writer preserve each line, currency key, cost and store identity. Receipt-backed pending state holds every expected entitlement and is reconciled only when all are observed. Native and Glass remain shared snapshot/row-based presentations; no background polling or runtime dependency was added.
+
+## 2026-11-29 — Store quote and receipt ownership
+
+LeagueLootActionService retains the on-demand storefront catalog and owns explicit payment quotes and purchase through the existing reward gate. Native and Glass carry only revision and row index; typed transport derives catalog entry, payment key, quantity and store from a freshly verified plan. Poll a validated purchase token only after an explicit action; pending or receipt-confirmed-but-unowned transactions fence shared asset spending within the current account/client session. Ordinary insight reads do not add network calls. No purchase-specific background worker, raw bridge endpoint or new dependency. The first supported single-entitlement Mythic path is distinct from remaining complex and Jade/BP purchases.
+
+## 2026-11-29 — Task batches and progress reward ownership
+
+The existing reward action owner serializes writes and revalidates the account, phase and current catalog. Objective marking uses the official batched missionIds/empty seriesIds PUT, independent of single mission reward claiming; per-ID readback and pending fences prevent replay of an unresolved batch. Kiwi progression has a separate source parser (LeagueProgressRewardSource), static main/mode track discovery, bounded on-demand registration/read, counters, milestone visibility and unlock rules, pending grants and group identity binding. Only a selected track's complete eligible grant set reaches the typed bulk writer; native and Glass expose the same plan and group count. Readback observes grant state transitions rather than claiming ownership or inferring a successful receipt from a 2xx response. No background polling or additional runtime dependency.
+
+## 2026-11-29 — Source-specific loot action contracts
+
+Keep deterministic and receipt-driven crafting in the same reward owner. Only the exact key-fragment recipe may use an uncapped-by-20 forced maximum, with fixed deterministic material/output shape and exact selected/fresh quantity agreement; malformed shape or output overflow disables rather than truncates. General random FORGE follows the existing one-transaction receipt and spend fence for explicit nondeterministic definitions. Native and Glass expose the computed quantity and cost; a revision-scoped craft-max command cannot authorize other recipes. Rental redemption reuses the scoped lootName writer and pending-spend fence, adds on-click context-menu eligibility/cost verification and rental-specific status/receipt reconciliation, and never equates a rental with permanent ownership. No background menu requests.
+
+## 2026-11-29 — HLMD research asset text layer
+
+The pinned ZIP remains canonical. The owner-approved lossless research-only text representation in the same FACM repository provides exact source access independent of attachment lifetime or connector binary support. Each JSONL line maps to 24,000 original Unicode code points; a manifest records part/member hashes and offsets. Generated locator metadata is lexical, not executable code or confirmed API semantics. A worktree remains auxiliary. The research assets, index tooling and read-only CI do not enter GGman runtime, build inputs or release payloads.
+
+## 2026-11-29 — Shared inventory authority for acknowledgement
+
+The existing reward owner shares its map-first inventory byte reader between overview/readback and the pre-write new-mark check. Legacy list fallback is allowed only when the map response has no bytes, never when a nonempty authoritative map is empty, malformed or has conflicting identity. The existing context, mark fence and exact count/flag readback are unchanged; no new worker.
+
+## 2026-11-29 — Free-slot material selection candidate
+
+The reward owner retains one recipe catalog with ordered slot quantities and affordable alternatives instead of generating material combinations. Native and Glass select independent slot ordinals; the shared materialSelection argument passes through LeagueEfficiencyModule and LeagueClientModule and is reconstructed against fresh inventory/definition under the existing reward gate. Fixed recipes remain direct plans. The typed writer refuses unselected catalogs; no new runtime dependency or normal background polling.
+
+## 2026-11-29 — Editable mass selection (candidate)
+
+Category plan owns immutable-by-convention source options, default counts and cap. Native/Glass send bounded sparse option indices and quantities; the same reward service validates and reconstructs an exact plan against current inventory and wallet before the typed mass transport. UI editors are on demand, no new worker or runtime dependency. Keep default execution compatibility for existing callers and use explicit editable selection in both current views.
+
+## 2026-11-29 — Source-derived recipe and inventory transaction candidate
+
+The existing reward owner reads the official keyed inventory map (legacy array fallback), derives explicit material variants in wire slot order, presents operation-specific labels, and uses the same transaction gate for deterministic or receipt-driven craft. Actual receipt gains are projected into expected counts; auto-redemption is displayed as receipt rather than ownership. Configured blue essence wallet is read during explicit recipe/mass transactions, with account/phase checks and source-consistent readback. No new ordinary poller or UI engine.
+
+## 2026-11-29 — Mass disenchant candidate
+
+The reward owner reuses the existing explicit recipe preview and spending gate for category batch plans. Typed mass transport serializes only source-derived entry fields and validates aggregate quantities and output projections. No additional normal polling or runtime dependency; category list and configuration are fetched on demand. Both surfaces distinguish batch action from ordinary crafting.
+
+## 2026-11-29 — Milestone group transaction (candidate)
+
+Existing reward owner/gate handles bounded on-demand group discovery, definition/counter projection and group claim. Native/Glass use revision-scoped selected rows and group-wide count. The typed transport only accepts a validated group segment; receipt and counter verification use bounded reads, no persistent observer.
+
+## 2026-11-29 — Official objectives data and transaction owner (candidate)
+
+Keep the existing reward service/transaction gate. Explicit objectives read projects actual LOL categories/groups/mission windows, status, nested progress, and selected reward group in both views; the old missions endpoint remains a compatible overview only. Typed mission writer separates claim and viewed mark, validates selected reward fingerprint and uses exact session/account before and after writes. Pending reward issuance is not confirmed ownership; missing status does not authorize repeat. No ordinary insight request or worker added.
+
+## 2026-11-29 — Explicit milestone catalog within reward owner (candidate)
+
+Milestone catalog is an on-demand read through LeagueLootActionService under its existing gate and account/phase/session checks, separate from normal inventory and mission reads. Catalog rows project configured thresholds and reward information, not actual progress or entitlement. Both Efficiency surfaces use a typed revision-scoped action and share the bounded projection. No additional worker or ordinary read.
+
+## 2026-11-29 — Mark acknowledgement uses complete inventory (candidate)
+
+The display cap is a presentation limit, not an identity validation rule. Selected mark and recipe actions require a complete unique inventory count projection and actual selected row; mark readback uses the complete internal row map. Keep at most 128 unresolved marks per current session/account, keyed by loot ID, independent of the spending fence. A missing or malformed row cannot reconcile a pending mark; explicit cleared flag or changed quantity can. Neither native nor Glass needs a second inventory owner or an added ordinary read.
+
+## 2026-11-29 — Direct redemption in shared loot owner (candidate)
+
+Keep distinct loot ID and name, store identity, explicit ownership, rental and essence-cost fields on the bounded internal inventory projection; zero-count rows support verification without becoming displayed holdings. Direct redeem uses the unique observed loot name for transport and the selected loot ID for fresh inventory and ownership checks. Scoped service compares exact single-item decrement, permanent ownership and response redeemed delta; a targeted zero-count read may confirm a removed row, never infer from absence. The existing mutation gate shares the uncertain-spend fence between craft and redeem; ordinary read projects pending state using a nonblocking lock and does not reconcile from potentially stale snapshots. Explicit refresh performs reconciliation. Native and Glass both send only typed user actions; no new ordinary read request or worker.
+
+## 2026-11-29 — Explicit recipe transaction within existing loot owner (candidate)
+
+The reward overview retains complete, known unique inventory counts independently from the 500-row display. LeagueLootActionService owns on-demand recipe read and typed crafting alongside refresh/mark acknowledgement under one gate. Catalog parsing validates fixed ordered slots, aggregates material quantities, records explicit outputs and computes capacity (1–20 repeat cap); invalid/ambiguous/unsupported recipes stay preview-only. Fresh account/session/phase, selected recipe and involved counts must match the displayed preview before scoped transport sends one request. Confirmation compares declared input/output balance changes; an unresolved expected balance fingerprint prevents blind spending retries within the session/account. Both Efficiency views show total consumption, send bounded revision/index/repeat rather than arbitrary IDs, and clear stale previews. No new timer/worker or normal insight request.
+
+## 2026-11-29 — Scoped non-spending loot actions (candidate)
+
+The existing account-validated insight snapshot receives internal owner/account/phase fields for reward mutations. LeagueLootActionService owns a single explicit mutation gate and uses the existing scoped matchmaking transport, with only refresh and selected new-notification acknowledgement routes. It checks session, phase, account and exact selected loot identity/quantity before writes, then reads back; a minimal unresolved acknowledgement fingerprint is reconciled against observed inventory rather than retaining the full snapshot or retrying. The native and Glass Efficiency views share this owner; the Glass command carries a bounded revision and stable row index, not arbitrary paths or account identifiers. Normal insight reads remain unchanged in request count. Refresh success means request accepted and inventory re-read, not evidence of changed assets.
+
+## 2026-11-29 — Reward detail projection and client module forwarding (candidate)
+
+LeagueRewardsOverviewService parses the existing two read groups into bounded detail projections and aggregate counts. Positive unique loot IDs determine known kinds/units; explicit status and boolean fields determine redeemable/new counts; malformed or duplicate records prevent misleading totals. Mission objective/reward information is projected only when actually present and structurally known. The two Efficiency views share the same text projection, local filtering, independent unknown/empty handling and existing account/session/phase fences. No persistent storage or extra request path. The custom room option writer must pass through LeagueClientModule, not just exist in the HTTP transport and fixtures; its interface is now checked in the integration smoke.
+
+## 2026-11-29 — Transient custom room options (candidate)
+
+The room service accepts optional typed creation options only for the two custom creation actions; the same gate and fresh snapshot/catalog verification apply. The dedicated scoped writer serializes explicit name/password fields. WinForms and the revision-bound WebView command validate bounded input; room passwords remain transient, never included in published snapshots or settings. The visible password input is masked and cleared on submission, refresh and cancellation. Confirmation matches the requested name and configuration, while a nonempty requested password produces a distinct unverified-protection status. Other room operations retain the existing typed contract.
+
+## 2026-11-29 — Custom queue classification (candidate)
+
+A single live queue catalog read produces separate matchmaking and ordinary custom projections. Positive custom rows require explicit custom classification, availability, visibility and known supported map/mode/team capacity. The typed command encodes selected queue, team size and spectator policy; the service validates against fresh catalog evidence and confirms observed game configuration. Queue-zero legacy creation is a separate explicitly evidenced action, suppressed if any positive custom queue is observed. It is not a retry strategy. Catalog state follows the existing room snapshot and account fences.
+
+## 2026-11-29 — Custom room lifecycle (candidate)
+
+The existing LeagueLobbyRoomService owns explicit custom creation and start through the typed matchmaking writer. Normal Rift 5v5 creation is offered only without an existing party; eligibility to start must come from a fresh custom room's explicit canStartActivity and local leader/member state. Creation confirmation uses observed configuration, not HTTP success. Start has a limited same-account ChampSelect readback; ordinary room reads remain unavailable in that phase. Account identity brackets room/catalog reads. On-demand views refresh their choices after a confirmed mutation, never treating the pre-write friend/bot catalog as current. Automatic promotion keeps its no-choice read path.
+
+## 2026-11-29 — Social group selection contract (candidate)
+
+Selectable group display order is independent of the immutable indexed command roster. Both native and Glass use the same observed priority projection, with unknown priority last; selection clears rather than substituting a default destination if the current group is unavailable. A note mutation preserves raw editor whitespace and requires a known selectable paired group. Rename readback checks the paired group fields and phase as well as identity.
+
+## 2026-11-29 — Conversation management (candidate)
+
+LeagueConversationService owns existing conversation list and active ID, on-demand selected history/participants and typed mutations. Account/session/phase checks surround the read, selected identity/type is rechecked, and native/WebView presentation uses snapshot indices rather than arbitrary request paths. Active ID is a separate resource; clear is DELETE active, never DELETE history. Manual chat uses the existing normalized quick-message contract and scoped transport; preset selection only fills the editor. Readback compares new explicit self-authored nonhistorical message IDs. Unavailable history is not empty. No persistent chat storage, new Shard or polling. In-memory unresolved sends retain a body fingerprint and baseline IDs, not raw draft text. Changing the selected target clears unsent draft and history; typing updates controls without rebuilding message DOM. Chat body transport is cancellation-aware.
+
+## 2026-11-29 — Social management owner (candidate)
+
+LeagueSocialManagementService owns on-demand friends, requests, groups and blocked catalogs with before/after account and phase checks. Both Efficiency views use indexed observed rows, not arbitrary identity paths; the WebView bridge publishes only presentation fields and resolves revision-bound selections in C#. Typed writer shares the existing matchmaking HTTP pool with expected-session scope. Each explicit mutation rereads the catalogs, uses one request, and confirms the exact target state. Empty group deletion excludes default/system groups and groups with members; note/move writes preserve the other field. No background worker or new Shard.
+
+## 2026-11-29 — Room selection operations (candidate)
+
+Room choices use the existing revisioned numeric bridge; friend IDs remain decimal strings, while bounded bot values encode snapshot row index, champion, team and difficulty. Only the native owner resolves the selected row to a party or bot identifier. The new typed writer reuses the existing matchmaking HTTP pool and expected client session. Readback confirms exact party, target invitation/member, or generated bot UUID and expected fields (old UUID absent on replacement/removal). Catalogs are on demand; only same-room data is reused for display and every mutation rereads eligibility. No new Shard or poller.
+
+## 2026-11-29 — ChampSelect roster projection (candidate)
+
+LeagueLiveDataService combines missing observed ally rows only within one existing generic/Team Builder read pair with independently matching draft identity and valid local slot; no cross-refresh cache or extra GET. The second read remains authoritative for existing rows and action state. Conflicting explicit draft identity invalidates the fallback; identity-free compatibility responses retain their existing queue/mode fallback but do not merge roster rows. Both assistant views consume this common projection; unknown names remain unknown.
+
+## 2026-11-29 — Shared global Mayhem ranking reads (candidate)
+
+OpggMayhemService owns exactly three fixed global page slots. A per-slot asynchronous gate prevents overlapping duplicate downloads; only a complete patch-labelled ranking within the body cap is reused for three minutes. A 503/429 opens a two-minute per-slot cooldown; next demand after expiry probes again. Existing public source policy gates network access, and validated fresh cached pages remain usable. Existing champion result cache, source ranking/patch validation, and optional source cancellation remain authoritative. No timer, background worker or new network client.
+
+## 2026-11-29 — Body reader cancellation boundary (candidate)
+
+CancelableHttpContentReader retains the existing bounded stream reads and cancellation-disposal registration; its body-only exception classification recognizes plain InvalidOperationException after cancellation. General transport classification remains unchanged. No new thread, timer, HTTP pool or dependency.
+
+## 2026-11-29 — Extended room transaction actions (candidate)
+
+The existing room service owns role preference pairs, spectator-slot entry and invite privilege grant/revoke. Fixed role IDs cross the existing revisioned bridge as one numeric pair; member identities remain decimal strings. Native and Glass use the same capability snapshot, typed transport, gate and readback. Explicit position-selector, custom spectator policy and invite-toggle/target permission fields gate the new actions; missing fields do not imply eligibility. Room fingerprints include the new observed state so changed settings invalidate stale requests. No new Shard, polling loop or transport pool.
+
+## 2026-11-28 — Room catalog is observed, not a fixed list (candidate)
+
+LeagueLobbyRoomService owns the per-view queue choices from the local client; a queue mutation requires the choice in both displayed and freshly read catalogs, in addition to the existing room transaction fences. The typed transport bounds the numeric queue identifier; this is syntax validation, not availability authorization. The room UI does not fetch or authorize independent queue IDs. A missing catalog does not disable leave or member actions, and automatic promotion does not fetch the catalog. No additional resident poller or Shard.
+
+## 2026-11-28 — Automatic promotion shares the room owner (candidate)
+
+LeagueEfficiencyModule supplies its existing room service to LeagueLobbyInvitationController. Automatic promotion uses the same scoped transaction, readback and unresolved-room gate as the explicit room panel. The existing matchmaking transport exposes session-pinned action/notice methods; no extra transport pool, process, polling loop or Shard. Invitation terminal readback is distinct from party-join verification; only an observed target-specific leadership transition allows the promotion notice.
+
+## 2026-11-28 — Room mutation uncertainty fence (candidate)
+
+The existing room service gate now prevents any subsequent explicit mutation against the same unchanged room while its prior mutation outcome is unresolved. A fresh changed room snapshot permits a new explicit request; definitive rejection clears the fence. No additional resident worker, transport, or Shard. Independent automatic controllers remain a separate arbitration target.
+
+## 2026-11-28 — Mastery strategy and explicit room transactions (candidate)
+
+Automatic mastery is an opt-in existing profile setting, uses a bounded episode-local score map from the researched local-player mastery route, and reuses the current draft task, cooldown, manual-choice guard and scoped bench writer. The optional GGman-specific Akari transfer fields preserve the native option without changing ordinary imported profile defaults. Room management belongs to the existing Efficiency owner: typed LeagueLobbyRoomService transactions use the existing matchmaking transport and session pool. The view opens on demand; both native and Glass use the same observed room model and operation result. Glass passes a revision plus typed action and value; 64-bit member IDs cross the HTML boundary as strings. No separate process/poller or new Shard. The current supported queue selection is a curated initial list; normal service eligibility remains authoritative. True inline League Client placement and arbitration against independent automatic room controllers remain outstanding.
+
+## 2026-11-28 — Swap response and mastery bench ownership (candidate)
+
+Existing bench transport owns typed fixed champion/position/pick-order swap response routes and scoped automatic/manual bench writes. Existing Live owner performs bounded on-demand reads, manual bench gate owns draft/response validation and one-shot fence, companion controller exposes typed commands, native menu and Glass team view render observed requests only. No periodic swap fan-out. Manual mastery choice reads local-player mastery once on demand, ranks eligible known bench scores, refreshes draft and uses existing verified choose transaction. Actual League Client inline placement, live enum/body compatibility, initiation/clear and shared arbitration with independent automatic trade owner remain unresolved.
+
+## 2026-11-28 — Scoped draft action and manual ARAM reroll (candidate)
+
+The existing selection owner uses the documented combined champion/completed PATCH, pins automatic writes to the observed client session, and reads the original action after accepted/ambiguous writes. Explicit 5xx may retry once after normal preflight; other outcomes consume the episode stage. Existing stage timing and manual preference precedence remain. Reroll shares the bench service gate and existing snapshot/UI owner rather than adding a poller; positive count, explicit enabled flag, ARAM finalization and current draft are required. Success requires a one-count decrease and changed local champion. Native and Glass actions use the same transaction. Missing eligibility leaves reroll unavailable.
+
+## 2026-11-28 — Postgame phase transition and draft intent (candidate)
+
+Postgame controller waits for real phase before write, adds one researched skip route, guards unresolved honor and mission sequence, and submits play-again once in EndOfGame. The same controller observes Lobby or records bounded unverified outcome; HTTP success alone is insufficient. Transport acquires the expected episode session via a scoped overload. No new timer or worker beyond existing cycle; phase checks are bounded on-demand. Existing draft selection owner now applies teammate-intent filtering to ban candidates and revalidates immediately before writing, honoring the existing explicit override preference.
+
+## 2026-11-28 — HLMD presence, postgame and process observation (candidate)
+
+The existing postgame controller owns ballot readiness and one bounded refresh per episode. Explicit valid vote count and current gameData.gameId when available gate voting; recipient-specific readback is scoped to matching ballot game, not merely a decreased count. The existing dedicated write transport adds only the researched exact POST refresh path. Offline preference uses the existing Gameflow observation for bounded initial reconciliation and the existing shared chat event stream thereafter; no new timer. A dedicated scoped overload pins the expected LCU owner at the presence writer, with generation checks around read/mutation/readback. Manual presence writers retain existing contracts. Game-process observation is independent of connected Gameflow at existing monitor cadence; nullable evidence is propagated through monitor and dashboard details. LCU phase remains authoritative for activity when connected. No game-memory access or production publication.
+
 ## 2026-11-28 — WebView2 reuse and ownership (candidate)
 
 The desktop workspace remains a reusable hidden form; the champion-select companion remains episode-scoped. Both acquire the same per-STA environment creation task and profile, with separate window-owned controllers and existing navigation/security settings. Browser failure invalidates only the matching environment reference. Hidden workspace retains native Gameflow state without publishing background status messages, cancels route work on dismissal, and detaches cloud/profile UI observers. A visible-time startup budget avoids treating hidden render-frame readiness as failure. Direct disposal follows the same idempotent resource-release path as normal close. No persistent companion, new resident poller, or external browser dependency.

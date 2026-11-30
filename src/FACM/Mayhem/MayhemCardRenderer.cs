@@ -73,24 +73,30 @@ namespace FACM.Mayhem
                 token,
                 TimeSpan.FromMilliseconds(1150));
 
-            await Task.WhenAll(buildTask, seedTask).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-
-            var seedImages = seedTask.Result;
-            var buildImages = await LoadReferencesAsync(
-                CollectBuildReferences(result),
-                leagueClient,
-                token,
-                TimeSpan.FromMilliseconds(550)).ConfigureAwait(false);
-
-            var images = MergeImages(seedImages, buildImages);
+            Dictionary<string, Bitmap> buildImages = null;
             try
             {
-                return Render(result, images);
+                await Task.WhenAll(buildTask, seedTask).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                buildImages = await LoadReferencesAsync(
+                    CollectBuildReferences(result), leagueClient, token,
+                    TimeSpan.FromMilliseconds(550)).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                // Merge is a borrowed view; the two source dictionaries retain ownership.
+                var card = Render(result, MergeImages(seedTask.Result, buildImages));
+                if (token.IsCancellationRequested)
+                {
+                    card.Dispose();
+                    token.ThrowIfCancellationRequested();
+                }
+                return card;
             }
             finally
             {
-                foreach (var image in images.Values) image.Dispose();
+                // WhenAll has settled both tasks even if one failed. A successful
+                // seed batch still owns images if build enrichment failed/canceled.
+                if (seedTask.Status == TaskStatus.RanToCompletion) DisposeImages(seedTask.Result);
+                DisposeImages(buildImages);
             }
         }
 
@@ -129,30 +135,38 @@ namespace FACM.Mayhem
             height += FooterHeight + Outer;
 
             var bitmap = new Bitmap(CardWidth, Math.Max(640, height), PixelFormat.Format24bppRgb);
-            using (var graphics = Graphics.FromImage(bitmap))
+            try
             {
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                graphics.Clear(Background);
-
-                var y = Outer;
-                DrawHero(graphics, result, rows, images, y);
-                y += HeroHeight + Gap;
-                DrawBalance(graphics, result, y);
-                y += BalanceHeight + Gap;
-                DrawBuild(graphics, result, images, y);
-                y += BuildHeight + Gap;
-                y = DrawAugmentSections(graphics, groups, images, y);
-                if (routes.Count > 0)
+                using (var graphics = Graphics.FromImage(bitmap))
                 {
-                    y += Gap;
-                    DrawRoutes(graphics, routes, y);
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                    graphics.Clear(Background);
+    
+                    var y = Outer;
+                    DrawHero(graphics, result, rows, images, y);
+                    y += HeroHeight + Gap;
+                    DrawBalance(graphics, result, y);
+                    y += BalanceHeight + Gap;
+                    DrawBuild(graphics, result, images, y);
+                    y += BuildHeight + Gap;
+                    y = DrawAugmentSections(graphics, groups, images, y);
+                    if (routes.Count > 0)
+                    {
+                        y += Gap;
+                        DrawRoutes(graphics, routes, y);
+                    }
+                    DrawFooter(graphics, bitmap.Height);
                 }
-                DrawFooter(graphics, bitmap.Height);
+                return bitmap;
             }
-            return bitmap;
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
         }
 
         private static List<MayhemAugmentRow> ProjectRows(MayhemChampionResult result)
@@ -882,22 +896,54 @@ namespace FACM.Mayhem
             var values = references == null
                 ? new List<string>()
                 : references.Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var output = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-            if (values.Count == 0) return output;
+            if (values.Count == 0) return new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
 
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 timeout.CancelAfter(budget);
                 var tasks = values.Select(reference => LoadOneAsync(reference, leagueClient, timeout.Token, token)).ToArray();
+                return await CollectLoadedImagesAsync(tasks, token).ConfigureAwait(false);
+            }
+        }
+
+        private static async Task<Dictionary<string, Bitmap>> CollectLoadedImagesAsync(
+            Task<LoadedImage>[] tasks, CancellationToken token)
+        {
+            var output = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
                 var loaded = await Task.WhenAll(tasks).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 foreach (var item in loaded)
                 {
-                    if (item == null || item.Bitmap == null || string.IsNullOrWhiteSpace(item.Reference)) continue;
-                    if (output.ContainsKey(item.Reference)) item.Dispose();
-                    else output[item.Reference] = item.Bitmap;
+                    if (item == null || item.Bitmap == null || string.IsNullOrWhiteSpace(item.Reference) ||
+                        output.ContainsKey(item.Reference)) continue;
+                    output.Add(item.Reference, item.Bitmap);
+                    item.Bitmap = null; // Explicit ownership transfer.
                 }
+                token.ThrowIfCancellationRequested();
+                return output;
             }
-            return output;
+            catch
+            {
+                DisposeImages(output);
+                throw;
+            }
+            finally
+            {
+                // Completed peers retain native bitmaps if WhenAll throws before
+                // returning its result array. Dispose those too, including duplicates.
+                foreach (var task in tasks)
+                    if (task.Status == TaskStatus.RanToCompletion && task.Result != null) task.Result.Dispose();
+            }
+        }
+
+        private static void DisposeImages(IDictionary<string, Bitmap> images)
+        {
+            if (images == null) return;
+            foreach (var image in images.Values)
+                if (image != null) image.Dispose();
+            images.Clear();
         }
 
         private static async Task<LoadedImage> LoadOneAsync(
@@ -908,7 +954,7 @@ namespace FACM.Mayhem
         {
             try
             {
-                var bitmap = await MayhemImageCache.GetAsync(reference, leagueClient, budgetToken).ConfigureAwait(false);
+                var bitmap = await MayhemImageCache.GetAsync(reference, leagueClient, budgetToken, userToken, true).ConfigureAwait(false);
                 return new LoadedImage { Reference = reference, Bitmap = bitmap };
             }
             catch (OperationCanceledException)
@@ -921,6 +967,68 @@ namespace FACM.Mayhem
                 return new LoadedImage { Reference = reference };
             }
         }
+
+        internal static void ValidateImageOwnershipForSmokeTest()
+        {
+            var first = new LoadedImage { Reference = "a", Bitmap = new Bitmap(4, 4) };
+            var duplicate = new LoadedImage { Reference = "A", Bitmap = new Bitmap(4, 4) };
+            var invalid = new LoadedImage { Bitmap = new Bitmap(4, 4) };
+            var selected = CollectLoadedImagesAsync(new[] { Task.FromResult(first),
+                Task.FromResult(duplicate), Task.FromResult(invalid) }, CancellationToken.None).GetAwaiter().GetResult();
+            try
+            {
+                if (selected.Count != 1 || selected["a"].Width != 4 || first.Bitmap != null ||
+                    duplicate.Bitmap != null || invalid.Bitmap != null)
+                    throw new InvalidOperationException("Image collection ownership transfer failed.");
+                var other = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase)
+                    { { "a", new Bitmap(5, 5) } };
+                try
+                {
+                    var merged = MergeImages(selected, other);
+                    if (merged["a"].Width != 4 || other["a"].Width != 5)
+                        throw new InvalidOperationException("Merged render view disposed borrowed image.");
+                }
+                finally { DisposeImages(other); }
+            }
+            finally { DisposeImages(selected); }
+
+            var completed = new LoadedImage { Reference = "b", Bitmap = new Bitmap(4, 4) };
+            try
+            {
+                CollectLoadedImagesAsync(new[] { Task.FromResult(completed),
+                    Task.FromException<LoadedImage>(new IOExceptionForSmokeTest()) },
+                    CancellationToken.None).GetAwaiter().GetResult();
+                throw new InvalidOperationException("Faulted image batch succeeded.");
+            }
+            catch (IOExceptionForSmokeTest) { }
+            if (completed.Bitmap != null) throw new InvalidOperationException("Faulted batch retained successful peer.");
+
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                var ready = new LoadedImage { Reference = "c", Bitmap = new Bitmap(4, 4) };
+                try
+                {
+                    CollectLoadedImagesAsync(new[] { Task.FromResult(ready),
+                        Task.FromCanceled<LoadedImage>(canceled.Token) }, canceled.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("Canceled image batch succeeded.");
+                }
+                catch (OperationCanceledException) { }
+                if (ready.Bitmap != null) throw new InvalidOperationException("Canceled batch retained successful peer.");
+
+                var readyAfterCancel = new LoadedImage { Reference = "d", Bitmap = new Bitmap(4, 4) };
+                try
+                {
+                    CollectLoadedImagesAsync(new[] { Task.FromResult(readyAfterCancel) },
+                        canceled.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("Canceled completed image batch succeeded.");
+                }
+                catch (OperationCanceledException) { }
+                if (readyAfterCancel.Bitmap != null) throw new InvalidOperationException("Completed canceled batch retained image.");
+            }
+        }
+
+        private sealed class IOExceptionForSmokeTest : Exception { }
 
         private static Dictionary<string, Bitmap> MergeImages(
             IDictionary<string, Bitmap> first,
@@ -937,9 +1045,7 @@ namespace FACM.Mayhem
                 foreach (var pair in second)
                 {
                     if (pair.Value == null) continue;
-                    Bitmap existing;
-                    if (output.TryGetValue(pair.Key, out existing)) pair.Value.Dispose();
-                    else output[pair.Key] = pair.Value;
+                    if (!output.ContainsKey(pair.Key)) output[pair.Key] = pair.Value;
                 }
             }
             return output;

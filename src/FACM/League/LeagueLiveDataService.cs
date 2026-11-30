@@ -384,6 +384,11 @@ namespace FACM.League
                     var teamBuilderState = ParseBenchState(teamBuilderBytes);
                     if (teamBuilderState != null && teamBuilderState.SessionAvailable)
                     {
+                        if (ConflictingDraftIdentity(state, teamBuilderState))
+                            return new LeagueBenchQuickPickState();
+                        // Merge only explicitly visible ally rows from these two reads, before
+                        // filling compatibility fields that cannot prove the draft identity.
+                        MergeObservedAllyRows(state, teamBuilderState);
                         // Some Team Builder session shapes expose the bench roster but omit the
                         // queue/mode fields present on the generic ChampSelect session. Preserve
                         // that already-read context so Runtime Companion mode routing does not
@@ -407,9 +412,7 @@ namespace FACM.League
                                 foreach (var value in state.AllyBans) teamBuilderState.AllyBans.Add(value);
                             if (teamBuilderState.EnemyBans.Count == 0)
                                 foreach (var value in state.EnemyBans) teamBuilderState.EnemyBans.Add(value);
-                            if (teamBuilderState.Players.Count == 0)
-                                foreach (var value in state.Players) teamBuilderState.Players.Add(value);
-                        }
+                         }
                         teamBuilderState.SwapRoute = LeagueBenchSwapRoute.TeamBuilder;
                         RememberBenchSwapRoute(LeagueBenchSwapRoute.TeamBuilder);
                         return await CompleteQuickPickStateAsync(teamBuilderState, startSession, includeSelectionOptions,
@@ -424,6 +427,48 @@ namespace FACM.League
             {
                 _requestGate.Release();
             }
+        }
+
+        private static bool ConflictingDraftIdentity(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
+        {
+            return first != null && second != null && first.SessionAvailable && second.SessionAvailable &&
+                (first.GameId > 0 && second.GameId > 0 && first.GameId != second.GameId ||
+                 !string.IsNullOrEmpty(first.SelectionId) && !string.IsNullOrEmpty(second.SelectionId) &&
+                    !string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal) ||
+                 first.QueueId > 0 && second.QueueId > 0 && first.QueueId != second.QueueId ||
+                 first.LocalPlayerCellId >= 0 && second.LocalPlayerCellId >= 0 &&
+                    first.LocalPlayerCellId != second.LocalPlayerCellId);
+        }
+
+        internal static void MergeObservedAllyRows(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
+        {
+            if (first == null || second == null || !first.SessionAvailable || !second.SessionAvailable ||
+                ConflictingDraftIdentity(first, second) || first.LocalPlayerCellId < 0 ||
+                first.LocalPlayerCellId != second.LocalPlayerCellId) return;
+            if (!(first.GameId > 0 && first.GameId == second.GameId) &&
+                (string.IsNullOrEmpty(first.SelectionId) ||
+                 !string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal))) return;
+
+            var earlier = first.Players.Where(x => x != null && x.Side == "ally").ToArray();
+            var current = second.Players.Where(x => x != null && x.Side == "ally").ToArray();
+            if (earlier.Length > 5 || current.Length > 5 ||
+                earlier.Any(x => x.CellId < 0) || current.Any(x => x.CellId < 0) ||
+                earlier.Select(x => x.CellId).Distinct().Count() != earlier.Length ||
+                current.Select(x => x.CellId).Distinct().Count() != current.Length) return;
+            // Require the same observed local slot and reject contradictory member identities.
+            if (!earlier.Any(x => x.IsLocalPlayer) || !current.Any(x => x.IsLocalPlayer)) return;
+            foreach (var row in current)
+            {
+                var previous = earlier.FirstOrDefault(x => x.CellId == row.CellId);
+                if (previous == null) continue;
+                if (previous.SummonerId > 0 && row.SummonerId > 0 && previous.SummonerId != row.SummonerId ||
+                    !string.IsNullOrWhiteSpace(previous.PuuId) && !string.IsNullOrWhiteSpace(row.PuuId) &&
+                    !string.Equals(previous.PuuId, row.PuuId, StringComparison.Ordinal)) return;
+            }
+            var missing = earlier.Where(x => !x.IsLocalPlayer && !current.Any(y => y.CellId == x.CellId)).ToArray();
+            if (current.Length + missing.Length > 5) return;
+            foreach (var row in missing)
+                second.Players.Add(row);
         }
 
         // Option reads are only for the visible manual quick picker; the normal live/automation
@@ -494,6 +539,40 @@ namespace FACM.League
             catch (InvalidOperationException) { return false; }
         }
 
+        internal const string LocalMasteryPath = "/lol-champion-mastery/v1/local-player/champion-mastery";
+
+        internal Task<byte[]> ReadLocalMasteryAsync(LeagueBenchQuickPickState expected, CancellationToken token)
+        {
+            return ReadScopedQuickPickDataAsync(LocalMasteryPath, expected, token);
+        }
+
+        internal Task<byte[]> ReadDraftSwapAsync(LeagueDraftSwapKind kind, LeagueBenchQuickPickState expected, CancellationToken token)
+        {
+            return ReadScopedQuickPickDataAsync(LeagueBenchSwapWriteApiClient.OngoingSwapPath(kind), expected, token);
+        }
+
+        private async Task<byte[]> ReadScopedQuickPickDataAsync(string path, LeagueBenchQuickPickState expected, CancellationToken token)
+        {
+            if (string.IsNullOrEmpty(path) || expected == null || expected.ClientSession == null) return null;
+            await _requestGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!IsQuickPickClientCurrent(expected)) return null;
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                    try
+                    {
+                        var bytes = await _client.TryGetBytesAsync(path, timeout.Token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        return !timeout.IsCancellationRequested && IsQuickPickClientCurrent(expected) ? bytes : null;
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                }
+            }
+            finally { _requestGate.Release(); }
+        }
+
         internal bool IsQuickPickClientCurrent(LeagueBenchQuickPickState state)
         {
             if (state == null) return false;
@@ -554,7 +633,7 @@ namespace FACM.League
             snapshot.QueueId = ReadInt(data, "queueId");
             snapshot.GameId = ReadLong(data, "gameId");
             snapshot.GameMode = FirstNonEmpty(ReadString(data, "gameMode"), ReadString(data, "gameModeName"));
-            snapshot.LocalPlayerCellId = ReadInt(data, "localPlayerCellId");
+            snapshot.LocalPlayerCellId = ReadCellId(data, "localPlayerCellId");
 
             var timer = ReadDictionary(data, "timer");
             snapshot.TimerPhase = ReadString(timer, "phase");
@@ -608,6 +687,10 @@ namespace FACM.League
 
             state.SessionAvailable = true;
             state.ShowQuitButton = ReadValue(data, "showQuitButton") is bool && (bool)ReadValue(data, "showQuitButton");
+            var rerolls = ReadValue(data, "rerollsRemaining");
+            if (rerolls is int && (int)rerolls >= 0) state.RerollsRemaining = (int)rerolls;
+            var rerollsDisabled = ReadValue(data, "rerollsDisabled");
+            if (rerollsDisabled is bool) state.RerollsDisabled = (bool)rerollsDisabled;
             state.BenchEnabled = ReadBool(data, "benchEnabled");
             state.AllowsSubsetChampionPicks = ReadBool(data, "allowSubsetChampionPicks");
             state.GameId = ReadLong(data, "gameId");
@@ -616,14 +699,14 @@ namespace FACM.League
             state.AutoSelectContext = ReadString(data, "autoSelectContext");
             state.QueueId = ReadInt(data, "queueId");
             state.GameMode = FirstNonEmpty(ReadString(data, "gameMode"), ReadString(data, "gameModeName"));
-            state.LocalPlayerCellId = ReadInt(data, "localPlayerCellId");
+            state.LocalPlayerCellId = ReadCellId(data, "localPlayerCellId");
             state.SwapRoute = ResolveBenchSwapRoute(data);
             AppendBenchChampionIds(state.ChampionIds, data);
 
             var timer = ReadDictionary(data, "timer");
             state.TimerPhase = ReadString(timer, "phase");
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
-            if (state.IsSubsetPhase && ReadValue(data, "localPlayerCellId") != null)
+            if (state.IsSubsetPhase && state.LocalPlayerCellId >= 0)
             {
                 foreach (var group in EnumerateValues(ReadValue(data, "actions")))
                 {
@@ -716,12 +799,12 @@ namespace FACM.League
         {
             foreach (var member in EnumerateDictionaries(value))
             {
-                var cellId = ReadInt(member, "cellId");
+                var cellId = ReadCellId(member, "cellId");
                 snapshot.Players.Add(new LeagueLivePlayerRow
                 {
                     Side = side,
                     CellId = cellId,
-                    IsLocalPlayer = cellId == snapshot.LocalPlayerCellId,
+                    IsLocalPlayer = side == "ally" && cellId >= 0 && cellId == snapshot.LocalPlayerCellId,
                     GameName = ReadString(member, "gameName"),
                     TagLine = ReadString(member, "tagLine"),
                     DisplayName = FirstNonEmpty(ReadString(member, "playerAlias"), ReadString(member, "internalName")),
@@ -828,6 +911,12 @@ namespace FACM.League
         {
             var value = ReadValue(source, key);
             return value == null ? null : Convert.ToString(value);
+        }
+
+        private static int ReadCellId(Dictionary<string, object> source, string key)
+        {
+            int id;
+            return int.TryParse(ReadString(source, key), out id) && id >= 0 ? id : -1;
         }
 
         private static int ReadInt(Dictionary<string, object> source, string key)

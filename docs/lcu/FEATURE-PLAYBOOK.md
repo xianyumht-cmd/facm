@@ -272,7 +272,7 @@ Content-Type: application/json
 ```http
 POST   /lol-loot/v1/recipes/{recipeName}/craft?repeat={n}   <craftBody>
 POST   /lol-loot/v1/craft/mass                              <massBody>
-POST   /lol-loot/v1/player-loot/{lootId}/redeem
+POST   /lol-loot/v1/player-loot/{lootName}/redeem
 POST   /lol-loot/v1/milestones/{milestoneId}/claim
 POST   /lol-loot/v1/refresh
 DELETE /lol-loot/v1/player-loot/{lootId}/new-notification
@@ -280,7 +280,12 @@ GET    /lol-loot/v1/player-loot                              // 实测 200
 ```
 
 - `craft` 的 `repeat` 是查询参数，表示一次合成多少次；
-- 三个 body（`craftBody` / `massBody` / 里程碑）客户端是从 UI 状态里拼出来的，
+- 16.23 原始源码 139312、141703–142437、615865–616420、618738：仅 `MATERIAL_key_fragment_forge` 强制使用可合成的最大数量，实际提交 decorated slot 的 craftCount。GGman 候选对固定单槽、确定产出的配方锁定完整次数，普通 20 次上限不截断该专用配方，库存或定义改变则拒绝旧预览。
+- FORGE 使用 flexible crafter 与实际奖励 reveal（3110、514205、617156–617600、618738、547877–548300）；候选仅对明确空产出列表或合法表型产出采用单次回执路径，不将随机表视为实际物品。LOOTTABLE 是现有 GGman/schema 识别约定，不是本 FE 的字面量。
+- 限时租用：GET /lol-loot/v1/player-loot/{lootId}/context-menu 的 actionType=redeem_rental、enabled 及 essenceType/essenceQuantity（245664–247500）；与永久兑换共用无 body 的 lootName redeem（3577、149780、551785、800430–800970），rentalGames 优先于 rentalSeconds（813382–813495）。候选仅在明确免费菜单、租期及状态一致时提交，核对数量和 ALREADY_RENTED，不能宣称永久拥有。
+- 国服 16.23 原始 loot JS（字符偏移 140900–144400、151033–151600）按配方 slots 数组原顺序选取实际 lootId；不是按 slotNumber 排序。OPEN 的单开例外与最多 10 次多开（5450–6200、643526–644500）；实际随机/自动兑换奖励见 added / redeemed（547877–548300）。
+- massBody 是 {recipeName,lootNames:[库存映射键],repeat} 数组。原始 FE 从 player-loot-map（796000–796400）取得库存，以 Object.entries 的键构造 mass 里的 lootName（805200–808500），转换数组的兼容逻辑也以 lootId 作键（802600–802750）；直接 redeem 则用物品自身 lootName（800901）。不要混淆两种身份。官方稀有度顺序及反向选择见 4917–5330、504655–505650、806761。
+- 官方蓝色精萃钱包配置见 794300–795000、802100–803000：currenciesUsingCapWallets 包含 CURRENCY_champion 时，从 /lol-inventory/v1/wallet/lol_blue_essence 的 lol_blue_essence 读取余额，而非原始战利品数量。里程碑 claim 是无 body 的整组领取。
   实施时要按配方先 `GET /lol-loot/v1/recipes/{recipe}` 拿 `slots`，再填 `lootIds`；
 - 官方等价操作：战利品页面逐个点，批量要开"批量合成"面板。
 
@@ -291,15 +296,22 @@ PUT /lol-missions/v1/player/{missionId}    {"rewardGroups":["<group>"]}
 PUT /lol-missions/v1/player                 {"missionIds":[...],"seriesIds":[]}
 ```
 
-- 第一条是领取某个已完成任务的奖励；
-- 第二条是"选择要做的任务系列"；
+- 16.23 原始 objectives JS（字符偏移 30700–31350）确认第一条的实际门禁为 `SELECT_REWARDS`，按 reward.sequence 排序后取首个非空 rewardGroup；`REWARDS_PENDING` 与 `COMPLETED` 不可再领取。
+- 第二条实际调用者是 markMissionsViewed（字符偏移 143309–143700），一次提交新增及已查看批次的 missionIds，seriesIds 为空。候选新增全部可标记任务批量操作，逐 ID 核对结果，不是领取奖励。
+- 独立的系列选择已在 shared-components 826403、826552、830537 定位：GET /lol-missions/v1/series，PUT /lol-missions/v2/player/opt，body 为 option=OPT_IN 与 seriesId；可选官方确认界面。真实系列资格及回读字段仍需复核。
+- 官方任务页使用 GET /lol-objectives/v1/objectives/lol，按活动分类、分组和任务时间窗筛选；任务进度来自 objectives[].progress.currentProgress / totalCount。
 - 官方等价操作：任务页逐个点"领取"。
 
-### 5.4 奖励批量选择
+### 5.4 奖励批量选择（Kiwi Hub 进度奖励）
 
 ```http
 POST /lol-rewards/v1/select-bulk
 ```
+
+- 原始 `rcp-fe-lol-kiwi-hub.js` 的 initStaticData/initObservedData 读取静态主/模式进度轨道，注册后读取 progression counter、reward-track items、rewards groups/grants（73700–76050）。
+- claimProgressionRewards（78561–78820）收集该轨道可领取且可见里程碑；_convertMilestoneToGrantSelectionRequest（80039–80200）构造 `[{grantId,rewardGroupId,selections:[rewardId,...]}]`。门禁为进度达标、第一 rewardOptions、thumbIconPath、实际 PENDING_SELECTION grant，以及锁与 prerequisite boon（78800–79020、80280–83500）。
+- 候选实现独立进度奖励目录、轨道批量领取与两套界面；请求前核对实际 grant、group、reward ID 和当前进度，回读逐 grant 状态，未核对项不重复提交。不把状态变化等同于永久所有权或已证实发放。
+- 通用单 grant 选择另在 shared-components 832832–833226；不能将任意选择策略混入 Kiwi 轨道批量领取。实际国服数据及回执仍待集中验证。
 
 ---
 

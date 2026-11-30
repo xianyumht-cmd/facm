@@ -48,6 +48,7 @@ namespace FACM.League
             result.Matches = original.Select(CloneMatch).ToList();
             var target = new LeaguePlayerProfile { PuuId = targetPuuid };
             var regional = new List<Tuple<int, LeaguePlayerMatchSummary>>();
+            var scheduled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(24));
@@ -61,18 +62,18 @@ namespace FACM.League
                             (current.DataSource != LeaguePlayerHistorySource.Lcu && current.DataSource != LeaguePlayerHistorySource.Sgp)) continue;
                         var key = HistoryDetailKey(current);
                         if ((alreadyAttempted != null && alreadyAttempted.Contains(key)) ||
-                            result.Attempted.Contains(key)) continue;
-                        if (result.Attempted.Count >= maxCount) break;
+                            scheduled.Contains(key)) continue;
+                        if (scheduled.Count >= maxCount) break;
                         // A regional row must retain its explicit source and server; never probe LCU for it.
                         if ((current.DataSource != LeaguePlayerHistorySource.Sgp &&
                             !string.IsNullOrEmpty(current.SgpServerId)) ||
                             (current.DataSource == LeaguePlayerHistorySource.Sgp &&
                             string.IsNullOrEmpty(current.SgpServerId))) continue;
+                        scheduled.Add(key);
                         // SGP HTTP may overlap; LCU remains serialized by the shared gate.
                         if (current.DataSource == LeaguePlayerHistorySource.Sgp &&
                             _sgpHistory != null && _budgets.Current.NetworkConcurrency > 1)
                         {
-                            result.Attempted.Add(key);
                             regional.Add(Tuple.Create(i, current));
                             continue;
                         }
@@ -86,12 +87,14 @@ namespace FACM.League
                                 {
                                     if (!await VerifyDetailsOwnerAsync(selfPuuid, expectedSession, attempt.Token).ConfigureAwait(false))
                                     { result.AccountChanged = true; break; }
+                                    attempt.Token.ThrowIfCancellationRequested();
                                     result.Attempted.Add(key);
                                     var game = await LoadGameAsync(target, current.GameId, attempt.Token,
                                         current.SgpServerId, current.DataSource == LeaguePlayerHistorySource.Sgp,
                                         current.DataSource == LeaguePlayerHistorySource.Sgp).ConfigureAwait(false);
                                     if (!await VerifyDetailsOwnerAsync(selfPuuid, expectedSession, attempt.Token).ConfigureAwait(false))
                                     { result.AccountChanged = true; break; }
+                                    attempt.Token.ThrowIfCancellationRequested();
                                     var hydrated = ParseMatch(game, target);
                                     if (!CanReplaceAnalysisMatch(current, hydrated, targetPuuid)) continue;
                                     hydrated.PreferredSource = current.PreferredSource;
@@ -125,7 +128,10 @@ namespace FACM.League
                             {
                                 var pending = regional.Select(row => HydrateRegionalAnalysisMatchAsync(
                                     row.Item1, row.Item2, target, targetPuuid, sgpGate,
-                                    token, deadline.Token)).ToArray();
+                                    token, deadline.Token, () =>
+                                    {
+                                        lock (result.Attempted) result.Attempted.Add(HistoryDetailKey(row.Item2));
+                                    })).ToArray();
                                 var completed = await Task.WhenAll(pending).ConfigureAwait(false);
                                 foreach (var row in completed)
                                 {
@@ -156,26 +162,32 @@ namespace FACM.League
                     result.Updated = 0;
                 }
             }
+            token.ThrowIfCancellationRequested();
             if (!SessionStillCurrent(expectedSession)) result.AccountChanged = true;
             if (result.AccountChanged) { result.Matches.Clear(); result.Updated = 0; }
             return result;
         }
 
-        private async Task<Tuple<int, LeaguePlayerMatchSummary, bool>> HydrateRegionalAnalysisMatchAsync(
+        internal async Task<Tuple<int, LeaguePlayerMatchSummary, bool>> HydrateRegionalAnalysisMatchAsync(
             int index, LeaguePlayerMatchSummary current, LeaguePlayerProfile target,
             string targetPuuid, SemaphoreSlim sgpGate, CancellationToken userToken,
-            CancellationToken deadlineToken)
+            CancellationToken deadlineToken, Action onAttempt = null)
         {
             try
             {
-                using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadlineToken))
+                // Queue time is covered by the batch deadline, not by the
+                // per-read timeout. Only an admitted actual read is attempted.
+                await sgpGate.WaitAsync(deadlineToken).ConfigureAwait(false);
+                try
                 {
-                    attempt.CancelAfter(TimeSpan.FromSeconds(4));
-                    await sgpGate.WaitAsync(attempt.Token).ConfigureAwait(false);
-                    try
+                    using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(deadlineToken))
                     {
+                        attempt.CancelAfter(TimeSpan.FromSeconds(4));
+                        attempt.Token.ThrowIfCancellationRequested();
+                        onAttempt?.Invoke();
                         var bytes = await _sgpHistory.TryGetGameSummaryAsync(
                             current.GameId, attempt.Token, current.SgpServerId).ConfigureAwait(false);
+                        attempt.Token.ThrowIfCancellationRequested();
                         // Parse under the existing short CPU/LCU gate, not across SGP HTTP.
                         await _requestGate.WaitAsync(attempt.Token).ConfigureAwait(false);
                         try
@@ -192,8 +204,8 @@ namespace FACM.League
                         }
                         finally { _requestGate.Release(); }
                     }
-                    finally { sgpGate.Release(); }
                 }
+                finally { sgpGate.Release(); }
             }
             catch (OperationCanceledException)
             {

@@ -16,15 +16,27 @@ namespace FACM.Mayhem
             try
             {
                 LeaguePublicDataTransport.ValidateForSmokeTest();
+                MayhemImageCache.ValidateForSmokeTest();
+                MayhemThumbnailProjection.ValidateForSmokeTest();
+                MayhemCardRenderer.ValidateImageOwnershipForSmokeTest();
+                MayhemLookupForm.ValidateQueryLifetimeForSmokeTest();
+                RiotDataDragonService.ValidateMetadataCacheForSmokeTestAsync().GetAwaiter().GetResult();
+                RiotGameDataService.ValidateItemFallbackForSmokeTest();
+                OpggAramBaseBalanceService.ValidateCacheForSmokeTestAsync().GetAwaiter().GetResult();
+                OpggAramBaseBalanceService.ValidateSourceSelectionForSmokeTestAsync().GetAwaiter().GetResult();
                 MayhemRankingSourceService.ValidateForSmokeTest();
                 OpggMayhemService.ValidateChampionRankingForSmokeTest();
+                OpggMayhemService.ValidateChampionCacheForSmokeTest();
+                OpggMayhemService.ValidateSharedRankingPagesForSmokeTest();
                 MayhemRankedAugmentService.ValidatePartialAugmentFallbackForSmokeTest();
                 ValidateRankingHomeFixture();
                 ValidateRichAugmentFixture();
+                ValidateAugmentIntegrityFixture();
                 ValidateAugmentCoverageFixture();
                 ValidateBuildDetailsFixture();
                 ValidatePublicCompanionFallbackFixture();
                 ValidateLocalizedProjectionFixture();
+                MayhemDecisionLocalizationService.ValidateMetadataCacheForSmokeTest();
 
                 var noLeagueClient = new NoLeagueClientApi();
                 using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(35)))
@@ -122,11 +134,10 @@ namespace FACM.Mayhem
                     if (result.AugmentRows == null || result.AugmentRows.Count < 5)
                         throw new InvalidOperationException("Rich ranked augment rows are incomplete.");
 
-                    var hasDecisionStats = result.AugmentRows.Any(row => row != null && (row.WinRate.HasValue || row.PickRate.HasValue));
-                    if (hasDecisionStats && (result.AugmentRoutes == null || result.AugmentRoutes.Count < 3))
-                        throw new InvalidOperationException("Augment decision routes are incomplete despite available statistics.");
-                    if (!hasDecisionStats && result.AugmentRoutes != null && result.AugmentRoutes.Count != 0)
-                        throw new InvalidOperationException("Augment decision routes must stay empty when live statistics are absent.");
+                    var fullStats = result.AugmentRows.Count(row => row != null && row.WinRate.HasValue && row.PickRate.HasValue);
+                    if (fullStats >= 3 && (result.AugmentRoutes == null || result.AugmentRoutes.Count != 3))
+                        throw new InvalidOperationException("Augment decision routes are incomplete despite full statistics.");
+                    ValidateDecisionRouteEvidence(result);
                     if (result.AugmentRoutes != null &&
                         result.AugmentRoutes.Select(route => route.AugmentName).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.AugmentRoutes.Count)
                         throw new InvalidOperationException("Augment decision routes must not repeat the same augment.");
@@ -211,6 +222,47 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Decision-card strength projection lost source-backed tier/rank/winrate.");
         }
 
+        private static void ValidateDecisionRouteEvidence(MayhemChampionResult result)
+        {
+            var rows = result.AugmentRows;
+            var routes = result.AugmentRoutes;
+            if (routes == null) throw new InvalidOperationException("Decision routes are missing.");
+            if (rows.Any(row => row != null && (row.WinRate.HasValue || row.PickRate.HasValue)) && routes.Count == 0)
+                throw new InvalidOperationException("Available statistical evidence produced no decision route.");
+            foreach (var route in routes)
+            {
+                var row = rows.FirstOrDefault(candidate => candidate != null && candidate.Name == route.AugmentName);
+                if (row == null ||
+                    (route.Title == MayhemUiCopy.StableRoute && (!row.WinRate.HasValue || !row.PickRate.HasValue)) ||
+                    (route.Title == MayhemUiCopy.HighWinRoute && !row.WinRate.HasValue) ||
+                    (route.Title == MayhemUiCopy.PopularRoute && !row.PickRate.HasValue))
+                    throw new InvalidOperationException("Decision route lacks the claimed statistical evidence.");
+            }
+        }
+
+        private static void ValidateAugmentIntegrityFixture()
+        {
+            const string one = "{\"id\":\"1\",\"name\":\"One\",\"rarity\":\"gold\",\"winRate\":\"0.25%\",\"pickRate\":\"100%\",\"icon\":\"https://example.invalid/aram-augment/one.png\"}";
+            const string two = "{\"id\":\"2\",\"name\":\"Two\",\"rarity\":\"silver\",\"winRate\":\"101%\",\"pickRate\":\"NaN\",\"rank\":4,\"games\":-3,\"icon\":\"https://example.invalid/aram-augment/two.png\"}";
+            const string three = "{\"id\":\"3\",\"name\":\"Three\",\"rarity\":\"gold\",\"winRate\":0.55,\"icon\":\"https://example.invalid/aram-augment/three.png\"}";
+            var html = "{\"data\":[" + string.Join(",", Enumerable.Repeat(one, 8)) +
+                "],\"augments\":[" + one + "," + two + "," + three + "]}";
+            var rows = MayhemRankedAugmentService.ParseOpggRowsForSmokeTest(html);
+            if (rows.Count != 3 || rows[0].WinRate != 0.25 || rows[0].PickRate != 100 ||
+                rows[1].WinRate.HasValue || rows[1].PickRate.HasValue || rows[1].Rank != 0 ||
+                rows[1].Games.HasValue || !rows[2].WinRate.HasValue ||
+                Math.Abs(rows[2].WinRate.Value - 55d) > 0.000001d)
+                throw new InvalidOperationException("Augment percentage, duplicate scoring or invalid-stat boundary failed.");
+            var onlyWin = new MayhemChampionResult();
+            MayhemRankedAugmentService.ApplyFromHtmlForSmokeTest(onlyWin, "{\"augments\":[" + three + "]}");
+            ValidateDecisionRouteEvidence(onlyWin);
+            if (onlyWin.AugmentRoutes.Count != 1 || onlyWin.AugmentRoutes[0].Title != MayhemUiCopy.HighWinRoute)
+                throw new InvalidOperationException("Win-only evidence produced an unsupported popularity or stable route.");
+            var nested = MayhemRankedAugmentService.ParseOpggRowsForSmokeTest(
+                "{\"data\":[{\"augments\":[" + one + "," + three + "]}]}");
+            if (nested.Count != 2) throw new InvalidOperationException("Nested named augment data was skipped.");
+        }
+
         private static void ValidateAugmentCoverageFixture()
         {
             var rows = Enumerable.Range(1, 26).Select(index =>
@@ -274,6 +326,49 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Compact build fixture starter/boots/summoner projection is incomplete.");
             if (result.SkillPriority.Count != 3 || string.Join(string.Empty, result.SkillPriority.Select(skill => skill.Key)) != "QEW")
                 throw new InvalidOperationException("Compact build fixture skill priority is incomplete.");
+
+            var partial = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "A", "B", "C" },
+                SkillOrder = "Q > E > W",
+                SkillPriority = new List<MayhemSkillPriority> { new MayhemSkillPriority { Key = "Q" } }
+            };
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(partial,
+                "core_items_0<img src='https://example.invalid/item/1.png' alt='Only one'>" +
+                "starter_items_0<img src='https://example.invalid/item/2.png' alt='Starter'>" +
+                "boots_0<img src='https://example.invalid/item/3.png' alt='Boot'>");
+            if (partial.CoreItems.Count != 3 || partial.CoreItems[0] != "A" ||
+                partial.SkillPriority.Select(item => item.Key).Distinct().Count() != 3 ||
+                MayhemBuildDetailsService.HasDetailedBuild(partial))
+                throw new InvalidOperationException("Partial build displaced complete core or blocked recovery.");
+            var isolated = new MayhemChampionResult();
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(isolated,
+                "core_items_0<img src='https://example.invalid/item/1.png' alt='Only one'>" +
+                "starter_items_0<img src='https://example.invalid/item/2.png' alt='Starter'>" +
+                "boots_0<img src='https://example.invalid/item/3.png' alt='Boot'>");
+            if (MayhemBuildDetailsService.HasUsableCoreBuild(isolated))
+                throw new InvalidOperationException("Cross-section equipment was counted as a complete core build.");
+
+            var ordered = new MayhemChampionResult();
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(ordered,
+                "core_items_0<img alt='First' src='https://example.invalid/item/1.png'>" +
+                "<img src='https://example.invalid/item/2.png' alt='Second'>" +
+                "<img alt='Third' src='https://example.invalid/item/3.png'>");
+            if (string.Join(",", ordered.CoreItems) != "First,Second,Third")
+                throw new InvalidOperationException("Mixed image attribute order changed source build order.");
+            var alreadyUsable = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "A", "B", "C" },
+                CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath {
+                    Rank = 1, Items = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Partial" } } } },
+                StarterItems = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Starter" } },
+                BootItems = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Boot" } },
+                SkillOrder = "Q > E > W"
+            };
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(alreadyUsable, string.Empty);
+            if (alreadyUsable.CoreBuilds[0].Items.Count != 3 ||
+                MayhemBuildDetailsService.NeedsAramMayhemFallback(alreadyUsable))
+                throw new InvalidOperationException("Usable legacy core failed projection or triggered a source unable to fill missing fields.");
 
             var coreText = MayhemCardRenderer.BuildCorePathTextForSmokeTest(result);
             if (coreText.IndexOf("Bloodthirster", StringComparison.OrdinalIgnoreCase) < 0 || coreText.IndexOf("Infinity Edge", StringComparison.OrdinalIgnoreCase) < 0)
@@ -386,7 +481,7 @@ namespace FACM.Mayhem
             const string augmentsJson = "[{\"id\":195,\"apiName\":\"Augment_DrawYourSword\",\"name\":\"拔剑出鞘\",\"desc\":\"测试中文说明\",\"iconLarge\":\"assets/ux/kiwi/augments/icons/drawyoursword.png\"}]";
             const string summonersJson = "[{\"id\":4,\"name\":\"闪现\",\"iconPath\":\"/lol-game-data/assets/v1/summoner-spells/icons2d/summonerflash.png\"}]";
             const string championSummaryJson = "[{\"id\":157,\"alias\":\"Yasuo\",\"name\":\"亚索\",\"squarePortraitPath\":\"/lol-game-data/assets/v1/champion-icons/157.png\"}]";
-            const string championDetailJson = "{\"spells\":[{\"spellKey\":\"Q\",\"name\":\"斩钢闪\",\"abilityIconPath\":\"/lol-game-data/assets/ASSETS/Characters/Yasuo/HUD/Icons2D/YasuoQ.png\"}]}";
+            const string championDetailJson = "{\"id\":157,\"spells\":[{\"spellKey\":\"Q\",\"name\":\"斩钢闪\",\"abilityIconPath\":\"/lol-game-data/assets/ASSETS/Characters/Yasuo/HUD/Icons2D/YasuoQ.png\"}]}";
 
             MayhemDecisionLocalizationService.ApplyFixtureForSmokeTest(
                 result,
@@ -409,6 +504,25 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Localized champion or skill image projection is incomplete.");
             if (result.Augments.Count == 0 || result.Augments[0] != "拔剑出鞘" || result.AugmentIconUrls.Count == 0 || !result.AugmentIconUrls[0].StartsWith("lcu:", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Localized legacy augment projection was not synchronized for rendering.");
+
+            var ambiguous = new MayhemChampionResult
+            {
+                ChampionSlug = "yasuo", ChampionName = "亚索",
+                CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath {
+                    Items = new List<MayhemBuildItem> { null, new MayhemBuildItem { Name = "Item", Id = "9999", IconUrl = "original" } } } },
+                AugmentRows = new List<MayhemAugmentRow> { null,
+                    new MayhemAugmentRow { Name = "Sword", Slug = "sword", IconUrl = "original" } }
+            };
+            MayhemDecisionLocalizationService.ApplyFixtureForSmokeTest(ambiguous,
+                "[{\"id\":1,\"name\":\"Item\",\"iconPath\":\"wrong\"}]",
+                "[{\"apiName\":\"GreatSword\",\"name\":\"错误一\",\"iconPath\":\"wrong1\"}," +
+                "{\"apiName\":\"OtherSword\",\"name\":\"错误二\",\"iconPath\":\"wrong2\"}]",
+                "[]", championSummaryJson, championDetailJson.Replace("157", "999"));
+            if (ambiguous.CoreItems.Count != 1 || ambiguous.CoreItemIconUrls.Count != 1 ||
+                ambiguous.CoreItemIconUrls[0] != "original" || ambiguous.Augments.Count != 1 ||
+                ambiguous.AugmentIconUrls.Count != 1 || ambiguous.AugmentIconUrls[0] != "original" ||
+                ambiguous.SkillIconUrls.ContainsKey("Q"))
+                throw new InvalidOperationException("Localization crossed identity or misaligned name/icon slots.");
         }
 
         private sealed class NoLeagueClientApi : ILeagueClientApi

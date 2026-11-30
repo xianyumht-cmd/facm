@@ -193,6 +193,36 @@ namespace FACM.League
                 api.Games == reads && concurrent.Matches.All(m => m.ParticipantRoster != null),
                 "Regional enrichment must overlap within budget without concurrent LCU game reads.");
             concurrentSgp.RequireOverlap = false;
+
+            // Admission itself is not a source read. A canceled queued
+            // candidate must remain eligible for a future explicit continuation.
+            using (var blocked = new SemaphoreSlim(0, 1))
+            using (var deadline = new CancellationTokenSource())
+            {
+                var attempted = 0;
+                var beforeCalls = concurrentSgp.Calls;
+                var pending = concurrentService.HydrateRegionalAnalysisMatchAsync(0, concurrentRows[0],
+                    new LeaguePlayerProfile { PuuId = "target" }, "target", blocked,
+                    CancellationToken.None, deadline.Token, () => Interlocked.Increment(ref attempted));
+                Require(!pending.IsCompleted && attempted == 0, "Queued regional read was marked as attempted.");
+                deadline.Cancel();
+                try
+                {
+                    await pending.ConfigureAwait(false);
+                    throw new InvalidOperationException("Canceled regional admission returned a result.");
+                }
+                catch (OperationCanceledException) { }
+                Require(attempted == 0 && concurrentSgp.Calls == beforeCalls,
+                    "Canceled queued regional work must not consume an attempt or issue a request.");
+                blocked.Release();
+                var resumed = await concurrentService.HydrateRegionalAnalysisMatchAsync(0, concurrentRows[0],
+                    new LeaguePlayerProfile { PuuId = "target" }, "target", blocked,
+                    CancellationToken.None, CancellationToken.None,
+                    () => Interlocked.Increment(ref attempted)).ConfigureAwait(false);
+                Require(attempted == 1 && concurrentSgp.Calls == beforeCalls + 1 && resumed.Item2 != null &&
+                    blocked.CurrentCount == 1, "A canceled regional admission must remain retryable.");
+            }
+
             concurrentSgp.OnRead = () => api.Changed = true;
             var changed = await concurrentService.HydrateAnalysisAsync("self", "target",
                 session, new[] { concurrentRows[0] }, null, CancellationToken.None).ConfigureAwait(false);
@@ -234,6 +264,26 @@ namespace FACM.League
                 "A changed local account must discard the whole regional prefetched page.");
             pageSgp.OnRead = null;
             api.Changed = false;
+
+            var serialService = new LeaguePlayerDataService(api, new PerformanceBudgetProvider(),
+                null, null, () => active);
+            var serialPage = new LeaguePlayerMatchPage { ClientSession = session, StartIndex = 0, RequestedCount = 2 };
+            serialPage.Matches.Add(Sparse(135));
+            serialPage.Matches[0].ParticipantResolved = false;
+            serialPage.Matches[0].StatisticsAvailable = false;
+            api.SwitchAccount = true;
+            var rejectedSerial = await serialService.EnrichIncompleteMatchesAsync(
+                new LeaguePlayerProfile { PuuId = "target" }, serialPage, CancellationToken.None).ConfigureAwait(false);
+            Require(rejectedSerial == null && serialService.TryGetCachedPage() == null &&
+                !serialPage.Matches[0].ParticipantResolved,
+                "Serial detail prefetch must reject same-process account changes without caching staged data.");
+            api.SwitchAccount = false;
+            api.Changed = false;
+            var recoveredSerial = await serialService.EnrichIncompleteMatchesAsync(
+                new LeaguePlayerProfile { PuuId = "target" }, serialPage, CancellationToken.None).ConfigureAwait(false);
+            Require(recoveredSerial != null && recoveredSerial.Matches[0].ParticipantResolved &&
+                serialService.TryGetCachedPage() == null,
+                "Serial remote enrichment must recover without replacing the self page cache.");
 
             var collectionSgp = new Sgp
             {
