@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 hidden workspace browser suspension (PR #370)
+
+Head 9121e3f5 passed Windows 46350980872, Glass 46350980911, UI Text 46350980825, Mayhem 46350981107 and HLMD Index 46350980878. Independent WP8 work while WP7 field/resource gaps remain: existing unified WebView2 now requests native TrySuspendAsync once per eligible hidden home episode after WinForms visibility propagation, resumes when visible, re-syncs state and fences delayed completion across rapid show/hide and disposal. Forced updates/install/cleanup, unready and nonhome routes are ineligible. No second browser or resident timer. Deterministic lifecycle fixture added. Microsoft API is best effort: https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2.trysuspendasync . Actual resource reduction and repeated show/hide runtime acceptance are pending; exact-head CI pending. No production change.
+
 ## 2026-11-30 — A2 startup diagnostic second-pass (PR #370)
 
 Review of 3e1b1aca adds monotonic per-gate elapsed timings and explicit complete/partial/authorization collection state, plus bounded HTTP fixtures for missing endpoint, oversized response, deadline and privacy. Existing seven-day crash/hang/WER projection now also admits the three exact optional Riot launcher executables, labels their scope, and keeps raw event data and launcher dumps outside export. ZIP fixtures cover both additions. No additional event scan, network worker or claimed root cause. Exact-head CI and Tencent launcher/field evidence pending.

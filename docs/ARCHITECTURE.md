@@ -1,3 +1,7 @@
+## 2026-11-30 — Hidden unified workspace browser lifecycle (WP8 candidate)
+
+The existing unified workspace keeps one WebView2 owner. A UI-thread-only idle state fences deferred TrySuspendAsync to eligible hidden-home visibility episodes, resumes the existing controller before visible navigation/state synchronization, and reconciles a late suspend completion with current visibility. No timer, new environment, browser process or change to resident League modules. Forced updates/install/cleanup and unready/nonhome routes are excluded. Native suspension is best effort, not a guaranteed memory saving.
+
 ## 2026-11-30 — Client startup readiness evidence (A2 candidate)
 
 Existing explicit diagnostics uses its existing LCU HTTP lease for four fixed GET-only startup readiness endpoints sourced from original navigation. Phase failure does not suppress readiness collection; auth rejection stops collection. A single four-second deadline, bounded JSON, fixed projected states and ordered first-unconfirmed-gate assessment; no raw login body, user identifier, credentials, new resident tasks or network destination. Optional Riot launcher counts are not Tencent launcher coverage. No conclusion about login root cause or usable rendered lobby from readiness alone.

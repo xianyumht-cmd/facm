@@ -55,6 +55,7 @@ namespace FACM.Presentation.Glass
         private bool _closing;
         private bool _browserUnavailable;
         private bool _userMovedWindow;
+        private readonly UnifiedWorkspaceIdleBrowser _idleBrowser = new UnifiedWorkspaceIdleBrowser();
         internal event Action BrowserUnavailable;
         internal event Action WorkspaceReady;
 
@@ -141,8 +142,12 @@ namespace FACM.Presentation.Glass
                 _startupStopwatch.Stop();
                 UnhookCloudEvents();
                 UnhookLocalStats();
+                _idleBrowser.VisibilityChanged(false);
+                QueueIdleSuspend();
                 return;
             }
+            _idleBrowser.VisibilityChanged(true);
+            ResumeIdleBrowser();
             if (!_ready)
             {
                 if (_starting) ResumeStartupBudget();
@@ -151,6 +156,67 @@ namespace FACM.Presentation.Glass
             SyncWebNavigation();
             SyncGameflowState();
             SyncThemeOptions();
+            UnifiedWorkspaceShardCatalog.Ready(this, _navigation.Current);
+        }
+
+        private bool CanSuspendIdleBrowser()
+        {
+            return !Visible && _ready && !_closing && !_resourcesReleased && !_browserUnavailable && !IsDisposed &&
+                _navigation.IsHome && !RequiresForcedOnlineUpdate && !OnlineInstalling && !HasActiveCleanup &&
+                _browser.CoreWebView2 != null;
+        }
+
+        private void QueueIdleSuspend()
+        {
+            if (!CanSuspendIdleBrowser() || !IsHandleCreated || !_idleBrowser.TryQueue()) return;
+            try
+            {
+                // Let WinForms propagate the hidden state to the native controller first.
+                BeginInvoke(new Action(RunIdleSuspend));
+            }
+            catch (InvalidOperationException) { _idleBrowser.CancelQueued(); }
+        }
+
+        private async void RunIdleSuspend()
+        {
+            if (!_idleBrowser.TryBegin(CanSuspendIdleBrowser(), out var generation)) return;
+            var accepted = false;
+            try
+            {
+                var core = _browser.CoreWebView2;
+                if (core != null) accepted = core.IsSuspended || await core.TrySuspendAsync();
+                if (accepted && CanSuspendIdleBrowser()) AppLog.Info("Unified workspace browser idle suspension accepted.");
+            }
+            catch (Exception error) { AppLog.Info("Unified workspace idle suspension unavailable: " + error.GetType().Name); }
+            finally
+            {
+                var action = _idleBrowser.Complete(generation);
+                if (!_closing && !_resourcesReleased && !_browserUnavailable && !IsDisposed)
+                {
+                    if (action == UnifiedWorkspaceIdleBrowser.Completion.Resume || !CanSuspendIdleBrowser())
+                    {
+                        ResumeIdleBrowser();
+                        if (Visible && _ready)
+                        {
+                            SyncWebNavigation();
+                            SyncGameflowState();
+                            SyncThemeOptions();
+                        }
+                    }
+                    else if (action == UnifiedWorkspaceIdleBrowser.Completion.QueueAgain) QueueIdleSuspend();
+                }
+            }
+        }
+
+        private void ResumeIdleBrowser()
+        {
+            if (!_ready || _closing || _resourcesReleased || _browserUnavailable || IsDisposed) return;
+            try
+            {
+                var core = _browser.CoreWebView2;
+                if (core != null && core.IsSuspended) core.Resume();
+            }
+            catch (Exception error) { AppLog.Info("Unified workspace idle resume unavailable: " + error.GetType().Name); }
         }
 
         private void ReleaseWorkspaceResources()
@@ -158,6 +224,7 @@ namespace FACM.Presentation.Glass
             if (_resourcesReleased) return;
             _resourcesReleased = true;
             _closing = true;
+            _idleBrowser.Stop();
             VisibleChanged -= HandleWorkspaceVisibility;
             _startupTimer.Stop();
             _startupTimer.Dispose();
@@ -320,6 +387,7 @@ namespace FACM.Presentation.Glass
             SyncGameflowState();
             SyncThemeOptions();
             if (Visible) UnifiedWorkspaceShardCatalog.Ready(this, _navigation.Current);
+            else QueueIdleSuspend();
         }
 
         private static bool HasCompletedStartup(bool navigationSucceeded, bool documentReady)
@@ -575,6 +643,7 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             UnifiedWorkspaceNavigation.ValidateForSmokeTest();
+            UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
             UnifiedWorkspaceShardCatalog.ValidateForSmokeTest();
             UnifiedWorkspaceDashboardAdapter.ValidateForSmokeTest();
             UnifiedWorkspaceLiveAdapter.ValidateForSmokeTest();
