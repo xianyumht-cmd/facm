@@ -2814,6 +2814,19 @@ namespace FACM.League
                     !LeagueDynamicMessageService.TargetNeedsHistory(snapshot, "friendly"),
                     "An explicitly selected player with missing initial history was not recovered with serialized reads.");
 
+                // A previously populated self cache must not mask a failed explicit recovery.
+                snapshot.Players[0].History = null;
+                fake.NoLocalHistory = true;
+                before = fake.Paths.Count(p => p.Contains("/self/matches?"));
+                Require(!await service.EnsureHistoriesAsync(snapshot, new HashSet<string> { "self" },
+                    CancellationToken.None).ConfigureAwait(false) && snapshot.Players[0].History == null &&
+                    fake.Paths.Count(p => p.Contains("/self/matches?")) == before + 1,
+                    "Explicit recovery must not restore stale cached history when the source is unavailable.");
+                fake.NoLocalHistory = false;
+                Require(await service.EnsureHistoriesAsync(snapshot, new HashSet<string> { "self" },
+                    CancellationToken.None).ConfigureAwait(false) && snapshot.Players[0].History != null,
+                    "Explicit recovery must succeed again when the history source returns.");
+
                 var retryFake = new Fake { NoLocalHistory = true };
                 using (var retryService = new LeagueDynamicMessageService(retryFake,
                     new PerformanceBudgetProvider(), () => session, () => phase))

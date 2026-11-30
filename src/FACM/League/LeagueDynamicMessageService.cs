@@ -1035,14 +1035,16 @@ namespace FACM.League
                 SummonerId = player.Player.SummonerId };
             var count = snapshot.HistoryLoadCount;
             if (count < 2 || count > LeaguePlayerDataService.MaximumMatchCount) return false;
+            // Explicit recovery must re-read the source even if the self-page cache survived.
             var history = await _players.LoadRecentMatchesAsync(profile, 0,
-                count, false, token, snapshot.HistoryQueueTag, snapshot.SelfPuuid).ConfigureAwait(false);
+                count, true, token, snapshot.HistoryQueueTag, snapshot.SelfPuuid).ConfigureAwait(false);
             if (history == null || !Current(snapshot.Session, snapshot.Phase)) return false;
             if (history.Matches.Count > count)
                 history.Matches.RemoveRange(count, history.Matches.Count - count);
             history = await _players.EnrichChampionNamesAsync(profile, history, token,
                 snapshot.HistoryQueueTag == null).ConfigureAwait(false);
-            if (!Current(snapshot.Session, snapshot.Phase)) return false;
+            token.ThrowIfCancellationRequested();
+            if (history == null || !Current(snapshot.Session, snapshot.Phase)) return false;
             player.History = history;
             player.ChampionName = history.Matches.FirstOrDefault(m => m.ChampionId == player.Player.ChampionId)?.ChampionName;
             player.JungleSamples = CachedJungle(player.Player.PuuId, history);

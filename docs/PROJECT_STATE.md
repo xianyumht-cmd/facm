@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 explicit roster history recovery (PR #370)
+
+Head ab628af compiled but Windows 46384154817 and Glass 46384154882 failed the same dynamic-message missing-history fixture; Mayhem 46384154836, UI Text 46384154895 and HLMD Index 46384154847 passed. Preserving the self cache exposed a previously incidental cache eviction dependency: explicit missing-history recovery now bypasses cached pages using the existing force-read option, keeps serialized access, and refuses canceled or null name-enrichment results before assigning history. Added a warm-cache source failure and recovery fixture without weakening the original fresh-read assertion. Existing account/source isolation remains intact. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 history cache isolation second-pass (PR #370)
 
 Restores the session-fenced fast cache path for callers without an explicit owner, while explicit-owner calls retain verification and source checks. Observed valid account transitions invalidate only mismatched same-session cached profile/page evidence. Verified remote target pages are no longer eligible to replace the regular self-page cache, including later enrichment. Tests verify old cache invalidation and independent self/remote results; serial remote prefetch fixture now explicitly requires no self-cache pollution. Existing cache durations, local-first fallback and history content retained. Exact-head CI pending.
