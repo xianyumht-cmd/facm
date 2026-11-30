@@ -76,7 +76,9 @@ namespace FACM.League
             if (!_initialized)
             {
                 Load();
-                if (_owner != null) _attempted = target;
+                if (_owner != null && target != null &&
+                    string.Equals(_owner.Identity, target.Identity, StringComparison.Ordinal))
+                    _attempted = target;
             }
             if (_owner != null)
             {
@@ -240,6 +242,23 @@ namespace FACM.League
                 if (restarted.Observe(first) != "restored" || File.Exists(path) || first.Adds != 1 ||
                     restarted.NeedsWork(first))
                     throw new InvalidOperationException("Restart did not recover the exact old taskbar entry or rearmed it.");
+
+                // Recovery resolves a different object for the persisted identity on startup.
+                File.WriteAllText(path, first.Identity);
+                var recovered = new Fixture { Identity = first.Identity };
+                var sameWindow = new Fixture { Identity = first.Identity };
+                restarted = new LeagueQueueTaskbarPolicy(path, value => recovered);
+                if (restarted.Observe(sameWindow) != "restored" || recovered.Adds != 1 ||
+                    restarted.NeedsWork(sameWindow) || sameWindow.Removes != 0)
+                    throw new InvalidOperationException("Startup recovery rearmed the same native window identity.");
+
+                File.WriteAllText(path, first.Identity);
+                var differentWindow = new Fixture { Identity = "104|201|301" };
+                restarted = new LeagueQueueTaskbarPolicy(path, value => recovered);
+                if (restarted.Observe(differentWindow) != "restored" || recovered.Adds != 2 ||
+                    !restarted.NeedsWork(differentWindow) || restarted.Observe(differentWindow) != "remove-requested" ||
+                    differentWindow.Removes != 1 || restarted.RequestRestore() != "restored" || File.Exists(path))
+                    throw new InvalidOperationException("Startup recovery suppressed an unrelated new queue window.");
 
                 var next = new Fixture { Identity = "101|200|300" };
                 policy = new LeagueQueueTaskbarPolicy(path, value => value == next.Identity ? next : null);
