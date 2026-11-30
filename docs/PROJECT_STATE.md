@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 visual reset/row atomicity follow-up (PR #370)
+
+Browser review fences the interval between an advisory asset reset and its matching snapshot: tab/filter interactions cannot submit old row keys against the newer native catalog, and incoming images are ignored until snapshot generation and content are reconciled together. Extended browser fixture interleaves a tab switch and image arrival between reset and snapshot, then verifies correct new-generation requests. No extra transport messages, network work or feature changes. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 direct companion icon insertion and route regression fixture (PR #370)
 
 Second-pass DOM review eliminates even the remaining per-image list reconstruction: active build/augment slots receive images in place, preserve build icon order despite out-of-order arrival, retain open disclosure nodes, and discard stale slots before matching-generation hydration. Hidden/unrendered rows use the existing generation cache on later rendering. Real Edge fixtures now require identical content nodes through direct image delivery, out-of-order icons, duplicate delivery, and open details. Unified browser fixture explicitly leaves recommendation before a phase transition, re-enters without a heartbeat, rejects late ineligible results, and verifies fresh eligible data and disconnect. Existing native eligibility checks and action routing unchanged. Exact-head CI pending.

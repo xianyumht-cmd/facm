@@ -169,19 +169,20 @@ const $ = id=>document.getElementById(id);
 const send = text=>{if(window.chrome && window.chrome.webview)window.chrome.webview.postMessage(text)};
 const elem=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e};
 const icons=new Map(),assetIcons=new Map(),requestedAssets=new Set();
-let augmentLimit=20,assetGeneration=0;
+let augmentLimit=20,assetGeneration=0,pendingAssetGeneration=null;
 let buildFingerprint=null,buildKeys=[],augmentFingerprint=null,augmentGuide=null,augmentKeys=[],teamsFingerprint=null;
 const buildIconSlots=new Map(),augmentIconSlots=new Map();
 function reconcileAssets(generation){
  const next=Number(generation)||0;
+ pendingAssetGeneration=null;
  if(next===assetGeneration)return;
  assetGeneration=next;assetIcons.clear();requestedAssets.clear();
- // A reset may precede the matching snapshot. No old slot can receive
- // a new generation's images before the content is reconciled.
+ // Invalidate the content slots atomically with snapshot generation.
  buildIconSlots.clear();augmentIconSlots.clear();
  buildFingerprint=null;augmentFingerprint=null;
 }
 function requestAssets(keys){
+ if(pendingAssetGeneration!==null)return;
  const pending=Array.from(new Set(keys)).filter(k=>!assetIcons.has(k)&&!requestedAssets.has(k));
  for(let i=0;i<pending.length;i+=24){const batch=pending.slice(i,i+24);batch.forEach(k=>requestedAssets.add(k));send('asset-request:'+assetGeneration+':'+batch.join(','));}
 }
@@ -418,9 +419,14 @@ if(m.type==='snapshot'){
  reconcileAssets(m.assetGeneration);snapshot=m;render()
 }
 else if(m.type==='icon'){if(m.id&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')){icons.set(m.id,m.value);if(snapshot)renderBench()}}
-else if(m.type==='assets-reset'){reconcileAssets(m.generation);}
+else if(m.type==='assets-reset'){
+ // The reset is advisory; the snapshot owns both the reference generation
+ // and the row content. Between messages do not request or apply images.
+ const next=Number(m.generation)||0;
+ if(next!==assetGeneration)pendingAssetGeneration=next;
+}
 else if(m.type==='asset'){
- if((m.generation===undefined||m.generation===assetGeneration)&&typeof m.key==='string'&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')&&assetIcons.get(m.key)!==m.value){
+ if(pendingAssetGeneration===null&&(m.generation===undefined||m.generation===assetGeneration)&&typeof m.key==='string'&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')&&assetIcons.get(m.key)!==m.value){
   assetIcons.set(m.key,m.value);
   const buildSlot=buildIconSlots.get(m.key),augmentSlot=augmentIconSlots.get(m.key);
   if(buildSlot)updateBuildIcon(buildSlot,m.value);

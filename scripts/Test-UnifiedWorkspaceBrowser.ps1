@@ -191,6 +191,16 @@ window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value
 var iconOrder=Array.from(retainedBuild.querySelectorAll('.iconline img')).map(x=>x.dataset.assetIndex).join(',');
 generationPass=generationPass&&iconOrder==='0,1'&&document.querySelector('#recommend .rec')===retainedBuild&&
  document.querySelector('#augments .augment')===retainedAugment;
+var commandCount=window.__companionCommands.length;
+window.__companionReceive({data:{type:'assets-reset',generation:3}});
+document.querySelector('[data-tab="build"]').click();
+window.__companionReceive({data:{type:'asset',generation:3,key:'build:1:0',value:imageValue}});
+generationPass=generationPass&&window.__companionCommands.length===commandCount&&
+ document.querySelector('#recommend .rec')===retainedBuild&&retainedBuild.querySelectorAll('img').length===2;
+window.__companionReceive({data:Object.assign({},sample,{assetGeneration:3,guideChanged:false,guide:null})});
+generationPass=generationPass&&!document.querySelector('#recommend img')&&
+ window.__companionCommands.slice(commandCount).some(x=>x.startsWith('asset-request:3:'));
+document.querySelector('[data-tab="augments"]').click();
 window.__companionReceive({data:sample});
 var slots=Array.from(document.querySelectorAll('#bench button'));
 var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
