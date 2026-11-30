@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -254,6 +253,8 @@ namespace FACM.Presentation.Glass
         {
             if (_unavailable || IsDisposed) return;
             _unavailable = true;
+            _iconRequests.Stop();
+            _assetRequests.Stop();
             UnifiedWebView2Bundle.InvalidateEnvironment(_environmentCreation);
             _startupTimer.Stop();
             _refreshTimer.Stop();
@@ -438,19 +439,10 @@ namespace FACM.Presentation.Glass
                     try
                     {
                         var bytes = await _controller.LoadBenchChampionIconAsync(id, request.Token);
-                        if (!Current(generation) || bytes == null || bytes.Length == 0 || bytes.Length > 2097152) continue;
-                        using (var input = new MemoryStream(bytes, false))
-                        using (var original = Image.FromStream(input))
-                        using (var resized = new Bitmap(36, 36))
-                        using (var output = new MemoryStream())
-                        {
-                            using (var graphics = Graphics.FromImage(resized))
-                                graphics.DrawImage(original, new Rectangle(0, 0, 36, 36));
-                            resized.Save(output, ImageFormat.Png);
-                            if (output.Length <= 24576)
-                                Post(new { type = "icon", id, value = "data:image/png;base64," +
-                                    Convert.ToBase64String(output.ToArray()) });
-                        }
+                        if (!Current(generation)) return;
+                        var value = await MayhemThumbnailProjection.FromBenchBytesAsync(bytes, request.Token);
+                        if (!Current(generation)) return;
+                        if (value != null) Post(new { type = "icon", id, value });
                     }
                     catch (OperationCanceledException) { return; }
                     catch (ObjectDisposedException) { return; }
@@ -493,17 +485,9 @@ namespace FACM.Presentation.Glass
                             using (var image = await _controller.LoadGuideAssetAsync(asset.Value, request.Token))
                             {
                                 if (!CurrentAsset(generation) || image == null) continue;
-                                using (var thumb = new Bitmap(28, 28))
-                                using (var output = new MemoryStream())
-                                {
-                                    using (var graphics = Graphics.FromImage(thumb))
-                                        graphics.DrawImage(image, new Rectangle(0, 0, 28, 28));
-                                    thumb.Save(output, ImageFormat.Png);
-                                    if (output.Length <= 22000)
-                                        Post(new { type = "asset", generation, key = asset.Key,
-                                            value = "data:image/png;base64," +
-                                                Convert.ToBase64String(output.ToArray()) });
-                                }
+                                var value = await MayhemThumbnailProjection.FromGuideAsync(image, false, request.Token);
+                                if (!CurrentAsset(generation)) return;
+                                if (value != null) Post(new { type = "asset", generation, key = asset.Key, value });
                             }
                         }
                         catch (OperationCanceledException) { return; }

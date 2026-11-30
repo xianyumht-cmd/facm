@@ -1,9 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -68,24 +64,8 @@ namespace FACM.AppHost.Modules
             if (string.IsNullOrWhiteSpace(reference) || reference.Length > 512) return null;
             try
             {
-                using (var original = await MayhemImageCache.GetAsync(reference, _leagueClient, token))
-                {
-                    if (original == null) return null;
-                    using (var thumb = new Bitmap(48, 48))
-                    {
-                        using (var graphics = Graphics.FromImage(thumb))
-                        {
-                            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            graphics.DrawImage(original, new Rectangle(0, 0, 48, 48));
-                        }
-                        using (var bytes = new MemoryStream())
-                        {
-                            thumb.Save(bytes, ImageFormat.Png);
-                            if (bytes.Length > 24576) return null;
-                            return "data:image/png;base64," + Convert.ToBase64String(bytes.ToArray());
-                        }
-                    }
-                }
+                using (var original = await MayhemImageCache.GetAsync(reference, _leagueClient, token).ConfigureAwait(false))
+                    return await MayhemThumbnailProjection.FromGuideAsync(original, true, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { return null; }
