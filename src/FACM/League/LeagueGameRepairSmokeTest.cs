@@ -12,6 +12,17 @@ namespace FACM.League
             ValidateLobbyPlacement();
             ValidateWindowAttributeChanges();
             ValidateWindowGeometryOwnership();
+            Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-low-on", out var field, out var desired) &&
+                field == "potatoModeEnabled" && desired &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch(field, desired) == "{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":true}}" &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch("unrelated", true) == null &&
+                !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-arbitrary", out _, out _),
+                "UX setting writes must be fixed and single-field.");
+            var ux = LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":false,\"motionEffectsDisabled\":\"true\"}}");
+            Require(LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "potatoModeEnabled") == false &&
+                LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "motionEffectsDisabled") == null &&
+                LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":2,\"data\":{}}") == null,
+                "Never coerce unknown UX values or write another schema.");
             Require(LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1276, 716)) &&
                 !LeagueGameRepairService.ContentSizeMatches(new Size(1280, 720), new Size(1152, 648)) &&
                 !LeagueGameRepairService.ContentSizeMatches(Size.Empty, Size.Empty),

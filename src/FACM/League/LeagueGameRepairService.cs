@@ -289,7 +289,7 @@ namespace FACM.League
                 action == "window-next-monitor" || action == "window-reset" || action == "window-smaller" ||
                 action == "window-larger" || action == "window-save-placement" || action == "window-load-placement" ||
                 action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70" ||
-                action == "window-appearance-reset";
+                action == "window-appearance-reset" || LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _);
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -319,6 +319,20 @@ namespace FACM.League
         public Task<LeagueGameRepairResult> ManageWindowAsync(string action, CancellationToken token)
         {
             if (!IsWindowAction(action)) return Task.FromResult(Result(false, false, "invalid", "窗口操作无效", "invalid-action"));
+            if (LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _))
+            {
+                lock (_sync)
+                {
+                    if (_disposed) return Task.FromResult(Result(false, false, "disposed", "窗口服务已停止", "disposed"));
+                    var phase = _phase?.Invoke();
+                    if (action != "ux-status" && (phase == null || !phase.Connected || phase.GameProcessDetected ||
+                        (phase.Phase != "None" && phase.Phase != "Lobby")))
+                        return Task.FromResult(Result(false, false, "restricted", "请在空闲大厅修改客户端设置", "ux-phase"));
+                }
+                var settingsApi = _uxRepairWrite as ILeagueClientUxSettingsApi;
+                return settingsApi == null ? Task.FromResult(Result(false, false, "unavailable", "客户端设置不可用", "ux-unavailable")) :
+                    settingsApi.ApplyUxSettingAsync(action, token);
+            }
             if (action == "window-save-placement") return SavePlacementAsync(token);
             return Task.Run(() =>
             {

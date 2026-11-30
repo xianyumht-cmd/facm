@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 actual client performance settings (PR #370)
+
+Head c2037e0b passed all five gates. Source evidence: pinned 16.23 rcp-fe-lol-settings first part defines local uxSettings schema 3 potatoModeEnabled, motionEffectsDisabled, closeLeagueClientDuringGame; shared-components part 00096000 around 98169 implements GET and partial PATCH /lol-settings/v1/local/lol-user-experience with schemaVersion:3,data, settings-ready and LcuUxSettings.PotatoModeForced. Candidate exposes explicit read/enable/disable actions in Native and Glass repair page through existing single session owner and dedicated UX writer; requires ready, current session, schema, boolean readback, idle phase and known nonforced config for low/motion. No whole-settings overwrite, no retry or new poller. Actual runtime effect and performance improvement unverified. Ability preview availability, wider resource customization and tray hiding remain open. Exact-head CI pending.
+
 ## 2026-11-30 — WP7 CPU/module evidence second-pass (PR #370)
 
 Review of 9189bb2b bounds process read attempts even when metrics fail, checks nonfinite CPU samples and group timing/total consistency, exports actual matched interval range, rejects overlapping exception/module/string structures and extends the real diagnostics ZIP fixture to the schema-2 CPU and module evidence. Still explicit export only; no performance improvement or symbolic stack claimed. Exact-head CI and real client acceptance pending.

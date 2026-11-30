@@ -6,6 +6,14 @@ namespace FACM.League
         public const string Hint = "游戏运行期间遇到客户端窗口、大厅或结算异常时使用。";
         public const string WindowGroup = "客户端窗口";
         public const string LobbyGroup = "大厅 / 客户端";
+        public const string UxSettingsHint = "读取或修改英雄联盟客户端自身设置，修改仅在空闲大厅执行。";
+        public const string UxStatus = "查询客户端性能设置";
+        public const string UxLowOn = "开启客户端低配模式";
+        public const string UxLowOff = "关闭客户端低配模式";
+        public const string UxMotionOn = "减少客户端动画";
+        public const string UxMotionOff = "恢复客户端动画";
+        public const string UxUnloadOn = "游戏中关闭大厅";
+        public const string UxUnloadOff = "游戏中保留大厅";
         public const string QueueMinimize = "排队自动最小化";
         public const string QueueMinimizeDisable = "关闭排队自动最小化";
         public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";
