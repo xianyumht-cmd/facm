@@ -710,7 +710,7 @@ namespace FACM.League
             try
             {
                 data = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }
-                    .DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
             }
             catch (ArgumentException) { return state; }
             catch (InvalidOperationException) { return state; }
@@ -731,6 +731,7 @@ namespace FACM.League
             state.QueueId = ReadInt(data, "queueId");
             state.GameMode = FirstNonEmpty(ReadString(data, "gameMode"), ReadString(data, "gameModeName"));
             state.LocalPlayerCellId = ReadCellId(data, "localPlayerCellId");
+            state.DraftSwapLocalCellKnown = ReadValue(data, "localPlayerCellId") is int && state.LocalPlayerCellId >= 0;
             state.SwapRoute = ResolveBenchSwapRoute(data);
             AppendBenchChampionIds(state.ChampionIds, data);
 
@@ -850,8 +851,11 @@ namespace FACM.League
                     DisplayName = FirstNonEmpty(ReadString(member, "playerAlias"), ReadString(member, "internalName")),
                     PuuId = ReadString(member, "puuid"),
                     SummonerId = ReadLong(member, "summonerId"),
+                    DraftSwapPuuid = ReadValue(member, "puuid") as string,
+                    DraftSwapSummonerId = LeagueDraftSwapSlot.PositiveId(ReadValue(member, "summonerId")),
+                    DraftSwapCellKnown = ReadValue(member, "cellId") is int && cellId >= 0,
                     ObfuscatedPuuid = ReadValue(member, "obfuscatedPuuid") as string,
-                    ObfuscatedSummonerId = ReadLong(member, "obfuscatedSummonerId"),
+                    ObfuscatedSummonerId = LeagueDraftSwapSlot.PositiveId(ReadValue(member, "obfuscatedSummonerId")),
                     Position = ReadString(member, "assignedPosition"),
                     ChampionId = ReadInt(member, "championId"),
                     ChampionPickIntent = ReadInt(member, "championPickIntent"),

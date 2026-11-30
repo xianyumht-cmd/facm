@@ -223,6 +223,7 @@ namespace FACM.League
         public int QueueId { get; set; }
         public string GameMode { get; set; }
         public int LocalPlayerCellId { get; set; }
+        internal bool DraftSwapLocalCellKnown { get; set; }
         public int LocalChampionId { get; set; }
         public string TimerPhase { get; set; }
         public int TimerMillisecondsLeft { get; set; }
@@ -247,6 +248,9 @@ namespace FACM.League
         public string DisplayName { get; set; }
         public string PuuId { get; set; }
         public long SummonerId { get; set; }
+        internal string DraftSwapPuuid { get; set; }
+        internal long DraftSwapSummonerId { get; set; }
+        internal bool DraftSwapCellKnown { get; set; }
         internal string ObfuscatedPuuid { get; set; }
         internal long ObfuscatedSummonerId { get; set; }
         public string Position { get; set; }

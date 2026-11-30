@@ -63,6 +63,7 @@ namespace FACM.League
         internal string TargetName { get; private set; }
         internal int RequestorIndex { get; private set; } = -1;
         internal int ResponderIndex { get; private set; } = -1;
+        internal long MenuEpoch { get; set; }
         internal bool IsProposal { get { return State == "AVAILABLE" && TargetCellId >= 0 &&
             !string.IsNullOrEmpty(TargetIdentity); } }
         internal bool CanAnswer { get { return State == "RECEIVED" && !LocalInitiated; } }
@@ -150,10 +151,11 @@ namespace FACM.League
             if (bytes == null || bytes.Length == 0 || bytes.Length > 32768) return false;
             try
             {
-                var root = new System.Web.Script.Serialization.JavaScriptSerializer()
-                    .DeserializeObject(new System.Text.UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
-                // Absence, a transport error, or an unknown payload cannot prove that
-                // the previously observed exchange has been cleared.
+                // The original binding assigns a null notification as no active swap.
+                // Only an explicit successful JSON body counts; missing bytes do not.
+                var json = new UTF8Encoding(false, true).GetString(bytes);
+                if (string.Equals(json.Trim(), "null", StringComparison.Ordinal)) return true;
+                var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
                 return root != null && root.Count == 0;
             }
             catch (ArgumentException) { return false; }
@@ -198,11 +200,11 @@ namespace FACM.League
         {
             if (row == null) return Array.Empty<string>();
             var aliases = new List<string>();
-            var puuid = SafeAlias(row.PuuId);
+            var puuid = SafeAlias(row.DraftSwapPuuid);
             var hidden = SafeAlias(row.ObfuscatedPuuid);
             if (puuid != null) aliases.Add("puuid:" + puuid);
             if (hidden != null) aliases.Add("obfuscatedPuuid:" + hidden);
-            if (row.SummonerId > 0) aliases.Add("summonerId:" + row.SummonerId.ToString(CultureInfo.InvariantCulture));
+            if (row.DraftSwapSummonerId > 0) aliases.Add("summonerId:" + row.DraftSwapSummonerId.ToString(CultureInfo.InvariantCulture));
             if (row.ObfuscatedSummonerId > 0) aliases.Add("obfuscatedSummonerId:" + row.ObfuscatedSummonerId.ToString(CultureInfo.InvariantCulture));
             return aliases.ToArray();
         }
@@ -219,7 +221,7 @@ namespace FACM.League
             return root.TryGetValue(key, out value) ? value : null;
         }
 
-        private static long PositiveId(object value)
+        internal static long PositiveId(object value)
         {
             long id = value is int ? (int)value : value is long ? (long)value : 0;
             return id > 0 ? id : 0;
@@ -244,14 +246,17 @@ namespace FACM.League
             {
                 var root = new JavaScriptSerializer().DeserializeObject(new UTF8Encoding(false, true).GetString(bytes))
                     as Dictionary<string, object>;
-                if (root == null || !(Value(root, "slotId") is int) || (int)Value(root, "slotId") != roster.CellId ||
+                if (root == null || !roster.DraftSwapCellKnown ||
+                    !(Value(root, "slotId") is int) || (int)Value(root, "slotId") != roster.CellId ||
                     !(Value(root, "isSelf") is bool) || (bool)Value(root, "isSelf") != roster.IsLocalPlayer ||
-                    !True(root, "isHumanoid") || True(root, "isPlaceholder") || True(root, "isCustomBot")) return null;
+                    !True(root, "isHumanoid") || True(root, "isPlaceholder") || True(root, "isCustomBot") ||
+                    (root.ContainsKey("isPlaceholder") && !(Value(root, "isPlaceholder") is bool)) ||
+                    (root.ContainsKey("isCustomBot") && !(Value(root, "isCustomBot") is bool))) return null;
                 var actual = new LeagueLivePlayerRow
                 {
-                    PuuId = Value(root, "puuid") as string,
+                    DraftSwapPuuid = Value(root, "puuid") as string,
                     ObfuscatedPuuid = Value(root, "obfuscatedPuuid") as string,
-                    SummonerId = PositiveId(Value(root, "summonerId")),
+                    DraftSwapSummonerId = PositiveId(Value(root, "summonerId")),
                     ObfuscatedSummonerId = PositiveId(Value(root, "obfuscatedSummonerId"))
                 };
                 var expectedAliases = Aliases(roster);

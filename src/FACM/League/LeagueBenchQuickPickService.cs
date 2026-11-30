@@ -59,6 +59,9 @@ namespace FACM.League
         private LeagueBenchQuickPickState _lastSwapDraft;
         private readonly System.Collections.Generic.HashSet<string> _handledSwaps =
             new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        private readonly Dictionary<LeagueDraftSwapKind, int> _resolvedSwapIds =
+            new Dictionary<LeagueDraftSwapKind, int>();
+        private long _swapMenuEpoch;
         internal bool SupportsDraftSwaps { get { return _writer is ILeagueDraftSwapWriteApi; } }
         internal bool SupportsReroll { get { return _writer is ILeagueAramRerollWriteApi; } }
         private readonly SemaphoreSlim _swapGate = new SemaphoreSlim(1, 1);
@@ -269,6 +272,7 @@ namespace FACM.League
                  !string.Equals(_lastSwapDraft.SelectionId, state.SelectionId, StringComparison.Ordinal)))
             {
                 _handledSwaps.Clear();
+                _resolvedSwapIds.Clear();
                 _lastSwapDraft = state;
                 return true;
             }
@@ -290,6 +294,15 @@ namespace FACM.League
                 action == LeagueDraftSwapAction.Request ? ":request" : ":answer");
         }
 
+        private void RetireResolvedSwap(LeagueDraftSwapKind kind, int id)
+        {
+            var prefix = kind + ":" + id;
+            _handledSwaps.Remove(prefix + ":request");
+            _handledSwaps.Remove(prefix + ":answer");
+            _handledSwaps.Remove(prefix + ":clear");
+            _resolvedSwapIds.Remove(kind);
+        }
+
         private static readonly LeagueDraftSwapKind[] SwapKinds =
             { LeagueDraftSwapKind.Champion, LeagueDraftSwapKind.Position, LeagueDraftSwapKind.PickOrder };
 
@@ -302,14 +315,16 @@ namespace FACM.League
 
         private static LeagueLivePlayerRow[] SwapRoster(LeagueBenchQuickPickState state)
         {
-            if (state == null) return null;
+            if (state == null || !state.DraftSwapLocalCellKnown) return null;
             var allies = state.Players.Where(row => row.Side == "ally").ToArray();
             if (allies.Length < 2 || allies.Length > LeagueDraftSwapSlot.SlotCount ||
-                allies.Count(row => row.IsLocalPlayer && row.CellId == state.LocalPlayerCellId) != 1 ||
-                allies.Any(row => row.CellId < 0 || row.CellId >= LeagueDraftSwapSlot.SlotCount) ||
-                allies.Select(row => row.CellId).Distinct().Count() != allies.Length) return null;
+                allies.Count(row => row.IsLocalPlayer) != 1 ||
+                !allies.Any(row => row.IsLocalPlayer && row.CellId == state.LocalPlayerCellId) ||
+                allies.Any(row => !row.DraftSwapCellKnown || row.CellId < 0 || row.CellId >= LeagueDraftSwapSlot.SlotCount)) return null;
+            var knownCells = state.Players.Where(row => row.DraftSwapCellKnown).Select(row => row.CellId).ToArray();
+            if (knownCells.Distinct().Count() != knownCells.Length) return null;
             var aliases = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var row in allies)
+            foreach (var row in state.Players)
                 foreach (var alias in LeagueDraftSwapSlot.Aliases(row))
                     if (!aliases.Add(alias)) return null;
             return allies;
@@ -357,6 +372,7 @@ namespace FACM.League
             await _swapGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                var epoch = ++_swapMenuEpoch;
                 if (!SupportsDraftSwaps || !CanHandleDraftSwap(expected)) return Array.Empty<LeagueDraftSwapObservation>();
                 var fresh = await _live.RefreshBenchAsync(token).ConfigureAwait(false);
                 if (!SameSwapContext(expected, fresh) || !_live.IsQuickPickClientCurrent(fresh) ||
@@ -364,34 +380,59 @@ namespace FACM.League
                     return Array.Empty<LeagueDraftSwapObservation>();
                 var items = new System.Collections.Generic.List<LeagueDraftSwapObservation>();
                 var allEmpty = true;
+                var emptyKinds = new List<LeagueDraftSwapKind>();
+                var resolved = new List<LeagueDraftSwapObservation>();
                 foreach (var kind in SwapKinds)
                 {
                     var bytes = await _live.ReadDraftSwapAsync(kind, fresh, token).ConfigureAwait(false);
-                    allEmpty &= LeagueDraftSwapObservation.IsExplicitlyEmpty(bytes);
+                    var empty = LeagueDraftSwapObservation.IsExplicitlyEmpty(bytes);
+                    allEmpty &= empty;
                     var item = LeagueDraftSwapObservation.Parse(bytes, kind);
+                    // Defer state retirement until the enclosing draft has been rechecked.
+                    if (empty) emptyKinds.Add(kind);
+                    if (item != null && item.CanClear) resolved.Add(item);
                     if (item != null &&
                         ((item.CanAnswer || item.CanCancel) &&
                          !_handledSwaps.Contains(SwapKey(item, LeagueDraftSwapAction.Cancel)) ||
                          item.CanClear && !_handledSwaps.Contains(SwapKey(item, LeagueDraftSwapAction.Clear))))
                         items.Add(item);
                 }
-                if (allEmpty && CanPropose(fresh))
+                // Terminal -> explicit empty is the only rearm signal for reused IDs.
+                var observed = await _live.RefreshBenchAsync(token).ConfigureAwait(false);
+                if (!SameSwapContext(fresh, observed) || !_live.IsQuickPickClientCurrent(observed))
+                    return Array.Empty<LeagueDraftSwapObservation>();
+                foreach (var kind in emptyKinds)
+                {
+                    int id;
+                    if (_resolvedSwapIds.TryGetValue(kind, out id)) RetireResolvedSwap(kind, id);
+                }
+                foreach (var item in resolved) _resolvedSwapIds[item.Kind] = item.Id;
+                if (allEmpty && CanPropose(observed))
                 {
                     using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         budget.CancelAfter(TimeSpan.FromSeconds(8));
                         try
                         {
-                            items.AddRange(await ReadProposalChoicesAsync(fresh, null, budget.Token).ConfigureAwait(false));
+                            items.AddRange(await ReadProposalChoicesAsync(observed, null, budget.Token).ConfigureAwait(false));
+                            if (items.Any(item => item.IsProposal) &&
+                                !await AllSwapsEmptyAsync(observed, budget.Token).ConfigureAwait(false))
+                                items.RemoveAll(item => item.IsProposal);
                         }
-                        catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                        {
+                            items.RemoveAll(item => item.IsProposal);
+                        }
                     }
                 }
                 // Discard a menu whose enclosing draft changed during the reads.
-                var after = await _live.RefreshBenchAsync(token).ConfigureAwait(false);
-                return SameSwapContext(fresh, after) && _live.IsQuickPickClientCurrent(after)
-                    ? items.Where(item => !item.IsProposal || ProposalStillCurrent(item, after)).ToArray()
-                    : Array.Empty<LeagueDraftSwapObservation>();
+                var after = allEmpty && items.Any(item => item.IsProposal)
+                    ? await _live.RefreshBenchAsync(token).ConfigureAwait(false) : observed;
+                if (!SameSwapContext(fresh, after) || !_live.IsQuickPickClientCurrent(after))
+                    return Array.Empty<LeagueDraftSwapObservation>();
+                var available = items.Where(item => !item.IsProposal || ProposalStillCurrent(item, after)).ToArray();
+                foreach (var item in available) item.MenuEpoch = epoch;
+                return available;
             }
             finally { _swapGate.Release(); }
         }
@@ -404,7 +445,8 @@ namespace FACM.League
             try
             {
                 var writer = _writer as ILeagueDraftSwapWriteApi;
-                if (writer == null || !CanHandleDraftSwap(expected) || request == null || !request.Allows(action))
+                if (writer == null || !CanHandleDraftSwap(expected) || request == null ||
+                    request.MenuEpoch <= 0 || request.MenuEpoch != _swapMenuEpoch || !request.Allows(action))
                     return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                 var fresh = await _live.RefreshBenchAsync(token).ConfigureAwait(false);
                 if (!SameSwapContext(expected, fresh) || !_live.IsQuickPickClientCurrent(fresh) ||
@@ -425,6 +467,8 @@ namespace FACM.League
                         return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                     var candidates = await ReadProposalChoicesAsync(proposalDraft, request.TargetCellId, token).ConfigureAwait(false);
                     current = candidates.SingleOrDefault(request.SameRequest);
+                    if (current == null || !await AllSwapsEmptyAsync(proposalDraft, token).ConfigureAwait(false))
+                        return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                 }
                 else
                     current = LeagueDraftSwapObservation.Parse(
@@ -453,12 +497,24 @@ namespace FACM.League
                     // The terminal state and champion readback must belong to the same draft.
                     var confirmed = await _live.RefreshBenchAsync(token).ConfigureAwait(false);
                     if (!fresh.SameDraft(confirmed) || !_live.IsQuickPickClientCurrent(confirmed)) break;
-                    if (action == LeagueDraftSwapAction.Request && !current.MatchesTarget(
-                        confirmed.Players.SingleOrDefault(row => row.Side == "ally" && !row.IsLocalPlayer &&
-                            row.CellId == current.TargetCellId))) break;
+                    if (action == LeagueDraftSwapAction.Request)
+                    {
+                        var roster = SwapRoster(confirmed);
+                        if (roster == null || !current.MatchesTarget(roster.SingleOrDefault(row =>
+                            !row.IsLocalPlayer && row.CellId == current.TargetCellId))) break;
+                    }
                     if (action != LeagueDraftSwapAction.Accept || current.Kind != LeagueDraftSwapKind.Champion ||
                         current.RequestedChampionId > 0 && confirmed.LocalChampionId == current.RequestedChampionId)
+                    {
+                        if (action == LeagueDraftSwapAction.Clear)
+                        {
+                            RetireResolvedSwap(current.Kind, current.Id);
+                            ++_swapMenuEpoch;
+                        }
+                        else if (action != LeagueDraftSwapAction.Request)
+                            _resolvedSwapIds[current.Kind] = current.Id;
                         return Result(LeagueBenchSwapStatus.Success, confirmed.LocalChampionId, response == null ? 0 : response.StatusCode, watch);
+                    }
                 }
                 return Result(LeagueBenchSwapStatus.VerificationFailed, 0, response == null ? 0 : response.StatusCode, watch);
             }
