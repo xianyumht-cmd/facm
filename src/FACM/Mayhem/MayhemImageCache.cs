@@ -366,9 +366,19 @@ namespace FACM.Mayhem
                 Require(Decode(new byte[128]) == null);
                 var path = Path.Combine(directory, "one.img");
                 TryWriteDiskFile(path, png);
-                Require(TryReadDiskFile(path, DateTime.UtcNow).SequenceEqual(png));
-                TryWriteDiskFile(path, png);
-                Require(TryReadDiskFile(path, DateTime.UtcNow).SequenceEqual(png));
+                var persisted = TryReadDiskFile(path, DateTime.UtcNow);
+                Require(persisted != null && persisted.SequenceEqual(png));
+                byte[] replacementPng;
+                using (var image = new Bitmap(16, 16))
+                using (var output = new MemoryStream())
+                {
+                    image.SetPixel(0, 0, Color.Red);
+                    image.Save(output, ImageFormat.Png);
+                    replacementPng = output.ToArray();
+                }
+                TryWriteDiskFile(path, replacementPng);
+                persisted = TryReadDiskFile(path, DateTime.UtcNow);
+                Require(persisted != null && persisted.SequenceEqual(replacementPng) && !persisted.SequenceEqual(png));
                 Require(Directory.GetFiles(directory, "*.tmp").Length == 0);
                 var oversize = Path.Combine(directory, "oversize.img");
                 using (var stream = File.Create(oversize)) stream.SetLength((long)MaximumImageBytes + 1);

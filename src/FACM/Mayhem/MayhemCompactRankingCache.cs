@@ -51,9 +51,8 @@ namespace FACM.Mayhem
             try
             {
                 path = path ?? DefaultFilePath;
-                var file = new FileInfo(path);
-                if (!file.Exists || file.Length == 0 || file.Length > MaximumFileBytes) return null;
-                var json = File.ReadAllText(path, Encoding.UTF8);
+                var json = ReadBoundedJson(path);
+                if (json == null) return null;
                 var record = new JavaScriptSerializer().Deserialize<CacheDocument>(json);
                 if (record == null || record.Schema != SchemaVersion ||
                     !string.Equals(record.Mode, "aram-mayhem", StringComparison.Ordinal) ||
@@ -82,6 +81,28 @@ namespace FACM.Mayhem
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }
             catch (Exception) { return null; } // Corrupt/untrusted local cache is never fatal.
+        }
+
+        private static string ReadBoundedJson(string path)
+        {
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            {
+                var length = stream.Length;
+                if (length <= 0 || length > MaximumFileBytes) return null;
+                var bytes = new byte[(int)length];
+                var offset = 0;
+                while (offset < bytes.Length)
+                {
+                    var read = stream.Read(bytes, offset, bytes.Length - offset);
+                    if (read == 0) return null;
+                    offset += read;
+                }
+                if (stream.ReadByte() != -1) return null;
+                // Preserve compatibility with UTF-8 BOM files without permitting
+                // an unbounded StreamReader or a path-level check/read race.
+                var start = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
+                return new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
+            }
         }
 
         internal static bool TrySave(MayhemRankingSnapshot ranking, string path = null, DateTime? savedUtc = null)
@@ -178,6 +199,11 @@ namespace FACM.Mayhem
                 File.WriteAllText(path, "{\"Schema\":1,\"TopTen\":[]}");
                 if (TryLoad(path, now) != null)
                     throw new InvalidOperationException("Corrupt rank cache was accepted.");
+                using (var stream = File.Create(path)) stream.SetLength(MaximumFileBytes + 1L);
+                if (TryLoad(path, now) != null)
+                    throw new InvalidOperationException("Oversized ranking cache was accepted.");
+                if (!TrySave(source, path, now))
+                    throw new InvalidOperationException("Rank cache did not recover after oversized input.");
             }
             finally
             {
