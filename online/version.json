@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.91",
+  "enabled": false,
+  "version": "3.5.92",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.91/FACM.exe",
-  "sha256": "1ED0A19324E02B4C16E3807B3C6D80ACE01D57C16525ED5F08710A8EBF0A2BBB",
-  "release_notes": "GGman 3.5.91：优化国服客户端连接发现与失败恢复；新增选人阶段一键静音、排队与限制状态、好友及奖励概览；改善海斗攻略请求取消与多源容错、WebView2 窗口复用和资源释放；加强工具组件异常处理及诊断日志。非强制正式在线更新。",
-  "published_at": "2026-11-28T11:04:22.0688495+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.92/FACM.exe",
+  "sha256": "A59646FE07A205276B329566419987E44BDCD79B1B8147994BC2AFDE031A0B4E",
+  "release_notes": "GGman 3.5.92：阶段性正式更新。新增与改进选人助手、房间和好友管理、资产及任务奖励、客户端窗口与性能设置；优化战绩、海斗攻略、多来源数据、缓存和 WebView2 生命周期；加强请求取消、异常恢复和诊断。部分 HLMD 大厅内嵌目标仍在开发。非强制在线更新。",
+  "published_at": "2026-11-30T10:39:56.5793019+00:00"
 }
