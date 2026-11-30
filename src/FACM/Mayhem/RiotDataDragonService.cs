@@ -110,12 +110,16 @@ namespace FACM.Mayhem
                         if (!string.IsNullOrWhiteSpace(officialName)) result.ChampionName = officialName;
                         result.ChampionIconUrl = CdnBase + version + "/img/champion/" + Uri.EscapeDataString(championPair.Key) + ".png";
                         result.ChampionSplashUrl = CdnBase + "img/champion/splash/" + Uri.EscapeDataString(championPair.Key) + "_0.jpg";
-                        await EnrichSkillsAsync(result, version, championPair.Key, ct).ConfigureAwait(false);
                     }
 
+                    // Shared metadata is already available; optional champion detail
+                    // must not prevent the item and ranking icon projections.
                     ct.ThrowIfCancellationRequested();
                     EnrichItems(result, version, items);
                     EnrichTopTen(result, version, champions);
+                    if (!string.IsNullOrWhiteSpace(championPair.Key) && championPair.Value != null &&
+                        RiotGameDataService.NeedsSkillFallback(result))
+                        await EnrichSkillsAsync(result, version, championPair.Key, ct).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -156,26 +160,21 @@ namespace FACM.Mayhem
         private static void EnrichItems(MayhemChampionResult result, string version, Dictionary<string, object> items)
         {
             if (items == null) return;
-            result.CoreItemIconUrls.Clear();
-            foreach (var requested in result.CoreItems)
+            var candidates = items.Values.OfType<Dictionary<string, object>>().ToArray();
+            var output = new List<string>();
+            for (var i = 0; i < result.CoreItems.Count; i++)
             {
-                var normalized = Normalize(requested);
-                Dictionary<string, object> match = null;
-                foreach (var itemObject in items.Values)
+                if (i < result.CoreItemIconUrls.Count && !string.IsNullOrWhiteSpace(result.CoreItemIconUrls[i]))
                 {
-                    var item = itemObject as Dictionary<string, object>;
-                    var name = Normalize(ReadString(item, "name"));
-                    if (name.Length == 0) continue;
-                    if (name == normalized || normalized.Contains(name) || name.Contains(normalized))
-                    {
-                        match = item;
-                        break;
-                    }
+                    output.Add(result.CoreItemIconUrls[i]);
+                    continue;
                 }
-                var image = ReadDictionary(match, "image");
-                var filename = ReadString(image, "full");
-                result.CoreItemIconUrls.Add(string.IsNullOrWhiteSpace(filename) ? null : CdnBase + version + "/img/item/" + Uri.EscapeDataString(filename));
+                var filename = RiotGameDataService.ResolveNamedIcon(candidates, result.CoreItems[i],
+                    row => ReadString(ReadDictionary(row, "image"), "full"));
+                output.Add(string.IsNullOrWhiteSpace(filename) ? null :
+                    CdnBase + version + "/img/item/" + Uri.EscapeDataString(filename));
             }
+            result.CoreItemIconUrls = output;
         }
 
         private static void EnrichTopTen(MayhemChampionResult result, string version, Dictionary<string, object> champions)
@@ -203,7 +202,8 @@ namespace FACM.Mayhem
                 var id = Normalize(ReadString(row, "id"));
                 var officialName = Normalize(ReadString(row, "name"));
                 var key = Normalize(pair.Key);
-                if (id == normalizedSlug || key == normalizedSlug || officialName == normalizedName || officialName == normalizedSlug)
+                if ((normalizedSlug.Length > 0 && (id == normalizedSlug || key == normalizedSlug || officialName == normalizedSlug)) ||
+                    (normalizedName.Length > 0 && officialName == normalizedName))
                     return new KeyValuePair<string, Dictionary<string, object>>(pair.Key, row);
             }
             return default(KeyValuePair<string, Dictionary<string, object>>);
@@ -261,6 +261,24 @@ namespace FACM.Mayhem
 
         internal static async Task ValidateMetadataCacheForSmokeTestAsync()
         {
+            var model = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "Boots", "Existing", "Blade" },
+                CoreItemIconUrls = new List<string> { null, "preserved", null }
+            };
+            Func<string, string, object> item = (name, icon) => new Dictionary<string, object>
+            {
+                { "name", name }, { "image", new Dictionary<string, object> { { "full", icon } } }
+            };
+            EnrichItems(model, "16.23.1", new Dictionary<string, object>
+            {
+                { "1", item("Boots Plus", "wrong.png") }, { "2", item("Boots", "right.png") },
+                { "3", item("Blade One", "one.png") }, { "4", item("Blade Two", "two.png") }
+            });
+            if (model.CoreItemIconUrls[0] != CdnBase + "16.23.1/img/item/right.png" ||
+                model.CoreItemIconUrls[1] != "preserved" || model.CoreItemIconUrls[2] != null)
+                throw new InvalidOperationException("Data Dragon primary item icon matched a wrong or ambiguous row.");
+
             var cache = new MetadataCache();
             var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);
             var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
