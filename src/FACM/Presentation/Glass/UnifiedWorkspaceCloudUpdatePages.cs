@@ -78,18 +78,15 @@ namespace FACM.Presentation.Glass
         }
         internal void OpenOnlineAnnouncementLink() { OnlineAdapter.OpenAnnouncementLink(); }
 
-        private void DispatchCloudEventOnUi(Action work)
+        private bool DispatchCloudEventOnUi(Action work)
         {
-            if (IsDisposed || _closing || !IsHandleCreated) return;
-            if (InvokeRequired)
-            {
-                try { BeginInvoke(work); }
-                catch (InvalidOperationException) { }
-            }
-            else work();
+            if (IsDisposed || _closing || !IsHandleCreated) return false;
+            // Always defer, including UI-thread service events, to avoid reentrant
+            // rendering and let multiple changes share a single state publication.
+            try { BeginInvoke(work); return true; }
+            catch (InvalidOperationException) { return false; }
         }
 
-        private void HookCloudEvents() { CloudAdapter.Hook(); }
         private void UnhookCloudEvents() { if (_cloudAdapter != null) _cloudAdapter.Unhook(); }
 
         internal void OpenCloudPage(bool pushHistory)
@@ -98,11 +95,17 @@ namespace FACM.Presentation.Glass
             _browser.Dock = DockStyle.Fill;
             ResizeForRoute(true);
             SyncWebNavigation();
-            HookCloudEvents();
             SyncCloudState();
         }
 
-        internal void SyncCloudState() { CloudAdapter.Sync(); }
+        internal void SyncCloudState()
+        {
+            if (!CanPublishOnRoute("cloud-sync")) return;
+            // Also invoked by the shard's Ready path after a hidden or not-yet-ready
+            // workspace becomes visible, so a suspended page can reattach correctly.
+            CloudAdapter.Hook();
+            CloudAdapter.Sync();
+        }
         internal void ApplyCloudToggle(string request) { CloudAdapter.Toggle(request); }
         internal void PublishCloudGameProfile() { CloudAdapter.PublishGameProfile(); }
         internal void ResolveCloudConflict() { CloudAdapter.ResolveConflict(); }

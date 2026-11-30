@@ -28,7 +28,7 @@ namespace FACM.Presentation.Glass
             {
                 if (_skinAdapter == null)
                     _skinAdapter = new UnifiedWorkspaceSkinAdapter(
-                        delegate { return _ready && !_closing && !IsDisposed && _browser.CoreWebView2 != null; },
+                        delegate { return Visible && _ready && !_closing && !IsDisposed && _browser.CoreWebView2 != null; },
                         delegate { return CanPublishOnRoute("appearance"); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         _settings);
