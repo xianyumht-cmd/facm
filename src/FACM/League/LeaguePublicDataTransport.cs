@@ -269,8 +269,15 @@ namespace FACM.League
                 new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[] { 7 }) }))
             using (var client = new HttpClient(handler, false))
             {
-                var bytes = await DownloadApprovedAsync(client, origin, CancellationToken.None).ConfigureAwait(false);
-                Require(handler.Calls == 2 && bytes.SequenceEqual(new byte[] { 7 }), "Approved public redirect failed.");
+                var metrics = new LeagueReadMetrics();
+                var started = metrics.Begin();
+                var bytes = await DownloadApprovedAsync(client, origin, CancellationToken.None, metrics).ConfigureAwait(false);
+                metrics.Finish(started, LeagueReadMetrics.Outcome.Direct, bytes.Length);
+                var aggregate = new StringBuilder();
+                metrics.Append(aggregate, "fixture");
+                Require(handler.Calls == 2 && bytes.SequenceEqual(new byte[] { 7 }) &&
+                    aggregate.ToString().Contains(";Started=1;Active=0;HttpSendAttempts=2;Direct=1;"),
+                    "Approved public redirect or HTTP send accounting failed.");
             }
             foreach (var target in new[] { "http://op.gg/next", "https://127.0.0.1/next",
                 "https://example.com/next", "https://user:pass@op.gg/next", "https://op.gg/first",

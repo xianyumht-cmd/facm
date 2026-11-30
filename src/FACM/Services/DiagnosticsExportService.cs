@@ -254,6 +254,7 @@ namespace FACM.Services
             }
             DiagnosticsProcessTree.AppendWebViewMetrics(builder);
             LeagueReadMetrics.AppendDiagnostics(builder);
+            LeagueCacheDiagnostic.Append(builder);
             LeagueStartupDiagnostic.AppendLauncherProcesses(builder);
             builder.Append("ToolBundleIntegrity=").AppendLine(ToolBundleLoader.InspectIntegrity());
             builder.Append("ToolBundleSecurityState=").AppendLine(ToolBundleLoader.SecurityState);
@@ -457,6 +458,7 @@ namespace FACM.Services
         {
             DiagnosticsProcessTree.ValidateForSmokeTest();
             LeagueReadMetrics.ValidateForSmokeTest();
+            LeagueCacheDiagnostic.ValidateForSmokeTest();
             LeagueClientDiagnosticEvidence.ValidateForSmokeTest();
             LeagueStartupDiagnostic.ValidateForSmokeTest();
             long readBytes;

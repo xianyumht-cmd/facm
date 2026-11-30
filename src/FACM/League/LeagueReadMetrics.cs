@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace FACM.League
@@ -15,14 +14,20 @@ namespace FACM.League
         internal static readonly LeagueReadMetrics Local = new LeagueReadMetrics();
         private readonly object _sync = new object();
         private long _started, _active, _httpSends, _direct, _fresh, _stale, _unavailable, _canceled, _bytes, _elapsedTicks;
-        private readonly long _since = Stopwatch.GetTimestamp();
+        private long _since;
 
         internal enum Outcome { Direct, Fresh, Stale, Unavailable, Canceled }
 
         internal long Begin()
         {
-            lock (_sync) { _started++; _active++; }
-            return Stopwatch.GetTimestamp();
+            lock (_sync)
+            {
+                var now = Stopwatch.GetTimestamp();
+                if (_started == 0) _since = now;
+                _started++;
+                _active++;
+                return now;
+            }
         }
 
         internal void HttpSend()
@@ -52,13 +57,15 @@ namespace FACM.League
         internal void Append(StringBuilder output, string lane)
         {
             long started, active, sends, direct, fresh, stale, unavailable, canceled, bytes, ticks;
+            double elapsedSeconds;
             lock (_sync)
             {
                 started = _started; active = _active; sends = _httpSends;
                 direct = _direct; fresh = _fresh; stale = _stale;
                 unavailable = _unavailable; canceled = _canceled; bytes = _bytes; ticks = _elapsedTicks;
+                elapsedSeconds = started == 0 ? 0d :
+                    Math.Max(0d, (Stopwatch.GetTimestamp() - _since) / (double)Stopwatch.Frequency);
             }
-            var elapsedSeconds = Math.Max(0d, (Stopwatch.GetTimestamp() - _since) / (double)Stopwatch.Frequency);
             output.AppendFormat(CultureInfo.InvariantCulture,
                 "ReadAggregate={0};Scope=since_first_use;WindowSeconds={1:F3};Started={2};Active={3};HttpSendAttempts={4};Direct={5};FreshCache={6};StaleCache={7};Unavailable={8};CallerCanceled={9};ReturnedBytes={10};CompletedElapsedMs={11:F0}",
                 lane, elapsedSeconds, started, active, sends, direct, fresh, stale, unavailable, canceled, bytes,
@@ -75,6 +82,10 @@ namespace FACM.League
         internal static void ValidateForSmokeTest()
         {
             var metrics = new LeagueReadMetrics();
+            var empty = new StringBuilder();
+            metrics.Append(empty, "fixture");
+            if (!empty.ToString().Contains(";WindowSeconds=0.000;Started=0;Active=0;HttpSendAttempts=0;"))
+                throw new InvalidOperationException("Unused read aggregate reports an observation window.");
             var started = metrics.Begin();
             metrics.HttpSend();
             metrics.HttpSend();
