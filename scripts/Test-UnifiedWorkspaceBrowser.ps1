@@ -153,9 +153,9 @@ var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timer:14,ph
   initialPick:false,choiceRevision:2,teams:[],build:{
     status:'ready',source:'local-test',mode:'ARAM',tier:'S',rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
-      {category:'core',title:'Build fixture',evidence:'local'}]},
+      {category:'core',title:'Build fixture',evidence:'local',iconCount:2}]},
   guide:{champion:'Ashe',tier:'S',winRate:0.52,core:['A','B'],augments:[
-    {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5}]}};
+    {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5,description:'Fixture detail'}]}};
 window.__companionReceive({data:sample});
 window.__companionReceive({data:{type:'skin',id:'cloud-light',light:true,
  background:'#F4F7FD',surface:'#FFFFFF',surfaceRaised:'#EBF2FF',
@@ -178,9 +178,19 @@ window.__companionReceive({data:{type:'asset',generation:0,key:'augment:0',value
  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
 generationPass=generationPass&&!document.querySelector('#augments img');
 var retainedBuild=document.querySelector('#recommend .rec');
+var retainedAugment=document.querySelector('#augments .augment');
+var detail=retainedAugment.querySelector('details');detail.open=true;
 window.__companionReceive({data:{type:'asset',generation:2,key:'augment:0',value:
  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
-generationPass=generationPass&&!!document.querySelector('#augments img')&&document.querySelector('#recommend .rec')===retainedBuild;
+generationPass=generationPass&&!!document.querySelector('#augments img')&&document.querySelector('#recommend .rec')===retainedBuild&&
+ document.querySelector('#augments .augment')===retainedAugment&&detail.open&&detail.isConnected;
+var imageValue='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:1',value:imageValue}});
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
+window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
+var iconOrder=Array.from(retainedBuild.querySelectorAll('.iconline img')).map(x=>x.dataset.assetIndex).join(',');
+generationPass=generationPass&&iconOrder==='0,1'&&document.querySelector('#recommend .rec')===retainedBuild&&
+ document.querySelector('#augments .augment')===retainedAugment;
 window.__companionReceive({data:sample});
 var slots=Array.from(document.querySelectorAll('#bench button'));
 var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
@@ -868,7 +878,16 @@ apply.click();document.querySelector('#applyItems').dispatchEvent(new Event('cha
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture({type:'recommendation-result',status:'failed'});
 recommendationPass=recommendationPass&&!apply.disabled;
+sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
+sendFixture('detail:recommendation');
+recommendationPass=recommendationPass&&apply.disabled;
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[]});
+recommendationPass=recommendationPass&&apply.disabled;
+sendFixture({type:'status',connected:true,phase:'ChampSelect'});
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[{category:'runes',title:'Fixture'}]});
+recommendationPass=recommendationPass&&!apply.disabled;
+sendFixture({type:'status',connected:false,observed:true});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass];

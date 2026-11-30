@@ -170,13 +170,16 @@ const send = text=>{if(window.chrome && window.chrome.webview)window.chrome.webv
 const elem=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e};
 const icons=new Map(),assetIcons=new Map(),requestedAssets=new Set();
 let augmentLimit=20,assetGeneration=0;
-let buildAssetRevision=0,augmentAssetRevision=0,buildFingerprint=null,buildKeys=[];
-let augmentFingerprint=null,augmentGuide=null,augmentKeys=[],teamsFingerprint=null;
+let buildFingerprint=null,buildKeys=[],augmentFingerprint=null,augmentGuide=null,augmentKeys=[],teamsFingerprint=null;
+const buildIconSlots=new Map(),augmentIconSlots=new Map();
 function reconcileAssets(generation){
  const next=Number(generation)||0;
  if(next===assetGeneration)return;
  assetGeneration=next;assetIcons.clear();requestedAssets.clear();
- buildAssetRevision++;augmentAssetRevision++;
+ // A reset may precede the matching snapshot. No old slot can receive
+ // a new generation's images before the content is reconciled.
+ buildIconSlots.clear();augmentIconSlots.clear();
+ buildFingerprint=null;augmentFingerprint=null;
 }
 function requestAssets(keys){
  const pending=Array.from(new Set(keys)).filter(k=>!assetIcons.has(k)&&!requestedAssets.has(k));
@@ -281,12 +284,26 @@ for(const id of next){
 }
 }
 const categories={runes:'符文',spells:'召唤师技能','summoner-spells':'召唤师技能',skills:'技能加点',starter:'出门装','starter-items':'出门装',boots:'鞋子',core:'核心出装','core-items':'核心出装',counters:'克制分析',allyTeam:'队友配合',enemyTeam:'敌方阵容',items:'出装'};
+function updateBuildIcon(slot,value){
+ if(slot.image){slot.image.src=value;return;}
+ const image=elem('img');image.src=value;image.alt=slot.alt;
+ image.dataset.assetIndex=String(slot.index);
+ const following=Array.from(slot.host.children).find(node=>Number(node.dataset.assetIndex)>slot.index);
+ slot.host.insertBefore(image,following||null);
+ slot.image=image;
+ if(!slot.host.parentNode)slot.card.insertBefore(slot.host,slot.card.querySelector('.rec-text'));
+}
+function updateAugmentIcon(slot,value){
+ if(slot.image){slot.image.src=value;return;}
+ const image=elem('img','augmentIcon');image.src=value;image.alt=slot.alt;
+ slot.row.insertBefore(image,slot.body);slot.image=image;
+}
 function renderBuild(){
 const host=$('recommend'),b=snapshot&&snapshot.build;
 const fingerprint=JSON.stringify([snapshot&&snapshot.championId,snapshot&&snapshot.guideKind,
- snapshot&&snapshot.buildLoading,b,buildAssetRevision]);
+ snapshot&&snapshot.buildLoading,b,assetGeneration]);
 if(fingerprint!==buildFingerprint){
- buildFingerprint=fingerprint;host.replaceChildren();buildKeys=[];
+ buildFingerprint=fingerprint;host.replaceChildren();buildKeys=[];buildIconSlots.clear();
  $('source').textContent=b?nice(b.source,'来源待确认'):'';
  if(!b||!Array.isArray(b.rows)||!b.rows.length){
  host.appendChild(elem('div','muted sub',snapshot&&snapshot.buildLoading?'正在载入推荐…':'暂无可用的符文与出装推荐'));
@@ -295,12 +312,13 @@ if(fingerprint!==buildFingerprint){
  if(snapshot.guideKind==='Mayhem'&&r.category==='runes')return;
  const card=elem('div','rec');card.appendChild(elem('div','rec-label',categories[r.category]||nice(r.category,'推荐')));
  const iconsHost=elem('div','iconline');
- for(let n=0;n<Math.min(9,r.iconCount||0);n++){
- const key='build:'+index+':'+n;buildKeys.push(key);const asset=assetIcons.get(key);if(!asset)continue;
- const img=elem('img');img.src=asset;img.alt=nice(r.category,'推荐')+' 图标';iconsHost.appendChild(img);
- }
- if(iconsHost.childNodes.length)card.appendChild(iconsHost);
  card.appendChild(elem('div','rec-text',nice(r.title,'暂无数据')));
+ for(let n=0;n<Math.min(9,r.iconCount||0);n++){
+ const key='build:'+index+':'+n;buildKeys.push(key);
+ const slot={host:iconsHost,card:card,index:n,alt:nice(r.category,'推荐')+' 图标',image:null};
+ buildIconSlots.set(key,slot);
+ const asset=assetIcons.get(key);if(asset)updateBuildIcon(slot,asset);
+ }
  if(r.evidence)card.appendChild(disclosure(r.evidence,'build:'+snapshot.championId+':'+index));
  host.appendChild(card);
  });
@@ -317,12 +335,12 @@ $('quit').disabled=!snapshot.connected||!snapshot.canQuit||!!snapshot.busy;
 function renderAugments(){
 const host=$('augments'),guide=snapshot&&snapshot.guide;
 const query=$('augmentSearch').value.trim().toLowerCase();
-const fingerprint=JSON.stringify([snapshot&&snapshot.championId,filter,query,augmentLimit,augmentAssetRevision]);
+const fingerprint=JSON.stringify([snapshot&&snapshot.championId,filter,query,augmentLimit,assetGeneration]);
 if(guide===augmentGuide&&fingerprint===augmentFingerprint){
  if(activeTab==='augments')requestAssets(augmentKeys);
  return;
 }
-augmentGuide=guide;augmentFingerprint=fingerprint;augmentKeys=[];host.replaceChildren();
+augmentGuide=guide;augmentFingerprint=fingerprint;augmentKeys=[];augmentIconSlots.clear();host.replaceChildren();
 const all=guide&&Array.isArray(guide.augments)?guide.augments:[];
 const matched=all.filter(x=>(filter==='all'||x.rarity===filter)&&(!query||String(x.name||'').toLowerCase().includes(query)));
 const rows=matched.slice(0,augmentLimit);
@@ -330,14 +348,17 @@ $('augmentMore').hidden=matched.length<=augmentLimit;
 if(!rows.length){if(all.length)host.appendChild(elem('div','muted sub','当前筛选没有强化数据'));return;}
 for(const r of rows){
  const row=elem('div','augment');row.appendChild(elem('div','augmentRank',r.rank>0?'#'+r.rank:''));
- const key=r.assetKey||'augment:'+r.id;augmentKeys.push(key);const asset=assetIcons.get(key);
- if(asset){const image=elem('img','augmentIcon');image.src=asset;image.alt=nice(r.name,'强化');row.appendChild(image)}
- const body=elem('div','augmentBody');const name=elem('div','augmentName',nice(r.name));
+ const key=r.assetKey||'augment:'+r.id;augmentKeys.push(key);
+ const body=elem('div','augmentBody');row.appendChild(body);
+ const slot={row:row,body:body,alt:nice(r.name,'强化'),image:null};
+ augmentIconSlots.set(key,slot);
+ const asset=assetIcons.get(key);if(asset)updateAugmentIcon(slot,asset);
+ const name=elem('div','augmentName',nice(r.name));
  name.appendChild(elem('span','augmentRarity',({prism:'棱彩',gold:'黄金',silver:'白银'})[r.rarity]||nice(r.rarity,'')));
  body.appendChild(name);
  body.appendChild(elem('div','augmentMeta','胜率 '+fmtPoints(r.winRate)+' · 选取 '+fmtPoints(r.pickRate)+(r.games?' · '+r.games+' 场':'')));
  if(r.description)body.appendChild(disclosure(r.description,key));
- row.appendChild(body);host.appendChild(row);
+ host.appendChild(row);
 }
 if(activeTab==='augments')requestAssets(augmentKeys);
 }
@@ -401,8 +422,9 @@ else if(m.type==='assets-reset'){reconcileAssets(m.generation);}
 else if(m.type==='asset'){
  if((m.generation===undefined||m.generation===assetGeneration)&&typeof m.key==='string'&&typeof m.value==='string'&&m.value.startsWith('data:image/png;base64,')&&assetIcons.get(m.key)!==m.value){
   assetIcons.set(m.key,m.value);
-  if(m.key.startsWith('build:')){buildAssetRevision++;if(snapshot&&buildKeys.includes(m.key))renderBuild();}
-  else if(m.key.startsWith('augment:')){augmentAssetRevision++;if(snapshot&&augmentKeys.includes(m.key))renderAugments();}
+  const buildSlot=buildIconSlots.get(m.key),augmentSlot=augmentIconSlots.get(m.key);
+  if(buildSlot)updateBuildIcon(buildSlot,m.value);
+  if(augmentSlot)updateAugmentIcon(augmentSlot,m.value);
  }
 }
 else if(m.type==='skin'){
