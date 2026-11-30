@@ -2285,15 +2285,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.91
-- GitHub Release：v3.5.91
+- 版本：GGman 3.5.92
+- GitHub Release：v3.5.92
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：e15da51995082619ad92219df630fcbf2d327881
-- 发布元数据提交：0410a5c3515ffcc00dce2b9b7f73e036612ddade
-- Release GGman.exe SHA-256：1ED0A19324E02B4C16E3807B3C6D80ACE01D57C16525ED5F08710A8EBF0A2BBB
-- release_notes：GGman 3.5.91：优化国服客户端连接发现与失败恢复；新增选人阶段一键静音、排队与限制状态、好友及奖励概览；改善海斗攻略请求取消与多源容错、WebView2 窗口复用和资源释放；加强工具组件异常处理及诊断日志。非强制正式在线更新。
+- 发布基础 main：80c9034d50181e76f838e8a6ee492933735ae9ff
+- 发布元数据提交：0cdb81ca1f79a3f65b2f55a4baf84bf9f6fd0da5
+- Release GGman.exe SHA-256：A59646FE07A205276B329566419987E44BDCD79B1B8147994BC2AFDE031A0B4E
+- release_notes：GGman 3.5.92：阶段性正式更新。新增与改进选人助手、房间和好友管理、资产及任务奖励、客户端窗口与性能设置；优化战绩、海斗攻略、多来源数据、缓存和 WebView2 生命周期；加强请求取消、异常恢复和诊断。部分 HLMD 大厅内嵌目标仍在开发。非强制在线更新。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
