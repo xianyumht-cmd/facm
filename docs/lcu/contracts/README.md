@@ -14,3 +14,7 @@ Public pages contain summarized interface contracts and provenance, not reconstr
 ## Actual client performance settings
 
 See [UX settings](ux-settings.md) for the reviewed local schema, source offsets, explicit partial mutation and guard contract.
+
+## Startup diagnostics
+
+See [startup readiness](startup-readiness.md) for original navigation gates and bounded evidence projection.

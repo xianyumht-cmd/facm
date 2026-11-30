@@ -233,7 +233,7 @@ namespace FACM.Services
         private static string CaptureHealth()
         {
             var builder = new StringBuilder();
-            builder.AppendLine("HealthSchema=2");
+            builder.AppendLine("HealthSchema=3");
             builder.Append("HealthCapturedUtc=").AppendLine(DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
             try
             {
@@ -252,6 +252,7 @@ namespace FACM.Services
                 builder.Append("ProcessMetrics=unavailable_").AppendLine(exception.GetType().Name);
             }
             DiagnosticsProcessTree.AppendWebViewMetrics(builder);
+            LeagueStartupDiagnostic.AppendLauncherProcesses(builder);
             builder.Append("ToolBundleIntegrity=").AppendLine(ToolBundleLoader.InspectIntegrity());
             builder.Append("ToolBundleSecurityState=").AppendLine(ToolBundleLoader.SecurityState);
             try
@@ -286,6 +287,7 @@ namespace FACM.Services
                 if (!clientDetected)
                 {
                     builder.AppendLine("LCUProbe=client_not_running");
+                    builder.AppendLine("StartupProbe=not_run_client_not_running");
                     return;
                 }
 
@@ -295,6 +297,7 @@ namespace FACM.Services
                 if (session == null)
                 {
                     builder.AppendLine("LCUProbe=no_valid_candidate");
+                    builder.AppendLine("StartupProbe=not_run_no_valid_candidate");
                     return;
                 }
                 builder.Append("LCUProbeSource=").AppendLine(session.Source);
@@ -303,23 +306,44 @@ namespace FACM.Services
                 if (discovery.LastEvidence == "listener_owned")
                     builder.Append("LCUProbeTcp=").AppendLine(await ProbeLoopbackTcpAsync(session.Port).ConfigureAwait(false));
                 else builder.AppendLine("LCUProbeTcp=not_run_owner_unconfirmed");
-                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
                 using (var pool = new LeagueSessionHttpClientPool(TimeSpan.FromMilliseconds(2500)))
                 using (var lease = pool.Acquire(session))
-                using (var response = await lease.Client.GetAsync(LeagueDashboardPhaseService.PhasePath,
-                    HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
                 {
-                    builder.Append("LCUProbeHttpStatus=").AppendLine(((int)response.StatusCode).ToString(CultureInfo.InvariantCulture));
-                    if (!response.IsSuccessStatusCode)
-                        builder.AppendLine("LCUProbe=http_error");
-                    else
+                    // Phase and startup readiness are independent observations. A missing Gameflow
+                    // endpoint during startup must not prevent the readiness probe.
+                    try
                     {
-                        var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, deadline.Token, 1024)
-                            .ConfigureAwait(false);
-                        var phase = ClassifyProbePhase(body);
-                        builder.Append("LCUProbe=").AppendLine(phase == "unknown" ? "unexpected_phase" : "ok");
-                        builder.Append("LCUProbePhase=").AppendLine(phase);
+                        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
+                        using (var response = await lease.Client.GetAsync(LeagueDashboardPhaseService.PhasePath,
+                            HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false))
+                        {
+                            builder.Append("LCUProbeHttpStatus=").AppendLine(((int)response.StatusCode).ToString(CultureInfo.InvariantCulture));
+                            if (!response.IsSuccessStatusCode)
+                            {
+                                builder.AppendLine("LCUProbe=http_error");
+                                if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                                {
+                                    builder.AppendLine("StartupProbe=not_run_authorization_rejected");
+                                    return;
+                                }
+                            }
+                            else
+                            {
+                                var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, deadline.Token, 1024)
+                                    .ConfigureAwait(false);
+                                var phase = ClassifyProbePhase(body);
+                                builder.Append("LCUProbe=").AppendLine(phase == "unknown" ? "unexpected_phase" : "ok");
+                                builder.Append("LCUProbePhase=").AppendLine(phase);
+                            }
+                        }
                     }
+                    catch (OperationCanceledException) { builder.AppendLine("LCUProbe=timeout"); }
+                    catch (HttpRequestException exception)
+                    { builder.Append("LCUProbe=").AppendLine(LeagueClientApiClient.DescribeConnectionFailure(exception)); }
+                    catch (Exception exception) { builder.Append("LCUProbe=error_").AppendLine(exception.GetType().Name); }
+
+                    using (var startupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+                        await LeagueStartupDiagnostic.CaptureAsync(lease.Client, builder, startupDeadline.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) { builder.AppendLine("LCUProbe=timeout"); }
@@ -431,6 +455,7 @@ namespace FACM.Services
         {
             DiagnosticsProcessTree.ValidateForSmokeTest();
             LeagueClientDiagnosticEvidence.ValidateForSmokeTest();
+            LeagueStartupDiagnostic.ValidateForSmokeTest();
             long readBytes;
             using (var oversized = new MemoryStream(new byte[9]))
                 if (ReadBoundedLog(oversized, 8, out readBytes) != null || readBytes != 9)
@@ -466,7 +491,8 @@ namespace FACM.Services
                     ClassifyProbePhase("\"private-account-data\"") != "unknown")
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
                 var receipt = Export(logs, output, now, "3.5.19-smoke",
-                    "HealthSchema=1\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n",
+                    "HealthSchema=3\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n" +
+                    "StartupLogin=succeeded\r\nStartupPlatformConfig=not_ready\r\nStartupAssessment=platform_config_not_ready\r\n",
                     "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
                     "CpuGroup=LeagueClient;State=complete;MachineCpuPercent=12.50\r\n" +
                     "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n");
@@ -502,7 +528,8 @@ namespace FACM.Services
                         throw new InvalidOperationException("Diagnostics export lost an expected allowlisted entry.");
 
                     var exported = allText.ToString();
-                    if (!exported.Contains("HealthSchema=1") || !exported.Contains("LCUProbe=timeout") ||
+                    if (!exported.Contains("HealthSchema=3") || !exported.Contains("LCUProbe=timeout") ||
+                        !exported.Contains("StartupLogin=succeeded") || !exported.Contains("StartupAssessment=platform_config_not_ready") ||
                         !exported.Contains("ToolBundleIntegrity=hash_match") ||
                         !exported.Contains("LeagueClientEvidenceSchema=2") ||
                         !exported.Contains("MachineCpuPercent=12.50") ||

@@ -1,3 +1,7 @@
+## 2026-11-30 — Client startup readiness evidence (A2 candidate)
+
+Existing explicit diagnostics uses its existing LCU HTTP lease for four fixed GET-only startup readiness endpoints sourced from original navigation. Phase failure does not suppress readiness collection; auth rejection stops collection. A single four-second deadline, bounded JSON, fixed projected states and ordered first-unconfirmed-gate assessment; no raw login body, user identifier, credentials, new resident tasks or network destination. Optional Riot launcher counts are not Tencent launcher coverage. No conclusion about login root cause or usable rendered lobby from readiness alone.
+
 ## 2026-11-30 — Scoped account notification settings (WP7 candidate)
 
 The existing serialized UX settings transport additionally owns the three fixed account notification fields under LCUPreferences/lol-notifications schema 1. Session and current summoner identity are checked around account reads, before a single idle-phase write and around readback; identity is not exported. This reduces account-switch risk but the upstream endpoint does not provide an atomic account precondition. Auth failures abort the operation; ambiguous submission outcomes do not trigger resend. Native and Glass share the owner, with visible status and Glass busy gating. Not a blanket popup suppressor.

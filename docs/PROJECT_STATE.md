@@ -1,3 +1,7 @@
+## 2026-11-30 — A2 actual client startup readiness diagnostics (PR #370)
+
+Head 8207878a passed Windows 46345713340, Glass 46345713312, UI Text 46345713299, Mayhem 46345713326 and HLMD Index 46345713385. Original navigation part 01344000 contains waitForLogin/Config/Settings/Summoner readiness contracts. Explicit diagnostics health schema 3 now probes these four real local endpoints using the existing diagnostic HTTP lease, independently of Gameflow availability, within one four-second additional budget; authorization rejection stops subsequent requests. Fixed projected readiness labels, optional Riot launcher process counts, no raw login response or account data. Assessment identifies first unconfirmed gate, not cause of authentication failure or proof of startup frame. Fake HTTP handler and actual ZIP fixtures added. Exact-head CI and Tencent field evidence pending.
+
 ## 2026-11-30 — WP7 repair bridge failure containment (PR #370)
 
 Review of f1cd5e4e ensures busy-state publication failure during WebView navigation/disposal cannot prevent action dispatch or cancellation-token disposal. Existing adapter route isolation fixture now covers an unavailable publishing bridge. Exact-head CI and field layout acceptance pending.

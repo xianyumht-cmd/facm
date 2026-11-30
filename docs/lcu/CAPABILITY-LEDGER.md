@@ -61,7 +61,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | ID | Original capability | Located owner / evidence | Current disposition and remaining work |
 |---|---|---|---|
 | A1 | One-click account switching / stored login sessions | Owner excluded | No implementation or substitute project. |
-| A2 | Login failure diagnosis | LeagueClientModule; ResilientLeagueClientSessionDiscovery; existing diagnostics | Partial — diagnose actual login/launcher failure classes, not just LCU discovery. |
+| A2 | Login failure diagnosis | LeagueClientModule; ResilientLeagueClientSessionDiscovery; existing diagnostics | Partial — actual source-backed login/config/settings/summoner readiness probes and optional Riot launcher process counts in diagnostics; Tencent launcher logs, authentication error causes and live field acceptance remain open. |
 | A3 | Suppress unwanted lobby startup popups | No confirmed lobby owner | Partial — original account notification preferences for esports, collections and nonfriend game invites; actual startup popup coverage/dismissal and live effect remain open. |
 | A4 | Custom lobby startup page, background and music | HLMD landing-page proposal; existing AppearanceShard is GGman-only | Partial — actual client lobby/login music channel settings candidate; custom startup page, background and audio asset selection remain open. |
 | A5 | Multiple League Client instances | Owner excluded | No implementation or substitute project. |
