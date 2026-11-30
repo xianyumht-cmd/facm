@@ -390,6 +390,7 @@ namespace FACM.League
                         // Merge only explicitly visible ally rows from these two reads, before
                         // filling compatibility fields that cannot prove the draft identity.
                         MergeObservedAllyRows(state, teamBuilderState);
+                        MergeObservedTimer(state, teamBuilderState);
                         // Some Team Builder session shapes expose the bench roster but omit the
                         // queue/mode fields present on the generic ChampSelect session. Preserve
                         // that already-read context so Runtime Companion mode routing does not
@@ -439,6 +440,18 @@ namespace FACM.League
                  first.QueueId > 0 && second.QueueId > 0 && first.QueueId != second.QueueId ||
                  first.LocalPlayerCellId >= 0 && second.LocalPlayerCellId >= 0 &&
                     first.LocalPlayerCellId != second.LocalPlayerCellId);
+        }
+
+        internal static void MergeObservedTimer(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
+        {
+            if (first == null || second == null || !first.SessionAvailable || !second.SessionAvailable ||
+                first.TimerSample == null || second.TimerPayloadPresent || ConflictingDraftIdentity(first, second) ||
+                first.LocalPlayerCellId < 0 || first.LocalPlayerCellId != second.LocalPlayerCellId) return;
+            if (!(first.GameId > 0 && first.GameId == second.GameId) &&
+                (string.IsNullOrEmpty(first.SelectionId) ||
+                 !string.Equals(first.SelectionId, second.SelectionId, StringComparison.Ordinal))) return;
+            // Keep the original timestamp. A compatibility read cannot refresh earlier evidence.
+            second.TimerSample = first.TimerSample;
         }
 
         internal static void MergeObservedAllyRows(LeagueBenchQuickPickState first, LeagueBenchQuickPickState second)
@@ -709,9 +722,12 @@ namespace FACM.League
             var timer = ReadDictionary(data, "timer");
             state.TimerPhase = ReadString(timer, "phase");
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
-            state.TimerSample = LeagueChampSelectTimerSample.Create(state.TimerPhase,
-                ReadValue(timer, "adjustedTimeLeftInPhase"), ReadValue(timer, "internalNowInEpochMs"),
-                observedEpoch, stamp);
+            state.TimerPayloadPresent = data.ContainsKey("timer");
+            var infinite = ReadValue(timer, "isInfinite");
+            if (infinite == null || infinite is bool && !(bool)infinite)
+                state.TimerSample = LeagueChampSelectTimerSample.Create(state.TimerPhase,
+                    ReadValue(timer, "adjustedTimeLeftInPhase"), ReadValue(timer, "internalNowInEpochMs"),
+                    observedEpoch, stamp);
             if (state.IsSubsetPhase && state.LocalPlayerCellId >= 0)
             {
                 foreach (var group in EnumerateValues(ReadValue(data, "actions")))

@@ -60,6 +60,7 @@ namespace FACM.League
         private readonly System.Windows.Forms.Timer _pollTimer;
         private readonly System.Windows.Forms.Timer _countdownTimer;
         private LeagueRuntimeCompanionSnapshot _timerSnapshot;
+        private bool _countdownReleased;
         private readonly ToolTip _toolTip;
         private readonly Dictionary<int, Bitmap> _championIcons = new Dictionary<int, Bitmap>();
 
@@ -560,6 +561,7 @@ namespace FACM.League
             _controller.SnapshotChanged += HandleSnapshotChanged;
             Shown += HandleShown;
             FormClosed += HandleClosed;
+            Disposed += delegate { ReleaseCountdown(); };
             ResetRecommendationSections();
             HideRecommendationSection(_recentUse);
         }
@@ -627,7 +629,9 @@ namespace FACM.League
             {
                 if (InvokeRequired)
                 {
-                    BeginInvoke(new Action(delegate { ApplySnapshot(snapshot); }));
+                    BeginInvoke(new Action(delegate {
+                        if (!IsDisposed && !_lifetime.IsCancellationRequested) ApplySnapshot(_controller.CurrentSnapshot);
+                    }));
                     return;
                 }
                 ApplySnapshot(snapshot);
@@ -710,13 +714,17 @@ namespace FACM.League
 
         private void RenderChampSelectTimer(LeagueRuntimeCompanionSnapshot snapshot)
         {
+            if (_countdownReleased || IsDisposed) return;
             var sample = snapshot?.SessionAvailable == true ? snapshot.TimerSample : null;
             var remaining = sample?.RemainingAt(System.Diagnostics.Stopwatch.GetTimestamp());
             if (!remaining.HasValue)
             {
                 _countdownTimer.Stop();
-                _timerLabel.Text = string.Empty;
-                _toolTip.SetToolTip(_timerLabel, string.Empty);
+                if (_timerLabel.Text.Length != 0)
+                {
+                    _timerLabel.Text = string.Empty;
+                    _toolTip.SetToolTip(_timerLabel, string.Empty);
+                }
                 return;
             }
             if (!_countdownTimer.Enabled) _countdownTimer.Start();
@@ -2681,13 +2689,20 @@ namespace FACM.League
                 Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
         }
 
+        private void ReleaseCountdown()
+        {
+            if (_countdownReleased) return;
+            _countdownReleased = true;
+            _countdownTimer.Stop();
+            _countdownTimer.Dispose();
+            _timerSnapshot = null;
+        }
+
         private void HandleClosed(object sender, FormClosedEventArgs e)
         {
             _pollTimer.Stop();
             _pollTimer.Dispose();
-            _countdownTimer.Stop();
-            _countdownTimer.Dispose();
-            _timerSnapshot = null;
+            ReleaseCountdown();
             _controller.SnapshotChanged -= HandleSnapshotChanged;
             try { _lifetime.Cancel(); }
             catch { }

@@ -194,9 +194,6 @@ function renderTimer(){
  if(timerTick!==null){clearTimeout(timerTick);timerTick=null}
  const label=$('timer');
  if(!snapshot||!snapshot.connected){label.textContent='--';return}
- if(!Object.prototype.hasOwnProperty.call(snapshot,'timerMs')){
-  label.textContent=Number(snapshot.timer)>0?snapshot.timer+'s':'--';return
- }
  const age=Math.max(0,performance.now()-timerStamp),valid=snapshot.timerValidForMs;
  if(!Number.isInteger(snapshot.timerMs)||snapshot.timerMs<0||!Number.isInteger(valid)||valid<=age||valid>3000){
   label.textContent='--';return

@@ -73,7 +73,7 @@ namespace FACM.League
             long observedEpoch, long stamp)
         {
             int milliseconds;
-            if (string.IsNullOrWhiteSpace(phase) ||
+            if ((phase != "PLANNING" && phase != "BAN_PICK" && phase != "FINALIZATION" && phase != "GAME_STARTING") ||
                 !int.TryParse(Convert.ToString(remaining, CultureInfo.InvariantCulture), NumberStyles.None,
                     CultureInfo.InvariantCulture, out milliseconds) || milliseconds > MaxPhaseMs) return null;
             if (sourceEpoch == null) return new LeagueChampSelectTimerSample(milliseconds, stamp, false);
@@ -207,6 +207,7 @@ namespace FACM.League
         public string TimerPhase { get; set; }
         public int TimerMillisecondsLeft { get; set; }
         internal LeagueChampSelectTimerSample TimerSample { get; set; }
+        internal bool TimerPayloadPresent { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public List<int> ChampionIds { get; private set; }
         public List<int> AllyBans { get; private set; }

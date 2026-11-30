@@ -146,7 +146,7 @@ window.chrome={webview:{
 '@
 $companionProbe = @'
 <script>
-var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timer:14,phase:'FINALIZATION',
+var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:14000,timerValidForMs:3000,timerPrecise:false,phase:'FINALIZATION',
   bench:true,benchSurface:true,guideKind:'Mayhem',allowsRunes:false,canApply:true,
   choices:[99,81,51,12,15,1,2,3,4,5],selectable:[99,81,51,12,15,1,2,3,4,5],
   initialPick:false,choiceRevision:2,teams:[],build:{
@@ -163,14 +163,22 @@ window.__companionReceive({data:{type:'asset',key:'augment:0',value:
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
 var initialBuild=document.querySelector('#recommend .rec'),initialAugment=document.querySelector('#augments .augment');
 var initialTeam=document.querySelector('#teams').firstChild;
-window.__companionReceive({data:Object.assign({},sample,{timer:13,guideChanged:false,guide:null})});
+window.__companionReceive({data:Object.assign({},sample,{timerMs:13000,guideChanged:false,guide:null})});
 var stablePass=document.querySelector('#recommend .rec')===initialBuild &&
  document.querySelector('#augments .augment')===initialAugment &&
  document.querySelector('#teams').firstChild===initialTeam &&
  document.querySelector('#timer').textContent==='13s';
-window.__companionReceive({data:Object.assign({},sample,{timer:12,busy:true,guideChanged:false,guide:null})});
+window.__companionReceive({data:Object.assign({},sample,{timerMs:12000,busy:true,guideChanged:false,guide:null})});
 stablePass=stablePass&&document.querySelector('#recommend .rec')===initialBuild &&
  document.querySelector('#items').disabled;
+window.__companionReceive({data:Object.assign({},sample,{timerMs:3300,timerPrecise:true,guideChanged:false,guide:null})});
+var timerPass=/^3\.[0-3]s$/.test(document.querySelector('#timer').textContent);
+window.__companionReceive({data:Object.assign({},sample,{timerMs:3300,timerValidForMs:0,timerPrecise:true,guideChanged:false,guide:null})});
+timerPass=timerPass&&document.querySelector('#timer').textContent==='--';
+window.__companionReceive({data:Object.assign({},sample,{timerMs:null,guideChanged:false,guide:null})});
+timerPass=timerPass&&document.querySelector('#timer').textContent==='--';
+window.__companionReceive({data:Object.assign({},sample,{connected:false,guideChanged:false,guide:null})});
+timerPass=timerPass&&document.querySelector('#timer').textContent==='--';
 window.__companionReceive({data:Object.assign({},sample,{assetGeneration:2,guideChanged:false,guide:null})});
 var generationPass=!document.querySelector('#augments img');
 window.__companionReceive({data:{type:'asset',generation:0,key:'augment:0',value:
@@ -248,7 +256,7 @@ var explicitTabKept=!document.querySelector('#buildSection').hidden &&
  document.querySelector('#runes').hidden &&
  document.querySelector('#items').getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 document.querySelector('[data-tab="augments"]').click();
-var pass=stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&

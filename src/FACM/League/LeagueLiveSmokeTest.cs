@@ -68,6 +68,26 @@ namespace FACM.League
             Require(bench.LocalPlayerCellId == 1 && bench.LocalChampionId == 22, "Bench state did not resolve the local champion.");
             Require(bench.ChampionIds.SequenceEqual(new[] { 266, 55 }), "Legacy bench ids did not preserve client order.");
             Require(bench.TimerPhase == "BAN_PICK" && bench.TimerMillisecondsLeft == 25000, "Bench-compatible draft projection lost the timer.");
+            Require(bench.TimerSample != null && !bench.TimerSample.Precise && bench.TimerPayloadPresent,
+                "Missing source epoch must retain only coarse timer evidence.");
+            var compatibleTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1}"));
+            LeagueLiveDataService.MergeObservedTimer(bench, compatibleTimer);
+            Require(ReferenceEquals(compatibleTimer.TimerSample, bench.TimerSample),
+                "Compatible draft lost the original immutable timer sample.");
+            var differentTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"gameId\":123457,\"queueId\":420,\"localPlayerCellId\":1}"));
+            LeagueLiveDataService.MergeObservedTimer(bench, differentTimer);
+            Require(differentTimer.TimerSample == null, "Different draft received earlier timer evidence.");
+            foreach (var payload in new[] { "null", "{\"phase\":\"BAN_PICK\",\"isInfinite\":true,\"adjustedTimeLeftInPhase\":10000}",
+                "{\"phase\":\"UNKNOWN\",\"adjustedTimeLeftInPhase\":10000}" })
+            {
+                var invalidTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                    "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1,\"timer\":" + payload + "}"));
+                LeagueLiveDataService.MergeObservedTimer(bench, invalidTimer);
+                Require(invalidTimer.TimerSample == null && invalidTimer.TimerPayloadPresent,
+                    "Explicit invalid or infinite timer incorrectly fell back to previous evidence.");
+            }
             Require(bench.AllyBans.SequenceEqual(new[] { 11, 22 }) && bench.EnemyBans.SequenceEqual(new[] { 33 }), "Bench-compatible draft projection lost bans.");
             Require(bench.Players.Count == 3 && bench.Players.Exists(row => row.IsLocalPlayer && row.AccountName == "Me#CQ100"),
                 "Bench-compatible draft projection lost team rows or local identity.");
