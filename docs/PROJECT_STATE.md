@@ -1,3 +1,7 @@
+## 2026-11-30 — WP8 observation ownership second-pass (PR #370)
+
+Review of local profile and cloud observation ensures the cloud account/service event handler also captures its actual activation, so a producer callback copied before unsubscription cannot enqueue work into a later activation. Extends the isolated cloud fixture to cover this producer race. Shared UI dispatcher resides in the workspace shell rather than a business route. No data collection, networking, gameplay, publication or release changes. Exact-head CI pending.
+
 ## 2026-11-30 — WP8 local-profile observation lifecycle (PR #370)
 
 Continued observation audit found the local-profile shard did not detach its existing personal-stats event when leaving the route, and each producer signal enqueued an independent refresh. Candidate attaches only on visible route hydration, detaches on route exit/hide/disposal, captures the specific activation in each subscription, coalesces pending callbacks, and contains enqueue/publication failures. Existing data collection, storage, account ownership and statistics projection are unchanged. Shares the existing UI observation dispatcher with cloud state. Deterministic isolated attach/detach, burst, replacement, stale queued and stale producer callbacks, failed enqueue and bridge failure fixtures added. Exact-head CI and live resource impact pending.

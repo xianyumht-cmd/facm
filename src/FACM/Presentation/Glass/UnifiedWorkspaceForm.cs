@@ -415,6 +415,15 @@ namespace FACM.Presentation.Glass
             return navigationSucceeded && documentReady;
         }
 
+        private bool DispatchObservationOnUi(Action work)
+        {
+            if (IsDisposed || _closing || !IsHandleCreated) return false;
+            // Always defer, including UI-thread service events, to avoid reentrant
+            // rendering and let multiple changes share a single state publication.
+            try { BeginInvoke(work); return true; }
+            catch (InvalidOperationException) { return false; }
+        }
+
         private bool CanPublishOnRoute(string route, string relatedRoute = null)
         {
             return Visible && !IsDisposed && !_closing && _ready && _browser.CoreWebView2 != null &&

@@ -19,7 +19,8 @@ namespace FACM.Presentation.Glass
         private readonly Func<GgmanAutoSyncService> _getObserver;
         private GgmanAutoSyncService _observer;
         private bool _hooked;
-        private volatile CompanionSnapshotDispatch _eventDispatch;
+        private CompanionSnapshotDispatch _eventDispatch;
+        private EventHandler _eventHandler;
         private bool _busy;
         private int _generation;
 
@@ -47,9 +48,11 @@ namespace FACM.Presentation.Glass
         {
             if (!_hooked)
             {
-                _eventDispatch = new CompanionSnapshotDispatch();
+                var dispatch = new CompanionSnapshotDispatch();
+                _eventDispatch = dispatch;
+                _eventHandler = (sender, args) => HandleChanged(dispatch);
                 _hooked = true;
-                _setAccountSubscription(HandleChanged, true);
+                _setAccountSubscription(_eventHandler, true);
             }
             RefreshObserver();
         }
@@ -58,17 +61,16 @@ namespace FACM.Presentation.Glass
         {
             var current = _getObserver();
             if (ReferenceEquals(current, _observer)) return;
-            if (_observer != null) _observer.StateChanged -= HandleChanged;
+            if (_observer != null) _observer.StateChanged -= _eventHandler;
             _observer = current;
-            if (_hooked && _observer != null) _observer.StateChanged += HandleChanged;
+            if (_hooked && _observer != null) _observer.StateChanged += _eventHandler;
         }
 
-        private void HandleChanged(object sender, EventArgs args)
+        private void HandleChanged(CompanionSnapshotDispatch dispatch)
         {
-            // Events are signals only: retain at most one outstanding UI callback per activation.
-            // Old callbacks cannot drain a new activation, even after a quick route re-entry.
-            var dispatch = _eventDispatch;
-            if (dispatch == null || !dispatch.TrySchedule()) return;
+            // Each subscription captures its own activation, including producer
+            // callbacks copied before unsubscription but invoked after re-entry.
+            if (!dispatch.TrySchedule()) return;
             try
             {
                 if (!_onUi(delegate
@@ -94,8 +96,10 @@ namespace FACM.Presentation.Glass
             _eventDispatch = null;
             if (dispatch != null) dispatch.Stop();
             _generation++;
-            _setAccountSubscription(HandleChanged, false);
-            if (_observer != null) _observer.StateChanged -= HandleChanged;
+            var handler = _eventHandler;
+            _eventHandler = null;
+            _setAccountSubscription(handler, false);
+            if (_observer != null) _observer.StateChanged -= handler;
             _observer = null;
         }
 
@@ -307,6 +311,9 @@ namespace FACM.Presentation.Glass
                     subscription != null || unsubscribed != 1)
                     throw new InvalidOperationException("Cloud route retained an observation after leaving.");
                 lifecycle.Hook();
+                previouslyCaptured(null, EventArgs.Empty);
+                if (pending.Count != 1)
+                    throw new InvalidOperationException("Detached cloud producer entered a new activation.");
                 subscription(null, EventArgs.Empty);
                 if (pending.Count != 2) throw new InvalidOperationException("Cloud route did not rearm.");
                 pending.Dequeue()();
