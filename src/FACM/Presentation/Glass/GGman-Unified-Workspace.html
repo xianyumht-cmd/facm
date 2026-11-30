@@ -2032,6 +2032,9 @@ function setMode(next,title){
   document.getElementById("home").style.display=mode==="home"?"block":"none";
   document.getElementById("routeTitle").textContent=mode==="more"?"全部功能":(titles[title]||"LOL 工作台");
   if(previous!==mode){
+    if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
+      recommendationCanApply=false;updateRecommendationControls();
+    }
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
@@ -2754,7 +2757,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
-    if(mode==="recommendation"&&(!e.data.connected||e.data.phase!=="ChampSelect")){
+    if(!e.data.connected||e.data.phase!=="ChampSelect"){
       recommendationCanApply=false;updateRecommendationControls();
     }
     return;
