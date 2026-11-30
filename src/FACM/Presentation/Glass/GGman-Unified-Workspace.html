@@ -2478,6 +2478,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-icon"){renderMayhemIcon(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-failed"){
     mayhemBusy=false;updateMayhemControls();
+    mayhemAugmentData=null;mayhemAugmentIcons.clear();mayhemRequestedIcons.clear();
     get("mayhemOutput").hidden=true;
     var err={ready:"输入英雄名称开始查询",invalid:"请输入有效的英雄名称",unavailable:"攻略服务暂时不可用",canceled:"查询已取消",
       timeout:"查询超时，请稍后重试","current-unavailable":"未确认当前海斗英雄，请手动查询","context-changed":"游戏会话已变更，请重新查询","no-data":"当前英雄没有可用的攻略数据"};
@@ -3082,7 +3083,7 @@ function renderItemIcons(items){
 function renderMayhemIcon(data){
   if(mode!=="mayhem"||typeof data.image!=="string"||
       !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.image)||data.image.length>35000)return;
-  if(data.kind==="augment"&&data.generation!==undefined&&(!mayhemAugmentData||data.generation!==mayhemAugmentData.generation))return;
+  if(mayhemBusy||!mayhemAugmentData||data.generation!==mayhemAugmentData.generation)return;
   if(data.kind==="augment")mayhemAugmentIcons.set(data.index,data.image);
   var holder=null;
   if(data.kind==="champion")holder=get("mayhemChampionIcon");

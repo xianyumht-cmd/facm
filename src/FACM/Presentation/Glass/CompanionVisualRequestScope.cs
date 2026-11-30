@@ -24,12 +24,17 @@ namespace FACM.Presentation.Glass
             return _current == null ? null : _current.Acquire();
         }
 
-        internal void Stop()
+        internal void Clear()
         {
-            _stopped = true;
             var prior = _current;
             _current = null;
             if (prior != null) prior.Retire();
+        }
+
+        internal void Stop()
+        {
+            _stopped = true;
+            Clear();
         }
 
         internal sealed class Epoch
@@ -151,6 +156,22 @@ namespace FACM.Presentation.Glass
                 catch (OperationCanceledException) { }
             }
             waiting.Stop();
+
+            var reusable = new CompanionVisualRequestScope();
+            reusable.Renew();
+            using (var old = reusable.Acquire())
+            {
+                reusable.Clear();
+                Require(old.Token.IsCancellationRequested && reusable.Acquire() == null);
+                reusable.Clear();
+                reusable.Renew();
+                using (var fresh = reusable.Acquire())
+                {
+                    Require(fresh != null && !fresh.Token.IsCancellationRequested && fresh.Token != old.Token);
+                    using (old.Token.Register(delegate { })) { }
+                }
+            }
+            reusable.Stop();
         }
 
         private static void Require(bool valid)
