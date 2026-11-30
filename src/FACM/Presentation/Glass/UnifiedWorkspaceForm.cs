@@ -662,6 +662,7 @@ namespace FACM.Presentation.Glass
         {
             UnifiedWorkspaceNavigation.ValidateForSmokeTest();
             UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
+            CompanionSnapshotDispatch.ValidateForSmokeTest();
             UnifiedWorkspaceShardCatalog.ValidateForSmokeTest();
             UnifiedWorkspaceDashboardAdapter.ValidateForSmokeTest();
             UnifiedWorkspaceLiveAdapter.ValidateForSmokeTest();

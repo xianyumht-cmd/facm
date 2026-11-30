@@ -61,6 +61,7 @@ namespace FACM.Presentation.Glass
         private readonly Dictionary<string, string> _assetReferences = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly HashSet<string> _requestedAssets = new HashSet<string>(StringComparer.Ordinal);
         private readonly SemaphoreSlim _assetGate = new SemaphoreSlim(1, 1);
+        private readonly CompanionSnapshotDispatch _snapshotDispatch = new CompanionSnapshotDispatch();
         private LeagueRuntimeCompanionApplyPreparation _pendingLoadout;
         private LeagueItemSetPlan _pendingItems;
         private LeagueRuntimeCompanionSnapshot _swapSnapshot;
@@ -296,15 +297,22 @@ namespace FACM.Presentation.Glass
 
         private void HandleSnapshotChanged(object sender, LeagueRuntimeCompanionUpdateEventArgs args)
         {
-            if (!_ready || IsDisposed || _unavailable) return;
-            if (InvokeRequired)
+            if (!_ready || IsDisposed || _unavailable || !_snapshotDispatch.TrySchedule()) return;
+            try
             {
-                try { BeginInvoke(new Action(delegate { PublishSnapshot(args.Snapshot); })); }
-                catch (ObjectDisposedException) { }
-                catch (InvalidOperationException) { }
-                return;
+                // Several independent request completions may arrive before the UI processes a message.
+                BeginInvoke(new Action(DrainLatestSnapshot));
             }
-            PublishSnapshot(args.Snapshot);
+            catch (ObjectDisposedException) { _snapshotDispatch.CancelScheduled(); }
+            catch (InvalidOperationException) { _snapshotDispatch.CancelScheduled(); }
+        }
+
+        private void DrainLatestSnapshot()
+        {
+            if (!_snapshotDispatch.TryDrain() || !_ready || IsDisposed || _unavailable) return;
+            try { PublishSnapshot(_controller.CurrentSnapshot); }
+            catch (ObjectDisposedException) { }
+            catch (Exception error) { AppLog.Info("Runtime Companion snapshot publish unavailable: " + error.GetType().Name); }
         }
 
         private void PublishSnapshot(LeagueRuntimeCompanionSnapshot snapshot)
@@ -893,6 +901,7 @@ namespace FACM.Presentation.Glass
         {
             if (_resourcesReleased) return;
             _resourcesReleased = true;
+            _snapshotDispatch.Stop();
             _ready = false;
             _unavailable = true;
             _assetGeneration++;

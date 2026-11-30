@@ -1,3 +1,7 @@
+## 2026-11-30 — Runtime companion snapshot dispatch (WP8 candidate)
+
+Glass companion coalesces independent controller snapshot notifications into one outstanding UI callback. The callback reads latest controller state rather than retaining event snapshot copies; the slot is released before rendering so concurrent completions may enqueue one further callback. Explicit user action flows and backend refresh remain unchanged. Gate stops before controller disposal. No new timer or worker.
+
 ## 2026-11-30 — Comparative GGman and client diagnostics (WP8 candidate)
 
 Explicit diagnostics collects five CPU groups within one shared short sampling interval: LeagueClient, Ux, UxRender, GGmanHost and GGmanWebView. The latter is scoped to a process-tree snapshot rooted at current host and rechecks executable/start time, not all WebView processes on the machine. Indexed breadth-first traversal replaces repeated full snapshot scans and bounds metric reads. Host peak and WebView aggregate handles/cumulative CPU/individual peak sums supplement existing metrics; separate samples are not simultaneous aggregate peaks. No background sampling, no claimed savings without field measurements.
