@@ -215,7 +215,7 @@ namespace FACM.League
             try
             {
                 var root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }
-                    .DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
                 object raw, id;
                 var game = root != null && root.TryGetValue("gameConfig", out raw) ? raw as Dictionary<string, object> : null;
                 int queue;
@@ -234,6 +234,7 @@ namespace FACM.League
         private readonly ILeagueClientApi _client;
         private readonly ILeagueClientAssetSessionSource _sessions;
         private readonly LeagueQueueHistory _history;
+        private readonly Func<DateTime> _utcNow;
         private LeagueClientSession _owner;
         private int _queue, _resolvedQueue;
         private bool _suppressResumedSearch, _completionEvidenceInterrupted;
@@ -241,11 +242,12 @@ namespace FACM.League
         private double _elapsed;
         private DateTime _observed;
 
-        internal LeagueQueueHistoryObserver(ILeagueClientApi client, LeagueQueueHistory history)
+        internal LeagueQueueHistoryObserver(ILeagueClientApi client, LeagueQueueHistory history, Func<DateTime> utcNow = null)
         {
             _client = client;
             _sessions = client as ILeagueClientAssetSessionSource;
             _history = history;
+            _utcNow = utcNow ?? (() => DateTime.UtcNow);
         }
 
         private LeagueQueueHistory History => _history ?? LeagueQueueHistory.Shared;
@@ -260,7 +262,7 @@ namespace FACM.League
                 Observe(null, null, null);
                 return;
             }
-            var now = state?.UpdatedAtUtc ?? DateTime.UtcNow;
+            var now = state?.UpdatedAtUtc ?? _utcNow();
             TransitionOwner(owner, now);
             LeagueQueueStatus status = null;
             if (state != null && state.Connected && state.Phase == "Matchmaking" &&
@@ -273,12 +275,14 @@ namespace FACM.League
                     {
                         var bytes = await _client.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, deadline.Token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
+                        // Search time is evidence at the response boundary, not the earlier Gameflow tick.
+                        now = _utcNow();
                         if (!LeagueEncounterReplayService.SessionMatches(owner, Owner))
                         {
                             Observe(null, null, null);
                             return;
                         }
-                        if (!deadline.IsCancellationRequested) status = LeagueQueueStatusService.ParseSearch(bytes);
+                        if (!deadline.IsCancellationRequested) status = LeagueQueueStatusService.ParseSearch(bytes, now);
                         if (UsableSearch(status) && !status.ReportedLowPriority && !status.LowPriorityMalformed)
                         {
                             if (ImplausibleAdvance(status, now))
@@ -363,7 +367,7 @@ namespace FACM.League
 
         internal void Observe(LeagueDashboardPhaseState state, LeagueClientSession owner, LeagueQueueStatus status)
         {
-            var now = state?.UpdatedAtUtc ?? DateTime.UtcNow;
+            var now = status?.ObservedAtUtc ?? state?.UpdatedAtUtc ?? _utcNow();
             if (owner == null)
             {
                 MarkUnavailable();
@@ -507,6 +511,7 @@ namespace FACM.League
                     throw new InvalidOperationException("Queue history accepted invalid lobby mode identity.");
                 ValidateEpisodeLoss(now, owner);
                 ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
+                ValidateResponseTimeAsync(now, owner).GetAwaiter().GetResult();
                 ValidateRemainingAsync(owner).GetAwaiter().GetResult();
                 for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
                 if (history.Summarize("HN1", 450, now, null).Completed != 48)
@@ -689,6 +694,44 @@ namespace FACM.League
                 throw new InvalidOperationException("Conditional range ignored excessive unresolved observations.");
         }
 
+        private static async Task ValidateResponseTimeAsync(DateTime now, LeagueClientSession owner)
+        {
+            var history = new LeagueQueueHistory(null);
+            var api = new QueueFixture { Session = owner };
+            var clock = now;
+            var observer = new LeagueQueueHistoryObserver(api, history, () => clock);
+            for (var index = 0; index < 5; index++)
+            {
+                var tick = now.AddMinutes(index);
+                clock = tick.AddMilliseconds(800);
+                await observer.ObserveAsync(new LeagueDashboardPhaseState
+                {
+                    Connected = true, Phase = "Matchmaking", UpdatedAtUtc = tick
+                }, owner, CancellationToken.None).ConfigureAwait(false);
+                observer.Observe(new LeagueDashboardPhaseState
+                {
+                    Connected = true, Phase = "ReadyCheck", UpdatedAtUtc = tick.AddMilliseconds(1100)
+                }, owner, null);
+                observer.Observe(new LeagueDashboardPhaseState
+                {
+                    Connected = true, Phase = "Lobby", UpdatedAtUtc = tick.AddSeconds(2)
+                }, owner, null);
+            }
+            var result = history.Summarize("HN1", 450, now, null);
+            if (!result.HasRange || result.Completed != 5 || result.MedianLow != 10 || result.MedianHigh != 11)
+                throw new InvalidOperationException("Queue history interval used the earlier phase tick instead of search response time.");
+
+            // A malformed UTF-8 payload is not a trustworthy observation, even when numeric fields survive decoding.
+            var malformed = Encoding.UTF8.GetBytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":10,\"x\":\"?\"}");
+            malformed[Array.IndexOf(malformed, (byte)'?')] = 0xff;
+            if (LeagueQueueStatusService.ParseSearch(malformed).Available)
+                throw new InvalidOperationException("Malformed UTF-8 search evidence was accepted.");
+            var invalidLobby = Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450},\"x\":\"?\"}");
+            invalidLobby[Array.IndexOf(invalidLobby, (byte)'?')] = 0xff;
+            if (LeagueQueueHistory.ParseLobbyQueue(invalidLobby) != 0)
+                throw new InvalidOperationException("Malformed UTF-8 lobby fallback was accepted.");
+        }
+
         private sealed class QueueFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
         {
             internal LeagueClientSession Session;
@@ -714,9 +757,13 @@ namespace FACM.League
         {
             var history = new LeagueQueueHistory(null);
             var api = new QueueFixture { Session = first };
-            var observer = new LeagueQueueHistoryObserver(api, history);
-            Func<string, int, LeagueDashboardPhaseState> phase = (name, sec) => new LeagueDashboardPhaseState
-                { Connected = true, Phase = name, UpdatedAtUtc = now.AddSeconds(sec) };
+            var sampleTime = now;
+            var observer = new LeagueQueueHistoryObserver(api, history, () => sampleTime);
+            Func<string, int, LeagueDashboardPhaseState> phase = (name, sec) =>
+            {
+                sampleTime = now.AddSeconds(sec);
+                return new LeagueDashboardPhaseState { Connected = true, Phase = name, UpdatedAtUtc = sampleTime };
+            };
             await observer.ObserveAsync(phase("Matchmaking", 0), first, CancellationToken.None).ConfigureAwait(false);
             api.Search = "{\"isCurrentlyInQueue\":true,\"searchState\":\"Searching\",\"timeInQueue\":13}";
             await observer.ObserveAsync(phase("Matchmaking", 3), first, CancellationToken.None).ConfigureAwait(false);
@@ -744,7 +791,7 @@ namespace FACM.League
 
             var changedModeHistory = new LeagueQueueHistory(null);
             var changedModeApi = new QueueFixture { Session = first };
-            var changedModeObserver = new LeagueQueueHistoryObserver(changedModeApi, changedModeHistory);
+            var changedModeObserver = new LeagueQueueHistoryObserver(changedModeApi, changedModeHistory, () => sampleTime);
             await changedModeObserver.ObserveAsync(phase("Matchmaking", 0), first, CancellationToken.None).ConfigureAwait(false);
             changedModeApi.Search = "{}";
             await changedModeObserver.ObserveAsync(phase("Matchmaking", 2), first, CancellationToken.None).ConfigureAwait(false);

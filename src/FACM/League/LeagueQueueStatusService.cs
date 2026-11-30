@@ -120,7 +120,7 @@ namespace FACM.League
             System.Collections.Generic.Dictionary<string, object> root;
             try
             {
-                root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }.DeserializeObject(Encoding.UTF8.GetString(bytes))
+                root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }.DeserializeObject(new UTF8Encoding(false, true).GetString(bytes))
                     as System.Collections.Generic.Dictionary<string, object>;
             }
             catch (ArgumentException) { return LeagueQueueStatus.Unavailable; }
