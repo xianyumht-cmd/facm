@@ -69,7 +69,7 @@ namespace FACM.Presentation.Glass
             _repairCancellation = cancellation;
             _repairServiceOwner = service;
             _repairBusy = true;
-            Sync();
+            PublishBusyState();
             RunRepairActionAsync(action, service, cancellation);
         }
 
@@ -111,10 +111,17 @@ namespace FACM.Presentation.Glass
                     _repairCancellation = null;
                     _repairServiceOwner = null;
                     _repairBusy = false;
-                    Sync();
+                    PublishBusyState();
                 }
                 cancellation.Dispose();
             }
+        }
+
+        private void PublishBusyState()
+        {
+            // A WebView navigation or disposal can invalidate the bridge while the action owns its token.
+            try { Sync(); }
+            catch (Exception exception) { AppLog.Info("Unified repair state publish failed: " + exception.GetType().Name); }
         }
 
         private bool IsCurrentRepairOperation(CancellationTokenSource cancellation)
@@ -154,6 +161,10 @@ namespace FACM.Presentation.Glass
                 delegate { throw new InvalidOperationException("Inactive repair adapter published."); },
                 () => null, () => null);
             inactive.Sync();
+            var brokenBridge = new UnifiedWorkspaceRepairAdapter(() => true,
+                delegate { throw new InvalidOperationException("Closed bridge"); }, () => null, () => null);
+            brokenBridge.PublishBusyState();
+            brokenBridge.Cancel();
             if (posted != 1 || adapter._repairBusy || inactive._repairBusy)
                 throw new InvalidOperationException("Repair adapter route isolation changed.");
         }

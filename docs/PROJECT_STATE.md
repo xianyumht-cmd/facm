@@ -1,3 +1,7 @@
+## 2026-11-30 — WP7 repair bridge failure containment (PR #370)
+
+Review of f1cd5e4e ensures busy-state publication failure during WebView navigation/disposal cannot prevent action dispatch or cancellation-token disposal. Existing adapter route isolation fixture now covers an unavailable publishing bridge. Exact-head CI and field layout acceptance pending.
+
 ## 2026-11-30 — WP7 notification scope and repair UI second-pass (PR #370)
 
 Review of 50d79d44 terminates a settings operation on authentication failure even if the same session is rediscovered, fences route/schema families, brackets account readback with valid opaque identity checks, and reports timeout/5xx after submission as unverified rather than rejected. Glass now groups all 42 existing direct actions and retains an in-view status while scrolling; async operations publish busy state and disable competing buttons. Native status moved to a docked panel outside the scrolling body. Browser busy/unavailable and account identity/route fixtures added. No functionality removed. Live focus/layout and actual notification effects pending; exact-head CI pending.
