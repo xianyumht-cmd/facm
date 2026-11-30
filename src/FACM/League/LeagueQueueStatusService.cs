@@ -37,6 +37,7 @@ namespace FACM.League
         public double PenaltySecondsRemaining { get; set; }
         public bool PenaltyRemainingKnown { get; set; }
         public bool ReportedLowPriority { get; set; }
+        public bool LowPriorityMalformed { get; set; }
         public string SearchState { get; set; }
         public string HistorySummary { get; set; }
 
@@ -48,16 +49,21 @@ namespace FACM.League
                 var found = SearchState == "Found";
                 var queued = (int)Math.Round(SecondsInQueue);
                 var estimate = (int)Math.Round(EstimatedSeconds);
-                var text = found ? UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusFound) :
+                var elapsedMinutes = queued / 60;
+                var elapsedSeconds = (queued % 60).ToString("00", CultureInfo.InvariantCulture);
+                var text = found ? (ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusFoundElapsed,
+                    elapsedMinutes, elapsedSeconds) : UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusFound)) :
                     !InQueue ? UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusIdle) :
                     ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusElapsed,
-                        queued / 60, (queued % 60).ToString("00", CultureInfo.InvariantCulture)) :
+                        elapsedMinutes, elapsedSeconds) :
                     UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusSearching);
                 if (!found && InQueue)
                     text += " · " + (EstimateKnown && estimate > 0 ?
                         LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
                         UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown));
-                if ((InQueue || found) && ReportedLowPriority)
+                if ((InQueue || found) && LowPriorityMalformed)
+                    text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityMalformed);
+                else if ((InQueue || found) && ReportedLowPriority)
                     text += " · " + (!PenaltyRemainingKnown ?
                         UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityUnknown) :
                         PenaltySecondsRemaining > 0 ?
@@ -106,8 +112,10 @@ namespace FACM.League
             if (root == null) return LeagueQueueStatus.Unavailable;
             var searchState = ReadString(root, "searchState");
             object inQueue;
-            var hasQueueFlag = root.TryGetValue("isCurrentlyInQueue", out inQueue) && inQueue is bool;
-            if ((!hasQueueFlag && searchState != "Searching" && searchState != "Found") ||
+            var hasRawQueueFlag = root.TryGetValue("isCurrentlyInQueue", out inQueue) && inQueue != null;
+            var hasQueueFlag = inQueue is bool;
+            if ((hasRawQueueFlag && !hasQueueFlag) ||
+                (!hasQueueFlag && searchState != "Searching" && searchState != "Found") ||
                 (hasQueueFlag && !(bool)inQueue && searchState == "Searching")) return LeagueQueueStatus.Unavailable;
             var active = hasQueueFlag ? (bool)inQueue : true;
             double elapsed, estimate, alternative;
@@ -131,7 +139,10 @@ namespace FACM.League
             if (!queueValid) queueId = 0;
             double penalty, originalPenalty;
             var penaltyKnown = TryReadDuration(low, "penaltyTimeRemaining", out penalty);
-            TryReadDuration(low, "penaltyTime", out originalPenalty);
+            var originalKnown = TryReadDuration(low, "penaltyTime", out originalPenalty);
+            var lowMalformed = (lowRaw != null && low == null) ||
+                (HasValue(low, "penaltyTimeRemaining") && !penaltyKnown) ||
+                (HasValue(low, "penaltyTime") && !originalKnown);
             return new LeagueQueueStatus
             {
                 Available = true,
@@ -145,6 +156,7 @@ namespace FACM.League
                 PenaltySecondsRemaining = penalty,
                 PenaltyRemainingKnown = penaltyKnown,
                 ReportedLowPriority = penalty > 0 || originalPenalty > 0,
+                LowPriorityMalformed = lowMalformed,
                 SearchState = searchState
             };
         }
@@ -158,6 +170,12 @@ namespace FACM.League
                 double.IsNaN(parsed) || double.IsInfinity(parsed) || parsed < 0 || parsed > int.MaxValue) return false;
             result = parsed;
             return true;
+        }
+
+        private static bool HasValue(System.Collections.Generic.Dictionary<string, object> value, string key)
+        {
+            object entry;
+            return value != null && value.TryGetValue(key, out entry) && entry != null;
         }
 
         private static string ReadString(System.Collections.Generic.Dictionary<string, object> value, string key)

@@ -199,8 +199,10 @@ namespace FACM.League
                 found.EstimatedSeconds == 12 && found.ReportedLowPriority && found.PenaltyRemainingKnown &&
                 found.PenaltySecondsRemaining == 0, "Queue-state or alternative estimate/penalty evidence was lost.");
             Require(!LeagueQueueStatusService.ParseSearch(Bytes(
-                "{\"searchState\":\"Searching\",\"isCurrentlyInQueue\":false}")).Available,
-                "Conflicting active queue evidence was presented as known.");
+                "{\"searchState\":\"Searching\",\"isCurrentlyInQueue\":false}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Found\",\"isCurrentlyInQueue\":\"false\"}")).Available,
+                "Conflicting or malformed active queue evidence was presented as known.");
         }
 
         private static void ValidatePartyRestrictionEvidence()
@@ -227,6 +229,31 @@ namespace FACM.League
             var overview = new LeagueInsightService(fallback).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
             Require(overview.Queue.Available && overview.Leaver.HasPenalty && !overview.Leaver.ScopeVerified,
                 "Optional party restriction failure suppressed valid search or claimed scoped fallback.");
+            var discoveryFailure = new LeagueInsightService(new QueueDiscoveryFailureFixture())
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(discoveryFailure.Queue.Available && !discoveryFailure.Leaver.ScopeVerified,
+                "Optional party scope discovery failure discarded independent search evidence.");
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                try
+                {
+                    new LeagueLeaverBusterService(fixture).ReadRoomEvidenceAsync(canceled.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("Canceled party read returned a result.");
+                }
+                catch (OperationCanceledException) { }
+            }
+        }
+
+        private sealed class QueueDiscoveryFailureFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            public LeagueClientSession AssetSession { get { throw new InvalidOperationException("Fixture scope unavailable."); } }
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
+                    Bytes("{\"isCurrentlyInQueue\":false,\"errors\":[]}") : null);
+            }
         }
 
         private static void ValidateSocialManagement()

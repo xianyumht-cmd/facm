@@ -95,6 +95,18 @@ namespace FACM.League
 
         internal async Task<LeagueMatchmakingRoomEvidence> ReadRoomEvidenceAsync(CancellationToken token)
         {
+            try { return await ReadRoomEvidenceCoreAsync(token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); return null; }
+            catch (Exception error)
+            {
+                token.ThrowIfCancellationRequested();
+                AppLog.Info("League party restriction evidence unavailable: " + error.GetType().Name);
+                return null;
+            }
+        }
+
+        private async Task<LeagueMatchmakingRoomEvidence> ReadRoomEvidenceCoreAsync(CancellationToken token)
+        {
             token.ThrowIfCancellationRequested();
             var source = _reader as ILeagueClientAssetSessionSource;
             var expected = source?.AssetSession;

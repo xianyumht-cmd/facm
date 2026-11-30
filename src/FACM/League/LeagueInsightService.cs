@@ -104,7 +104,7 @@ namespace FACM.League
                 if (lobby || queue)
                 {
                     var sessionSource = _reader as ILeagueClientAssetSessionSource;
-                    var queueOwner = sessionSource?.AssetSession;
+                    var queueOwner = ReadQueueOwner(sessionSource);
                     // One live search lane and one bounded, sequential party-evidence lane.
                     var searchTask = ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueQueueStatusService.SearchPath, t),
                         cancellationToken);
@@ -118,7 +118,8 @@ namespace FACM.League
                         LeagueLeaverBusterService.ParseSearch(searchTask.Result);
                     var platform = LeagueQueueHistory.Platform(queueOwner);
                     if (result.Queue.Available && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
-                        platform != null && LeagueEncounterReplayService.SessionMatches(queueOwner, sessionSource?.AssetSession))
+                        !result.Queue.LowPriorityMalformed && platform != null &&
+                        LeagueEncounterReplayService.SessionMatches(queueOwner, ReadQueueOwner(sessionSource)))
                     {
                         if (result.Queue.QueueId == 0 && room != null) result.Queue.QueueId = room.QueueId;
                         if (room == null || room.QueueId == 0 || room.QueueId == result.Queue.QueueId)
@@ -153,6 +154,12 @@ namespace FACM.League
                 return result;
             }
             finally { _gate.Release(); }
+        }
+
+        private static LeagueClientSession ReadQueueOwner(ILeagueClientAssetSessionSource source)
+        {
+            try { return source?.AssetSession; }
+            catch (Exception) { return null; }
         }
 
         private static long GameId(byte[] bytes)

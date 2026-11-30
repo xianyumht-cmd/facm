@@ -928,6 +928,8 @@ namespace FACM.Services
         public const string LeagueQueueLowPriorityUnknown = "LeagueQueueLowPriorityUnknown";
         public const string LeagueQueueLowPriorityRemaining = "LeagueQueueLowPriorityRemaining";
         public const string LeagueQueueLowPriorityElapsed = "LeagueQueueLowPriorityElapsed";
+        public const string LeagueQueueStatusFoundElapsed = "LeagueQueueStatusFoundElapsed";
+        public const string LeagueQueueLowPriorityMalformed = "LeagueQueueLowPriorityMalformed";
         public const string LeagueLiveTimer = "LeagueLiveTimer";
         public const string LeagueLiveLocalAction = "LeagueLiveLocalAction";
         public const string LeagueLiveBans = "LeagueLiveBans";

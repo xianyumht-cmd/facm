@@ -1,3 +1,7 @@
+## 2026-11-30 — Party and queue partial evidence
+
+The original client filters separate lobby search-state errors by current members. Do not label old search errors as verified current-party restrictions. Optional owner discovery failures must not invalidate an independent healthy read. A malformed low-priority payload or implausible elapsed jump is not ordinary successful queue-duration evidence.
+
 ## 2026-11-30 — Queue prediction provenance and identity
 
 Do not reuse a resolved lobby mode across a session replacement, elapsed reset or a missing phase observation. Explicit malformed mode is not missing mode. `Found` and subsequent ReadyCheck refer to one observed matching outcome; do not count twice. Source low-priority `penaltyTime` may remain positive when `penaltyTimeRemaining` reaches zero. Historical completed samples are descriptive, not guaranteed wait times; interrupted observations must remain separate. New UI strings must be registered, not hardcoded.

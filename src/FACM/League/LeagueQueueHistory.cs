@@ -165,23 +165,13 @@ namespace FACM.League
             var summary = Summarize(platform, queue, now, elapsed);
             if (summary == null) return null;
             if (!summary.HasRange)
-                return FormatText(UiTextKeys.LeagueQueueHistoryInsufficient, summary.Completed, summary.Interrupted);
+                return LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryInsufficient, summary.Completed, summary.Interrupted);
             var median = summary.MedianLow.ToString(CultureInfo.InvariantCulture) +
                 (summary.MedianLow == summary.MedianHigh ? "" : "–" + summary.MedianHigh.ToString(CultureInfo.InvariantCulture));
-            var text = FormatText(UiTextKeys.LeagueQueueHistoryRange, median, summary.QuartileLow,
+            var text = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRange, median, summary.QuartileLow,
                 summary.QuartileHigh, summary.Completed, summary.Interrupted);
             if (summary.Exceeded) text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueHistoryExceeded);
             return text;
-        }
-
-        private static string FormatText(string key, params object[] values)
-        {
-            try { return string.Format(CultureInfo.CurrentCulture, UiTextRuntime.Text(key), values); }
-            catch (FormatException)
-            {
-                var fallback = UiTextCatalog.DefaultEntries.First(x => x.Key == key).Value;
-                return string.Format(CultureInfo.CurrentCulture, fallback, values);
-            }
         }
 
         private static int Quantile(int[] sorted, double probability)
@@ -259,7 +249,16 @@ namespace FACM.League
                             return;
                         }
                         if (!deadline.IsCancellationRequested) status = LeagueQueueStatusService.ParseSearch(bytes);
-                        if (UsableSearch(status))
+                        if (UsableSearch(status) && !status.ReportedLowPriority && !status.LowPriorityMalformed)
+                        {
+                            if (ImplausibleAdvance(status, now))
+                            {
+                                Finish(now, false);
+                                ResetIdentity();
+                                status = null;
+                            }
+                        }
+                        if (UsableSearch(status) && !status.ReportedLowPriority && !status.LowPriorityMalformed)
                         {
                             // Retire old identity before a new mode or reset elapsed can use a cached lobby fallback.
                             if (Discontinuous(status, now))
@@ -304,6 +303,13 @@ namespace FACM.League
                 ((status.InQueue && status.SearchState == "Searching") || status.SearchState == "Found");
         }
 
+        private bool ImplausibleAdvance(LeagueQueueStatus status, DateTime now)
+        {
+            var gap = (now - _observed).TotalSeconds;
+            return _queue != 0 && (status.QueueId == 0 || status.QueueId == _queue) &&
+                gap >= 0 && gap <= 8 && status.SecondsInQueue - _elapsed > gap + 2;
+        }
+
         private bool Discontinuous(LeagueQueueStatus status, DateTime now)
         {
             return _queue != 0 && ((status.QueueId > 0 && _queue != status.QueueId) ||
@@ -344,7 +350,7 @@ namespace FACM.League
                 return;
             }
             if (_suppressResumedSearch || LeagueQueueHistory.Platform(owner) == null) return;
-            if (status?.ReportedLowPriority == true)
+            if (status?.ReportedLowPriority == true || status?.LowPriorityMalformed == true)
             {
                 Finish(now, false);
                 _suppressResumedSearch = true;
@@ -359,6 +365,12 @@ namespace FACM.League
                     Finish(now, false);
                     ResetIdentity();
                 }
+                return;
+            }
+            if (ImplausibleAdvance(status, now))
+            {
+                Finish(now, false);
+                ResetIdentity();
                 return;
             }
             if (Discontinuous(status, now)) Finish(now, false);
@@ -431,6 +443,21 @@ namespace FACM.League
                     "{\"isCurrentlyInQueue\":true,\"lowPriorityData\":{\"penaltyTime\":10,\"penaltyTimeRemaining\":0}}"));
                 if (!penalty.ReportedLowPriority)
                     throw new InvalidOperationException("Completed low-priority delay was treated as an ordinary search.");
+                var malformedPenalty = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                    "{\"searchState\":\"Searching\",\"lowPriorityData\":{\"penaltyTimeRemaining\":\"NaN\"}}"));
+                if (!malformedPenalty.Available || !malformedPenalty.LowPriorityMalformed)
+                    throw new InvalidOperationException("Malformed penalty was presented as ordinary wait evidence.");
+
+                var isolated = new LeagueQueueHistory(null);
+                var observer2 = new LeagueQueueHistoryObserver(null, isolated);
+                observer2.Observe(phase("Matchmaking", now), owner, sample(450, 10));
+                var jumped = sample(450, 100);
+                jumped.SearchState = "Found";
+                observer2.Observe(phase("Matchmaking", now.AddSeconds(3)), owner, jumped);
+                observer2.Observe(phase("ReadyCheck", now.AddSeconds(4)), owner, null);
+                if (isolated.Summarize("HN1", 450, now, null).Completed != 0 ||
+                    isolated.Summarize("HN1", 450, now, null).Interrupted != 1)
+                    throw new InvalidOperationException("Implausible duration jump was accepted as a completed search.");
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }

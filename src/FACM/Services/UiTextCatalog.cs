@@ -934,6 +934,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueQueueLowPriorityUnknown, "低优先级 · 等待时长未知"),
             Pair(UiTextKeys.LeagueQueueLowPriorityRemaining, "低优先级 · 剩余 {0} 秒"),
             Pair(UiTextKeys.LeagueQueueLowPriorityElapsed, "低优先级 · 延迟已结束"),
+            Pair(UiTextKeys.LeagueQueueStatusFoundElapsed, "已找到对局 · 已排队 {0}:{1}"),
+            Pair(UiTextKeys.LeagueQueueLowPriorityMalformed, "低优先级状态未知"),
             Pair(UiTextKeys.LeagueLiveTimer, "计时"),
             Pair(UiTextKeys.LeagueLiveLocalAction, "当前操作"),
             Pair(UiTextKeys.LeagueLiveBans, "禁用"),

@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue evidence second-pass boundaries
+
+Optional session/party discovery failure cannot discard the independent search result. Malformed explicit queue and penalty fields remain unknown; they cannot silently establish ordinary queue history. Reject implausible elapsed advances against observed phase gap before accepting Found, retain reported elapsed when Found, and share queue text formatting. Persistence remains local-only and outside existing explicit diagnostic/portable settings outputs.
+
 ## 2026-11-30 — Party-scoped queue insight (C2)
 
 Existing explicit insight separates `/lol-matchmaking/v1/search` (timing) from `/lol-lobby/v2/lobby/matchmaking/search-state` (restrictions). Optional party lane reads before/after bounded lobby scope and the intermediate error list, filters by current member identity without retaining identity in result, then provides stable queue ID for the local history projection. Search and optional party lane run independently; at most two reads in flight inside this operation, one 1.5s deadline for the party lane. Unknown/unscoped and partial restriction evidence is not presented as verified party state. No new background requests or automation mutation.
