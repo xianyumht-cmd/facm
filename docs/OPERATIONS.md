@@ -1,3 +1,7 @@
+## 2026-11-30 — 3.5.92 interim release execution
+
+The owner requests an interim nonforced production update for direct field testing. Use PR #370's reviewed versioned HEAD and the existing main-only lightweight publisher; minimum remains 3.0.0. Do not equate PR Mayhem workflow success with actual job success: continue-on-error applies on PRs, and run 46398888700 job 141779884633 failed in PowerShell while reading empty stdout. Inspect actual job result and logs, not summary alone. The null-safe output handling preserves stderr, exit-code verification and a nonempty-output evidence requirement. Preserve all required automated release contracts and public signed-byte verification before manifest activation. No claim of full HLMD completion or field acceptance.
+
 ## 2026-11-29 — Unified browser fixture diagnosis
 
 When Test-UnifiedWorkspaceBrowser.ps1 fails its combined marker, inspect the new named per-check pixel diagnostics (skin, scene, hotkeys, automation, history, recommendation, guide, chat, social, room, rewards). Reward filters intentionally persist between ordinary inventory refreshes; test scenarios must set the intended query explicitly. Do not relax the aggregate assertion or treat a failed Glass job as passed. The targeted JavaScript DOM mock is useful for reproducing command/filter behavior but does not replace the Windows/Edge render and candidate gates.
