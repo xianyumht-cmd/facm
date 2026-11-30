@@ -954,7 +954,7 @@ namespace FACM.Mayhem
         {
             try
             {
-                var bitmap = await MayhemImageCache.GetAsync(reference, leagueClient, budgetToken).ConfigureAwait(false);
+                var bitmap = await MayhemImageCache.GetAsync(reference, leagueClient, budgetToken, userToken, true).ConfigureAwait(false);
                 return new LoadedImage { Reference = reference, Bitmap = bitmap };
             }
             catch (OperationCanceledException)

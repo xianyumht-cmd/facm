@@ -111,19 +111,29 @@ namespace FACM.Mayhem
         public static Task<Bitmap> GetAsync(
             string reference, ILeagueClientApi leagueClient, CancellationToken token)
         {
+            return GetAsync(reference, leagueClient, token, token, false);
+        }
+
+        // Card images have a short optional visual budget separate from the
+        // caller's cancellation. Already-decoded pixels remain useful when only
+        // optional persistence exhausts that budget.
+        internal static Task<Bitmap> GetAsync(string reference, ILeagueClientApi leagueClient,
+            CancellationToken budgetToken, CancellationToken callerToken, bool opportunisticDisk)
+        {
             if (string.IsNullOrWhiteSpace(reference)) return Task.FromResult<Bitmap>(null);
             return GetCoreAsync(reference, Cache, Flights,
                 t => ReadDiskAsync(reference, t),
                 t => RiotGameDataService.DownloadImageAsync(reference, leagueClient, t),
-                (bytes, t) => WriteDiskAsync(reference, bytes, t), token);
+                (bytes, t) => WriteDiskAsync(reference, bytes, t, opportunisticDisk), budgetToken, callerToken);
         }
 
         private static async Task<Bitmap> GetCoreAsync(
             string reference, MemoryCache cache, ReadFlightRegistry flights,
             Func<CancellationToken, Task<byte[]>> diskRead,
             Func<CancellationToken, Task<byte[]>> download,
-            Func<byte[], CancellationToken, Task> diskWrite, CancellationToken token)
+            Func<byte[], CancellationToken, Task> diskWrite, CancellationToken token, CancellationToken callerToken)
         {
+            callerToken.ThrowIfCancellationRequested();
             token.ThrowIfCancellationRequested();
             var bitmap = await ReadMemoryAsync(reference, cache, token).ConfigureAwait(false);
             if (bitmap != null) return bitmap;
@@ -149,8 +159,17 @@ namespace FACM.Mayhem
                 try
                 {
                     cache.Store(reference, bytes, DateTime.UtcNow);
-                    await diskWrite(bytes, token).ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await diskWrite(bytes, token).ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested && !callerToken.IsCancellationRequested)
+                    {
+                        // The visual deadline is soft only after a valid bitmap
+                        // exists. Do not discard it due to best-effort disk IO.
+                    }
+                    callerToken.ThrowIfCancellationRequested();
                     return bitmap;
                 }
                 catch
@@ -180,9 +199,15 @@ namespace FACM.Mayhem
             finally { DiskReadGate.Release(); }
         }
 
-        private static async Task WriteDiskAsync(string reference, byte[] bytes, CancellationToken token)
+        private static async Task WriteDiskAsync(string reference, byte[] bytes, CancellationToken token, bool opportunistic)
         {
-            await DiskWriteGate.WaitAsync(token).ConfigureAwait(false);
+            if (opportunistic)
+            {
+                // A short-lived card must not queue behind unrelated cache writes.
+                // Validated bytes already reside in the bounded memory cache.
+                if (!await DiskWriteGate.WaitAsync(0, token).ConfigureAwait(false)) return;
+            }
+            else await DiskWriteGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 await Task.Run(delegate
@@ -439,6 +464,7 @@ namespace FACM.Mayhem
                 Require(!File.Exists(old) && !File.Exists(oversize) && !File.Exists(path) && File.Exists(second) &&
                     File.Exists(unrelated));
                 ValidateFlightAsync(png).GetAwaiter().GetResult();
+                ValidatePersistenceBudgetAsync(png).GetAwaiter().GetResult();
                 using (var canceled = new CancellationTokenSource())
                 {
                     canceled.Cancel();
@@ -469,7 +495,7 @@ namespace FACM.Mayhem
             };
             Func<CancellationToken, Task<Bitmap>> get = token => GetCoreAsync("fixture", memory, flights,
                 t => Task.FromResult<byte[]>(null), download,
-                (bytes, t) => { Interlocked.Increment(ref writes); return Task.CompletedTask; }, token);
+                (bytes, t) => { Interlocked.Increment(ref writes); return Task.CompletedTask; }, token, token);
             using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
             using (var canceled = new CancellationTokenSource())
             {
@@ -504,6 +530,47 @@ namespace FACM.Mayhem
                         if (task.Status == TaskStatus.RanToCompletion && task.Result != null) task.Result.Dispose();
                 }
             }
+        }
+
+        private static async Task ValidatePersistenceBudgetAsync(byte[] png)
+        {
+            foreach (var cancelCaller in new[] { false, true })
+            {
+                using (var caller = new CancellationTokenSource())
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(caller.Token))
+                {
+                    var memory = new MemoryCache(4, 1024 * 1024, TimeSpan.FromMinutes(10));
+                    var task = GetCoreAsync("fixture", memory, new ReadFlightRegistry(),
+                        t => Task.FromResult<byte[]>(null), t => Task.FromResult(png),
+                        (bytes, t) =>
+                        {
+                            if (cancelCaller) caller.Cancel();
+                            else budget.Cancel();
+                            t.ThrowIfCancellationRequested();
+                            return Task.CompletedTask;
+                        }, budget.Token, caller.Token);
+                    try
+                    {
+                        using (var image = await task.ConfigureAwait(false))
+                            Require(!cancelCaller && image != null && image.Width == 16);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Require(cancelCaller);
+                    }
+                    Require(memory.Read("fixture", DateTime.UtcNow) != null);
+                }
+            }
+
+            // Hold the real disk gate: the short-budget caller must finish
+            // without waiting or creating an asynchronous persistence backlog.
+            await DiskWriteGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+                    await WriteDiskAsync("fixture-not-persisted", png, timeout.Token, true).ConfigureAwait(false);
+            }
+            finally { DiskWriteGate.Release(); }
         }
 
         private static void Require(bool valid)
