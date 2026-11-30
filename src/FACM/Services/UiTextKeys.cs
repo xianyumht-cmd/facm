@@ -912,6 +912,8 @@ namespace FACM.Services
         public const string LeagueQueueHistoryInsufficient = "LeagueQueueHistoryInsufficient";
         public const string LeagueQueueHistoryRange = "LeagueQueueHistoryRange";
         public const string LeagueQueueHistoryExceeded = "LeagueQueueHistoryExceeded";
+        public const string LeagueQueueHistoryRemainingRange = "LeagueQueueHistoryRemainingRange";
+        public const string LeagueQueueHistoryRemainingInsufficient = "LeagueQueueHistoryRemainingInsufficient";
         public const string LeagueQueueRestrictionUnknown = "LeagueQueueRestrictionUnknown";
         public const string LeagueQueueRestrictionUnscoped = "LeagueQueueRestrictionUnscoped";
         public const string LeagueQueueRestrictionClear = "LeagueQueueRestrictionClear";

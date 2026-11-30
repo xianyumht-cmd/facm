@@ -1,3 +1,7 @@
+## 2026-11-30 — Queue remaining-wait reference
+
+The bounded local queue history computes an elapsed-conditioned descriptive quartile range from intervals definitively still waiting beyond the current elapsed time, not the unconditional median minus elapsed or a censored-as-completed estimate. Completed intervals straddling elapsed and all interrupted observations are counted as uncertainty. Five qualifying completions and uncertainty no greater than qualifying completions are required. Native and Glass inherit the shared insight result; only recognized Searching in Matchmaking gets a remaining reference, never Found, ReadyCheck or known low-priority data. No new network reads, timer, persistence format or model dependency.
+
 ## 2026-11-30 — Shared queue insight session boundary
 
 Known LCU owner replacement across the concurrent search and party-restriction lanes invalidates the aggregate; a replacement during later lobby groups discards that mixed snapshot. Optional unknown session discovery is not itself positive replacement evidence. Queue active-state parsing rejects contradictory explicit state/flag and malformed explicit state while retaining the source-recognized Found and Searching and legacy flag-only behavior.

@@ -16,6 +16,8 @@ namespace FACM.League
         internal int Completed, Interrupted;
         internal int MedianLow, MedianHigh, QuartileLow, QuartileHigh;
         internal bool HasRange, Exceeded;
+        internal bool RemainingApplicable, HasRemainingRange;
+        internal int RemainingCompleted, RemainingUncertain, RemainingLow, RemainingHigh;
     }
 
     // Aggregate local observations only; no account, party, match, or session identity is persisted.
@@ -147,6 +149,24 @@ namespace FACM.League
                 Completed = completed.Length,
                 Interrupted = rows.Length - completed.Length
             };
+            if (elapsed.HasValue && ValidDuration(elapsed.Value))
+            {
+                summary.RemainingApplicable = true;
+                var survivors = completed.Where(x => x.Lower > elapsed.Value).ToArray();
+                summary.RemainingCompleted = survivors.Length;
+                // A completed interval crossing the current wait has unknown membership.
+                // An interruption never proves when the match would have been found.
+                summary.RemainingUncertain = summary.Interrupted +
+                    completed.Count(x => x.Lower <= elapsed.Value && x.Upper > elapsed.Value);
+                if (survivors.Length >= 5 && summary.RemainingUncertain <= survivors.Length)
+                {
+                    var remainingLower = survivors.Select(x => (int)Math.Floor(x.Lower - elapsed.Value)).OrderBy(x => x).ToArray();
+                    var remainingUpper = survivors.Select(x => (int)Math.Ceiling(x.Upper - elapsed.Value)).OrderBy(x => x).ToArray();
+                    summary.HasRemainingRange = true;
+                    summary.RemainingLow = Quantile(remainingLower, 0.25);
+                    summary.RemainingHigh = Quantile(remainingUpper, 0.75);
+                }
+            }
             if (summary.Completed < 5 || summary.Interrupted > summary.Completed) return summary;
             // Descriptive observed bounds only; interrupted waits are not exchangeable completed samples.
             var lower = completed.Select(x => x.Lower).OrderBy(x => x).ToArray();
@@ -164,13 +184,23 @@ namespace FACM.League
         {
             var summary = Summarize(platform, queue, now, elapsed);
             if (summary == null) return null;
+            string text;
             if (!summary.HasRange)
-                return LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryInsufficient, summary.Completed, summary.Interrupted);
-            var median = summary.MedianLow.ToString(CultureInfo.InvariantCulture) +
-                (summary.MedianLow == summary.MedianHigh ? "" : "–" + summary.MedianHigh.ToString(CultureInfo.InvariantCulture));
-            var text = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRange, median, summary.QuartileLow,
-                summary.QuartileHigh, summary.Completed, summary.Interrupted);
-            if (summary.Exceeded) text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueHistoryExceeded);
+                text = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryInsufficient, summary.Completed, summary.Interrupted);
+            else
+            {
+                var median = summary.MedianLow.ToString(CultureInfo.InvariantCulture) +
+                    (summary.MedianLow == summary.MedianHigh ? "" : "–" + summary.MedianHigh.ToString(CultureInfo.InvariantCulture));
+                text = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRange, median, summary.QuartileLow,
+                    summary.QuartileHigh, summary.Completed, summary.Interrupted);
+                if (summary.Exceeded) text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueHistoryExceeded);
+            }
+            if (summary.RemainingApplicable)
+                text += " · " + (summary.HasRemainingRange
+                    ? LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRemainingRange, summary.RemainingLow,
+                        summary.RemainingHigh, summary.RemainingCompleted, summary.RemainingUncertain)
+                    : LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRemainingInsufficient,
+                        summary.RemainingCompleted, summary.RemainingUncertain));
             return text;
         }
 
@@ -441,6 +471,7 @@ namespace FACM.League
                     LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":450.5}}")) != 0)
                     throw new InvalidOperationException("Queue history accepted invalid lobby mode identity.");
                 ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
+                ValidateRemainingAsync(owner).GetAwaiter().GetResult();
                 for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
                 if (history.Summarize("HN1", 450, now, null).Completed != 48)
                     throw new InvalidOperationException("Queue history bucket exceeded its retention bound.");
@@ -499,6 +530,48 @@ namespace FACM.League
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
+        private static async Task ValidateRemainingAsync(LeagueClientSession owner)
+        {
+            var now = DateTime.UtcNow;
+            var history = new LeagueQueueHistory(null);
+            foreach (var seconds in new[] { 10, 20, 30, 40, 50, 60, 70, 80 })
+                history.Record("HN1", 450, now, seconds, 2, true);
+            history.Record("HN1", 450, now, 35, 2, true);
+            history.Record("HN1", 450, now, 45, 0, false);
+            history.Record("HN2", 450, now, 100, 2, true);
+            history.Record("HN1", 420, now, 100, 2, true);
+            var remaining = history.Summarize("HN1", 450, now, 35.5);
+            if (!remaining.HasRemainingRange || remaining.RemainingCompleted != 5 || remaining.RemainingUncertain != 2 ||
+                remaining.RemainingLow != 14 || remaining.RemainingHigh != 37)
+                throw new InvalidOperationException("Conditional queue range mixed completed, interrupted, ambiguous or foreign samples.");
+            var longWait = history.Summarize("HN1", 450, now, 75);
+            if (!longWait.RemainingApplicable || longWait.HasRemainingRange || longWait.RemainingCompleted != 1 ||
+                history.Summarize("HN1", 450, now, double.NaN).RemainingApplicable ||
+                history.Summarize("HN1", 450, now, null).RemainingApplicable)
+                throw new InvalidOperationException("Conditional queue range extrapolated beyond available evidence.");
+
+            var api = new QueueFixture { Session = owner,
+                Search = "{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":35.5}" };
+            var service = new LeagueInsightService(api, history);
+            var snapshot = await service.ReadAsync("Matchmaking", CancellationToken.None).ConfigureAwait(false);
+            var expected = LeagueQueueText.Format(UiTextKeys.LeagueQueueHistoryRemainingRange, 14, 37, 5, 2);
+            if (snapshot.Queue?.HistorySummary == null ||
+                !LeagueInsightPresentation.Project(snapshot, "Matchmaking")["queue"].Contains(expected))
+                throw new InvalidOperationException("Shared queue projection omitted conditional remaining history.");
+            api.Search = "{\"searchState\":\"Found\",\"queueId\":450,\"timeInQueue\":35.5}";
+            snapshot = await service.ReadAsync("ReadyCheck", CancellationToken.None).ConfigureAwait(false);
+            if (snapshot.Queue?.HistorySummary == null || snapshot.Queue.HistorySummary.Contains(expected))
+                throw new InvalidOperationException("Found queue still presented an active remaining estimate.");
+            api.Search = "{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":35.5,\"lowPriorityData\":{\"reason\":\"QUEUE_DELAY\"}}";
+            snapshot = await service.ReadAsync("Matchmaking", CancellationToken.None).ConfigureAwait(false);
+            if (snapshot.Queue?.HistorySummary != null)
+                throw new InvalidOperationException("Low-priority search received ordinary queue history.");
+            for (var index = 0; index < 4; index++) history.Record("HN1", 450, now, 12, 0, false);
+            remaining = history.Summarize("HN1", 450, now, 35.5);
+            if (remaining.HasRemainingRange || remaining.RemainingUncertain != 6)
+                throw new InvalidOperationException("Conditional range ignored excessive unresolved observations.");
+        }
+
         private sealed class QueueFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
         {
             internal LeagueClientSession Session;

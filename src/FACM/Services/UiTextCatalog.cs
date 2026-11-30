@@ -918,6 +918,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueQueueHistoryInsufficient, "本地排队样本不足（近14天 {0} 次匹配 / {1} 次中断）"),
             Pair(UiTextKeys.LeagueQueueHistoryRange, "本地历史中位 {0} 秒 · 常见 {1}–{2} 秒（近14天 {3} 次匹配 / {4} 次中断，仅已匹配样本）"),
             Pair(UiTextKeys.LeagueQueueHistoryExceeded, "本次已超过历史常见范围"),
+            Pair(UiTextKeys.LeagueQueueHistoryRemainingRange, "相似已匹配历史：剩余常见 {0}–{1} 秒（{2} 次匹配 / {3} 次不确定）"),
+            Pair(UiTextKeys.LeagueQueueHistoryRemainingInsufficient, "剩余时间参考不足（{0} 次匹配 / {1} 次不确定）"),
             Pair(UiTextKeys.LeagueQueueRestrictionUnknown, "排队限制状态未知"),
             Pair(UiTextKeys.LeagueQueueRestrictionUnscoped, "客户端报告限制，当前队伍归属未确认"),
             Pair(UiTextKeys.LeagueQueueRestrictionClear, "当前队伍未报告排队限制"),

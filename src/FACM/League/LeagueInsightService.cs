@@ -74,11 +74,13 @@ namespace FACM.League
         private readonly LeagueRankedStatusService _ranked;
         private readonly LeagueEndOfGameStatsService _endOfGame;
         private readonly LeagueLeaverBusterService _restrictions;
+        private readonly LeagueQueueHistory _queueHistory;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
-        public LeagueInsightService(ILeagueClientApi reader)
+        public LeagueInsightService(ILeagueClientApi reader, LeagueQueueHistory queueHistory = null)
         {
             _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+            _queueHistory = queueHistory;
             _friends = new LeagueFriendActivityService(reader);
             _rewards = new LeagueRewardsOverviewService(reader);
             _ranked = new LeagueRankedStatusService(reader);
@@ -125,8 +127,9 @@ namespace FACM.League
                     {
                         if (result.Queue.QueueId == 0 && room != null) result.Queue.QueueId = room.QueueId;
                         if (room == null || room.QueueId == 0 || room.QueueId == result.Queue.QueueId)
-                            result.Queue.HistorySummary = LeagueQueueHistory.Shared.Describe(platform, result.Queue.QueueId,
-                                DateTime.UtcNow, result.Queue.InQueue && result.Queue.ElapsedKnown ? (double?)result.Queue.SecondsInQueue : null);
+                            result.Queue.HistorySummary = (_queueHistory ?? LeagueQueueHistory.Shared).Describe(platform, result.Queue.QueueId,
+                                DateTime.UtcNow, phase == "Matchmaking" && result.Queue.SearchState == "Searching" &&
+                                    result.Queue.InQueue && result.Queue.ElapsedKnown ? (double?)result.Queue.SecondsInQueue : null);
                     }
                 }
                 if (lobby)
