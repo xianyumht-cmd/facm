@@ -133,11 +133,10 @@ namespace FACM.Mayhem
                     if (result.AugmentRows == null || result.AugmentRows.Count < 5)
                         throw new InvalidOperationException("Rich ranked augment rows are incomplete.");
 
-                    var hasDecisionStats = result.AugmentRows.Any(row => row != null && (row.WinRate.HasValue || row.PickRate.HasValue));
-                    if (hasDecisionStats && (result.AugmentRoutes == null || result.AugmentRoutes.Count < 3))
-                        throw new InvalidOperationException("Augment decision routes are incomplete despite available statistics.");
-                    if (!hasDecisionStats && result.AugmentRoutes != null && result.AugmentRoutes.Count != 0)
-                        throw new InvalidOperationException("Augment decision routes must stay empty when live statistics are absent.");
+                    var fullStats = result.AugmentRows.Count(row => row != null && row.WinRate.HasValue && row.PickRate.HasValue);
+                    if (fullStats >= 3 && (result.AugmentRoutes == null || result.AugmentRoutes.Count != 3))
+                        throw new InvalidOperationException("Augment decision routes are incomplete despite full statistics.");
+                    ValidateDecisionRouteEvidence(result);
                     if (result.AugmentRoutes != null &&
                         result.AugmentRoutes.Select(route => route.AugmentName).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != result.AugmentRoutes.Count)
                         throw new InvalidOperationException("Augment decision routes must not repeat the same augment.");
@@ -222,6 +221,24 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Decision-card strength projection lost source-backed tier/rank/winrate.");
         }
 
+        private static void ValidateDecisionRouteEvidence(MayhemChampionResult result)
+        {
+            var rows = result.AugmentRows;
+            var routes = result.AugmentRoutes;
+            if (routes == null) throw new InvalidOperationException("Decision routes are missing.");
+            if (rows.Any(row => row != null && (row.WinRate.HasValue || row.PickRate.HasValue)) && routes.Count == 0)
+                throw new InvalidOperationException("Available statistical evidence produced no decision route.");
+            foreach (var route in routes)
+            {
+                var row = rows.FirstOrDefault(candidate => candidate != null && candidate.Name == route.AugmentName);
+                if (row == null ||
+                    (route.Title == MayhemUiCopy.StableRoute && (!row.WinRate.HasValue || !row.PickRate.HasValue)) ||
+                    (route.Title == MayhemUiCopy.HighWinRoute && !row.WinRate.HasValue) ||
+                    (route.Title == MayhemUiCopy.PopularRoute && !row.PickRate.HasValue))
+                    throw new InvalidOperationException("Decision route lacks the claimed statistical evidence.");
+            }
+        }
+
         private static void ValidateAugmentIntegrityFixture()
         {
             const string one = "{\"id\":\"1\",\"name\":\"One\",\"rarity\":\"gold\",\"winRate\":\"0.25%\",\"pickRate\":\"100%\",\"icon\":\"https://example.invalid/aram-augment/one.png\"}";
@@ -234,6 +251,14 @@ namespace FACM.Mayhem
                 rows[1].WinRate.HasValue || rows[1].PickRate.HasValue || rows[1].Rank != 0 ||
                 rows[1].Games.HasValue || rows[2].WinRate != 55)
                 throw new InvalidOperationException("Augment percentage, duplicate scoring or invalid-stat boundary failed.");
+            var onlyWin = new MayhemChampionResult();
+            MayhemRankedAugmentService.ApplyFromHtmlForSmokeTest(onlyWin, "{\"augments\":[" + three + "]}");
+            ValidateDecisionRouteEvidence(onlyWin);
+            if (onlyWin.AugmentRoutes.Count != 1 || onlyWin.AugmentRoutes[0].Title != MayhemUiCopy.HighWinRoute)
+                throw new InvalidOperationException("Win-only evidence produced an unsupported popularity or stable route.");
+            var nested = MayhemRankedAugmentService.ParseOpggRowsForSmokeTest(
+                "{\"data\":[{\"augments\":[" + one + "," + three + "]}]}");
+            if (nested.Count != 2) throw new InvalidOperationException("Nested named augment data was skipped.");
         }
 
         private static void ValidateAugmentCoverageFixture()
@@ -321,6 +346,27 @@ namespace FACM.Mayhem
                 "boots_0<img src='https://example.invalid/item/3.png' alt='Boot'>");
             if (MayhemBuildDetailsService.HasUsableCoreBuild(isolated))
                 throw new InvalidOperationException("Cross-section equipment was counted as a complete core build.");
+
+            var ordered = new MayhemChampionResult();
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(ordered,
+                "core_items_0<img alt='First' src='https://example.invalid/item/1.png'>" +
+                "<img src='https://example.invalid/item/2.png' alt='Second'>" +
+                "<img alt='Third' src='https://example.invalid/item/3.png'>");
+            if (string.Join(",", ordered.CoreItems) != "First,Second,Third")
+                throw new InvalidOperationException("Mixed image attribute order changed source build order.");
+            var alreadyUsable = new MayhemChampionResult
+            {
+                CoreItems = new List<string> { "A", "B", "C" },
+                CoreBuilds = new List<MayhemBuildPath> { new MayhemBuildPath {
+                    Rank = 1, Items = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Partial" } } } },
+                StarterItems = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Starter" } },
+                BootItems = new List<MayhemBuildItem> { new MayhemBuildItem { Name = "Boot" } },
+                SkillOrder = "Q > E > W"
+            };
+            MayhemBuildDetailsService.ApplyHtmlForSmokeTest(alreadyUsable, string.Empty);
+            if (alreadyUsable.CoreBuilds[0].Items.Count != 3 ||
+                MayhemBuildDetailsService.NeedsAramMayhemFallback(alreadyUsable))
+                throw new InvalidOperationException("Usable legacy core failed projection or triggered a source unable to fill missing fields.");
 
             var coreText = MayhemCardRenderer.BuildCorePathTextForSmokeTest(result);
             if (coreText.IndexOf("Bloodthirster", StringComparison.OrdinalIgnoreCase) < 0 || coreText.IndexOf("Infinity Edge", StringComparison.OrdinalIgnoreCase) < 0)

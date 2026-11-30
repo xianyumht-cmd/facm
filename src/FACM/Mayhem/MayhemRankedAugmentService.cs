@@ -91,7 +91,7 @@ namespace FACM.Mayhem
                 await buildTask.ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
-            if (result.AugmentRows.Count >= 5 && MayhemBuildDetailsService.HasDetailedBuild(result))
+            if (result.AugmentRows.Count >= 5 && !MayhemBuildDetailsService.NeedsAramMayhemFallback(result))
                 return;
             await ApplyLegacyFallbackAsync(result, token).ConfigureAwait(false);
         }
@@ -260,7 +260,8 @@ namespace FACM.Mayhem
                     best = parsed;
                     bestScore = score;
                 }
-                searchFrom = close + 1;
+                // Generic arrays can contain nested named augment arrays.
+                searchFrom = parsed.Count == 0 ? open + 1 : close + 1;
             }
             return best;
         }
@@ -327,12 +328,17 @@ namespace FACM.Mayhem
                 var value = CreateJson().DeserializeObject(json) as object[];
                 if (value == null) return rows;
                 var rank = 1;
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var item in value)
                 {
                     var dictionary = item as IDictionary<string, object>;
                     if (dictionary == null) continue;
                     var row = ParseRow(dictionary, rank);
-                    if (row == null) continue;
+                    if (row == null || names.Contains(row.Name) ||
+                        (!string.IsNullOrWhiteSpace(row.Id) && ids.Contains(row.Id))) continue;
+                    names.Add(row.Name);
+                    if (!string.IsNullOrWhiteSpace(row.Id)) ids.Add(row.Id);
                     rows.Add(row);
                     rank++;
                     if (rows.Count >= MaximumRows) break;
@@ -426,9 +432,12 @@ namespace FACM.Mayhem
             if (usable.Count == 0) return routes;
 
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            AddRoute(routes, used, usable.OrderByDescending(row => Score(row, 0.72, 0.28)), MayhemUiCopy.StableRoute, MayhemUiCopy.StableRouteHint, 0);
-            AddRoute(routes, used, usable.OrderByDescending(row => row.WinRate ?? -1), MayhemUiCopy.HighWinRoute, MayhemUiCopy.HighWinRouteHint, 1);
-            AddRoute(routes, used, usable.OrderByDescending(row => row.PickRate ?? -1), MayhemUiCopy.PopularRoute, MayhemUiCopy.PopularRouteHint, 2);
+            AddRoute(routes, used, usable.Where(row => row.WinRate.HasValue && row.PickRate.HasValue)
+                .OrderByDescending(row => Score(row, 0.72, 0.28)), MayhemUiCopy.StableRoute, MayhemUiCopy.StableRouteHint, 0);
+            AddRoute(routes, used, usable.Where(row => row.WinRate.HasValue)
+                .OrderByDescending(row => row.WinRate.Value), MayhemUiCopy.HighWinRoute, MayhemUiCopy.HighWinRouteHint, 1);
+            AddRoute(routes, used, usable.Where(row => row.PickRate.HasValue)
+                .OrderByDescending(row => row.PickRate.Value), MayhemUiCopy.PopularRoute, MayhemUiCopy.PopularRouteHint, 2);
             return routes;
         }
 

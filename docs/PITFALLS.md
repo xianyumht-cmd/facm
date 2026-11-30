@@ -1,3 +1,7 @@
+## 2026-11-30 — Guide statistics and partial build boundaries
+
+A percent-marked augment value is already in percent units. Deduplicate before ranking candidate arrays and before applying row limits. Route text must be backed by its own available metrics, not a zero substituted for missing stats. A final build row must stop before another equipment section and preserve HTML image document order, not attribute-order groups. Separate full build completeness from fields a particular fallback can recover.
+
 ## 2026-11-30 — Base ARAM version and neutral evidence
 
 Cache the observed balance data, not the first caller's patch verification. On every read, project its actual page version against that caller's expected patch; a mismatch must hide modifiers and cannot set CurrentPatchVerified. Try the existing alternate locale when the first is outdated, but an unknown-version alternate is not evidence against a known mismatch. Do not equate a balance heading or a single neutral row with the full no-modifier card. Preserve a source's actual parse failure when a subsequent network read fails.
