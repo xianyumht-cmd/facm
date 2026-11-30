@@ -345,7 +345,7 @@ namespace FACM.League
             var state = CurrentSnapshot.QuickPickState;
             if (state == null || state.ClientSession == null)
                 return Task.FromResult(new LeagueChampSelectMuteResult { StateUnavailable = true });
-            return _muteService.MuteAllAsync(cancellationToken, state.ClientSession);
+            return _muteService.MuteAllAsync(cancellationToken, state.ClientSession, state);
         }
 
         internal static void TrimPlanForTarget(

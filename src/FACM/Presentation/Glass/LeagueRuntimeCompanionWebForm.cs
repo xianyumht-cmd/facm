@@ -627,7 +627,13 @@ namespace FACM.Presentation.Glass
             }
             if (command == "confirm:yes") { _ = ApplyPreparedAsync(); return; }
             if (command == "quit:yes") { _ = QuitAsync(); return; }
-            if (command == "mute:all") { _ = MuteAllAsync(); return; }
+            if (command.StartsWith("mute:all:", StringComparison.Ordinal))
+            {
+                int revision;
+                if (int.TryParse(command.Substring(9), out revision) && revision == _controller.CurrentSnapshot.ChoiceRevision)
+                    _ = MuteAllAsync();
+                return;
+            }
             if (command == "draft-swaps:read") { _ = ReadDraftSwapsAsync(); return; }
             if (command.StartsWith("draft-swaps:apply:", StringComparison.Ordinal))
             {

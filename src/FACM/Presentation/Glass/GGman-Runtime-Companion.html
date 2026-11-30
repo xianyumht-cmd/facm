@@ -241,7 +241,7 @@ $('runes').onclick=()=>send('apply:runes');
 $('spells').onclick=()=>send('apply:spells');
 $('items').onclick=()=>send('apply:items');
 $('quit').onclick=()=>send('quit:yes');
-$('mute').onclick=()=>send('mute:all');
+$('mute').onclick=()=>{if(snapshot&&snapshot.canMute&&!snapshot.busy)send('mute:all:'+(Number(snapshot.choiceRevision)||0))};
 $('draftSwaps').onclick=()=>{if(snapshot&&snapshot.canDraftSwap&&!snapshot.busy){$('swapRequests').replaceChildren();send('draft-swaps:read')}};
 $('reroll').onclick=()=>{if(snapshot&&snapshot.canReroll&&!snapshot.busy)send('reroll:'+(Number(snapshot.choiceRevision)||0))};
 $('masteryChoice').onclick=()=>{if(snapshot&&snapshot.canChooseMastery&&!snapshot.busy)send('mastery-choice:'+(Number(snapshot.choiceRevision)||0))};

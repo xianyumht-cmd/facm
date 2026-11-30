@@ -54,3 +54,8 @@ D5 action-set source: original champ-select JS offsets 162000–164176 selects t
 
 
 Owner clarification 2026-12-01: C3 phone delivery is excluded; retain local desktop ready-check channels. The prior phone-delivery open item is superseded, not a new matrix exclusion.
+
+
+## Champ Select mute (D6)
+
+Original Tencent 16.23 rcp-fe-lol-champ-select.js offsets 501700–502450 summoner-overlay toggleMute POSTs /lol-champ-select/v1/toggle-player-muted with summonerId, puuid, obfuscatedSummonerId and obfuscatedPuuid; it uses one isMuted property and no emote-specific request field. Original /lol-champ-select/v1/session binding occurs at offsets 44537 and 489989. Keep the historically verified legacy toggle route even for TeamBuilder; use fresh current muted-players evidence, clicked draft/owner and same read route for each bounded explicit operation; unidentified slots do not permit a speculative toggle. No independent emote mute contract established by this source. Do not claim all chat/voice/emotes muted or synthesize hidden identity.

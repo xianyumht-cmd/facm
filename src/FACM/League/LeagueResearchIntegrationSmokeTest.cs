@@ -100,6 +100,7 @@ namespace FACM.League
             Require(result.StateUnavailable && uncertain.Writes == 1,
                 "Uncertain toggle was retried or followed by another write.");
 
+            ValidateScopedMute();
             var cancelled = new FakeClient();
             using (var cancellation = new CancellationTokenSource())
             {
@@ -4530,6 +4531,66 @@ namespace FACM.League
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private static void ValidateScopedMute()
+        {
+            var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-a", "https", "fixture", "HN1");
+            var expected = new LeagueBenchQuickPickState
+                { SessionAvailable = true, GameId = 123, LocalPlayerCellId = 0, ClientSession = owner };
+            var fixture = new ScopedMuteFixture { Owner = owner };
+            var result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.Succeeded == 1 && result.Unidentified == 1 && fixture.Writes == 1,
+                "Mute did not distinguish one visible identity and one unidentified player.");
+            foreach (var mode in new[] { "changed-draft", "after-state", "owner-change", "duplicate-cell", "unknown-draft" })
+            {
+                fixture = new ScopedMuteFixture { Owner = owner, Mode = mode };
+                result = new LeagueChampSelectMuteService(fixture, fixture)
+                    .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+                Require(result.StateUnavailable && fixture.Writes == 0, "Mute wrote across invalid scope: " + mode);
+            }
+            fixture = new ScopedMuteFixture { Owner = owner, Mode = "legacy" };
+            result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.Succeeded == 1 && fixture.Writes == 1 && fixture.LegacyReads > 1,
+                "Legacy read fallback was not retained within the scoped operation.");
+        }
+
+        private sealed class ScopedMuteFixture : ILeagueClientApi, ILeagueChampSelectMuteWriteApi, ILeagueClientAssetSessionSource
+        {
+            public LeagueClientSession Owner;
+            public LeagueClientSession AssetSession => Owner;
+            public string Mode;
+            public int Writes, LegacyReads;
+            private bool _muted, _readMute;
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueChampSelectMuteService.PhasePath) return Task.FromResult(Bytes("\"ChampSelect\""));
+                if (path == LeagueChampSelectMuteService.MutedPlayersPath)
+                {
+                    _readMute = true;
+                    if (Mode == "owner-change") Owner = null;
+                    return Task.FromResult(Bytes(_muted ? "[" + First + "]" : "[]"));
+                }
+                if (path == LeagueChampSelectMuteService.SessionPath && Mode == "legacy")
+                    return Task.FromResult<byte[]>(null);
+                if (path == LeagueLiveDataService.ChampSelectSessionPath) LegacyReads++;
+                var game = Mode == "unknown-draft" ? 0 : Mode == "changed-draft" || Mode == "after-state" && _readMute ? 124 : 123;
+                var cell = Mode == "duplicate-cell" ? 1 : 2;
+                return Task.FromResult(Bytes("{\"gameId\":" + game + ",\"localPlayerCellId\":0,\"myTeam\":[{\"cellId\":0},{\"cellId\":1," +
+                    First.Substring(1) + "],\"theirTeam\":[{\"cellId\":" + cell + "}]}"));
+            }
+
+            public Task<LeagueClientWriteResponse> TryToggleAsync(string identityJson, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Writes++;
+                _muted = !_muted;
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
         }
 
         private sealed class FakeClient : ILeagueClientApi, ILeagueChampSelectMuteWriteApi
