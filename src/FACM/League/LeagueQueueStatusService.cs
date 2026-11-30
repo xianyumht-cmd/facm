@@ -110,13 +110,19 @@ namespace FACM.League
             catch (ArgumentException) { return LeagueQueueStatus.Unavailable; }
             catch (InvalidOperationException) { return LeagueQueueStatus.Unavailable; }
             if (root == null) return LeagueQueueStatus.Unavailable;
-            var searchState = ReadString(root, "searchState");
+            object rawState;
+            root.TryGetValue("searchState", out rawState);
+            var searchState = rawState as string;
+            if (rawState != null && string.IsNullOrWhiteSpace(searchState)) return LeagueQueueStatus.Unavailable;
+            var recognizedActive = searchState == "Searching" || searchState == "Found";
             object inQueue;
             var hasRawQueueFlag = root.TryGetValue("isCurrentlyInQueue", out inQueue) && inQueue != null;
             var hasQueueFlag = inQueue is bool;
             if ((hasRawQueueFlag && !hasQueueFlag) ||
-                (!hasQueueFlag && searchState != "Searching" && searchState != "Found") ||
-                (hasQueueFlag && !(bool)inQueue && searchState == "Searching")) return LeagueQueueStatus.Unavailable;
+                (!hasQueueFlag && !recognizedActive) ||
+                (hasQueueFlag && !(bool)inQueue && searchState == "Searching") ||
+                (hasQueueFlag && (bool)inQueue && searchState != null && !recognizedActive))
+                return LeagueQueueStatus.Unavailable;
             var active = hasQueueFlag ? (bool)inQueue : true;
             double elapsed, estimate, alternative;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);

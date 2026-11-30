@@ -1,3 +1,7 @@
+## 2026-11-30 — Shared queue insight session boundary
+
+Known LCU owner replacement across the concurrent search and party-restriction lanes invalidates the aggregate; a replacement during later lobby groups discards that mixed snapshot. Optional unknown session discovery is not itself positive replacement evidence. Queue active-state parsing rejects contradictory explicit state/flag and malformed explicit state while retaining the source-recognized Found and Searching and legacy flag-only behavior.
+
 ## 2026-11-30 — Queue observation evidence continuity
 
 An unavailable or unusable search breaks the ReadyCheck completion fence and invalidates cached lobby queue identity; a fresh continuous sample can restore the observed episode without duplicating the earlier partial sample. Source-recognized QUEUE_DELAY reason also gates ordinary history without relying on numeric penalty fields. The existing Gameflow owner, per-observation deadline, local storage bounds and shared insight projection are unchanged.

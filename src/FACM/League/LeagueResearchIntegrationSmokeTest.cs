@@ -201,8 +201,15 @@ namespace FACM.League
             Require(!LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Searching\",\"isCurrentlyInQueue\":false}")).Available &&
                 !LeagueQueueStatusService.ParseSearch(Bytes(
-                "{\"searchState\":\"Found\",\"isCurrentlyInQueue\":\"false\"}")).Available,
+                "{\"searchState\":\"Found\",\"isCurrentlyInQueue\":\"false\"}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":true}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":42,\"isCurrentlyInQueue\":true}")).Available,
                 "Conflicting or malformed active queue evidence was presented as known.");
+            var ended = LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":false}"));
+            Require(ended.Available && !ended.InQueue, "Explicit inactive evidence was lost.");
         }
 
         private static void ValidatePartyRestrictionEvidence()
@@ -233,6 +240,16 @@ namespace FACM.League
                 .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
             Require(discoveryFailure.Queue.Available && !discoveryFailure.Leaver.ScopeVerified,
                 "Optional party scope discovery failure discarded independent search evidence.");
+            var replaced = new LeagueInsightService(new QueueOwnerReplacementFixture())
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replaced.Queue == null && replaced.Leaver == null,
+                "Known session replacement published stale search or restriction evidence.");
+            var replacedDuringLobby = new LeagueInsightService(new QueueOwnerReplacementFixture
+                { ReplaceOnPath = LeagueBlockedPlayersService.BlockedPlayersPath })
+                .ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replacedDuringLobby.Queue == null && replacedDuringLobby.Leaver == null &&
+                replacedDuringLobby.BlockedPlayerCount == null && replacedDuringLobby.Rewards == null,
+                "Lobby insight mixed results from distinct known sessions.");
             using (var canceled = new CancellationTokenSource())
             {
                 canceled.Cancel();
@@ -242,6 +259,22 @@ namespace FACM.League
                     throw new InvalidOperationException("Canceled party read returned a result.");
                 }
                 catch (OperationCanceledException) { }
+            }
+        }
+
+        private sealed class QueueOwnerReplacementFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            private LeagueClientSession _session = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
+            private readonly LeagueClientSession _replacement = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
+            internal string ReplaceOnPath = LeagueQueueStatusService.SearchPath;
+            public LeagueClientSession AssetSession => _session;
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == ReplaceOnPath) _session = _replacement;
+                return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
+                    Bytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":12,\"errors\":[]}") : null);
             }
         }
 
