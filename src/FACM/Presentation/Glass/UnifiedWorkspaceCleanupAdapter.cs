@@ -174,16 +174,16 @@ namespace FACM.Presentation.Glass
                     PostStatus("failed"); return;
                 }
                 var plan = scan.Plan;
+                if (scan.LogsOnly)
+                    AppLog.Info("Unified cleanup scan; stage=review; scanned=" + (plan.Targets.Count + scan.Excluded) +
+                        "; eligible=" + (plan.Targets.Count - plan.BlockedCount) + "; protected=" + plan.BlockedCount +
+                        "; excluded=" + scan.Excluded + "; bytes=" + plan.EstimatedBytes);
                 if (plan.Targets.Count == plan.BlockedCount)
                 {
-                    if (scan.LogsOnly)
-                        AppLog.Info("Unified cleanup large scan has no eligible log files; excluded=" + scan.Excluded);
+                    if (scan.LogsOnly) AppLog.Info("Unified cleanup scan; stage=review; reason=no-log-targets");
                     PostStatus(scan.LogsOnly ? "no-log-targets" : "no-targets"); return;
                 }
                 PublishReview(plan, scan.LogsOnly, scan.Excluded);
-                if (scan.LogsOnly)
-                    AppLog.Info("Unified cleanup log review ready; files=" + plan.FileCount +
-                        "; protected=" + plan.BlockedCount + "; excluded=" + scan.Excluded);
             }
             catch (Exception exception)
             {
@@ -204,18 +204,18 @@ namespace FACM.Presentation.Glass
             var plan = ConsumeReview(token);
             if (plan == null)
             {
-                PostStatus("preview-expired"); return;
+                RejectConfirmation("preview-expired"); return;
             }
             if (!_cleanup.IsAdministrator || !_cleanup.IsValidGameRoot(_settings.GamePath) ||
                 !string.Equals(_cleanup.ResolveGameRoot(_settings.GamePath), plan.GameRoot,
                     StringComparison.OrdinalIgnoreCase))
             {
-                PostStatus("context-changed"); return;
+                RejectConfirmation("context-changed"); return;
             }
             var running = _cleanup.GetRunningRelatedProcesses();
             if (running != null && running.Count > 0)
             {
-                PostStatus("game-running"); return;
+                RejectConfirmation("game-running"); return;
             }
             _cleanupBusy = true;
             _cleanupExecuting = true;
@@ -310,6 +310,12 @@ namespace FACM.Presentation.Glass
             return plan;
         }
 
+        private void RejectConfirmation(string reason)
+        {
+            AppLog.Info("Unified cleanup scan; stage=confirm; reason=" + reason);
+            PostStatus(reason);
+        }
+
         internal void RestartElevated()
         {
             if (!_canPublish() || _cleanupBusy || _cleanupExecuting ||
@@ -352,6 +358,19 @@ namespace FACM.Presentation.Glass
             var small = new CleanupPlan { GameRoot = "fixture-root", Targets = targets.Take(DetailedPreviewLimit).ToArray() };
             if (!ReferenceEquals(ResolveReviewPlan(small, out var smallLogsOnly), small) || smallLogsOnly)
                 throw new InvalidOperationException("A bounded scan must retain its complete detailed review.");
+            var empty = new CleanupPlan { GameRoot = "fixture-root", Targets = Array.Empty<CleanupTarget>() };
+            if (!ReferenceEquals(ResolveReviewPlan(empty, out var emptyLogsOnly), empty) || emptyLogsOnly)
+                throw new InvalidOperationException("An empty scan must stay empty.");
+            var firstLarge = new CleanupPlan { GameRoot = "fixture-root", Targets = targets.Take(DetailedPreviewLimit + 1).ToArray() };
+            if (ResolveReviewPlan(firstLarge, out var firstLargeLogsOnly).FileCount != DetailedPreviewLimit || !firstLargeLogsOnly)
+                throw new InvalidOperationException("The first oversized scan must include all eligible logs.");
+            var outside = new CleanupPlan { GameRoot = "fixture-root",
+                Targets = Enumerable.Repeat(targets[targets.Length - 1], DetailedPreviewLimit).Append(targets[0]).ToArray() };
+            var protectedOnly = ResolveReviewPlan(outside, out var protectedOnlyLogs);
+            if (!protectedOnlyLogs || protectedOnly.Targets.Count != 1 || protectedOnly.BlockedCount != 1 ||
+                protectedOnly.FileCount != 0 || protectedOnly.EstimatedBytes != 0)
+                throw new InvalidOperationException("An oversized scan with only protected logs must have zero eligible files.");
+
             var plan = ResolveReviewPlan(new CleanupPlan { GameRoot = "fixture-root", Targets = targets }, out var logsOnly);
             if (!logsOnly || plan.Targets.Count != 430 || plan.BlockedCount != 1 || plan.FileCount != 429 ||
                 plan.EstimatedBytes != 42900 || plan.Targets.Any(target => target.Rule != CleanupRuleKind.LogFile ||
@@ -360,6 +379,11 @@ namespace FACM.Presentation.Glass
             string published = null;
             var adapter = new UnifiedWorkspaceCleanupAdapter(() => true, value => published = value,
                 new AppSettings(), new CleanupModule(), () => { }, () => { });
+            adapter.PublishReview(plan, true, targets.Length - plan.Targets.Count);
+            var canceledToken = adapter._cleanupReviewToken;
+            adapter.ResetPreview();
+            if (adapter.ConsumeReview(canceledToken) != null)
+                throw new InvalidOperationException("Cancellation left a large log preview executable.");
             adapter.PublishReview(plan, true, targets.Length - plan.Targets.Count);
             var reviewToken = adapter._cleanupReviewToken;
             if (published == null || published.Length > 450 || published.Contains(".log") ||

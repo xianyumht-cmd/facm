@@ -417,14 +417,25 @@ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
 sendFixture('detail:cleanup');
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
-sendFixture({type:'cleanup-preview',token:cleanupTokenFixture,logsOnly:true,count:429,blocked:1,
- files:429,directories:0,bytes:42900,excluded:2,targets:null});
+var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,logsOnly:true,count:429,blocked:1,
+ files:429,directories:0,bytes:42900,excluded:2,targets:null};
+sendFixture(cleanupFixture);
 scenePass=scenePass&&!document.querySelector('#cleanupReview').hidden&&
  document.querySelector('#cleanupPlanSummary').textContent.includes('429')&&
  document.querySelector('#cleanupTargets').children.length===1&&
  document.querySelector('#cleanupTargets').textContent.includes('2 项其他目标');
 document.querySelector('#cleanupConfirm').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+sendFixture({type:'cleanup-result',status:'context-changed'});
+scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
+ document.querySelector('#cleanupStatus').textContent.includes('权限发生变化');
+sendFixture({type:'cleanup-result',status:'no-log-targets'});
+scenePass=scenePass&&document.querySelector('#cleanupStatus').textContent.includes('没有可清理的日志文件');
+sendFixture(cleanupFixture);
+document.querySelector('[data-action="cleanup-cancel"]').click();
+document.querySelector('#cleanupConfirm').click();
+scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
+ window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');

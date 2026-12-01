@@ -8,6 +8,8 @@ The unified cleanup adapter previously rejected every scan above 350 targets bef
 
 Commit 68905596 passed Windows Build (46602245579), Glass Candidate (46602245568), UI Text (46602245576) and Mayhem Source (46602245578). The Windows and Glass jobs ran the native contracts and browser review fixtures.
 
+The scoped follow-up records scan, eligible, protected, excluded and estimated byte totals, plus confirmation rejection reasons. Fixtures cover 0, 350, 351 and 432 targets, an oversized inventory with protected logs only, cancellation, and the browser's changed-directory or privilege status. Native cleanup continues to present its existing modal review.
+
 ## 2026-12-01 — Postgame vote limits and scoreboard exit (G3/G5, PR #371)
 
 Native and Glass postgame settings now support a per-match selection limit including choices already recorded by the client. The 16.23 nested vote pool is interpreted as a total; the flat count remains a compatibility read. A partial automatic ballot can be completed once after positive same-match confirmation. Return still tries play-again first; explicit unsupported responses can fall back to guarded scoreboard dismissal. A recognized lobby or idle phase distinguishes outcomes, and missed observations do not rearm the episode. Actual Tencent UI and endpoint outcomes remain open.
