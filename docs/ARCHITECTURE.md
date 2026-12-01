@@ -1,3 +1,7 @@
+## 2026-12-01 — Large unified cleanup scans (#372)
+
+The unified cleanup adapter holds the native deletion plan and passes only review data to the browser. Oversized scans materialize the full ordinary-log subset, with aggregate amounts and the number of targets outside that scope. The one-use review is bound to that exact subset. Confirm still requires fresh administrator, selected-root and related-process checks; SafeCleanupService retains the per-target validation.
+
 ## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
 
 LeaguePostGameAutomationController keeps one episode across unknown observations for the same LCU owner. The existing honor strategies share one vote ceiling, where zero retains the available-ballot behavior and a positive value counts prior recorded choices. Confirmed subsequent votes use the current ballot baseline. A limited partial ballot may submit once while the same game and a valid postgame observation still authorize it. The existing postgame transport takes only response headers. A verified play-again route rejection can request scoreboard dismissal once with matching game IDs and honor resolution. The return observer distinguishes Lobby from idle after dismissal and from a missing or unrecognized phase.

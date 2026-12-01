@@ -1104,14 +1104,14 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <button id="cleanupRefresh" data-action="cleanup-refresh">刷新状态</button>
     </div>
     <div class="tool-row"><button id="cleanupDriver" data-action="cleanup-driver" title="通过已有系统工具执行，不新增安装器">启动驱动修复</button></div>
-    <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览全部目标，禁止游戏进程运行时执行。">扫描清理范围</button></div>
+    <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览清理范围，游戏进程运行时不可执行。">扫描清理范围</button></div>
     <div class="tool-row" id="cleanupElevation" hidden><button data-action="cleanup-elevate" title="清理系统目录需要 Windows 管理员授权">管理员模式重启</button></div>
     <p id="cleanupStatus" role="status" aria-live="polite">等待检查本地游戏环境</p>
     <section id="cleanupReview" class="guide-results" hidden>
       <div class="guide-card"><strong>清理确认预览</strong><small id="cleanupPlanSummary"></small></div>
-      <ul id="cleanupTargets" class="cleanup-targets" aria-label="将要删除和阻止删除的完整目标列表"></ul>
+      <ul id="cleanupTargets" class="cleanup-targets" aria-label="已审阅的清理范围"></ul>
       <div class="guide-card">
-        <p>仅清理上方列出的允许目标；执行后不可撤销，扫描结果两分钟内有效。</p>
+        <p id="cleanupReviewNotice">清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。</p>
         <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">执行清理</button><button data-action="cleanup-cancel">取消本次清理</button></div>
       </div>
     </section>
@@ -2467,7 +2467,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "need-admin":"请使用管理员模式授权后再扫描","game-running":"检测到英雄联盟或 Riot 客户端仍在运行；请完全退出后重试",
       scanning:"正在扫描配置允许的清理目标",deleting:"正在安全执行清理，请不要退出程序",
       "preview-expired":"清理预览已过期，必须重新扫描","context-changed":"游戏目录或权限发生变化，未执行删除",
-      "no-targets":"当前没有可清理的目标","too-many":"目标数量过多，为安全起见未生成执行预览",
+      "no-targets":"当前没有可清理的目标","no-log-targets":"本次扫描范围较大，当前没有可清理的日志文件",
       "driver-started":"已启动既有驱动修复流程","elevation-failed":"未获得管理员授权",
       failed:"操作未完成，请检查本地日志"};
     get("cleanupStatus").textContent=dictionary[e.data.status]||"状态待确认";
@@ -2970,14 +2970,25 @@ function renderCleanupState(data){
   }
 }
 function renderCleanupPreview(data){
-  if(typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)||!Array.isArray(data.targets))return;
+  var logsOnly=data.logsOnly===true;
+  if(typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)||!Number.isInteger(data.count)||data.count<1||
+     (logsOnly?data.targets!==null:!Array.isArray(data.targets)||data.targets.length>350))return;
   cleanupToken=data.token;
   get("cleanupReview").hidden=false;get("cleanupConfirm").disabled=false;
   get("cleanupPlanSummary").textContent=(Number(data.count)||0)+" 项可清理、"+
     (Number(data.blocked)||0)+" 项受保护；约 "+((Number(data.bytes)||0)/1048576).toFixed(1)+
     " MB，包含 "+(Number(data.files)||0)+" 个文件、"+(Number(data.directories)||0)+" 个目录";
   var list=get("cleanupTargets");list.replaceChildren();
-  data.targets.slice(0,350).forEach(function(item){
+  get("cleanupReviewNotice").textContent=logsOnly?
+    "本次确认范围为扫描到的普通日志文件。执行后不可撤销，扫描结果两分钟内有效。":
+    "清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。";
+  if(logsOnly){
+    var scope=document.createElement("li"), title=document.createElement("strong"), summary=document.createElement("small");
+    title.textContent="日志文件";
+    summary.textContent=(Number(data.excluded)||0)+" 项其他目标未纳入本次清理";
+    scope.append(title,summary);list.append(scope);
+  }
+  (logsOnly?[]:data.targets).forEach(function(item){
     var li=document.createElement("li");li.dataset.blocked=item.blocked?"true":"false";
     var path=document.createElement("strong");path.textContent=String(item.path||"路径不可用");
     var note=document.createElement("small");note.textContent=(item.blocked?"禁止删除":"准备删除")+
@@ -2985,7 +2996,7 @@ function renderCleanupPreview(data){
       " · "+(Number(item.files)||0)+" 个文件";
     li.append(path,note);list.append(li);
   });
-  get("cleanupStatus").textContent="清理范围已列出；按执行清理开始删除";
+  get("cleanupStatus").textContent=logsOnly?"日志清理范围已汇总":"清理范围已列出";
 }
 var cloudBusy=false;
 var onlineCanInstall=false;

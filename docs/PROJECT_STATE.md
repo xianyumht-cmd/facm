@@ -1,6 +1,12 @@
+## 2026-12-01 — Large cleanup log review (#372)
+
+The unified cleanup adapter previously rejected every scan above 350 targets before producing a review token. An oversized scan now produces a full native plan for ordinary log files with a bounded summary, an excluded-target count and the existing two-minute one-use confirmation. Confirmation rechecks privileges, the selected root and running processes, and uses the existing target validation before deletion. A large scan with zero eligible log files has a specific outcome. Mixed oversized directory work remains outside that review; the user's production scenario has yet to be observed on Windows.
+
 ## 2026-12-01 — Postgame vote limits and scoreboard exit (G3/G5, PR #371)
 
 Native and Glass postgame settings now support a per-match selection limit including choices already recorded by the client. The 16.23 nested vote pool is interpreted as a total; the flat count remains a compatibility read. A partial automatic ballot can be completed once after positive same-match confirmation. Return still tries play-again first; explicit unsupported responses can fall back to guarded scoreboard dismissal. A recognized lobby or idle phase distinguishes outcomes, and missed observations do not rearm the episode. Actual Tencent UI and endpoint outcomes remain open.
+
+Commit 92d184ec passed the Windows Build (46597381414), Glass Candidate (46597381223), UI Text (46597381355) and Mayhem Source (46597381238) jobs. The Windows job ran the performance and postgame smoke contracts.
 
 ## 2026-12-01 — E3 loading matchup prefetch (PR #371)
 

@@ -10,6 +10,8 @@ namespace FACM.Presentation.Glass
     // Per-workspace plan and one-use confirmation state, without a second cleanup engine.
     internal sealed class UnifiedWorkspaceCleanupAdapter
     {
+        private const int DetailedPreviewLimit = 350;
+
         private readonly Func<bool> _canPublish;
         private readonly Action<string> _publish;
         private readonly AppSettings _settings;
@@ -158,42 +160,34 @@ namespace FACM.Presentation.Glass
             {
                 // The original cleanup engine uses its own WinForms modal progress window
                 // on the UI thread; do not open it inside the unified HTML workspace.
-                var plan = await Task.Run(() => _cleanup.CreatePlan(root));
+                var scan = await Task.Run(() =>
+                {
+                    var original = _cleanup.CreatePlan(root);
+                    if (original?.Targets == null) return null;
+                    var scoped = ResolveReviewPlan(original, out var logsOnly);
+                    return new { Plan = scoped, LogsOnly = logsOnly, Excluded = original.Targets.Count - scoped.Targets.Count };
+                });
                 if (!_canPublish() || _cleanupGeneration != generation) return;
-                if (plan == null || plan.Targets == null || plan.Targets.Count > 350)
+                if (scan == null)
                 {
-                    PostStatus("too-many"); return;
+                    AppLog.Info("Unified cleanup preview unavailable: missing plan");
+                    PostStatus("failed"); return;
                 }
-                if (plan.DeletableTargets.Count == 0)
+                var plan = scan.Plan;
+                if (plan.Targets.Count == plan.BlockedCount)
                 {
-                    PostStatus("no-targets"); return;
+                    if (scan.LogsOnly)
+                        AppLog.Info("Unified cleanup large scan has no eligible log files; excluded=" + scan.Excluded);
+                    PostStatus(scan.LogsOnly ? "no-log-targets" : "no-targets"); return;
                 }
-                _cleanupPreview = plan;
-                _cleanupReviewToken = Guid.NewGuid().ToString("N");
-                _cleanupReviewExpiresUtc = DateTime.UtcNow.AddMinutes(2);
-                _publish(new JavaScriptSerializer().Serialize(new
-                {
-                    type = "cleanup-preview",
-                    token = _cleanupReviewToken,
-                    root = plan.GameRoot,
-                    count = plan.DeletableTargets.Count,
-                    blocked = plan.BlockedCount,
-                    files = plan.FileCount,
-                    directories = plan.DirectoryCount,
-                    bytes = plan.EstimatedBytes,
-                    targets = plan.Targets.Select(target => new
-                    {
-                        path = target.Path,
-                        group = target.Group,
-                        blocked = target.Blocked,
-                        detail = target.Detail,
-                        bytes = target.EstimatedBytes,
-                        files = target.FileCount
-                    }).ToArray()
-                }));
+                PublishReview(plan, scan.LogsOnly, scan.Excluded);
+                if (scan.LogsOnly)
+                    AppLog.Info("Unified cleanup log review ready; files=" + plan.FileCount +
+                        "; protected=" + plan.BlockedCount + "; excluded=" + scan.Excluded);
             }
             catch (Exception exception)
             {
+                if (_cleanupGeneration == generation) ResetPreview();
                 AppLog.Info("Unified cleanup preview failed: " + exception.GetType().Name);
                 PostStatus("failed");
             }
@@ -207,14 +201,11 @@ namespace FACM.Presentation.Glass
         internal async void Confirm(string token)
         {
             if (!_canPublish() || _cleanupBusy || _cleanupExecuting) return;
-            if (!IsValidReviewToken(token, _cleanupReviewToken, _cleanupReviewExpiresUtc) ||
-                _cleanupPreview == null)
+            var plan = ConsumeReview(token);
+            if (plan == null)
             {
-                ResetPreview();
                 PostStatus("preview-expired"); return;
             }
-            var plan = _cleanupPreview;
-            ResetPreview(); // A preview may only ever be executed once.
             if (!_cleanup.IsAdministrator || !_cleanup.IsValidGameRoot(_settings.GamePath) ||
                 !string.Equals(_cleanup.ResolveGameRoot(_settings.GamePath), plan.GameRoot,
                     StringComparison.OrdinalIgnoreCase))
@@ -233,14 +224,19 @@ namespace FACM.Presentation.Glass
             try
             {
                 var result = await Task.Run(() => _cleanup.Execute(plan));
+                if (result == null)
+                {
+                    PostStatus("failed");
+                    return;
+                }
                 if (_canPublish())
                 {
                     _publish(new JavaScriptSerializer().Serialize(new
                     {
                         type = "cleanup-complete",
-                        deletedFiles = result == null ? 0 : result.DeletedFiles,
-                        deletedDirectories = result == null ? 0 : result.DeletedDirectories,
-                        failures = result == null ? -1 : result.Failures.Count
+                        deletedFiles = result.DeletedFiles,
+                        deletedDirectories = result.DeletedDirectories,
+                        failures = result.Failures.Count
                     }));
                 }
             }
@@ -255,6 +251,63 @@ namespace FACM.Presentation.Glass
                 _cleanupBusy = false;
                 Sync();
             }
+        }
+
+        private static CleanupPlan ResolveReviewPlan(CleanupPlan original, out bool logsOnly)
+        {
+            logsOnly = original.Targets.Count > DetailedPreviewLimit;
+            if (!logsOnly) return original;
+            // An oversized inventory may include directories outside ordinary log maintenance.
+            var logs = original.Targets.Where(target => target.Rule == CleanupRuleKind.LogFile &&
+                target.Kind == CleanupTargetKind.File).ToArray();
+            var eligible = logs.Where(target => !target.Blocked).ToArray();
+            return new CleanupPlan
+            {
+                GameRoot = original.GameRoot,
+                Targets = logs,
+                BlockedCount = logs.Length - eligible.Length,
+                FileCount = eligible.Sum(target => target.FileCount),
+                EstimatedBytes = eligible.Sum(target => target.EstimatedBytes)
+            };
+        }
+
+        private void PublishReview(CleanupPlan plan, bool logsOnly, int excluded)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            var message = new JavaScriptSerializer().Serialize(new
+            {
+                type = "cleanup-preview",
+                token,
+                root = plan.GameRoot,
+                count = plan.Targets.Count - plan.BlockedCount,
+                blocked = plan.BlockedCount,
+                files = plan.FileCount,
+                directories = plan.DirectoryCount,
+                bytes = plan.EstimatedBytes,
+                logsOnly,
+                excluded,
+                targets = logsOnly ? null : plan.Targets.Select(target => new
+                {
+                    path = target.Path,
+                    group = target.Group,
+                    blocked = target.Blocked,
+                    detail = target.Detail,
+                    bytes = target.EstimatedBytes,
+                    files = target.FileCount
+                }).ToArray()
+            });
+            _cleanupPreview = plan;
+            _cleanupReviewToken = token;
+            _cleanupReviewExpiresUtc = DateTime.UtcNow.AddMinutes(2);
+            _publish(message);
+        }
+
+        private CleanupPlan ConsumeReview(string token)
+        {
+            var plan = IsValidReviewToken(token, _cleanupReviewToken, _cleanupReviewExpiresUtc)
+                ? _cleanupPreview : null;
+            ResetPreview();
+            return plan;
         }
 
         internal void RestartElevated()
@@ -282,6 +335,37 @@ namespace FACM.Presentation.Glass
                 IsValidReviewToken(token, token, DateTime.UtcNow.AddSeconds(-1)) ||
                 IsValidReviewToken("short", "short", DateTime.UtcNow.AddSeconds(5)))
                 throw new InvalidOperationException("Cleanup one-use confirmation token bounds changed.");
+
+            var targets = Enumerable.Range(0, 430).Select(id => new CleanupTarget
+            {
+                Path = "fixture-" + id + ".log",
+                Rule = CleanupRuleKind.LogFile,
+                Kind = CleanupTargetKind.File,
+                FileCount = 1,
+                EstimatedBytes = 100,
+                Blocked = id == 0
+            }).Concat(new[]
+            {
+                new CleanupTarget { Rule = CleanupRuleKind.ContainerChild, Kind = CleanupTargetKind.Directory },
+                new CleanupTarget { Rule = CleanupRuleKind.LogFile, Kind = CleanupTargetKind.Directory }
+            }).ToArray();
+            var small = new CleanupPlan { GameRoot = "fixture-root", Targets = targets.Take(DetailedPreviewLimit).ToArray() };
+            if (!ReferenceEquals(ResolveReviewPlan(small, out var smallLogsOnly), small) || smallLogsOnly)
+                throw new InvalidOperationException("A bounded scan must retain its complete detailed review.");
+            var plan = ResolveReviewPlan(new CleanupPlan { GameRoot = "fixture-root", Targets = targets }, out var logsOnly);
+            if (!logsOnly || plan.Targets.Count != 430 || plan.BlockedCount != 1 || plan.FileCount != 429 ||
+                plan.EstimatedBytes != 42900 || plan.Targets.Any(target => target.Rule != CleanupRuleKind.LogFile ||
+                    target.Kind != CleanupTargetKind.File))
+                throw new InvalidOperationException("Large cleanup preview truncated or expanded the reviewed log scope.");
+            string published = null;
+            var adapter = new UnifiedWorkspaceCleanupAdapter(() => true, value => published = value,
+                new AppSettings(), new CleanupModule(), () => { }, () => { });
+            adapter.PublishReview(plan, true, targets.Length - plan.Targets.Count);
+            var reviewToken = adapter._cleanupReviewToken;
+            if (published == null || published.Length > 450 || published.Contains(".log") ||
+                !published.Contains("\"logsOnly\":true") || !published.Contains("\"excluded\":2") ||
+                !ReferenceEquals(adapter.ConsumeReview(reviewToken), plan) || adapter.ConsumeReview(reviewToken) != null)
+                throw new InvalidOperationException("Large log preview must bind the complete scope to a bounded one-use review.");
         }
 
         private static bool IsValidReviewToken(string token, string expected, DateTime expiresUtc)
