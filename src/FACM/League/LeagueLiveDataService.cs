@@ -30,24 +30,74 @@ namespace FACM.League
         private readonly Dictionary<int, byte[]> _championIconCache = new Dictionary<int, byte[]>();
         private readonly ILeagueSgpGsmApi _sgpGsm;
         private readonly Func<LeagueClientSession> _session;
+        private readonly Func<CancellationToken, Task<byte[]>> _playerList;
         private List<LeagueLivePlayerRow> _sgpRows;
         private LeagueClientSession _sgpSession;
         private string _sgpOwnerPuuid;
         private long _sgpGameId;
         private DateTime _sgpUntilUtc;
-        private string _lastLocalPuuid;
         private int _lastBenchSwapRoute;
         private LeagueBenchQuickPickState _quickPickOptions;
 
         public LeagueLiveDataService(ILeagueClientApi client, PerformanceBudgetProvider budgets,
-            ILeagueSgpGsmApi sgpGsm = null, Func<LeagueClientSession> session = null)
+            ILeagueSgpGsmApi sgpGsm = null, Func<LeagueClientSession> session = null,
+            Func<CancellationToken, Task<byte[]>> playerList = null)
         {
             _sgpGsm = sgpGsm;
             _session = session;
+            _playerList = playerList;
             _client = client ?? throw new ArgumentNullException(nameof(client));
             _budgets = budgets ?? throw new ArgumentNullException(nameof(budgets));
             _phaseService = new LeagueDashboardPhaseService(client, budgets);
             _lastBenchSwapRoute = (int)LeagueBenchSwapRoute.Legacy;
+        }
+
+        internal async Task<LeagueLiveSnapshot> RefreshViewAsync(bool includeSgp, CancellationToken token)
+        {
+            var session = _session?.Invoke();
+            var snapshot = await RefreshAsync(token).ConfigureAwait(false);
+            if (snapshot.Phase != "InProgress" || snapshot.GameId <= 0 || session == null) return snapshot;
+            if (!LeagueEncounterReplayService.SessionMatches(session, _session())) return null;
+            if (includeSgp) await TryRefreshSgpTeamsAsync(snapshot, token).ConfigureAwait(false);
+
+            await _requestGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (!LeagueEncounterReplayService.SessionMatches(session, _session())) return null;
+                var account = await ReadLiveAccountAsync(token).ConfigureAwait(false);
+                var local = LeagueLiveScores.FindLocal(snapshot, account);
+                if (snapshot.SgpEnriched && (local == null || !local.IsLocalPlayer)) return null;
+                if (local == null)
+                {
+                    foreach (var row in snapshot.Players) row.IsLocalPlayer = false;
+                    return snapshot;
+                }
+
+                var data = _playerList == null ? null : await LeagueInsightService.ReadGroupAsync(_playerList, token).ConfigureAwait(false);
+                var confirmedFlow = LeagueInsightService.ReadGroupAsync(t => _client.TryGetBytesAsync(GameflowSessionPath, t), token);
+                var confirmedAccount = ReadLiveAccountAsync(token);
+                await Task.WhenAll(confirmedFlow, confirmedAccount).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!account.Matches(confirmedAccount.Result) || !LeagueEncounterReplayService.SessionMatches(session, _session())) return null;
+                var confirmed = new LeagueLiveSnapshot();
+                ApplyCurrentGame(confirmed, confirmedFlow.Result);
+                if (confirmed.Phase != "InProgress" || confirmed.GameId != snapshot.GameId || confirmed.QueueId != snapshot.QueueId ||
+                    confirmed.MapId != snapshot.MapId || !string.Equals(snapshot.GameMode, confirmed.GameMode, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(snapshot.GameflowMode, confirmed.GameflowMode, StringComparison.OrdinalIgnoreCase) ||
+                    local.Side != LeagueLiveScores.FindLocal(confirmed, account)?.Side)
+                    return null;
+                LeagueLiveScores.Apply(snapshot, confirmed, account, data);
+                snapshot.UpdatedAtUtc = DateTime.UtcNow;
+                return snapshot;
+            }
+            finally { _requestGate.Release(); }
+        }
+
+        private async Task<LeagueLiveScores.Account> ReadLiveAccountAsync(CancellationToken token)
+        {
+            var bytes = await LeagueInsightService.ReadGroupAsync(t => _client.TryGetBytesAsync(LeagueDashboardDetailsService.SummonerPath, t), token)
+                .ConfigureAwait(false);
+            return LeagueLiveScores.ReadAccount(bytes);
         }
 
         internal LeagueBenchSwapRoute LastBenchSwapRouteForQuickPick
@@ -698,14 +748,6 @@ namespace FACM.League
             AppendChampSelectTeam(snapshot, ReadValue(data, "theirTeam"), "enemy");
             ApplyLocalAction(snapshot, ReadValue(data, "actions"));
 
-            foreach (var row in snapshot.Players)
-            {
-                if (row.IsLocalPlayer && !string.IsNullOrWhiteSpace(row.PuuId))
-                {
-                    _lastLocalPuuid = row.PuuId;
-                    break;
-                }
-            }
         }
 
         internal LeagueBenchQuickPickState ParseBenchState(byte[] bytes)
@@ -849,6 +891,7 @@ namespace FACM.League
             snapshot.QueueId = ReadInt(queue, "id");
             snapshot.QueueName = FirstNonEmpty(ReadString(queue, "name"), ReadString(queue, "shortName"));
             snapshot.QueueType = ReadString(queue, "type");
+            snapshot.GameflowMode = FirstNonEmpty(ReadString(map, "gameMode"), ReadString(queue, "gameMode"));
             if (string.IsNullOrWhiteSpace(snapshot.GameMode))
                 snapshot.GameMode = FirstNonEmpty(ReadString(queue, "gameMode"), ReadString(gameData, "gameName"));
 
@@ -892,14 +935,16 @@ namespace FACM.League
                 var puuid = ReadString(member, "puuid");
                 snapshot.Players.Add(new LeagueLivePlayerRow
                 {
-                    Side = side,
+                    Side = side, CellId = -1,
                     PuuId = puuid,
                     SummonerId = ReadLong(member, "summonerId"),
                     DisplayName = FirstNonEmpty(ReadString(member, "summonerName"), ReadString(member, "summonerInternalName")),
+                    GameName = ReadValue(member, "gameName") as string,
+                    TagLine = ReadValue(member, "tagLine") as string,
+                    InternalName = ReadValue(member, "summonerInternalName") as string,
                     Position = ReadString(member, "selectedPosition"),
                     Role = ReadString(member, "selectedRole"),
-                    ChampionId = ReadInt(member, "championId"),
-                    IsLocalPlayer = !string.IsNullOrWhiteSpace(_lastLocalPuuid) && string.Equals(_lastLocalPuuid, puuid, StringComparison.Ordinal)
+                    ChampionId = ReadInt(member, "championId")
                 });
             }
         }

@@ -2737,7 +2737,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){renderLive(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="live-loading"){
+    liveDisplayPhase=null;liveRows=[];
+    get("livePlayers").replaceChildren();get("liveBans").replaceChildren();get("liveBans").hidden=true;
+    get("liveRefresh").disabled=get("liveSgpRefresh").disabled=true;
+    get("liveSummary").textContent="正在读取当前对局";return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-failed"){
+    liveDisplayPhase=null;
     get("liveRefresh").disabled=false;get("liveSgpRefresh").disabled=true;
     get("livePlayers").dataset.sgp="false";
     get("liveConnection").textContent="客户端状态待确认";
@@ -3005,6 +3012,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
+    if(liveDisplayPhase==="InProgress"&&(!sceneState.connected||sceneState.phase!=="InProgress"))renderLive(sceneState);
     if(!e.data.connected||e.data.phase!=="ChampSelect"){
       recommendationCanApply=false;updateRecommendationControls();
     }
@@ -3991,6 +3999,7 @@ function renderBenchIcon(data){
 }
 var liveRows=[];
 var liveFilter="all";
+var liveDisplayPhase=null;
 get("liveSearch").addEventListener("input",drawLiveRows);
 get("liveSort").addEventListener("change",drawLiveRows);
 document.querySelectorAll("[data-live-filter]").forEach(function(button){
@@ -4003,8 +4012,8 @@ document.querySelectorAll("[data-live-filter]").forEach(function(button){
   });
 });
 function liveSide(player){
-  if(player.local||player.side==="my-team"||player.side==="team-1")return "my-team";
-  if(player.side==="their-team"||player.side==="team-2")return "their-team";
+  if(player.local||player.side==="my-team"||player.side==="ally")return "my-team";
+  if(player.side==="their-team"||player.side==="enemy")return "their-team";
   return "unknown";
 }
 function drawLiveRows(){
@@ -4029,21 +4038,25 @@ function drawLiveRows(){
     var row=document.createElement("div");row.className="live-player";
     var side=document.createElement("span");side.className="live-mark";
     var team=liveSide(player);
-    side.textContent=player.local?"自己":team==="my-team"?"队友":team==="their-team"?"对手":String(player.side||"玩家").slice(0,20);
+    side.textContent=player.local?"自己":team==="my-team"?"队友":team==="their-team"?"对手":
+      player.side==="team-1"?"队伍 1":player.side==="team-2"?"队伍 2":"队伍未确认";
     var body=document.createElement("div");var title=document.createElement("strong");
     title.textContent=player.name||"身份未公开";
     var detail=document.createElement("small");
-    detail.textContent=[player.champion>0?"英雄 #"+player.champion:"英雄未确认",player.position||""].filter(Boolean).join(" · ");
+    detail.textContent=[player.champion>0?"英雄 #"+player.champion:"英雄未确认",player.position||"",
+      liveDisplayPhase==="InProgress"?player.score||"":""].filter(Boolean).join(" · ");
     body.append(title,detail);row.append(side,body);roster.appendChild(row);
   });
   var connected=get("liveConnection").textContent==="客户端已连接";
+  var unknown=liveRows.filter(function(player){return liveSide(player)==="unknown";}).length;
   get("liveSummary").textContent=!connected?"连接 LOL 客户端后可查看":
-    liveRows.length?"阵容 "+liveRows.length+" 人（我方 "+liveRows.filter(function(p){return liveSide(p)==="my-team";}).length+" / 对方 "+liveRows.filter(function(p){return liveSide(p)==="their-team";}).length+"） · 显示 "+rows.length+" 人"+
+    liveRows.length?"阵容 "+liveRows.length+" 人（我方 "+liveRows.filter(function(p){return liveSide(p)==="my-team";}).length+" / 对方 "+liveRows.filter(function(p){return liveSide(p)==="their-team";}).length+(unknown?" / 未确认 "+unknown:"")+"） · 显示 "+rows.length+" 人"+
     (rows.length===0?" · 无匹配玩家":"")+
     (get("livePlayers").dataset.sgp==="true"?" · 区域资料已补全":" · 客户端阵容"):
     "当前阶段没有可确认的阵容";
 }
 function renderLive(data){
+  liveDisplayPhase=data.connected?data.phase:null;
   var bans=get("liveBans");bans.replaceChildren();bans.hidden=true;
   if(data.connected){
     [["我方禁用",data.allyBans],["对方禁用",data.enemyBans]].forEach(function(group){
@@ -4053,7 +4066,7 @@ function renderLive(data){
       bans.appendChild(line);bans.hidden=false;
     });
   }
-  get("liveRefresh").disabled=false;get("liveSgpRefresh").disabled=!(data.connected&&data.phase==="InProgress"&&Number(data.gameId)>0&&(!sceneState||(sceneState.connected&&sceneState.phase==="InProgress")));
+  get("liveRefresh").disabled=false;get("liveSgpRefresh").disabled=!(data.connected&&data.phase==="InProgress"&&/^[1-9]\d*$/.test(String(data.gameId))&&(!sceneState||(sceneState.connected&&sceneState.phase==="InProgress")));
   get("liveConnection").textContent=data.connected?"客户端已连接":"客户端未连接";
   get("livePhase").textContent=phaseLabel(data.phase);
   get("liveQueue").textContent=modeName(data.queue)||modeName(data.mode)||"—";

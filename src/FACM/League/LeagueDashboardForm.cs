@@ -32,7 +32,7 @@ namespace FACM.League
         private bool _arranging;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly System.Windows.Forms.Timer _respawnTimer;
-        private readonly LeagueRespawnTimerReader _respawnReader = new LeagueRespawnTimerReader();
+        private readonly LeagueLivePlayerListReader _respawnReader = new LeagueLivePlayerListReader();
         private LeagueRespawnTimerSample _respawnSample;
         private string _respawnAccount;
         private bool _respawnRefreshing;

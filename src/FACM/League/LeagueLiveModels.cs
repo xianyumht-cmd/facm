@@ -40,6 +40,14 @@ namespace FACM.League
         public int MapId { get; set; }
         public string MapName { get; set; }
         public string GameMode { get; set; }
+        internal string GameflowMode { get; set; }
+        internal string LocalTeam { get; set; }
+
+        internal string PlayerSide(LeagueLivePlayerRow row)
+        {
+            if (LocalTeam == null || (row.Side != "team-1" && row.Side != "team-2")) return row.Side;
+            return row.Side == LocalTeam ? "ally" : "enemy";
+        }
 
         public int LocalPlayerCellId { get; set; }
         public string TimerPhase { get; set; }
@@ -251,6 +259,8 @@ namespace FACM.League
         public string GameName { get; set; }
         public string TagLine { get; set; }
         public string DisplayName { get; set; }
+        internal string InternalName { get; set; }
+        internal LeagueLivePlayerScore CurrentScore { get; set; }
         public string PuuId { get; set; }
         public long SummonerId { get; set; }
         internal string DraftSwapPuuid { get; set; }

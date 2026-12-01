@@ -26,6 +26,7 @@ namespace FACM.League
             ValidatePollingBudget();
             ValidateCancellation();
             ValidateSgpLiveTeamEnrichment();
+            LeagueLiveScoresSmokeTest.Validate();
             ValidateCurrentMayhemGuideContext();
             if (!LeagueLiveUiBridge.HasTrayAccessForSmokeTest())
                 throw new InvalidOperationException("League Live tray bridge lost MainForm tray access.");
@@ -115,7 +116,8 @@ namespace FACM.League
             Require(game.GameId == 123456 && game.MapId == 11 && game.QueueId == 420, "Current Game identifiers did not parse.");
             Require(game.MapName == "Summoner's Rift" && game.GameMode == "Classic" && game.QueueName == "Ranked Solo", "Current Game map/mode/queue did not parse.");
             Require(game.Players.Count == 2, "Current Game teams did not parse.");
-            Require(game.Players.Exists(row => row.IsLocalPlayer && row.PuuId == "local-puuid" && row.ChampionId == 22), "Current Game did not retain the local player identity learned during Champ Select.");
+            Require(game.Players.Exists(row => row.PuuId == "local-puuid" && row.ChampionId == 22) && game.Players.All(row => !row.IsLocalPlayer),
+                "A raw Gameflow roster must not reuse the account identity of an earlier Champ Select snapshot.");
             Require(api.Paths.Count == 2 && api.Paths[0] == LeagueDashboardPhaseService.PhasePath && api.Paths[1] == LeagueLiveDataService.GameflowSessionPath, "In-game refresh must remain one phase request plus one gameflow-session request.");
         }
 

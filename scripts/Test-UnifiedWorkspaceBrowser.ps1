@@ -363,6 +363,27 @@ cases.forEach(function(pair){
  scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route===pair[1]&&
   Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',')===tiles;
 });
+sendFixture('detail:live');
+sendFixture({type:'status',connected:true,phase:'InProgress'});
+sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[
+ {side:'enemy',name:'Opponent',champion:55},{side:'ally',name:'Ally',champion:22,score:'补刀 37'},
+ {side:'ally',local:true,name:'Self',champion:99,score:'等级 6 · KDA 0/1/2 · 视野 0'},
+ {side:'team-2',name:'Unconfirmed',score:'<img src=x>'}]});
+var liveFixtureRows=document.querySelector('#livePlayers');
+scenePass=scenePass&&liveFixtureRows.children.length===4&&liveFixtureRows.textContent.includes('KDA 0/1/2')&&
+ liveFixtureRows.textContent.includes('队伍 2')&&document.querySelector('#liveSummary').textContent.includes('未确认 1')&&
+ !liveFixtureRows.querySelector('img')&&!document.querySelector('#liveSgpRefresh').disabled;
+document.querySelector('[data-live-filter="their-team"]').click();
+scenePass=scenePass&&liveFixtureRows.children.length===1&&liveFixtureRows.textContent.includes('Opponent')&&
+ !liveFixtureRows.textContent.includes('Ally');
+document.querySelector('[data-live-filter="all"]').click();
+sendFixture({type:'live-loading'});
+scenePass=scenePass&&liveFixtureRows.children.length===0&&document.querySelector('#liveRefresh').disabled;
+sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[{side:'ally',score:'补刀 37'}]});
+scenePass=scenePass&&liveFixtureRows.children.length===1;
+sendFixture({type:'status',connected:true,phase:'EndOfGame'});
+scenePass=scenePass&&liveFixtureRows.children.length===0&&document.querySelector('#liveSgpRefresh').disabled;
+sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'GameStart',launchDelayed:true});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒')&&
  document.querySelector('#sceneShortcut').dataset.route==='repair';

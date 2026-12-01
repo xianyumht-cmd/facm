@@ -1057,6 +1057,13 @@ namespace FACM.Services
         public const string LeagueLiveChampion = "LeagueLiveChampion";
         public const string LeagueLiveIntent = "LeagueLiveIntent";
         public const string LeagueLiveSpells = "LeagueLiveSpells";
+        public const string LeagueLiveChampionSpells = "LeagueLiveChampionSpells";
+        public const string LeagueLiveScoreCombat = "LeagueLiveScoreCombat";
+        public const string LeagueLiveScoreFarmVision = "LeagueLiveScoreFarmVision";
+        public const string LeagueLiveScoreLevel = "LeagueLiveScoreLevel";
+        public const string LeagueLiveScoreKda = "LeagueLiveScoreKda";
+        public const string LeagueLiveScoreCreep = "LeagueLiveScoreCreep";
+        public const string LeagueLiveScoreVision = "LeagueLiveScoreVision";
         public const string LeagueLiveRefresh = "LeagueLiveRefresh";
         public const string LeagueLiveReadOnly = "LeagueLiveReadOnly";
         public const string LeagueLiveLocalPlayer = "LeagueLiveLocalPlayer";

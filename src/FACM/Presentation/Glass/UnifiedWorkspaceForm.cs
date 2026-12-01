@@ -142,6 +142,7 @@ namespace FACM.Presentation.Glass
             {
                 _startupTimer.Stop();
                 _startupStopwatch.Stop();
+                CancelLiveRead();
                 UnhookCloudEvents();
                 UnhookLocalStats();
                 _idleBrowser.VisibilityChanged(false);

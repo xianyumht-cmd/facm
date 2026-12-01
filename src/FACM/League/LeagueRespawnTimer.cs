@@ -124,12 +124,12 @@ namespace FACM.League
     }
 
     /// <summary>Read-only loopback Live Client Data endpoint; no LCU credentials or global TLS changes.</summary>
-    internal sealed class LeagueRespawnTimerReader : IDisposable
+    internal sealed class LeagueLivePlayerListReader : IDisposable
     {
         internal static readonly Uri PlayerListUri = new Uri("https://127.0.0.1:2999/liveclientdata/playerlist");
         private readonly HttpClient _client;
 
-        internal LeagueRespawnTimerReader()
+        internal LeagueLivePlayerListReader()
         {
             var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
             handler.ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) =>
@@ -139,10 +139,12 @@ namespace FACM.League
 
         internal async Task<byte[]> ReadAsync(CancellationToken cancellationToken)
         {
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             try
             {
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
                 using (var response = await _client.GetAsync(PlayerListUri, HttpCompletionOption.ResponseHeadersRead,
-                    cancellationToken).ConfigureAwait(false))
+                    deadline.Token).ConfigureAwait(false))
                 {
                     if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 131072) return null;
                     using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -150,11 +152,12 @@ namespace FACM.League
                     {
                         var buffer = new byte[4096];
                         int read;
-                        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                        while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, deadline.Token).ConfigureAwait(false)) > 0)
                         {
                             if (memory.Length + read > 131072) return null;
                             memory.Write(buffer, 0, read);
                         }
+                        deadline.Token.ThrowIfCancellationRequested();
                         return memory.ToArray();
                     }
                 }

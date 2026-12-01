@@ -105,7 +105,7 @@ namespace FACM.AppHost.Modules
                 string.IsNullOrWhiteSpace(snapshot.AccountName) ||
                 !LeagueEncounterReplayService.SessionMatches(session, _leagueClient.CurrentSession))
                 return null;
-            using (var reader = new LeagueRespawnTimerReader())
+            using (var reader = new LeagueLivePlayerListReader())
             {
                 var payload = await reader.ReadAsync(cancellationToken);
                 if (cancellationToken.IsCancellationRequested ||

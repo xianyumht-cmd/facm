@@ -19,6 +19,7 @@ namespace FACM.AppHost.Modules
         private readonly LeagueClientModule _leagueClient;
         private readonly PerformanceModule _performance;
         private LeagueLiveDataService _service;
+        private LeagueLivePlayerListReader _playerList;
         private LeagueBenchQuickPickService _benchQuickPick;
         private LeagueChampSelectVoiceReminder _voice;
 
@@ -34,8 +35,9 @@ namespace FACM.AppHost.Modules
 
         public void Initialize()
         {
+            _playerList = new LeagueLivePlayerListReader();
             _service = new LeagueLiveDataService(_leagueClient, _performance.Budgets,
-                (ILeagueSgpGsmApi)_leagueClient, () => _leagueClient.CurrentSession);
+                (ILeagueSgpGsmApi)_leagueClient, () => _leagueClient.CurrentSession, _playerList.ReadAsync);
             _benchQuickPick = new LeagueBenchQuickPickService(_service, (ILeagueBenchSwapWriteApi)_leagueClient,
                 (ILeagueChampSelectActionWriteApi)_leagueClient);
             _voice = new LeagueChampSelectVoiceReminder(() => _leagueClient.CachedSession);
@@ -49,11 +51,7 @@ namespace FACM.AppHost.Modules
         {
             if (_service == null) return null;
             var initial = _leagueClient.CurrentSession;
-            var snapshot = await _service.RefreshAsync(token);
-            if (token.IsCancellationRequested || !SessionStillMatches(initial)) return null;
-            if (includeSgp && snapshot != null && snapshot.Connected && snapshot.GameId > 0 &&
-                string.Equals(snapshot.Phase, "InProgress", StringComparison.OrdinalIgnoreCase))
-                await _service.TryRefreshSgpTeamsAsync(snapshot, token);
+            var snapshot = await _service.RefreshViewAsync(includeSgp, token);
             return !token.IsCancellationRequested && SessionStillMatches(initial) ? snapshot : null;
         }
 
@@ -110,6 +108,8 @@ namespace FACM.AppHost.Modules
             _voice = null;
             _benchQuickPick = null;
             _service = null;
+            _playerList?.Dispose();
+            _playerList = null;
         }
     }
 }

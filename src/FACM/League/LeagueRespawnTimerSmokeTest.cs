@@ -125,8 +125,8 @@ namespace FACM.League
                 "Invalid negative timer was accepted.");
             Require(Sample("[]", "玩家#CN1", first) == null && Sample("not-json", "玩家#CN1", first) == null,
                 "Missing/malformed game client state must not reuse a stale death.");
-            Require(LeagueRespawnTimerReader.PlayerListUri.IsLoopback && LeagueRespawnTimerReader.PlayerListUri.Port == 2999 &&
-                    LeagueRespawnTimerReader.PlayerListUri.AbsolutePath == "/liveclientdata/playerlist",
+            Require(LeagueLivePlayerListReader.PlayerListUri.IsLoopback && LeagueLivePlayerListReader.PlayerListUri.Port == 2999 &&
+                    LeagueLivePlayerListReader.PlayerListUri.AbsolutePath == "/liveclientdata/playerlist",
                 "Respawn source is not the pinned Akari loopback endpoint.");
         }
 
