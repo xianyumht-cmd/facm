@@ -64,13 +64,15 @@ namespace FACM.League
         private long _swapMenuEpoch;
         internal bool SupportsDraftSwaps { get { return _writer is ILeagueDraftSwapWriteApi; } }
         internal bool SupportsReroll { get { return _writer is ILeagueAramRerollWriteApi; } }
-        private readonly SemaphoreSlim _swapGate = new SemaphoreSlim(1, 1);
+        private readonly LeagueDraftSwapArbiter _arbiter;
+        private SemaphoreSlim _swapGate => _arbiter.Gate;
 
         public LeagueBenchQuickPickService(LeagueLiveDataService live, ILeagueBenchSwapWriteApi writer,
             ILeagueChampSelectActionWriteApi actionWriter = null)
         {
             _live = live ?? throw new ArgumentNullException(nameof(live));
             _writer = writer ?? throw new ArgumentNullException(nameof(writer));
+            _arbiter = LeagueDraftSwapArbiter.For(_writer);
             _actionWriter = actionWriter;
         }
 
@@ -405,8 +407,13 @@ namespace FACM.League
                 {
                     int id;
                     if (_resolvedSwapIds.TryGetValue(kind, out id)) RetireResolvedSwap(kind, id);
+                    if (kind == LeagueDraftSwapKind.Champion) _arbiter.ObserveEmpty(observed);
                 }
-                foreach (var item in resolved) _resolvedSwapIds[item.Kind] = item.Id;
+                foreach (var item in resolved)
+                {
+                    _resolvedSwapIds[item.Kind] = item.Id;
+                    if (item.Kind == LeagueDraftSwapKind.Champion) _arbiter.ObserveResolved(observed, item.Id);
+                }
                 if (allEmpty && CanPropose(observed))
                 {
                     using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -480,6 +487,10 @@ namespace FACM.League
                 if (!SameSwapContext(fresh, beforeWrite) || !_live.IsQuickPickClientCurrent(beforeWrite) ||
                     action == LeagueDraftSwapAction.Request && !ProposalStillCurrent(request, beforeWrite))
                     return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
+                if (current.Kind == LeagueDraftSwapKind.Champion &&
+                    (action == LeagueDraftSwapAction.Accept || action == LeagueDraftSwapAction.Decline) &&
+                    !_arbiter.TryClaimAnswer(beforeWrite, current.Id, this, false))
+                    return Result(LeagueBenchSwapStatus.VerificationFailed, 0, 0, watch);
                 _handledSwaps.Add(key);
                 var response = await writer.TryHandleSwapAsync(current.Kind, current.Id, action,
                     beforeWrite.ClientSession, token).ConfigureAwait(false);
@@ -509,10 +520,18 @@ namespace FACM.League
                         if (action == LeagueDraftSwapAction.Clear)
                         {
                             RetireResolvedSwap(current.Kind, current.Id);
+                            if (current.Kind == LeagueDraftSwapKind.Champion)
+                            {
+                                _arbiter.ObserveResolved(confirmed, current.Id);
+                                _arbiter.ObserveEmpty(confirmed);
+                            }
                             ++_swapMenuEpoch;
                         }
                         else if (action != LeagueDraftSwapAction.Request)
+                        {
                             _resolvedSwapIds[current.Kind] = current.Id;
+                            if (current.Kind == LeagueDraftSwapKind.Champion) _arbiter.ObserveResolved(confirmed, current.Id);
+                        }
                         return Result(LeagueBenchSwapStatus.Success, confirmed.LocalChampionId, response == null ? 0 : response.StatusCode, watch);
                     }
                 }

@@ -1,3 +1,7 @@
+## 2026-12-01 — D7 shared exchange arbitration candidate
+
+Baseline 1af7738 all four actual CI jobs passed (Windows 142072282489, Glass 142072225577, UI 142072223807, Mayhem 142072227103). Shared writer-scoped transaction gate for manual and automatic bench/trade operations; automatic cooldown stays outside gate and final preflight/readback inside. Shared champion answer claims prevent cross-consumer replay, retain existing guarded explicit server-failure retry for original actor, retire only with terminal/empty evidence or positive draft change. Added arbitration fixtures; candidate CI pending. Phone excluded, B1 order unchanged. Live Tencent and configurable loadout timing remain open.
+
 ## 2026-12-01 — D7 exchange lifecycle second-pass review
 
 7016f40 clear passed all four actual jobs (Windows 142060588251, Glass 142060587062, UI 142060585930, Mayhem 142060587508). Proposal d202c98 UI/Mayhem succeeded at review; Windows/Glass pending. Bind explicit menu epoch, rearm reused IDs only after terminal-to-positive-empty or confirmed clear, recheck ongoing families after slot reads, strict typed roster identities/cells and duplicate checks. Original binding handles null inactive notification directly; successful explicit JSON null differs from missing bytes, confirmed against LeagueClientApiClient's success-only read. New full request/cancel/clear/re-request, stale menu, late-active and malformed roster fixtures. New exact-head CI pending. Loadout timing and live/inline evidence remain.

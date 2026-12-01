@@ -112,6 +112,7 @@ namespace FACM.League
         private readonly ILeagueChampSelectActionWriteApi _write;
         private readonly ILeagueBenchSwapWriteApi _benchWrite;
         private readonly ILeagueChampionTradeWriteApi _tradeWrite;
+        private readonly LeagueDraftSwapArbiter _swapArbiter;
         private readonly ILeagueMatchmakingClock _clock;
         private readonly Func<LeagueClientSession> _session;
         private readonly object _sync = new object();
@@ -195,6 +196,7 @@ namespace FACM.League
             _write = write ?? throw new ArgumentNullException(nameof(write));
             _benchWrite = benchWrite;
             _tradeWrite = tradeWrite;
+            _swapArbiter = LeagueDraftSwapArbiter.For((object)benchWrite ?? tradeWrite);
             _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         }
 
@@ -765,6 +767,28 @@ namespace FACM.League
                     RecordOnce(reported, trace, "trade", "unknown_state");
                     return true;
                 }
+                if (_session != null)
+                {
+                    if (!await _swapArbiter.Gate.WaitAsync(0, episode.Token).ConfigureAwait(false)) return true;
+                    try
+                    {
+                        var bytes = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
+                        var observed = LeagueLiveDataService.ParseBenchPayload(
+                            await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                        if (!IsCurrent(episode) || !SameBenchIdentity(state, observed) ||
+                            !IsKnownInactiveTrade(bytes)) return true;
+                        lock (_sync) observed.ClientSession = _episodeOwner;
+                        if (!IsCurrent(episode)) return true;
+                        if (LeagueDraftSwapObservation.IsExplicitlyEmpty(bytes))
+                            _swapArbiter.ObserveEmpty(observed);
+                        else
+                        {
+                            var terminal = LeagueDraftSwapObservation.Parse(bytes, LeagueDraftSwapKind.Champion);
+                            if (terminal != null && terminal.CanClear) _swapArbiter.ObserveResolved(observed, terminal.Id);
+                        }
+                    }
+                    finally { _swapArbiter.Gate.Release(); }
+                }
                 guard.ClearTradeTiming();
                 return false;
             }
@@ -787,83 +811,97 @@ namespace FACM.League
                 if (!IsCurrent(episode)) return true;
             }
 
-            var confirmedSession = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return true;
-            var current = LeagueLiveDataService.ParseBenchPayload(confirmedSession);
-            if (!SameBenchIdentity(state, current) || current.LocalChampionId != state.LocalChampionId)
+            if (!await _swapArbiter.Gate.WaitAsync(0, episode.Token).ConfigureAwait(false)) return true;
+            try
             {
-                CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "phase_or_hero_changed",
-                    watch.ElapsedMilliseconds);
-                return true;
-            }
-            var freshTrade = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return true;
-            var incomingNow = ParseIncomingChampionTrade(freshTrade);
-            if (incomingNow == null || incomingNow.Id != incoming.Id ||
-                incomingNow.RequestedChampionId != incoming.RequestedChampionId)
-            {
-                CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "trade_changed",
-                    watch.ElapsedMilliseconds);
-                return true;
-            }
-            // The incoming-trade GET is a separate asynchronous observation. Recheck the
-            // enclosing draft afterwards so a reused trade id cannot authorize a stale answer.
-            var last = LeagueLiveDataService.ParseBenchPayload(
-                await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
-            if (!IsCurrent(episode) || !SameBenchIdentity(current, last) ||
-                current.LocalChampionId != last.LocalChampionId ||
-                !string.Equals(current.TimerPhase, last.TimerPhase, StringComparison.OrdinalIgnoreCase))
-            {
-                CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "draft_changed_after_trade_read",
-                    watch.ElapsedMilliseconds);
-                return true;
-            }
-            CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "ok", watch.ElapsedMilliseconds);
-            LeagueClientSession owner;
-            lock (_sync) owner = _episodeOwner;
-            if (!IsCurrent(episode)) return true;
-            var scoped = _tradeWrite as ILeagueDraftSwapWriteApi;
-            var written = _session == null
-                ? await _tradeWrite.TryAnswerAsync(incoming.Id, accept, episode.Token).ConfigureAwait(false)
-                : scoped == null || owner == null ? null
-                    : await scoped.TryHandleSwapAsync(LeagueDraftSwapKind.Champion, incoming.Id,
-                        accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline, owner, episode.Token).ConfigureAwait(false);
-            RecordAttempt(attempted, key, written);
-            var outcome = written == null ? "unverified_transport" :
-                written.IsSuccessStatusCode ? "submitted_unverified" : "failed_http_" + written.StatusCode;
-            if ((written == null || written.IsSuccessStatusCode) && IsCurrent(episode))
-            {
-                var after = LeagueLiveDataService.ParseBenchPayload(
-                    await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
-                if (IsCurrent(episode) && SameBenchIdentity(state, after))
+                var confirmedSession = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return true;
+                var current = LeagueLiveDataService.ParseBenchPayload(confirmedSession);
+                if (!SameBenchIdentity(state, current) || current.LocalChampionId != state.LocalChampionId)
                 {
-                    var status = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
-                    if (IsCurrent(episode) &&
-                        LeagueDraftSwapObservation.Confirms(status, LeagueDraftSwapKind.Champion, incoming.Id,
-                            accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline))
-                    {
-                        var verified = LeagueLiveDataService.ParseBenchPayload(
-                            await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
-                        if (IsCurrent(episode) && SameBenchIdentity(after, verified) &&
-                            (!accept || verified.LocalChampionId == incoming.RequestedChampionId))
-                            outcome = "confirmed";
-                    }
+                    CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "phase_or_hero_changed",
+                        watch.ElapsedMilliseconds);
+                    return true;
                 }
-                if (outcome != "confirmed") guard.BlockUncertainWrite();
+                var freshTrade = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return true;
+                var incomingNow = ParseIncomingChampionTrade(freshTrade);
+                if (incomingNow == null || incomingNow.Id != incoming.Id ||
+                    incomingNow.RequestedChampionId != incoming.RequestedChampionId)
+                {
+                    CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "trade_changed",
+                        watch.ElapsedMilliseconds);
+                    return true;
+                }
+                // The incoming-trade GET is a separate asynchronous observation. Recheck the
+                // enclosing draft afterwards so a reused trade id cannot authorize a stale answer.
+                var last = LeagueLiveDataService.ParseBenchPayload(
+                    await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                if (!IsCurrent(episode) || !SameBenchIdentity(current, last) ||
+                    current.LocalChampionId != last.LocalChampionId ||
+                    !string.Equals(current.TimerPhase, last.TimerPhase, StringComparison.OrdinalIgnoreCase))
+                {
+                    CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "draft_changed_after_trade_read",
+                        watch.ElapsedMilliseconds);
+                    return true;
+                }
+                CompactTraceLog.Record(trace, "autoselect-trade", "preflight", "ok", watch.ElapsedMilliseconds);
+                LeagueClientSession owner;
+                lock (_sync) owner = _episodeOwner;
+                if (!IsCurrent(episode)) return true;
+                var scoped = _tradeWrite as ILeagueDraftSwapWriteApi;
+                last.ClientSession = owner;
+                if (_session != null && (scoped == null || owner == null ||
+                    !_swapArbiter.TryClaimAnswer(last, incoming.Id, this, true))) return true;
+                var written = _session == null
+                    ? await _tradeWrite.TryAnswerAsync(incoming.Id, accept, episode.Token).ConfigureAwait(false)
+                    : scoped == null || owner == null ? null
+                        : await scoped.TryHandleSwapAsync(LeagueDraftSwapKind.Champion, incoming.Id,
+                            accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline, owner, episode.Token).ConfigureAwait(false);
+                RecordAttempt(attempted, key, written);
+                if (_session != null && !attempted.Contains(key))
+                    _swapArbiter.AllowServerRetry(last, incoming.Id, this, written);
+                var outcome = written == null ? "unverified_transport" :
+                    written.IsSuccessStatusCode ? "submitted_unverified" : "failed_http_" + written.StatusCode;
+                if ((written == null || written.IsSuccessStatusCode) && IsCurrent(episode))
+                {
+                    var after = LeagueLiveDataService.ParseBenchPayload(
+                        await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                    if (IsCurrent(episode) && SameBenchIdentity(state, after))
+                    {
+                        var status = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
+                        if (IsCurrent(episode) &&
+                            LeagueDraftSwapObservation.Confirms(status, LeagueDraftSwapKind.Champion, incoming.Id,
+                                accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline))
+                        {
+                            var verified = LeagueLiveDataService.ParseBenchPayload(
+                                await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                            if (IsCurrent(episode) && SameBenchIdentity(after, verified) &&
+                                (!accept || verified.LocalChampionId == incoming.RequestedChampionId))
+                            {
+                                outcome = "confirmed";
+                                verified.ClientSession = owner;
+                                if (_session != null) _swapArbiter.ObserveResolved(verified, incoming.Id);
+                            }
+                        }
+                    }
+                    if (outcome != "confirmed") guard.BlockUncertainWrite();
+                }
+                CompactTraceLog.Record(trace, "autoselect-trade", "write", outcome, watch.ElapsedMilliseconds);
+                return true;
             }
-            CompactTraceLog.Record(trace, "autoselect-trade", "write", outcome, watch.ElapsedMilliseconds);
-            return true;
+            finally { _swapArbiter.Gate.Release(); }
         }
 
         internal static bool IsKnownInactiveTrade(byte[] response)
         {
+            if (LeagueDraftSwapObservation.IsExplicitlyEmpty(response)) return true;
             if (response == null || response.Length == 0 || response.Length > 32768) return false;
             try
             {
                 var data = new JavaScriptSerializer().DeserializeObject(
                     new UTF8Encoding(false, true).GetString(response)) as Dictionary<string, object>;
                 if (data == null) return false;
-                if (data.Count == 0) return true;
                 var state = ReadString(data, "state");
                 return state == "ACCEPTED" || state == "DECLINED" ||
                     state == "CANCELLED" || state == "CANCELED" || state == "EXPIRED";
@@ -962,60 +1000,66 @@ namespace FACM.League
                 if (!IsCurrent(episode)) return;
             }
 
-            // A single bounded fresh read verifies both the user's held champion and the
-            // bench listing. An intervening manual swap or phase change cancels this write.
-            var confirmation = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return;
-            var fresh = await ReadBenchAsync(confirmation, episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return;
-            var freshTarget = profile.BenchUseMastery
-                ? SelectMasteryTarget(guard.MasteryScores, fresh, profile.BenchMinMasteryPoints, profile.BenchPreferHigherPriority)
-                : SelectBenchTarget(candidates, fresh.LocalChampionId, fresh.ChampionIds, profile.BenchPreferHigherPriority);
-            if (!SameBenchContext(state, fresh, desired) || freshTarget != desired)
+            // Never hold the shared mutation gate during the configured cooldown.
+            if (!await _swapArbiter.Gate.WaitAsync(0, episode.Token).ConfigureAwait(false)) return;
+            try
             {
-                CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "stale", watch.ElapsedMilliseconds);
-                return;
-            }
-            CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "ok", watch.ElapsedMilliseconds);
-            // A stale preflight may recover on the next phase tick. Fence only an actual POST.
-            attempted.Add(key);
-            if (profile.BenchUseMastery) guard.MasterySwapAttempted = true;
-            LeagueClientSession owner;
-            lock (_sync) owner = _episodeOwner;
-            if (!IsCurrent(episode)) return;
-            var scoped = _benchWrite as ILeagueScopedBenchSwapWriteApi;
-            var response = _session == null
-                ? await _benchWrite.TrySwapAsync(desired, fresh.SwapRoute, episode.Token).ConfigureAwait(false)
-                : scoped == null || owner == null ? null
-                    : await scoped.TrySwapAsync(desired, fresh.SwapRoute, owner, episode.Token).ConfigureAwait(false);
-            CompactTraceLog.Record(trace, "autoselect-bench", "write",
-                response == null ? "failed_unavailable" :
-                response.IsSuccessStatusCode ? "submitted" : "failed_http_" + response.StatusCode,
-                watch.ElapsedMilliseconds);
-            if (!IsCurrent(episode)) return;
-            if (response != null && !response.IsSuccessStatusCode)
-            {
-                if (response.StatusCode >= 500) guard.BlockUncertainWrite();
-                return;
-            }
+                // A single bounded fresh read verifies both the user's held champion and the
+                // bench listing. An intervening manual swap or phase change cancels this write.
+                var confirmation = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return;
+                var fresh = await ReadBenchAsync(confirmation, episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return;
+                var freshTarget = profile.BenchUseMastery
+                    ? SelectMasteryTarget(guard.MasteryScores, fresh, profile.BenchMinMasteryPoints, profile.BenchPreferHigherPriority)
+                    : SelectBenchTarget(candidates, fresh.LocalChampionId, fresh.ChampionIds, profile.BenchPreferHigherPriority);
+                if (!SameBenchContext(state, fresh, desired) || freshTarget != desired)
+                {
+                    CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "stale", watch.ElapsedMilliseconds);
+                    return;
+                }
+                CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "ok", watch.ElapsedMilliseconds);
+                // A stale preflight may recover on the next phase tick. Fence only an actual POST.
+                attempted.Add(key);
+                if (profile.BenchUseMastery) guard.MasterySwapAttempted = true;
+                LeagueClientSession owner;
+                lock (_sync) owner = _episodeOwner;
+                if (!IsCurrent(episode)) return;
+                var scoped = _benchWrite as ILeagueScopedBenchSwapWriteApi;
+                var response = _session == null
+                    ? await _benchWrite.TrySwapAsync(desired, fresh.SwapRoute, episode.Token).ConfigureAwait(false)
+                    : scoped == null || owner == null ? null
+                        : await scoped.TrySwapAsync(desired, fresh.SwapRoute, owner, episode.Token).ConfigureAwait(false);
+                CompactTraceLog.Record(trace, "autoselect-bench", "write",
+                    response == null ? "failed_unavailable" :
+                    response.IsSuccessStatusCode ? "submitted" : "failed_http_" + response.StatusCode,
+                    watch.ElapsedMilliseconds);
+                if (!IsCurrent(episode)) return;
+                if (response != null && !response.IsSuccessStatusCode)
+                {
+                    if (response.StatusCode >= 500) guard.BlockUncertainWrite();
+                    return;
+                }
 
-            // Do not retry the POST when the client has acknowledged it but state has not settled.
-            // A confirmed new champion is the only permitted continuation of an automatic sequence.
-            await _clock.Delay(TimeSpan.FromMilliseconds(250), episode.Token).ConfigureAwait(false);
-            var result = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return;
-            var settled = await ReadBenchAsync(result, episode.Token).ConfigureAwait(false);
-            if (!IsCurrent(episode)) return;
-            if (SameBenchIdentity(state, settled) && settled.LocalChampionId == desired)
-            {
-                guard.AcceptAutomaticSwap(desired);
-                CompactTraceLog.Record(trace, "autoselect-bench", "readback", "confirmed", watch.ElapsedMilliseconds);
+                // Do not retry the POST when the client has acknowledged it but state has not settled.
+                // A confirmed new champion is the only permitted continuation of an automatic sequence.
+                await _clock.Delay(TimeSpan.FromMilliseconds(250), episode.Token).ConfigureAwait(false);
+                var result = await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return;
+                var settled = await ReadBenchAsync(result, episode.Token).ConfigureAwait(false);
+                if (!IsCurrent(episode)) return;
+                if (SameBenchIdentity(state, settled) && settled.LocalChampionId == desired)
+                {
+                    guard.AcceptAutomaticSwap(desired);
+                    CompactTraceLog.Record(trace, "autoselect-bench", "readback", "confirmed", watch.ElapsedMilliseconds);
+                }
+                else
+                {
+                    guard.BlockUncertainWrite();
+                    CompactTraceLog.Record(trace, "autoselect-bench", "readback", "unconfirmed", watch.ElapsedMilliseconds);
+                }
             }
-            else
-            {
-                guard.BlockUncertainWrite();
-                CompactTraceLog.Record(trace, "autoselect-bench", "readback", "unconfirmed", watch.ElapsedMilliseconds);
-            }
+            finally { _swapArbiter.Gate.Release(); }
         }
 
         private async Task<LeagueBenchQuickPickState> ReadBenchAsync(byte[] session,

@@ -60,6 +60,7 @@ namespace FACM.League
             ValidateAutoBenchAsync().GetAwaiter().GetResult();
             ValidateAutoMasteryBenchAsync().GetAwaiter().GetResult();
             ValidateChampionTradesAsync().GetAwaiter().GetResult();
+            ValidateSharedSwapArbitration();
             ValidateFailureAndCancellationAsync().GetAwaiter().GetResult();
         }
 
@@ -1234,6 +1235,47 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateSharedSwapArbitration()
+        {
+            var writer = new FakeTradeWrite();
+            var shared = LeagueDraftSwapArbiter.For(writer);
+            Require(ReferenceEquals(shared, LeagueDraftSwapArbiter.For(writer)) &&
+                !ReferenceEquals(shared, LeagueDraftSwapArbiter.For(new FakeTradeWrite())),
+                "Automatic and manual writers must share arbitration only for the same owner.");
+            var owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
+                "https", "smoke", "HN1", "TENCENT");
+            var draft = new LeagueBenchQuickPickState { SessionAvailable = true, ClientSession = owner,
+                GameId = 100, SelectionId = "draft", QueueId = 450, LocalPlayerCellId = 0 };
+            var auto = new object();
+            var manual = new object();
+            Require(shared.Gate.Wait(0), "Shared mutation gate must be available.");
+            try
+            {
+                Require(!LeagueDraftSwapArbiter.For(writer).Gate.Wait(0), "Shared gate must exclude concurrent transactions.");
+                Require(shared.TryClaimAnswer(draft, 73, auto, true) &&
+                    !shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "An in-flight or uncertain answer must not be duplicated by either consumer.");
+                shared.AllowServerRetry(draft, 73, auto, new LeagueClientWriteResponse { StatusCode = 503 });
+                Require(!shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    shared.TryClaimAnswer(draft, 73, auto, true) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "Only the original actor may consume its guarded explicit server-failure retry.");
+                shared.ObserveEmpty(draft);
+                Require(!shared.TryClaimAnswer(draft, 73, manual, false),
+                    "Empty without a positively resolved answer must not rearm an uncertain write.");
+                shared.ObserveResolved(draft, 73);
+                shared.ObserveEmpty(draft);
+                Require(shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "A resolved then empty ID is reusable, but remains mutually exclusive.");
+                var next = new LeagueBenchQuickPickState { SessionAvailable = true, ClientSession = owner,
+                    GameId = 101, SelectionId = "next", QueueId = 450, LocalPlayerCellId = 0 };
+                Require(shared.TryClaimAnswer(next, 73, auto, true), "Positive draft change must reset answer claims.");
+            }
+            finally { shared.Gate.Release(); }
+        }
+
         private static async Task ValidateChampionTradesAsync()
         {
             var tradeTiming = new LeagueAutoBenchEpisodeGuard();
@@ -1441,6 +1483,7 @@ namespace FACM.League
             }
 
             Require(LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{}")) &&
+                    LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("null")) &&
                     LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{\"state\":\"DECLINED\"}")) &&
                     !LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("not-json")) &&
                     !LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{\"state\":\"RECEIVED\"}")),

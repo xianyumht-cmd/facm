@@ -37,6 +37,81 @@ namespace FACM.League
             LeagueClientSession expected, CancellationToken token);
     }
 
+    // Both consumers receive the same writer from LeagueClientModule. Weak ownership
+    // keeps arbitration bound to that writer's lifetime, not to the process.
+    internal sealed class LeagueDraftSwapArbiter
+    {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, LeagueDraftSwapArbiter> Owners =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<object, LeagueDraftSwapArbiter>();
+        internal static LeagueDraftSwapArbiter For(object writer) =>
+            writer == null ? new LeagueDraftSwapArbiter() : Owners.GetValue(writer, _ => new LeagueDraftSwapArbiter());
+
+        internal readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
+        private LeagueBenchQuickPickState _draft;
+        private readonly Dictionary<int, object> _answers = new Dictionary<int, object>();
+        private readonly HashSet<int> _retry = new HashSet<int>();
+        private readonly HashSet<int> _resolved = new HashSet<int>();
+
+        // Called only under Gate. An incomplete read is not a new draft.
+        private bool Bind(LeagueBenchQuickPickState state)
+        {
+            if (state == null || !state.SessionAvailable || state.ClientSession == null ||
+                (state.GameId <= 0 && string.IsNullOrEmpty(state.SelectionId))) return false;
+            if (_draft == null || !_draft.SameDraft(state))
+            {
+                if (_draft != null &&
+                    LeagueEncounterReplayService.SessionMatches(_draft.ClientSession, state.ClientSession) &&
+                    !(_draft.GameId > 0 && state.GameId > 0 && _draft.GameId != state.GameId) &&
+                    !(!string.IsNullOrEmpty(_draft.SelectionId) && !string.IsNullOrEmpty(state.SelectionId) &&
+                        !string.Equals(_draft.SelectionId, state.SelectionId, StringComparison.Ordinal))) return false;
+                _draft = state;
+                _answers.Clear();
+                _retry.Clear();
+                _resolved.Clear();
+            }
+            return true;
+        }
+
+        internal bool TryClaimAnswer(LeagueBenchQuickPickState state, int id, object actor, bool allowRetry)
+        {
+            if (id <= 0 || actor == null || !Bind(state)) return false;
+            object previous;
+            if (_answers.TryGetValue(id, out previous))
+                return allowRetry && ReferenceEquals(previous, actor) && _retry.Remove(id);
+            if (_answers.Count >= 128) return false;
+            _answers.Add(id, actor);
+            return true;
+        }
+
+        internal void AllowServerRetry(LeagueBenchQuickPickState state, int id, object actor, LeagueClientWriteResponse response)
+        {
+            object previous;
+            if (response != null && response.StatusCode >= 500 && Bind(state) &&
+                _answers.TryGetValue(id, out previous) && ReferenceEquals(previous, actor))
+                _retry.Add(id);
+        }
+
+        internal void ObserveResolved(LeagueBenchQuickPickState state, int id)
+        {
+            if (Bind(state) && _answers.ContainsKey(id))
+            {
+                _resolved.Add(id);
+                _retry.Remove(id);
+            }
+        }
+
+        internal void ObserveEmpty(LeagueBenchQuickPickState state)
+        {
+            if (!Bind(state)) return;
+            foreach (var id in _resolved)
+            {
+                _answers.Remove(id);
+                _retry.Remove(id);
+            }
+            _resolved.Clear();
+        }
+    }
+
     internal enum LeagueDraftSwapKind { Champion, Position, PickOrder }
     internal enum LeagueDraftSwapAction { Accept, Decline, Cancel, Clear, Request }
 
