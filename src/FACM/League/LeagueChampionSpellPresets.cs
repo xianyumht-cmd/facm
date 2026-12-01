@@ -134,6 +134,8 @@ namespace FACM.League
                 Activity = live == null ? LeagueActivityLevel.None : live.Activity,
                 GameId = live == null ? 0 : live.GameId,
                 SelectionId = live == null ? null : live.SelectionId,
+                TimerPhase = live == null ? null : live.TimerPhase,
+                LoadoutDeadlineUtcMs = live == null ? null : live.LoadoutDeadlineUtcMs,
                 QueueId = live == null ? 0 : live.QueueId,
                 QueueType = live == null ? null : live.QueueType,
                 ChampionId = LeagueBuildAdvisorDataService.ResolveChampionId(live, local),
@@ -175,11 +177,13 @@ namespace FACM.League
     {
         private string _pending;
         private DateTime _since;
+        private TimeSpan _pendingWindow;
         private string _attempted;
 
         internal LeagueAutoApplyDecision Observe(LeagueBuildAdvisorSnapshot snapshot,
-            LeagueBuildApplyPlan plan, bool enabled, DateTime now)
+            LeagueBuildApplyPlan plan, bool enabled, DateTime now, TimeSpan? configuredWindow = null)
         {
+            var window = configuredWindow ?? LeagueAutoApplyCoordinator.DefaultStabilityWindow;
             if (!enabled || plan == null || (!plan.HasSpells && !plan.HasRunes) || snapshot == null || !snapshot.Connected ||
                 snapshot.Activity != LeagueActivityLevel.ChampSelect || snapshot.ChampionId != plan.ChampionId ||
                 snapshot.QueueId != plan.QueueId ||
@@ -206,13 +210,23 @@ namespace FACM.League
                               string.Join(",", plan.GetSelectedPerkIds());
             if (fingerprint == _attempted)
                 return new LeagueAutoApplyDecision { Reason = "already-applied", Fingerprint = fingerprint };
-            if (fingerprint != _pending)
+            if (fingerprint != _pending || _pendingWindow != window || now < _since)
             {
+                _pending = null;
+                if (!LeagueAutoApplyCoordinator.FitsWindow(snapshot, now, window))
+                    return new LeagueAutoApplyDecision { Reason = "selection-closed", Fingerprint = fingerprint };
                 _pending = fingerprint;
                 _since = now;
+                _pendingWindow = window;
                 return new LeagueAutoApplyDecision { Reason = "stabilizing", Fingerprint = fingerprint };
             }
-            if (now - _since < LeagueAutoApplyCoordinator.DefaultStabilityWindow)
+            var remaining = window - (now - _since);
+            if (!LeagueAutoApplyCoordinator.FitsWindow(snapshot, now, remaining))
+            {
+                _pending = null;
+                return new LeagueAutoApplyDecision { Reason = "selection-closed", Fingerprint = fingerprint };
+            }
+            if (remaining > TimeSpan.Zero)
                 return new LeagueAutoApplyDecision { Reason = "stabilizing", Fingerprint = fingerprint };
 
             _attempted = fingerprint;

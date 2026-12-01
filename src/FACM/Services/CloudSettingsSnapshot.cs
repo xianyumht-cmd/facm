@@ -15,6 +15,7 @@ namespace FACM.Services
         public string PetStyleId { get; set; }
         public bool AnimalPetEnabled { get; set; }
         public bool LeagueAutoApplyRecommended { get; set; }
+        public int? LeagueAutoLoadoutDelayMs { get; set; }
         public bool LeagueChampionSpellPresetsEnabled { get; set; }
         public string LeagueChampionSpellPresets { get; set; }
         public string LeagueChampionRunePresets { get; set; }
@@ -74,6 +75,7 @@ namespace FACM.Services
                 PetStyleId = AnimalPetCatalog.Get(settings.PetStyleId).Id,
                 AnimalPetEnabled = settings.AnimalPetEnabled,
                 LeagueAutoApplyRecommended = settings.LeagueAutoApplyRecommended,
+                LeagueAutoLoadoutDelayMs = FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(settings.LeagueAutoLoadoutDelayMs),
                 LeagueChampionSpellPresetsEnabled = settings.LeagueChampionSpellPresetsEnabled,
                 LeagueChampionSpellPresets = settings.LeagueChampionSpellPresets ?? string.Empty,
                 LeagueChampionRunePresets = settings.LeagueChampionRunePresets ?? string.Empty,
@@ -133,6 +135,8 @@ namespace FACM.Services
             settings.PetStyleId = AnimalPetCatalog.Get(PetStyleId).Id;
             settings.AnimalPetEnabled = AnimalPetEnabled;
             settings.LeagueAutoApplyRecommended = LeagueAutoApplyRecommended;
+            if (LeagueAutoLoadoutDelayMs.HasValue)
+                settings.LeagueAutoLoadoutDelayMs = FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(LeagueAutoLoadoutDelayMs.Value);
             settings.LeagueChampionSpellPresetsEnabled = LeagueChampionSpellPresetsEnabled;
             settings.LeagueChampionSpellPresets = LeagueChampionSpellPresets != null && LeagueChampionSpellPresets.Length <= 4096
                 ? LeagueChampionSpellPresets : string.Empty;

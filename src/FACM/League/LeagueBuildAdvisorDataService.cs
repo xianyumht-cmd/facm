@@ -578,6 +578,8 @@ namespace FACM.League
                 QueueType = live == null ? null : live.QueueType,
                 GameId = live == null ? 0 : live.GameId,
                 SelectionId = live == null ? null : live.SelectionId,
+                TimerPhase = live == null ? null : live.TimerPhase,
+                LoadoutDeadlineUtcMs = live == null ? null : live.LoadoutDeadlineUtcMs,
                 GameMode = live == null ? null : live.GameMode,
                 Source = "OP.GG Global",
                 UpdatedAtUtc = DateTime.UtcNow

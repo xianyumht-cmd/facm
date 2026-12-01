@@ -14,6 +14,8 @@ namespace FACM.League
         public string QueueType { get; set; }
         public long GameId { get; set; }
         internal string SelectionId { get; set; }
+        internal string TimerPhase { get; set; }
+        internal long? LoadoutDeadlineUtcMs { get; set; }
         public int ChampionId { get; set; }
         public string ChampionName { get; set; }
         public string Mode { get; set; }

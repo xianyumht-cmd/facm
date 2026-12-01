@@ -39,6 +39,8 @@ namespace FACM.League
         private readonly Panel _actionBar;
         private readonly Label _chooseCaption;
         private readonly Label _autoHint;
+        private readonly Label _autoDelayLabel;
+        private readonly NumericUpDown _autoDelay;
         private readonly Label _contextCaption;
         private readonly Label _runeLabel;
         private readonly Label _spellLabel;
@@ -146,6 +148,20 @@ namespace FACM.League
                 Size = new Size(822, 22),
                 ForeColor = FACM.Theming.FacmDesignSystem.TextMuted,
                 AutoEllipsis = true
+            };
+            _autoDelayLabel = new Label { Text = LeagueAdvisorText.Get(_ui, LeagueAutoApplyUiTextKeys.Delay), AutoEllipsis = true };
+            _autoDelay = new NumericUpDown { Minimum = LeagueAutoApplyCoordinator.MinimumDelayMs,
+                Maximum = LeagueAutoApplyCoordinator.MaximumDelayMs, Increment = 500,
+                Value = _autoController.LoadoutDelayMs, AccessibleName = _autoDelayLabel.Text };
+            _autoDelay.Validated += delegate
+            {
+                try { _autoController.SetLoadoutDelayMs((int)_autoDelay.Value); }
+                catch (Exception exception)
+                {
+                    AppLog.Error("League auto loadout delay save failed", exception);
+                    _autoDelay.Value = _autoController.LoadoutDelayMs;
+                    UpdateAutoStatus("failed");
+                }
             };
             _autoToggle.CheckedChanged += HandleAutoToggleChanged;
             _autoController.StatusChanged += HandleAutoStatusChanged;
@@ -256,6 +272,8 @@ namespace FACM.League
             _contentPanel.Controls.Add(_runeLabel);
             _contentPanel.Controls.Add(_contextValue);
             _contentPanel.Controls.Add(_contextCaption);
+            _contentPanel.Controls.Add(_autoDelay);
+            _contentPanel.Controls.Add(_autoDelayLabel);
             _contentPanel.Controls.Add(_autoHint);
             _contentPanel.Controls.Add(_autoStatus);
             _contentPanel.Controls.Add(_autoToggle);
@@ -408,6 +426,10 @@ namespace FACM.League
                 }
                 _autoHint.SetBounds(inset, y, usable, 22);
                 y += 32;
+                var delayWidth = Math.Min(110, usable / 3);
+                _autoDelayLabel.SetBounds(inset, y + 3, usable - delayWidth - 8, 24);
+                _autoDelay.SetBounds(inset + usable - delayWidth, y, delayWidth, 26);
+                y += 34;
 
                 _contextCaption.SetBounds(inset, y, usable, 25);
                 y += 28;
@@ -643,7 +665,7 @@ namespace FACM.League
                 LeagueItemSetWriteResult itemResult = null;
                 if (canRunLoadout)
                     loadoutResult = await _applyService.ApplyAsync(scopedPlan, _lifetime.Token);
-                if (canRunItems)
+                if (canRunItems && (loadoutResult == null || loadoutResult.BlockReason == null))
                     itemResult = await _itemSetService.ApplyAsync(itemPlan, _lifetime.Token);
 
                 if (IsDisposed || _lifetime.IsCancellationRequested) return;
@@ -785,6 +807,11 @@ namespace FACM.League
             {
                 ChampionId = source.ChampionId,
                 ChampionName = source.ChampionName,
+                GameId = source.GameId,
+                SelectionId = source.SelectionId,
+                QueueType = source.QueueType,
+                PresetGroup = source.PresetGroup,
+                TraceId = source.TraceId,
                 QueueId = source.QueueId,
                 Mode = source.Mode,
                 Position = source.Position,
@@ -802,6 +829,7 @@ namespace FACM.League
             {
                 plan.PrimaryStyleId = source.PrimaryStyleId;
                 plan.SecondaryStyleId = source.SecondaryStyleId;
+                plan.PresetPerkIds.AddRange(source.PresetPerkIds);
                 plan.PrimaryRuneIds.AddRange(source.PrimaryRuneIds);
                 plan.SecondaryRuneIds.AddRange(source.SecondaryRuneIds);
                 plan.StatModIds.AddRange(source.StatModIds);

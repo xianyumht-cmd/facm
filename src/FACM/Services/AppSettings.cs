@@ -37,6 +37,7 @@ namespace FACM.Services
         public string PetStyleId { get; set; } = AnimalPetCatalog.DefaultPetId;
         public bool AnimalPetEnabled { get; set; } = false;
         public bool LeagueAutoApplyRecommended { get; set; } = false;
+        public int LeagueAutoLoadoutDelayMs { get; set; } = 1500;
         public bool LeagueChampionSpellPresetsEnabled { get; set; } = false;
         public string LeagueChampionSpellPresets { get; set; } = string.Empty;
         public string LeagueChampionRunePresets { get; set; } = string.Empty;
@@ -184,6 +185,7 @@ namespace FACM.Services
                 "PetStyleId=" + AnimalPetCatalog.Get(PetStyleId).Id,
                 "AnimalPetEnabled=" + AnimalPetEnabled,
                 "LeagueAutoApplyRecommended=" + LeagueAutoApplyRecommended,
+                "LeagueAutoLoadoutDelayMs=" + LeagueAutoLoadoutDelayMs.ToString(CultureInfo.InvariantCulture),
                 "LeagueChampionSpellPresetsEnabled=" + LeagueChampionSpellPresetsEnabled,
                 "LeagueChampionSpellPresets=" + Sanitize(LeagueChampionSpellPresets),
                 "LeagueChampionRunePresets=" + Sanitize(LeagueChampionRunePresets),
@@ -454,6 +456,7 @@ namespace FACM.Services
             else if (key.Equals("PetStyleId", StringComparison.OrdinalIgnoreCase)) result.PetStyleId = AnimalPetCatalog.Get(value).Id;
             else if (key.Equals("AnimalPetEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.AnimalPetEnabled = flag;
             else if (key.Equals("LeagueAutoApplyRecommended", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoApplyRecommended = flag;
+            else if (key.Equals("LeagueAutoLoadoutDelayMs", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) result.LeagueAutoLoadoutDelayMs = number;
             else if (key.Equals("LeagueChampionSpellPresetsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueChampionSpellPresetsEnabled = flag;
             else if (key.Equals("LeagueChampionSpellPresets", StringComparison.OrdinalIgnoreCase) && value.Length <= 4096) result.LeagueChampionSpellPresets = value;
             else if (key.Equals("LeagueChampionRunePresets", StringComparison.OrdinalIgnoreCase) && value.Length <= 7500) result.LeagueChampionRunePresets = value;
@@ -544,6 +547,7 @@ namespace FACM.Services
                 result.LeagueChampionRunePresets = string.Empty;
             // Both automatic writers must not race to replace the same spell slots.
             if (result.LeagueChampionSpellPresetsEnabled) result.LeagueAutoApplyRecommended = false;
+            result.LeagueAutoLoadoutDelayMs = LeagueAutoApplyCoordinator.NormalizeDelay(result.LeagueAutoLoadoutDelayMs);
             result.LeagueAutoMatchmakingMinPartySize = Math.Max(1, Math.Min(5, result.LeagueAutoMatchmakingMinPartySize));
             result.LeagueAutoMatchmakingStartDelayMs = Math.Max(0, Math.Min(60000, result.LeagueAutoMatchmakingStartDelayMs));
             result.LeagueAutoAcceptDelayMs = Math.Max(0, Math.Min(15000, result.LeagueAutoAcceptDelayMs));

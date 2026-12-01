@@ -10,6 +10,7 @@ namespace FACM.League
     internal static class LeagueAutoApplyUiTextKeys
     {
         public const string Toggle = "LeagueAutoApplyToggle";
+        public const string Delay = "LeagueAutoLoadoutDelay";
         public const string Disabled = "LeagueAutoApplyDisabled";
         public const string Waiting = "LeagueAutoApplyWaiting";
         public const string Applying = "LeagueAutoApplyApplying";
@@ -20,6 +21,7 @@ namespace FACM.League
         private static readonly Dictionary<string, string> Defaults = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { Toggle, "选人时自动应用 OP.GG 推荐" },
+            { Delay, "自动应用稳定延时（毫秒）" },
             { Disabled, "已关闭：保持现有手动一键应用。" },
             { Waiting, "已开启：英雄和分路稳定后，自动应用一次符文、召唤师技能和推荐装备。" },
             { Applying, "正在自动应用本次 OP.GG 推荐..." },
