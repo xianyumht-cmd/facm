@@ -1,3 +1,7 @@
+## 2026-12-01 — Owner scope change: exclude F1 in-match lobby live-data panel
+
+Owner explicitly removes original HLMD matrix goal F1 ("Live data in League Client lobby") from planned development. Preserve F1 in the original 61-ID matrix for traceability but classify it as owner-excluded. Active targets are now 53; owner-excluded IDs are A1/A5/C1/E1/F1/F3/I1/I6 (8). Do not implement an in-match real-time data panel inside the League Client lobby or a substitute for it. Existing LeagueLiveDataService, LiveMatchShard, Runtime Companion and other independent/window-anchored live-data surfaces remain unchanged. This decision applies to F1 only; B2 (embedded workbench), I3 (lobby UI extension framework) and other retained UI-placement goals remain in scope unless separately changed. Canonical scope, matrix and ledger updated in the same documentation change.
+
 ## 2026-11-30 — 3.5.92 release preflight fixture correction
 
 Downloaded actual Mayhem diagnostic artifact 15369407066 from run 46398888700: stderr identifies ValidateAugmentIntegrityFixture, not a live-source outage. IEEE-754 normalization of 0.55 × 100 yields 55.00000000000001; test now requires non-null and absolute error ≤ 0.000001 percentage points, retaining exact explicit-percent, duplicate, missing/invalid-stat assertions. Actual versioned-head execution still required before release.
