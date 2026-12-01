@@ -159,7 +159,7 @@ namespace FACM.League
 
             public async Task<LeagueClientWriteResponse> TryCreateFriendConversationAsync(LeagueFriendConversation target, CancellationToken token)
             {
-                await Task.Yield();
+                await Task.Delay(1, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 CreateBody = target.CreateBody();
                 Creates++; HasChat = CreateApplies;
