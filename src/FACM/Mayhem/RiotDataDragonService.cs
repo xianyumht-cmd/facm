@@ -8,6 +8,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Online;
+using FACM.League;
+using System.Globalization;
 
 namespace FACM.Mayhem
 {
@@ -84,6 +86,24 @@ namespace FACM.Mayhem
                 }
                 finally { _gate.Release(); }
             }
+        }
+
+        internal static async Task<LeagueDraftRangeCatalog> ReadDraftRangesAsync(CancellationToken token)
+        {
+            var metadata = await Metadata.ReadAsync(GetStringAsync, () => DateTime.UtcNow, token).ConfigureAwait(false);
+            if (metadata == null) return null;
+            var ranges = new Dictionary<int, int>();
+            foreach (var row in metadata.Champions.Values.OfType<Dictionary<string, object>>())
+            {
+                if (!int.TryParse(ReadString(row, "key"), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
+                    continue;
+                var stats = ReadDictionary(row, "stats");
+                if (stats == null || !stats.TryGetValue("attackrange", out var value) ||
+                    !(value is int range) || range <= 0 || range > 2000) continue;
+                if (ranges.ContainsKey(id)) return null;
+                ranges[id] = range;
+            }
+            return ranges.Count == 0 ? null : new LeagueDraftRangeCatalog(metadata.Version, ranges);
         }
 
         public static async Task EnrichAsync(MayhemChampionResult result, CancellationToken token)

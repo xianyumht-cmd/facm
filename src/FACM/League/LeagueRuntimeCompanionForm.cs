@@ -98,6 +98,7 @@ namespace FACM.League
         private readonly RecommendationSection _counters;
         private readonly RecommendationSection _allyTeam;
         private readonly RecommendationSection _enemyTeam;
+        private readonly RecommendationSection _composition;
         private readonly Panel _aramBalanceSection;
         private readonly Label _aramBalanceText;
         private readonly Panel _aramBalanceRule;
@@ -174,7 +175,7 @@ namespace FACM.League
         {
             if (bench == null) throw new ArgumentNullException(nameof(bench));
             if (leagueClient == null) throw new ArgumentNullException(nameof(leagueClient));
-            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, itemSet, player);
+            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, itemSet, player, isChampSelect);
             _ui = UiTextCatalog.Load();
             _voiceSettings = voiceSettings;
             _voice = voice;
@@ -408,6 +409,10 @@ namespace FACM.League
                 CompanionText(LeagueRuntimeCompanionUiTextKeys.EnemyTeam),
                 null);
 
+            _composition = CreateRecommendationSection("composition", CompanionText(LeagueRuntimeCompanionUiTextKeys.Composition), null);
+            _composition.Value.Height = 54;
+            _composition.Evidence.Top = 60;
+
             _runes.Action.Click += async delegate { await ApplyLoadoutAsync(LeagueRuntimeCompanionApplyTarget.Runes, _runes); };
             _spells.Action.Click += async delegate { await ApplyLoadoutAsync(LeagueRuntimeCompanionApplyTarget.SummonerSpells, _spells); };
             _core.Action.Click += async delegate { await ImportItemSetAsync(); };
@@ -417,6 +422,7 @@ namespace FACM.League
             foreach (var section in RecommendationSections()) _sections.Controls.Add(section.Host);
             _sections.Controls.Add(_allyTeam.Host);
             _sections.Controls.Add(_enemyTeam.Host);
+            _sections.Controls.Add(_composition.Host);
 
             _aramBalanceSection = new Panel
             {
@@ -665,6 +671,7 @@ namespace FACM.League
             _timerSnapshot = snapshot;
             RenderChampSelectTimer(snapshot);
             RenderDraftTeams(snapshot);
+            RenderComposition(snapshot);
             RenderRecentChampion(snapshot);
             var hasContext = snapshot.HasVisibleChampSelectContext;
             if (hasContext && !_surfaceConfirmed)
@@ -731,7 +738,9 @@ namespace FACM.League
                 ClearGuidePresentation();
             }
 
-            if (!hasContext)
+            if (snapshot.DraftObservationInterrupted)
+                SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted), FacmDesignSystem.Warning);
+            else if (!hasContext)
                 SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting), FacmDesignSystem.TextMuted);
         }
 
@@ -868,6 +877,26 @@ namespace FACM.League
             RenderDraftTeamSection(_allyTeam, snapshot.Players, "ally", snapshot.AllyBans == null ? 0 : snapshot.AllyBans.Count, true, fingerprint);
             RenderDraftTeamSection(_enemyTeam, snapshot.Players, "enemy", snapshot.EnemyBans == null ? 0 : snapshot.EnemyBans.Count, false, fingerprint);
             HideNativeBodyScrollBars();
+        }
+
+        private void RenderComposition(LeagueRuntimeCompanionSnapshot snapshot)
+        {
+            var value = snapshot.SessionAvailable ? snapshot.Composition : null;
+            if (value == null)
+            {
+                if (_composition.Host.Visible) HideRecommendationSection(_composition);
+                return;
+            }
+            if (_composition.Host.Visible && _composition.Value.Text == value.Summary &&
+                _composition.Evidence.Text == value.Warnings) return;
+            _composition.Host.Visible = true;
+            _composition.Host.Height = 84;
+            _composition.Rule.Top = 83;
+            _composition.Value.Visible = true;
+            _composition.Value.Text = value.Summary;
+            _composition.Evidence.Text = value.Warnings;
+            _toolTip.SetToolTip(_composition.Value, value.Summary + "\n" + value.Evidence);
+            _toolTip.SetToolTip(_composition.Evidence, value.Warnings + "\n" + value.Evidence);
         }
 
         private async Task ShowDraftSwapsAsync()

@@ -84,7 +84,7 @@ namespace FACM.Presentation.Glass
             AppSettings settings, LeagueChampSelectVoiceReminder voice = null, Func<bool> isChampSelect = null)
         {
             _lifetimeToken = _lifetime.Token;
-            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, items, player);
+            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, items, player, isChampSelect);
             _settings = settings;
             _voice = voice;
             _isChampSelect = isChampSelect;
@@ -357,6 +357,9 @@ namespace FACM.Presentation.Glass
                 assetGeneration = _assetGeneration,
                 guideChanged,
                 connected = snapshot.SessionAvailable,
+                draftObservationWarning = snapshot.DraftObservationInterrupted ? Copy(LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted) : null,
+                composition = snapshot.Composition == null ? null : new { title = Copy(LeagueRuntimeCompanionUiTextKeys.Composition),
+                    summary = snapshot.Composition.Summary, evidence = snapshot.Composition.Evidence, warnings = snapshot.Composition.Warnings },
                 canQuit = _controller.SupportsChampSelectQuit && snapshot.CanQuit,
                 canMute = _controller.SupportsChampSelectMute && snapshot.SessionAvailable,
                 canDraftSwap = _controller.SupportsDraftSwaps && snapshot.SessionAvailable,

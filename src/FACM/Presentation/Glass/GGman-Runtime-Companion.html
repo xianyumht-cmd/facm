@@ -154,7 +154,7 @@ html,body{font-size:12.6px;line-height:1.5}
 <div id="augmentFilters"><button data-filter="all" class="active">全部</button><button data-filter="prism">棱彩</button><button data-filter="gold">黄金</button><button data-filter="silver">白银</button></div>
 <input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:3px 0 5px;padding:5px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
 </section>
-<section class="section" id="teamSection" hidden><button id="draftSwaps" disabled></button><div id="swapRequests" class="sub"></div><div id="teams" class="sub muted">等待队友数据…</div></section>
+<section class="section" id="teamSection" hidden><button id="draftSwaps" disabled></button><div id="swapRequests" class="sub"></div><div id="teams" class="sub muted">等待队友数据…</div><div id="composition" class="rec" hidden></div></section>
 <section class="section" id="detailSection" hidden>
 <div id="champHint" class="muted sub"></div><div id="recent"></div><div id="source"></div><div id="guideInfo"></div>
 <div id="message" class="muted sub"></div>
@@ -383,7 +383,7 @@ if(!snapshot)return;
 renderTimer();
 $('dot').classList.toggle('on',!!snapshot.connected);
 $('status').classList.toggle('connected',!!snapshot.connected);
-$('statusText').textContent=snapshot.connected?'':'正在连接 LOL';
+$('statusText').textContent=snapshot.draftObservationWarning||(snapshot.connected?'':'正在连接 LOL');
 $('champTitle').textContent=snapshot.initialPick?'选择英雄':nice(snapshot.name,snapshot.guide&&snapshot.guide.champion?snapshot.guide.champion:snapshot.championId>0?'英雄 #'+snapshot.championId:'等待选定英雄');
 const b=snapshot.build,g=snapshot.guide;
 const kind=snapshot.guideKind||'None';
@@ -423,6 +423,17 @@ teams.appendChild(elem('div','','['+side+'] '+nice(p.name,status)+
  (p.position?' · '+nice(p.position,''):'')+(p.local?' · 自己':'')));
 }
 if(!teams.childNodes.length)teams.textContent='等待队伍数据';
+}
+const comp=$('composition'),draft=snapshot.connected?snapshot.composition:null;
+const compKey=JSON.stringify(draft||null);
+if(comp.dataset.key!==compKey){
+ comp.dataset.key=compKey;comp.replaceChildren();comp.hidden=!draft;
+ if(draft){
+  comp.appendChild(elem('div','rec-label',draft.title));
+  for(const line of String(draft.summary||'').split('\n'))comp.appendChild(elem('div','rec-text',line));
+  comp.appendChild(elem('div','rec-text',draft.warnings));
+  comp.appendChild(disclosure(draft.evidence,'composition-evidence'));
+ }
 }
 }
 if(window.chrome&&window.chrome.webview){

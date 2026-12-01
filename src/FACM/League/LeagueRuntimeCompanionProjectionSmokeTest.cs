@@ -12,6 +12,7 @@ namespace FACM.League
             ValidateRevealedCounterWithoutPositionKeepsSourceEvidenceShape();
             ValidateNetworkFreeSpellPresentation();
             ValidateBuildContextRevision();
+            ValidateDraftComposition();
         }
 
         private static void ValidateExactPositionCounterEvidence()
@@ -197,6 +198,56 @@ namespace FACM.League
             newState.Players.Add(new LeagueLivePlayerRow { IsLocalPlayer = true, CellId = 1, Position = "TOP" });
             Require(!LeagueRuntimeCompanionSnapshot.SameBuildContext(state, newState),
                 "Same-champion draft replacement must invalidate the recommendation context.");
+        }
+
+        private static void ValidateDraftComposition()
+        {
+            var start = System.Diagnostics.Stopwatch.Frequency * 10L;
+            var health = new LeagueDraftObservationHealth();
+            Require(!health.Observe(true, false, false, start) &&
+                !health.Observe(true, true, false, start) &&
+                !health.Observe(true, false, false, start) &&
+                !health.Observe(true, false, false, start + 5 * System.Diagnostics.Stopwatch.Frequency) &&
+                health.Observe(true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
+                "Only sustained loss after an observed draft may raise a local data interruption warning.");
+            var state = new LeagueBenchQuickPickState { SessionAvailable = true, GameMode = "CLASSIC", QueueId = 420 };
+            var traits = new Dictionary<int, LeagueDraftChampionTraits>();
+            var ranges = new Dictionary<int, int>();
+            var positions = new[] { "TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY" };
+            for (var i = 1; i <= 5; i++)
+            {
+                state.Players.Add(new LeagueLivePlayerRow { Side = "ally", CellId = i, ChampionId = i, Position = positions[i - 1] });
+                var bytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":" + i +
+                    ",\"tacticalInfo\":{\"damageType\":\"kPhysical\"},\"playstyleInfo\":{\"durability\":1,\"crowdControl\":2}}");
+                traits[i] = LeagueDraftChampionTraits.Parse(i, bytes);
+                Require(traits[i] != null && LeagueDraftChampionTraits.Parse(i + 1, bytes) == null,
+                    "Champion metadata must be tied to the requested ID.");
+                ranges[i] = 125;
+            }
+            var catalog = new LeagueDraftRangeCatalog("16.23.1", ranges);
+            var full = LeagueDraftComposition.Project(state, traits, catalog);
+            Require(full.Warnings.Contains("偏物理") && full.Warnings.Contains("缺高耐久") &&
+                full.Warnings.Contains("缺高控制") && full.Warnings.Contains("缺长普攻") &&
+                full.Summary.Contains("位置齐全") && full.Evidence.Contains("16.23.1"),
+                "Full observed composition must expose damage, durability, control, range and role evidence.");
+            state.Players[4].ChampionId = 0; state.Players[4].ChampionPickIntent = 5;
+            var intent = LeagueDraftComposition.Project(state, traits, catalog);
+            Require(!intent.Warnings.Contains("缺") || intent.Warnings == "阵容或属性未齐，不判定缺口",
+                "Tentative selection cannot establish a complete composition gap.");
+            state.Players[4].ChampionId = 5;
+            traits.Remove(5);
+            var partial = LeagueDraftComposition.Project(state, traits, null);
+            Require(!partial.Warnings.Contains("偏物理") && !partial.Warnings.Contains("缺高耐久") &&
+                partial.Summary.Contains("4/5") && partial.Evidence.Contains("普攻距离未知"),
+                "Unknown fields must not be coerced into absence.");
+            state.Players[4].Position = "TOP";
+            Require(LeagueDraftComposition.Project(state, traits, catalog).Summary.Contains("位置缺口：辅助"),
+                "Assigned-position gaps must be distinct from champion classes.");
+            state.Players[4].CellId = 1;
+            Require(LeagueDraftComposition.Project(state, traits, catalog) == null,
+                "Conflicting visible slots cannot be treated as a complete roster.");
         }
 
         private static void Require(bool condition, string message)

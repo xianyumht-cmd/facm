@@ -281,7 +281,12 @@ window.__companionReceive({data:Object.assign({},sample,{buildRevision:21,canApp
 document.querySelector('#items').click();
 applyPass=applyPass&&window.__companionCommands.slice(beforeApply).join(',')==='apply:items:19';
 window.__companionReceive({data:sample});
-var pass=applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+window.__companionReceive({data:Object.assign({},sample,{connected:true,composition:{title:'阵容分析',summary:'物理 3 / 魔法 2',warnings:'阵容未齐',evidence:'Data Dragon 16.23.1'}})});
+var compositionPass=!document.querySelector('#composition').hidden&&document.querySelector('#composition').textContent.includes('物理 3 / 魔法 2');
+window.__companionReceive({data:Object.assign({},sample,{connected:false,composition:null,draftObservationWarning:'选人数据中断，连接状态未确认'})});
+compositionPass=compositionPass&&document.querySelector('#composition').hidden&&document.querySelector('#statusText').textContent.includes('连接状态未确认');
+window.__companionReceive({data:sample});
+var pass=compositionPass && applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&

@@ -73,6 +73,8 @@ namespace FACM.League
         public const string ItemSetConfirmFormat = "LeagueRuntimeCompanionItemSetConfirmFormat";
         public const string AllyTeam = "LeagueRuntimeCompanionAllyTeam";
         public const string EnemyTeam = "LeagueRuntimeCompanionEnemyTeam";
+        public const string Composition = "LeagueRuntimeCompanionComposition";
+        public const string DraftObservationInterrupted = "LeagueRuntimeCompanionDraftObservationInterrupted";
         public const string DraftPickedShort = "LeagueRuntimeCompanionDraftPickedShort";
         public const string DraftUnknownPosition = "LeagueRuntimeCompanionDraftUnknownPosition";
         public const string LocalPlayer = "LeagueRuntimeCompanionLocalPlayer";
@@ -171,6 +173,8 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.ItemSetConfirmFormat, "{0}\n\n将导入 {1} 件推荐装备到英雄联盟推荐装备目录。\n仅写入 GGman 自有方案，是否继续？" },
             { LeagueRuntimeCompanionUiTextKeys.AllyTeam, "我方阵容" },
             { LeagueRuntimeCompanionUiTextKeys.EnemyTeam, "对方阵容" },
+            { LeagueRuntimeCompanionUiTextKeys.Composition, "阵容分析" },
+            { LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted, "选人数据中断，连接状态未确认" },
             { LeagueRuntimeCompanionUiTextKeys.DraftPickedShort, "已选" },
             { LeagueRuntimeCompanionUiTextKeys.DraftUnknownPosition, "?" },
             { LeagueRuntimeCompanionUiTextKeys.LocalPlayer, "你" },

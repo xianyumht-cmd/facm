@@ -162,6 +162,8 @@ namespace FACM.League
     internal sealed class LeagueRuntimeCompanionSnapshot
     {
         public bool SessionAvailable { get; set; }
+        internal bool DraftObservationInterrupted { get; set; }
+        internal LeagueDraftComposition Composition { get; set; }
         public bool CanQuit { get { return SessionAvailable && QuickPickState != null && QuickPickState.ShowQuitButton; } }
         public bool CanReroll { get { return QuickPickState != null && QuickPickState.CanReroll; } }
         public bool CanChooseMastery
@@ -308,6 +310,8 @@ namespace FACM.League
             return new LeagueRuntimeCompanionSnapshot
             {
                 SessionAvailable = SessionAvailable,
+                DraftObservationInterrupted = DraftObservationInterrupted,
+                Composition = Composition,
                 BenchEnabled = BenchEnabled,
                 GuideKind = GuideKind,
                 LocalChampionId = LocalChampionId,
