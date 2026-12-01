@@ -12,6 +12,7 @@ namespace FACM.League
     {
         public static void Validate()
         {
+            LeagueRankedProgressSmokeTest.Validate();
             ValidateLobbyRoom();
             ValidateSocialManagement();
             ValidateSocialTransactions();

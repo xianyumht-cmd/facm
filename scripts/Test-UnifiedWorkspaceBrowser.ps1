@@ -435,7 +435,13 @@ sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
 document.querySelector('[data-action="insight-open"]').click();
-sendFixture({type:'quick-insights',rewards:'Reward overview',rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
+sendFixture({type:'quick-insights',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）'});
+scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.includes('+24 LP')&&
+ document.querySelector('#insightPostgame').textContent.includes('样本不足');
+sendFixture({type:'quick-insights',ranked:'单双排 黄金 II 50 LP · 评级相对段位参考 +12 LP',rewards:'Reward overview',
+ rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
+scenePass=scenePass&&document.querySelector('#insightRanked').textContent.includes('参考 +12 LP')&&
+ !document.querySelector('#insightPostgame').textContent.includes('+24 LP');
 var rewardPanel=document.querySelector('#rewardDetailPanel'),rewardList=document.querySelector('#rewardDetailList'),rewardFilter=document.querySelector('#rewardFilter'),rewardKind=document.querySelector('#rewardKind');
 var rewardPass=!rewardPanel.hidden&&rewardList.children.length===2&&rewardList.textContent.includes('<img src=x>')&&!rewardList.querySelector('img');
 rewardFilter.value='essence';rewardFilter.dispatchEvent(new Event('input'));

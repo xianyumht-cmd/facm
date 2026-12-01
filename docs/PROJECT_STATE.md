@@ -1,6 +1,12 @@
+## 2026-12-01 — Ranked LP and rating-trend evidence (G2, PR #371)
+
+The shared Native/Glass efficiency view shows official LP changes only when the same ranked queue and 64-bit game ID agree across Gameflow, scoreboard and ranked receipt. The Gameflow owner samples one PreEndOfGame tick and up to two EndOfGame ticks per episode, inside its existing delay. The per-client-lifetime estimate compares regular win gains and loss costs, separates platform, account, queue and tier, and uses two disjoint groups of at most eight matches each. Each group requires at least three wins and three losses. The range describes the observed quartiles; official hidden MMR and real Tencent acceptance remain unverified. Samples expire after seven days and do not survive app restart.
+
 ## 2026-12-01 — Large cleanup log review (#372)
 
 The unified cleanup adapter previously rejected every scan above 350 targets before producing a review token. An oversized scan now produces a full native plan for ordinary log files with a bounded summary, an excluded-target count and the existing two-minute one-use confirmation. Confirmation rechecks privileges, the selected root and running processes, and uses the existing target validation before deletion. A large scan with zero eligible log files has a specific outcome. Mixed oversized directory work remains outside that review; the user's production scenario has yet to be observed on Windows.
+
+Commit 68905596 passed Windows Build (46602245579), Glass Candidate (46602245568), UI Text (46602245576) and Mayhem Source (46602245578). The Windows and Glass jobs ran the native contracts and browser review fixtures.
 
 ## 2026-12-01 — Postgame vote limits and scoreboard exit (G3/G5, PR #371)
 

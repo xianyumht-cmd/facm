@@ -1254,7 +1254,7 @@ namespace FACM.League
                    string.Equals(phase, "EndOfGame", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool IsKnownPostGameExit(string phase)
+        internal static bool IsKnownPostGameExit(string phase)
         {
             switch (phase?.ToUpperInvariant())
             {

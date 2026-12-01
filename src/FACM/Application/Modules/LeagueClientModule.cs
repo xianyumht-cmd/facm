@@ -80,14 +80,35 @@ namespace FACM.AppHost.Modules
             if (!LeagueDynamicMessageService.SafePuuid(before) || !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
             var snapshot = await owner.ReadAsync(phase, token).ConfigureAwait(false);
             var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(owner, _insights) || !string.Equals(before, after, StringComparison.Ordinal) ||
                 !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
+            owner.RecordRankedProgress(snapshot, session, before);
+            owner.ProjectRankedProgress(snapshot, session, before);
             if (snapshot?.Rewards != null)
             {
                 snapshot.Rewards.Owner = session; snapshot.Rewards.Account = before; snapshot.Rewards.Phase = phase;
                 _lootActions?.MarkSpendingState(snapshot.Rewards);
             }
             return snapshot;
+        }
+
+        internal async Task<bool> ObserveRankedProgressAsync(LeagueClientSession session, CancellationToken token)
+        {
+            var owner = _insights;
+            if (owner == null || LeagueQueueHistory.Platform(session) == null ||
+                !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return false;
+            var before = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            if (!LeagueDynamicMessageService.SafePuuid(before) ||
+                !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return false;
+            var snapshot = new LeagueInsightSnapshot();
+            await owner.ReadPostgameAsync(snapshot, true, token).ConfigureAwait(false);
+            if (snapshot.RankedReceipt == null) return false;
+            var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return ReferenceEquals(owner, _insights) && string.Equals(before, after, StringComparison.Ordinal) &&
+                LeagueEncounterReplayService.SessionMatches(session, CurrentSession) &&
+                owner.RecordRankedProgress(snapshot, session, before);
         }
 
         internal Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,

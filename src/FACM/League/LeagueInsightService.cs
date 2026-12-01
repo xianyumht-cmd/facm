@@ -19,6 +19,8 @@ namespace FACM.League
         public LeagueRewardsOverview Rewards { get; set; }
         public LeagueRankedSnapshot Ranked { get; set; }
         public LeagueEndOfGameSummary EndOfGame { get; set; }
+        public LeagueLpChangeNotice RankedReceipt { get; set; }
+        public Dictionary<string, string> RankedEstimates { get; set; }
     }
 
     internal static class LeagueInsightPresentation
@@ -35,7 +37,8 @@ namespace FACM.League
             {
                 var rows = ranked.Queues.Where(x => x != null &&
                     (x.QueueType == "RANKED_SOLO_5x5" || x.QueueType == "RANKED_FLEX_SR")).Take(2)
-                    .Select(x => x.Display).ToArray();
+                    .Select(x => data.RankedEstimates != null && data.RankedEstimates.TryGetValue(x.QueueType, out var estimate)
+                        ? x.Display + " · " + estimate : x.Display).ToArray();
                 rankedText = rows.Length == 0 ? "未报告单双排或灵活段位" : string.Join(" · ", rows);
             }
             var game = data == null ? null : data.EndOfGame;
@@ -52,6 +55,15 @@ namespace FACM.League
                     if (p.GoldKnown) fields.Add("经济 " + p.GoldEarned);
                     if (p.MinionsKnown) fields.Add("补刀 " + p.MinionsKilled);
                     if (fields.Count > 0) gameText = string.Join(" · ", fields);
+                }
+                var receipt = data.RankedReceipt;
+                if (LeagueRankedProgress.ReceiptMatches(game, receipt))
+                {
+                    gameText += " · " + LeagueQueueText.Format(UiTextKeys.LeagueRankedMatchLp,
+                        LeagueRankedProgress.QueueLabel(receipt.QueueType),
+                        receipt.LeaguePointsDelta.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture));
+                    if (data.RankedEstimates != null && data.RankedEstimates.TryGetValue(receipt.QueueType, out var estimate))
+                        gameText += " · " + estimate;
                 }
             }
             return new Dictionary<string, string>(StringComparer.Ordinal)
@@ -78,6 +90,7 @@ namespace FACM.League
         private readonly LeagueLeaverBusterService _restrictions;
         private readonly LeagueQueueHistory _queueHistory;
         private readonly LeagueServiceStatusService _serviceStatus;
+        private readonly LeagueRankedProgress _rankedProgress = new LeagueRankedProgress();
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
         public LeagueInsightService(ILeagueClientApi reader, LeagueQueueHistory queueHistory = null)
@@ -149,17 +162,7 @@ namespace FACM.League
                 }
                 if (postgame)
                 {
-                    var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
-                        cancellationToken).ConfigureAwait(false);
-                    var gameId = GameId(before);
-                    if (gameId > 0)
-                    {
-                        var stats = await ReadGroupAsync(_endOfGame.ReadAsync, cancellationToken).ConfigureAwait(false);
-                        var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
-                            cancellationToken).ConfigureAwait(false);
-                        if (stats != null && stats.Available && stats.GameId == gameId && GameId(after) == gameId)
-                            result.EndOfGame = stats;
-                    }
+                    await ReadPostgameAsync(result, false, cancellationToken).ConfigureAwait(false);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (lobby && KnownReplacement(queueOwner, ReadQueueOwner(sessionSource)))
@@ -167,6 +170,51 @@ namespace FACM.League
                 return result;
             }
             finally { _gate.Release(); }
+        }
+
+        internal async Task ReadPostgameAsync(LeagueInsightSnapshot result, bool rankedOnly, CancellationToken token)
+        {
+            var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
+                token).ConfigureAwait(false);
+            var gameId = ParsePostgameScope(before, out var queue);
+            if (gameId <= 0) return;
+            if (rankedOnly && queue == null) return;
+            var stats = await ReadGroupAsync(_endOfGame.ReadAsync, token).ConfigureAwait(false);
+            if (stats?.Available != true || stats.GameId != gameId) return;
+            LeagueLpChangeNotice receipt = null;
+            if (queue != null && stats.QueueType == queue)
+                receipt = await ReadGroupAsync(_ranked.ReadLpChangeAsync, token).ConfigureAwait(false);
+            var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
+                token).ConfigureAwait(false);
+            if (ParsePostgameScope(after, out var afterQueue) != gameId) return;
+            result.EndOfGame = stats;
+            if (queue != null && afterQueue == queue &&
+                LeagueRankedProgress.ReceiptMatches(stats, receipt))
+                result.RankedReceipt = receipt;
+        }
+
+        internal bool RecordRankedProgress(LeagueInsightSnapshot snapshot, LeagueClientSession session, string account)
+        {
+            if (snapshot?.RankedReceipt == null) return false;
+            _rankedProgress.Record(LeagueQueueHistory.Platform(session), account, snapshot.EndOfGame, snapshot.RankedReceipt);
+            return true;
+        }
+
+        internal void ProjectRankedProgress(LeagueInsightSnapshot snapshot, LeagueClientSession session, string account)
+        {
+            if (snapshot == null || (snapshot.Ranked == null && snapshot.RankedReceipt == null)) return;
+            var platform = LeagueQueueHistory.Platform(session);
+            if (platform == null) return;
+            var currentQueue = snapshot.RankedReceipt?.QueueType;
+            var estimates = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var queue in new[] { LeagueRankedProgress.Solo, LeagueRankedProgress.Flex })
+            {
+                var tier = queue == currentQueue ? snapshot.RankedReceipt.Tier :
+                    snapshot.Ranked?.Queues?.FirstOrDefault(row => row?.QueueType == queue)?.Tier;
+                var text = _rankedProgress.Describe(platform, account, queue, tier, queue == currentQueue);
+                if (text != null) estimates.Add(queue, text);
+            }
+            snapshot.RankedEstimates = estimates;
         }
 
         private static bool KnownReplacement(LeagueClientSession expected, LeagueClientSession current)
@@ -181,17 +229,32 @@ namespace FACM.League
             catch (Exception) { return null; }
         }
 
-        private static long GameId(byte[] bytes)
+        private static long ParsePostgameScope(byte[] bytes, out string queueType)
         {
+            queueType = null;
             if (bytes == null || bytes.Length == 0) return 0;
             try
             {
                 var root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
                 object raw, id;
                 var game = root != null && root.TryGetValue("gameData", out raw) ? raw as Dictionary<string, object> : null;
-                long value;
-                return game != null && game.TryGetValue("gameId", out id) &&
-                    long.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture), out value) ? value : 0;
+                object phase;
+                if (root == null || !root.TryGetValue("phase", out phase) ||
+                    !LeaguePostGameAutomationController.IsPostGamePhase(phase as string) ||
+                    game == null || !game.TryGetValue("gameId", out id) ||
+                    !long.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
+                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) || value <= 0)
+                    return 0;
+                if (game.TryGetValue("queue", out raw) && raw is Dictionary<string, object> queue &&
+                    queue.TryGetValue("id", out id) &&
+                    int.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
+                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var queueId))
+                {
+                    var expected = LeagueRankedProgress.Queue(queueId);
+                    if (!queue.TryGetValue("type", out raw) || (raw as string) == expected)
+                        queueType = expected;
+                }
+                return value;
             }
             catch (ArgumentException) { return 0; }
             catch (InvalidOperationException) { return 0; }

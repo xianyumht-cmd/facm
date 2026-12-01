@@ -40,7 +40,7 @@ namespace FACM.AppHost.Modules
 
         public void Initialize()
         {
-            _monitor = new LeagueGameflowMonitor(_leagueClient, _performance.Budgets);
+            _monitor = new LeagueGameflowMonitor(_leagueClient, _performance.Budgets, _leagueClient.ObserveRankedProgressAsync);
             _dodgeProbe = new LeagueDodgeProbeService(_leagueClient);
             _monitor.StateChanged += ForwardGameflowState;
             LeaguePresenceUiBridge.Install(this);

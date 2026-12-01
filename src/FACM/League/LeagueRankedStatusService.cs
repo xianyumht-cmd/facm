@@ -5,7 +5,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using FACM.Services;
 
 namespace FACM.League
 {
@@ -70,7 +69,14 @@ namespace FACM.League
         public static readonly LeagueLpChangeNotice None = new LeagueLpChangeNotice();
 
         public bool Available { get; set; }
+        public long GameId { get; set; }
         public int LeaguePointsDelta { get; set; }
+        public int? LeaguePoints { get; set; }
+        public int? ProvisionalGamesRemaining { get; set; }
+        public int? AfkPenalty { get; set; }
+        public int? Consolation { get; set; }
+        public string Reason { get; set; }
+        public bool InOrUnknownMiniseries { get; set; }
         public string QueueType { get; set; }
         public string Tier { get; set; }
         public string Division { get; set; }
@@ -167,23 +173,35 @@ namespace FACM.League
             catch (ArgumentException) { return LeagueLpChangeNotice.None; }
             catch (InvalidOperationException) { return LeagueLpChangeNotice.None; }
             int delta;
+            long gameId;
             var queue = ReadString(root, "queueType");
             if (root == null || string.IsNullOrWhiteSpace(queue) ||
-                !int.TryParse(ReadString(root, "leaguePointsDelta"), NumberStyles.Integer, CultureInfo.InvariantCulture, out delta))
+                !long.TryParse(ReadString(root, "gameId"), NumberStyles.None, CultureInfo.InvariantCulture, out gameId) || gameId <= 0 ||
+                !int.TryParse(ReadString(root, "leaguePointsDelta"), NumberStyles.Integer, CultureInfo.InvariantCulture, out delta) ||
+                delta < -1000 || delta > 1000)
                 return LeagueLpChangeNotice.None;
 
-            var notice = new LeagueLpChangeNotice
+            var reason = ReadString(root, "notifyReason");
+            object series;
+            return new LeagueLpChangeNotice
             {
                 Available = true,
+                GameId = gameId,
                 LeaguePointsDelta = delta,
+                LeaguePoints = ReadInt(root, "leaguePoints"),
+                ProvisionalGamesRemaining = ReadInt(root, "provisionalGamesRemaining"),
+                AfkPenalty = ReadInt(root, "afkLpPenaltyAmount"),
+                Consolation = ReadInt(root, "consolationLpUsed"),
+                Reason = reason,
+                InOrUnknownMiniseries = root.TryGetValue("miniseriesProgress", out series) &&
+                    series != null && !(series is string text && text.Length == 0) &&
+                    !(series is object[] rows && rows.Length == 0),
                 QueueType = queue,
                 Tier = ReadString(root, "tier"),
                 Division = ReadString(root, "division"),
-                Promoted = ReadBool(root, "promoted"),
-                Demoted = ReadBool(root, "demoted")
+                Promoted = reason == "LEAGUE_PROMOTED" || ReadBool(root, "promoted"),
+                Demoted = reason == "LEAGUE_DEMOTED" || ReadBool(root, "demoted")
             };
-            AppLog.Info("LP change: " + notice.Summary);
-            return notice;
         }
 
         private static bool TryReadNonnegativeInt(Dictionary<string, object> value, string key, out int result)
@@ -204,13 +222,11 @@ namespace FACM.League
                 ? Convert.ToString(entry, CultureInfo.InvariantCulture) : null;
         }
 
-        private static double ReadDouble(Dictionary<string, object> value, string key)
+        private static int? ReadInt(Dictionary<string, object> value, string key)
         {
-            object entry;
-            if (value == null || !value.TryGetValue(key, out entry) || entry == null) return 0;
-            double parsed;
-            return double.TryParse(Convert.ToString(entry, CultureInfo.InvariantCulture),
-                NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) ? parsed : 0;
+            int parsed;
+            return int.TryParse(ReadString(value, key), NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out parsed) ? (int?)parsed : null;
         }
     }
 }

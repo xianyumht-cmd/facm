@@ -1,0 +1,152 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FACM.League
+{
+    internal static class LeagueRankedProgressSmokeTest
+    {
+        internal static void Validate()
+        {
+            var client = new SettlementClient();
+            var service = new LeagueInsightService(client);
+            var state = Read(service);
+            Require(state.RankedReceipt?.LeaguePointsDelta == 24 && state.EndOfGame?.RankedResultWon == true &&
+                client.Paths.SequenceEqual(new[] { LeagueLiveDataService.GameflowSessionPath, LeagueEndOfGameStatsService.StatsPath,
+                    LeagueRankedStatusService.LpChangePath, LeagueLiveDataService.GameflowSessionPath }),
+                "A same-game ranked receipt must follow one bounded pre-read, stats, receipt and readback sequence.");
+            var session = new LeagueClientSession("LeagueClientUx", 1, 51001, "fixture", "https", "test", "HN1");
+            var account = "fixture-account";
+            Require(service.RecordRankedProgress(state, session, account), "A valid LP receipt was dropped.");
+            service.ProjectRankedProgress(state, session, account);
+            var text = LeagueInsightPresentation.Project(state, "EndOfGame")["postgame"];
+            Require(text.Contains("+24 LP") && text.Contains("1 胜") &&
+                !LeagueInsightPresentation.Project(state, "Lobby")["postgame"].Contains("+24 LP"),
+                "Exact LP and model evidence must stay scoped to the displayed postgame.");
+
+            client.Reset();
+            client.Receipt = client.Receipt.Replace("5000000001", "5000000002");
+            state = Read(service);
+            Require(state.EndOfGame != null && state.RankedReceipt == null,
+                "A previous game's receipt must not replace current stats.");
+            client.Reset();
+            client.After = client.Before.Replace("EndOfGame", "Lobby");
+            state = Read(service);
+            Require(state.EndOfGame == null && state.RankedReceipt == null, "A departed scoreboard retained ranked data.");
+            client.Reset();
+            client.After = client.Before.Replace("420", "440");
+            state = Read(service);
+            Require(state.EndOfGame != null && state.RankedReceipt == null, "Queue replacement accepted old LP.");
+            client.Reset();
+            client.Before = client.Before.Replace("420", "450");
+            state = Read(service);
+            Require(state.RankedReceipt == null && !client.Paths.Contains(LeagueRankedStatusService.LpChangePath),
+                "An unranked queue queried a ranked receipt.");
+            client.Reset();
+            client.Eog = client.Eog.Replace("\"invalid\":false", "\"invalid\":true");
+            state = Read(service);
+            Require(state.RankedReceipt != null && !state.EndOfGame.RankedResultWon.HasValue,
+                "An invalid match may show its verified LP receipt but must not supply an estimate outcome.");
+
+            ValidateEstimates();
+        }
+
+        private static void ValidateEstimates()
+        {
+            var model = new LeagueRankedProgress();
+            var queue = LeagueRankedProgress.Solo;
+            var game = new LeagueEndOfGameSummary { Available = true, QueueType = queue, QueueId = 420 };
+            var notice = new LeagueLpChangeNotice
+            {
+                Available = true, QueueType = queue, Tier = "GOLD", Division = "II", LeaguePoints = 50,
+                ProvisionalGamesRemaining = 0, AfkPenalty = 0, Consolation = 0
+            };
+            var deltas = new[] { 20, -20, 20, -20, 20, -20, 20, -20, 28, -16, 30, -18, 32, -20, 34, -22 };
+            for (var i = 0; i < deltas.Length; i++)
+            {
+                game.GameId = notice.GameId = 6000000000L + i;
+                notice.LeaguePointsDelta = deltas[i];
+                game.RankedResultWon = deltas[i] > 0;
+                model.Record("HN1", "account-a", game, notice);
+                model.Record("HN1", "account-a", game, notice);
+            }
+            var estimate = model.Describe("HN1", "account-a", queue, "GOLD", false);
+            Require(estimate.Contains("+12 LP") && estimate.Contains("+9 至 +15") &&
+                estimate.Contains("4 胜 / 4 负") && estimate.Contains("较上一组变化 +12") &&
+                estimate.Contains("官方隐藏分未知") && !estimate.Contains("600000"),
+                "The two sample windows lost their median, spread, movement, or evidence limits.");
+            Require(model.Describe("HN1", "account-b", queue, "GOLD", false) == null &&
+                model.Describe("HN2", "account-a", queue, "GOLD", false) == null &&
+                model.Describe("HN1", "account-a", LeagueRankedProgress.Flex, "GOLD", false) == null &&
+                model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
+                "An estimate appeared on a different account, platform, queue or tier.");
+            game.GameId = notice.GameId = 6000000016;
+            notice.Consolation = 10;
+            model.Record("HN1", "account-a", game, notice);
+            notice.Consolation = 0;
+            notice.AfkPenalty = -5;
+            model.Record("HN1", "account-a", game, notice);
+            notice.AfkPenalty = null;
+            model.Record("HN1", "account-a", game, notice);
+            notice.AfkPenalty = 0;
+            notice.ProvisionalGamesRemaining = 1;
+            model.Record("HN1", "account-a", game, notice);
+            notice.ProvisionalGamesRemaining = 0;
+            notice.LeaguePoints = 0;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == estimate,
+                "Correction, missing penalty state, placement or boundary LP entered the model.");
+            notice.Tier = "PLATINUM";
+            notice.Promoted = true;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == null &&
+                model.Describe("HN1", "account-a", queue, "PLATINUM", true).Contains("0 胜 / 0 负"),
+                "A promotion reused the earlier tier's samples.");
+        }
+
+        private static LeagueInsightSnapshot Read(LeagueInsightService owner)
+        {
+            return owner.ReadAsync("EndOfGame", CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        private static void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private sealed class SettlementClient : ILeagueClientApi
+        {
+            private const string Flow = "{\"phase\":\"EndOfGame\",\"gameData\":{\"gameId\":5000000001,\"queue\":{\"id\":420,\"type\":\"RANKED_SOLO_5x5\"}}}";
+            private const string Stats = "{\"gameId\":5000000001,\"queueId\":420,\"queueType\":\"RANKED_SOLO_5x5\",\"ranked\":true," +
+                "\"invalid\":false,\"gameEndedInEarlySurrender\":false,\"localPlayer\":{\"summonerId\":1}," +
+                "\"teams\":[{\"isPlayerTeam\":true,\"isWinningTeam\":true,\"players\":[{\"summonerId\":1,\"stats\":{}}]}]}";
+            private const string Lp = "{\"gameId\":5000000001,\"queueType\":\"RANKED_SOLO_5x5\",\"leaguePointsDelta\":24,\"leaguePoints\":50," +
+                "\"tier\":\"GOLD\",\"division\":\"II\",\"provisionalGamesRemaining\":0,\"afkLpPenaltyAmount\":0,\"consolationLpUsed\":0}";
+            internal string Before = Flow, After = Flow, Eog = Stats, Receipt = Lp;
+            internal readonly List<string> Paths = new List<string>();
+
+            internal void Reset()
+            {
+                Paths.Clear();
+                Before = After = Flow;
+                Eog = Stats;
+                Receipt = Lp;
+            }
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Paths.Add(path);
+                string body;
+                if (path == LeagueLiveDataService.GameflowSessionPath) body = Paths.Count == 1 ? Before : After;
+                else if (path == LeagueEndOfGameStatsService.StatsPath) body = Eog;
+                else if (path == LeagueRankedStatusService.LpChangePath) body = Receipt;
+                else throw new InvalidOperationException("Unexpected ranked progress read");
+                return Task.FromResult(Encoding.UTF8.GetBytes(body));
+            }
+        }
+    }
+}

@@ -36,6 +36,8 @@ namespace FACM.League
         public int GameLengthSeconds { get; set; }
         public string GameMode { get; set; }
         public int QueueId { get; set; }
+        public string QueueType { get; set; }
+        public bool? RankedResultWon { get; set; }
         public IReadOnlyList<LeagueEndOfGamePlayerLine> Players { get; set; }
 
         public string DurationText
@@ -83,6 +85,8 @@ namespace FACM.League
             var localKnown = TryReadNonnegativeLong(localPlayer, "summonerId", out localId) && localId > 0;
 
             var players = new List<LeagueEndOfGamePlayerLine>();
+            var playerTeams = 0;
+            bool? rankedResultWon = null;
             var teams = root.ContainsKey("teams") ? root["teams"] as object[] : null;
             if (teams != null)
             {
@@ -90,6 +94,8 @@ namespace FACM.League
                 {
                     var team = teamItem as Dictionary<string, object>;
                     if (team == null) continue;
+                    var isPlayerTeam = ReadBool(team, "isPlayerTeam") == true;
+                    if (isPlayerTeam) playerTeams++;
                     var teamId = (int)ReadDouble(team, "teamId");
                     var members = team.ContainsKey("players") ? team["players"] as object[] : null;
                     if (members == null) continue;
@@ -123,6 +129,9 @@ namespace FACM.League
                         };
                         long memberId;
                         line.IsLocalPlayer = localKnown && TryReadNonnegativeLong(member, "summonerId", out memberId) && memberId == localId;
+                        if (line.IsLocalPlayer && isPlayerTeam && ReadBool(member, "leaver") != true &&
+                            ReadBool(member, "wasAfk") != true && ReadBool(stats, "WAS_AFK") != true)
+                            rankedResultWon = ReadBool(team, "isWinningTeam");
                         players.Add(line);
                     }
                 }
@@ -138,10 +147,13 @@ namespace FACM.League
                 GameLengthSeconds = (int)ReadDouble(root, "gameLength"),
                 GameMode = ReadString(root, "gameMode"),
                 QueueId = (int)ReadDouble(root, "queueId"),
+                QueueType = ReadString(root, "queueType"),
+                RankedResultWon = playerTeams == 1 && players.FindAll(player => player.IsLocalPlayer).Count == 1 &&
+                    ReadBool(root, "ranked") == true && ReadBool(root, "invalid") == false &&
+                    ReadBool(root, "gameEndedInEarlySurrender") == false ? rankedResultWon : null,
                 Players = players
             };
-            AppLog.Info("End-of-game stats: gameId=" + summary.GameId.ToString(CultureInfo.InvariantCulture) +
-                        "; players=" + players.Count.ToString(CultureInfo.InvariantCulture));
+            AppLog.Info("End-of-game stats: players=" + players.Count.ToString(CultureInfo.InvariantCulture));
             return summary;
         }
 
@@ -160,6 +172,12 @@ namespace FACM.League
             double parsed;
             return double.TryParse(Convert.ToString(entry, CultureInfo.InvariantCulture),
                 NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) ? parsed : 0;
+        }
+
+        private static bool? ReadBool(Dictionary<string, object> value, string key)
+        {
+            object entry;
+            return value != null && value.TryGetValue(key, out entry) && entry is bool ? (bool?)entry : null;
         }
 
         private static bool TryReadNonnegativeLong(Dictionary<string, object> value, string key, out long result)
