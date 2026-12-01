@@ -231,15 +231,15 @@ function showToast(message){
  if(toastTimer)clearTimeout(toastTimer);
  toastTimer=setTimeout(()=>$('toast').style.display='none',2800);
 }
-function confirm(title,message,code){send(code);}
 $('timer').onclick=()=>send('timer-voice');
 $('timer').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();send('timer-voice')}};
 $('pin').onclick=()=>send('pin');
 $('collapse').onclick=()=>send('collapse');
 $('close').onclick=()=>send('close');
-$('runes').onclick=()=>send('apply:runes');
-$('spells').onclick=()=>send('apply:spells');
-$('items').onclick=()=>send('apply:items');
+for(const id of ['runes','spells','items'])$(id).onclick=()=>{
+ if(snapshot&&snapshot.canApply&&!snapshot.busy&&!$(id).disabled&&Number.isInteger(snapshot.buildRevision))
+  send('apply:'+id+':'+snapshot.buildRevision);
+};
 $('quit').onclick=()=>send('quit:yes');
 $('mute').onclick=()=>{if(snapshot&&snapshot.canMute&&!snapshot.busy)send('mute:all:'+(Number(snapshot.choiceRevision)||0))};
 $('draftSwaps').onclick=()=>{if(snapshot&&snapshot.canDraftSwap&&!snapshot.busy){$('swapRequests').replaceChildren();send('draft-swaps:read')}};
@@ -320,7 +320,7 @@ const fingerprint=JSON.stringify([snapshot&&snapshot.championId,snapshot&&snapsh
  snapshot&&snapshot.buildLoading,b,assetGeneration]);
 if(fingerprint!==buildFingerprint){
  buildFingerprint=fingerprint;host.replaceChildren();buildKeys=[];buildIconSlots.clear();
- $('source').textContent=b?nice(b.source,'来源待确认'):'';
+ $('source').textContent=b?[nice(b.source,'来源待确认'),nice(b.version,''),nice(b.position==='none'?'':b.position,'')].filter(Boolean).join(' · '):'';
  if(!b||!Array.isArray(b.rows)||!b.rows.length){
  host.appendChild(elem('div','muted sub',snapshot&&snapshot.buildLoading?'正在载入推荐…':'暂无可用的符文与出装推荐'));
 }else{
@@ -344,7 +344,7 @@ if(activeTab==='build')requestAssets(buildKeys);
 const canApply=!!(b&&snapshot.connected&&!snapshot.busy&&snapshot.canApply);
 const mayhem=snapshot.guideKind==='Mayhem';
 $('runes').hidden=mayhem;$('runes').closest('.actions').classList.toggle('mayhem',mayhem);
-for(const id of ['runes','spells','items'])$(id).disabled=!canApply||(id==='runes'&&!snapshot.allowsRunes);
+for(const id of ['runes','spells','items'])$(id).disabled=!canApply||(id==='items'?!snapshot.canApplyItems:!snapshot.canApplyLoadout)||(id==='runes'&&!snapshot.allowsRunes);
 $('quit').disabled=!snapshot.connected||!snapshot.canQuit||!!snapshot.busy;
  $('mute').disabled=!snapshot.connected||!snapshot.canMute||!!snapshot.busy;
 }
@@ -474,7 +474,6 @@ else if(m.type==='draft-swaps'){
  if(!host.childNodes.length)host.textContent=m.empty||'';
 }
 else if(m.type==='status'){showToast(m.message)}
-else if(m.type==='confirm'){confirm(nice(m.title,'确认'),nice(m.message,''),'confirm:yes')}
 else if(m.type==='window'){
 $('shell').classList.toggle('collapsed',!!m.collapsed);
 $('collapse').textContent=m.collapsed?'+':'−';

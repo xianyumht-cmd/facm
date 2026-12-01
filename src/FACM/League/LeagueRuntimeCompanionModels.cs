@@ -16,6 +16,7 @@ namespace FACM.League
         public LeagueRuntimeCompanionApplyTarget Target { get; set; }
         public LeagueBuildApplyPlan Plan { get; set; }
         public LeagueBuildAdvisorSnapshot SourceSnapshot { get; set; }
+        public int BuildRevision { get; set; }
 
         public bool IsUsable
         {
@@ -182,6 +183,7 @@ namespace FACM.League
         // Internal observation is immutable after publication; no identity is sent to HTML.
         internal LeagueBenchQuickPickState QuickPickState { get; set; }
         public int ChoiceRevision { get; set; }
+        public int BuildRevision { get; set; }
         public bool InitialCardSelection { get { return QuickPickState != null && QuickPickState.IsInitialCardSelection; } }
         public bool CanChoose(int id) { return QuickPickState != null && QuickPickState.CanChoose(id); }
         public string TimerPhase { get; set; }
@@ -211,9 +213,73 @@ namespace FACM.League
                        Build.Activity == Performance.LeagueActivityLevel.ChampSelect &&
                        SessionAvailable && LocalChampionId > 0 &&
                        Build.ChampionId == LocalChampionId &&
+                       MatchesObservedBuild(Build, QuickPickState) &&
                        Build.Recommendation != null &&
                        string.Equals(Build.Status, "ready", StringComparison.OrdinalIgnoreCase);
             }
+        }
+
+        public bool CanApplyBuild
+        {
+            get
+            {
+                return HasBuild && QuickPickState != null && QuickPickState.ClientSession != null &&
+                    QuickPickState.HasDraftMutationTime &&
+                    !string.Equals(TimerPhase, "GAME_STARTING", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal static bool MatchesObservedBuild(LeagueBuildAdvisorSnapshot build, LeagueBenchQuickPickState state)
+        {
+            if (build == null) return false;
+            if (state == null || !state.SessionAvailable) return true;
+            if (state.LocalChampionId > 0 && build.ChampionId != state.LocalChampionId ||
+                state.QueueId > 0 && build.QueueId > 0 && state.QueueId != build.QueueId ||
+                state.GameId > 0 && build.GameId > 0 && state.GameId != build.GameId ||
+                !string.IsNullOrEmpty(state.SelectionId) && !string.IsNullOrEmpty(build.SelectionId) &&
+                    !string.Equals(state.SelectionId, build.SelectionId, StringComparison.Ordinal))
+                return false;
+            if (!string.IsNullOrWhiteSpace(state.GameMode) && !string.IsNullOrWhiteSpace(build.GameMode) &&
+                !string.Equals(state.GameMode, build.GameMode, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var local = state.Players.Find(row => row != null && row.IsLocalPlayer);
+            var position = LeagueBuildAdvisorDataService.ResolveOpggPosition(local?.Position, build.Mode);
+            return !string.Equals(build.Mode, "ranked", StringComparison.OrdinalIgnoreCase) ||
+                position == "all" || string.Equals(position, build.Position, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool SameBuildContext(LeagueBenchQuickPickState before, LeagueBenchQuickPickState after)
+        {
+            if (before == null || after == null) return before == after;
+            if (before.SessionAvailable != after.SessionAvailable ||
+                before.LocalChampionId != after.LocalChampionId || before.QueueId != after.QueueId ||
+                before.LocalPlayerCellId != after.LocalPlayerCellId ||
+                !string.Equals(before.GameMode, after.GameMode, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!before.SessionAvailable) return true;
+            if (before.ClientSession == null || after.ClientSession == null ||
+                !LeagueEncounterReplayService.SessionMatches(before.ClientSession, after.ClientSession)) return false;
+            if ((before.GameId > 0 || after.GameId > 0 ||
+                !string.IsNullOrEmpty(before.SelectionId) || !string.IsNullOrEmpty(after.SelectionId)) &&
+                !before.SameDraft(after)) return false;
+            var oldLocal = before.Players.Find(row => row != null && row.IsLocalPlayer);
+            var newLocal = after.Players.Find(row => row != null && row.IsLocalPlayer);
+            return string.Equals(oldLocal?.Position, newLocal?.Position, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool SameBuildSelection(LeagueBuildAdvisorSnapshot before, LeagueBuildAdvisorSnapshot after)
+        {
+            if (before == null || after == null) return before == after;
+            return before.Connected == after.Connected && before.Activity == after.Activity &&
+                before.ChampionId == after.ChampionId && before.GameId == after.GameId &&
+                before.QueueId == after.QueueId &&
+                string.Equals(before.SelectionId, after.SelectionId, StringComparison.Ordinal) &&
+                string.Equals(before.QueueType, after.QueueType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(before.Mode, after.Mode, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(before.Position, after.Position, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(before.Version, after.Version, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(before.Source, after.Source, StringComparison.Ordinal) &&
+                string.Equals(before.Status, after.Status, StringComparison.OrdinalIgnoreCase) &&
+                (before.Recommendation == null) == (after.Recommendation == null);
         }
 
         public bool HasGuide
@@ -249,6 +315,7 @@ namespace FACM.League
                     : new List<int>(BenchChampionIds).AsReadOnly(),
                 QuickPickState = QuickPickState,
                 ChoiceRevision = ChoiceRevision,
+                BuildRevision = BuildRevision,
                 TimerPhase = TimerPhase,
                 TimerMillisecondsLeft = TimerMillisecondsLeft,
                 TimerSample = TimerSample,

@@ -147,10 +147,10 @@ window.chrome={webview:{
 $companionProbe = @'
 <script>
 var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:14000,timerValidForMs:3000,timerPrecise:false,phase:'FINALIZATION',
-  bench:true,benchSurface:true,guideKind:'Mayhem',allowsRunes:false,canApply:true,
+  bench:true,benchSurface:true,guideKind:'Mayhem',allowsRunes:false,canApply:true,canApplyLoadout:true,canApplyItems:true,buildRevision:9,
   choices:[99,81,51,12,15,1,2,3,4,5],selectable:[99,81,51,12,15,1,2,3,4,5],
   initialPick:false,choiceRevision:2,teams:[],build:{
-    status:'ready',source:'local-test',mode:'ARAM',tier:'S',rows:[
+    status:'ready',source:'local-test',version:'16.23',position:'none',mode:'ARAM',tier:'S',rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
       {category:'core',title:'Build fixture',evidence:'local',iconCount:2}]},
   guide:{champion:'Ashe',tier:'S',winRate:0.52,core:['A','B'],augments:[
@@ -269,7 +269,19 @@ var explicitTabKept=!document.querySelector('#buildSection').hidden &&
  document.querySelector('#runes').hidden &&
  document.querySelector('#items').getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 document.querySelector('[data-tab="augments"]').click();
-var pass=mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+window.__companionReceive({data:Object.assign({},sample,{buildRevision:19})});
+var beforeApply=window.__companionCommands.length;
+document.querySelector('#items').click();
+var applyPass=window.__companionCommands.slice(beforeApply).join(',')==='apply:items:19' &&
+ document.querySelector('#source').textContent.includes('16.23');
+window.__companionReceive({data:Object.assign({},sample,{buildRevision:20,busy:true})});
+document.querySelector('#items').click();
+applyPass=applyPass&&window.__companionCommands.slice(beforeApply).join(',')==='apply:items:19';
+window.__companionReceive({data:Object.assign({},sample,{buildRevision:21,canApplyItems:false})});
+document.querySelector('#items').click();
+applyPass=applyPass&&window.__companionCommands.slice(beforeApply).join(',')==='apply:items:19';
+window.__companionReceive({data:sample});
+var pass=applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&

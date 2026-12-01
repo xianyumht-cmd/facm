@@ -67,8 +67,6 @@ namespace FACM.Presentation.Glass
         private readonly CompanionVisualRequestScope _iconRequests = new CompanionVisualRequestScope();
         private readonly CompanionVisualRequestScope _assetRequests = new CompanionVisualRequestScope();
         private readonly CompanionSnapshotDispatch _snapshotDispatch = new CompanionSnapshotDispatch();
-        private LeagueRuntimeCompanionApplyPreparation _pendingLoadout;
-        private LeagueItemSetPlan _pendingItems;
         private LeagueRuntimeCompanionSnapshot _swapSnapshot;
         private LeagueDraftSwapObservation[] _swapItems = Array.Empty<LeagueDraftSwapObservation>();
         private int _swapListRevision;
@@ -378,7 +376,10 @@ namespace FACM.Presentation.Glass
                 benchSurface = snapshot.HasBenchSurface,
                 guideKind = snapshot.GuideKind.ToString(),
                 allowsRunes = snapshot.AllowsRunes,
-                canApply = snapshot.HasBuild,
+                canApply = snapshot.CanApplyBuild,
+                canApplyLoadout = _controller.SupportsBuildApply,
+                canApplyItems = _controller.SupportsItemSetApply,
+                buildRevision = snapshot.BuildRevision,
                 choices = ids,
                 selectable = ids.Where(snapshot.CanChoose).ToArray(),
                 initialPick = snapshot.InitialCardSelection,
@@ -395,6 +396,7 @@ namespace FACM.Presentation.Glass
                 build = build == null ? null : new
                 {
                     source = build.Source, mode = build.Mode, status = build.Status,
+                    version = build.Version, position = build.Position,
                     tier = recommendation == null ? null : recommendation.Tier,
                     rank = recommendation == null ? 0 : recommendation.Rank,
                     winRate = recommendation == null ? null : recommendation.WinRate,
@@ -620,12 +622,6 @@ namespace FACM.Presentation.Glass
                 SaveLocation();
                 return;
             }
-            if (command == "confirm:no")
-            {
-                _pendingLoadout = null; _pendingItems = null;
-                return;
-            }
-            if (command == "confirm:yes") { _ = ApplyPreparedAsync(); return; }
             if (command == "quit:yes") { _ = QuitAsync(); return; }
             if (command.StartsWith("mute:all:", StringComparison.Ordinal))
             {
@@ -662,8 +658,14 @@ namespace FACM.Presentation.Glass
                     _ = SwapAsync(id, parts[0] == "pick", revision);
                 return;
             }
-            if (command == "apply:runes" || command == "apply:spells" || command == "apply:items")
-                _ = PrepareAsync(command.Substring(6));
+            if (command.StartsWith("apply:", StringComparison.Ordinal))
+            {
+                var parts = command.Split(':');
+                int revision;
+                if (parts.Length == 3 && int.TryParse(parts[2], out revision) &&
+                    (parts[1] == "runes" || parts[1] == "spells" || parts[1] == "items"))
+                    _ = ApplyBuildAsync(parts[1], revision);
+            }
         }
 
         private static bool TryPoint(string value, out Point point)
@@ -710,75 +712,46 @@ namespace FACM.Presentation.Glass
             finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
         }
 
-        private async Task PrepareAsync(string target)
+        private async Task ApplyBuildAsync(string target, int revision)
         {
             if (_busy) return;
-            if (target == "runes" && !_controller.CurrentSnapshot.AllowsRunes) return;
-            _pendingLoadout = null;
-            _pendingItems = null;
+            var snapshot = _controller.CurrentSnapshot;
+            if (!snapshot.CanApplyBuild || snapshot.BuildRevision != revision ||
+                (target == "runes" && !snapshot.AllowsRunes) ||
+                (target == "items" ? !_controller.SupportsItemSetApply : !_controller.SupportsBuildApply)) return;
             _busy = true;
+            PublishSnapshot(snapshot);
             try
             {
                 if (target == "items")
                 {
-                    _pendingItems = await _controller.PrepareItemSetAsync(_lifetimeToken);
-                    if (_pendingItems == null || !_pendingItems.HasItems)
+                    var items = await _controller.PrepareItemSetAsync(revision, _lifetimeToken);
+                    if (items == null || !items.HasItems)
                     {
                         Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.ItemSetUnavailable) });
                         return;
                     }
+                    var result = await _controller.ApplyItemSetAsync(items, revision, _lifetimeToken);
+                    Post(new { type = "status", message = result != null && result.Succeeded ?
+                        Copy(LeagueRuntimeCompanionUiTextKeys.ItemSetSucceeded) :
+                        Copy(LeagueRuntimeCompanionUiTextKeys.ItemSetFailed) });
                 }
                 else
                 {
                     var kind = target == "runes" ? LeagueRuntimeCompanionApplyTarget.Runes :
                         LeagueRuntimeCompanionApplyTarget.SummonerSpells;
-                    _pendingLoadout = await _controller.PrepareApplyAsync(kind, _lifetimeToken);
-                    if (_pendingLoadout == null || !_pendingLoadout.IsUsable)
+                    var preparation = await _controller.PrepareApplyAsync(kind, revision, _lifetimeToken);
+                    if (preparation == null || !preparation.IsUsable)
                     {
                         Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.WebApplyMissing) });
                         return;
                     }
-                }
-                var label = target == "items"
-                    ? Copy(LeagueRuntimeCompanionUiTextKeys.WebItemsLabel)
-                    : target == "runes"
-                        ? Copy(LeagueRuntimeCompanionUiTextKeys.WebRunesLabel)
-                        : Copy(LeagueRuntimeCompanionUiTextKeys.WebSpellsLabel);
-                Post(new { type = "confirm",
-                    title = Copy(LeagueRuntimeCompanionUiTextKeys.WebConfirmTitle),
-                    message = string.Format(Copy(LeagueRuntimeCompanionUiTextKeys.WebConfirmFormat), label) });
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception e)
-            {
-                AppLog.Info("Runtime Companion HTML apply preparation failed: " + e.GetType().Name);
-                Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.WebPrepareFailed) });
-            }
-            finally { _busy = false; }
-        }
-
-        private async Task ApplyPreparedAsync()
-        {
-            if (_busy) return;
-            var loadout = _pendingLoadout;
-            var items = _pendingItems;
-            _pendingLoadout = null;
-            _pendingItems = null;
-            if (loadout == null && items == null) return;
-            _busy = true;
-            try
-            {
-                if (loadout != null)
-                {
-                    var result = await _controller.ApplyPreparedAsync(loadout, _lifetimeToken);
-                    Post(new { type = "status", message = result != null && result.AnyApplied ?
-                        Copy(LeagueRuntimeCompanionUiTextKeys.WebApplySuccess) : Copy(LeagueRuntimeCompanionUiTextKeys.WebApplyRejected) });
-                }
-                else
-                {
-                    var result = await _controller.ApplyItemSetAsync(items, _lifetimeToken);
-                    Post(new { type = "status", message = result != null && result.Succeeded ?
-                        Copy(LeagueRuntimeCompanionUiTextKeys.ItemSetSucceeded) : Copy(LeagueRuntimeCompanionUiTextKeys.ItemSetFailed) });
+                    var result = await _controller.ApplyPreparedAsync(preparation, _lifetimeToken);
+                    var applied = result != null && (kind == LeagueRuntimeCompanionApplyTarget.Runes ?
+                        result.RunesApplied : result.SpellsApplied);
+                    Post(new { type = "status", message = applied ?
+                        Copy(LeagueRuntimeCompanionUiTextKeys.WebApplySuccess) :
+                        Copy(LeagueRuntimeCompanionUiTextKeys.WebApplyRejected) });
                 }
             }
             catch (OperationCanceledException) { }
@@ -787,7 +760,15 @@ namespace FACM.Presentation.Glass
                 AppLog.Info("Runtime Companion HTML apply failed: " + e.GetType().Name);
                 Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.WebApplyFailed) });
             }
-            finally { _busy = false; _ = RefreshAsync(); }
+            finally
+            {
+                _busy = false;
+                if (!IsDisposed && !_lifetimeToken.IsCancellationRequested)
+                {
+                    PublishSnapshot(_controller.CurrentSnapshot);
+                    _ = RefreshAsync();
+                }
+            }
         }
 
         private async Task QuitAsync()

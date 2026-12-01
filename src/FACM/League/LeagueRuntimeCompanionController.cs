@@ -181,9 +181,21 @@ namespace FACM.League
                     }
                 }
 
+                CancellationTokenSource obsoleteBuild = null;
                 lock (_stateGate)
                 {
                     var prior = _snapshot.QuickPickState;
+                    if (!LeagueRuntimeCompanionSnapshot.SameBuildContext(prior, state))
+                    {
+                        obsoleteBuild = _buildRequest;
+                        _buildRequest = null;
+                        _buildGeneration++;
+                        _lastBuildStartedUtc = DateTime.MinValue;
+                        _snapshot.Build = null;
+                        _snapshot.BuildLoading = false;
+                        _snapshot.BuildError = null;
+                        _snapshot.BuildRevision++;
+                    }
                     if (prior == null || !prior.SameDraft(state) ||
                         (state != null && (prior.IsInitialCardSelection != state.IsInitialCardSelection ||
                             prior.LocalChampionId != state.LocalChampionId || prior.LocalPickActionId != state.LocalPickActionId ||
@@ -206,6 +218,7 @@ namespace FACM.League
                     _snapshot.UpdatedAtUtc = DateTime.UtcNow;
                 }
 
+                CancelAndDispose(obsoleteBuild);
                 MaybeStartRecentChampionRequest(championHint);
                 MaybeStartBuildRequest(championHint);
 
@@ -274,6 +287,7 @@ namespace FACM.League
 
         public async Task<LeagueRuntimeCompanionApplyPreparation> PrepareApplyAsync(
             LeagueRuntimeCompanionApplyTarget target,
+            int expectedRevision,
             CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
@@ -281,17 +295,20 @@ namespace FACM.League
 
             var snapshot = CurrentSnapshot;
             var build = snapshot.Build;
-            if (build == null || !snapshot.HasBuild ||
+            if (build == null || !snapshot.CanApplyBuild || snapshot.BuildRevision != expectedRevision ||
                 (target == LeagueRuntimeCompanionApplyTarget.Runes && !snapshot.AllowsRunes)) return null;
 
             var plan = await _apply.PrepareAsync(build, cancellationToken).ConfigureAwait(false);
-            if (plan == null) return null;
+            if (plan == null || !CanApplyRevision(expectedRevision)) return null;
+            if (plan.GameId <= 0) plan.GameId = snapshot.QuickPickState.GameId;
+            if (string.IsNullOrEmpty(plan.SelectionId)) plan.SelectionId = snapshot.QuickPickState.SelectionId;
             TrimPlanForTarget(plan, target);
             var preparation = new LeagueRuntimeCompanionApplyPreparation
             {
                 Target = target,
                 Plan = plan,
-                SourceSnapshot = LeagueRuntimeCompanionSnapshot.CloneBuild(build)
+                SourceSnapshot = LeagueRuntimeCompanionSnapshot.CloneBuild(build),
+                BuildRevision = expectedRevision
             };
             return preparation.IsUsable ? preparation : null;
         }
@@ -305,20 +322,33 @@ namespace FACM.League
                 throw new InvalidOperationException("Runtime Companion apply preparation is not usable.");
             // LeagueBuildApplyService re-reads phase/champion/queue and verifies settled state after
             // writes. This call intentionally does not duplicate those rules in presentation code.
+            if (!CanApplyRevision(preparation.BuildRevision))
+                return Task.FromResult(new LeagueBuildApplyResult { Status = "blocked", BlockReason = "draft-changed" });
             return _apply.ApplyAsync(preparation.Plan, cancellationToken);
         }
 
-        public async Task<LeagueItemSetPlan> PrepareItemSetAsync(CancellationToken cancellationToken)
+        private bool CanApplyRevision(int revision)
+        {
+            lock (_stateGate)
+                return !_disposed && _snapshot.CanApplyBuild && _snapshot.BuildRevision == revision;
+        }
+
+        public async Task<LeagueItemSetPlan> PrepareItemSetAsync(int expectedRevision, CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
             if (_itemSet == null) return null;
             var snapshot = CurrentSnapshot;
-            if (!snapshot.HasBuild || snapshot.Build == null) return null;
-            return await _itemSet.PrepareAsync(snapshot.Build, cancellationToken).ConfigureAwait(false);
+            if (!snapshot.CanApplyBuild || snapshot.BuildRevision != expectedRevision) return null;
+            var plan = await _itemSet.PrepareAsync(snapshot.Build, cancellationToken).ConfigureAwait(false);
+            if (plan == null || !CanApplyRevision(expectedRevision)) return null;
+            if (plan.GameId <= 0) plan.GameId = snapshot.QuickPickState.GameId;
+            if (string.IsNullOrEmpty(plan.SelectionId)) plan.SelectionId = snapshot.QuickPickState.SelectionId;
+            return plan;
         }
 
         public Task<LeagueItemSetWriteResult> ApplyItemSetAsync(
             LeagueItemSetPlan plan,
+            int expectedRevision,
             CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
@@ -326,6 +356,8 @@ namespace FACM.League
                 throw new InvalidOperationException("Runtime Companion item-set plan is not usable.");
             // LeagueItemSetService rechecks live phase/champion/queue before the first disk write,
             // writes only FACM-owned recommendation files and verifies the committed JSON.
+            if (!CanApplyRevision(expectedRevision))
+                return Task.FromResult(new LeagueItemSetWriteResult { Status = "blocked" });
             return _itemSet.ApplyAsync(plan, cancellationToken);
         }
 
@@ -366,6 +398,7 @@ namespace FACM.League
             plan.PrimaryRuneIds.Clear();
             plan.SecondaryRuneIds.Clear();
             plan.StatModIds.Clear();
+            plan.PresetPerkIds.Clear();
             plan.RunePreview = null;
         }
 
@@ -547,7 +580,11 @@ namespace FACM.League
                 generation = ++_buildGeneration;
                 _buildChampionHint = championHint;
                 _lastBuildStartedUtc = now;
-                if (championChanged) _snapshot.Build = null;
+                if (championChanged && _snapshot.Build != null)
+                {
+                    _snapshot.Build = null;
+                    _snapshot.BuildRevision++;
+                }
                 _snapshot.BuildLoading = true;
                 _snapshot.BuildError = null;
                 _snapshot.UpdatedAtUtc = now;
@@ -588,10 +625,12 @@ namespace FACM.League
                 if (!_disposed && generation == _buildGeneration && ReferenceEquals(_buildRequest, request))
                 {
                     _snapshot.BuildLoading = false;
-                    // A delayed advisor response must not project another champion's build.
-                    _snapshot.Build = result != null && _snapshot.LocalChampionId > 0 &&
-                        result.ChampionId != _snapshot.LocalChampionId ? null : result;
-                    _snapshot.BuildError = error;
+                    var accepted = LeagueRuntimeCompanionSnapshot.MatchesObservedBuild(result, _snapshot.QuickPickState)
+                        ? result : null;
+                    if (!LeagueRuntimeCompanionSnapshot.SameBuildSelection(_snapshot.Build, accepted))
+                        _snapshot.BuildRevision++;
+                    _snapshot.Build = accepted;
+                    _snapshot.BuildError = result != null && accepted == null ? "context-changed" : error;
                     _snapshot.UpdatedAtUtc = DateTime.UtcNow;
                     if (_snapshot.Build != null && result.ChampionId > 0) _buildChampionHint = result.ChampionId;
                     _buildRequest = null;
