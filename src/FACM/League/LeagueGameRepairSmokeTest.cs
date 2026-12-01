@@ -24,6 +24,49 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "motionEffectsDisabled") == null &&
                 LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":2,\"data\":{}}") == null,
                 "Never coerce unknown UX values or write another schema.");
+            Require(LeagueClientUxRepairWriteApiClient.IsReadAction("ux-communication-status") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-chat-premade") &&
+                !LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-arbitrary"),
+                "Communication status and mutation dispatch must remain distinct.");
+            var communicationSchema = new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
+                "{\"HUD\":{\"ChatChannelVisibility\":{\"default\":1},\"EmotePopupUIDisplayMode\":{\"default\":0},\"HideEnemySummonerEmotes\":{\"default\":false}}}") as System.Collections.Generic.Dictionary<string, object>;
+            var communicationData = LeagueClientUxRepairWriteApiClient.ParseUxData(
+                "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"2\",\"EmotePopupUIDisplayMode\":1,\"HideEnemySummonerEmotes\":true}}}", 1);
+            Require(LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "ChatChannelVisibility") == "2" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "EmotePopupUIDisplayMode") == "1" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "HideEnemySummonerEmotes") == "true" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(null, communicationSchema, "ChatChannelVisibility") == null &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, null, "ChatChannelVisibility") == null &&
+                LeagueClientUxRepairWriteApiClient.NormalizeCommunicationValue("ChatChannelVisibility", 3) == null &&
+                LeagueClientUxRepairWriteApiClient.NormalizeCommunicationValue("HideEnemySummonerEmotes", "other") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("Other", "0") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("ChatChannelVisibility", "3") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("HideEnemySummonerEmotes", "1") == null,
+                "Communication settings must reject unavailable fields and invalid values.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-premade", out var cf0, out var cv0) && cf0 == "ChatChannelVisibility" && cv0 == "0" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf0, cv0) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"0\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-premade"),
+                "Communication action ux-chat-premade must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-team", out var cf1, out var cv1) && cf1 == "ChatChannelVisibility" && cv1 == "1" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf1, cv1) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"1\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-team"),
+                "Communication action ux-chat-team must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-all", out var cf2, out var cv2) && cf2 == "ChatChannelVisibility" && cv2 == "2" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf2, cv2) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"2\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-all"),
+                "Communication action ux-chat-all must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-on", out var cf3, out var cv3) && cf3 == "EmotePopupUIDisplayMode" && cv3 == "0" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf3, cv3) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"0\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-on"),
+                "Communication action ux-emotes-on must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-silent", out var cf4, out var cv4) && cf4 == "EmotePopupUIDisplayMode" && cv4 == "1" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf4, cv4) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"1\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-silent"),
+                "Communication action ux-emotes-silent must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-off", out var cf5, out var cv5) && cf5 == "EmotePopupUIDisplayMode" && cv5 == "2" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf5, cv5) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"2\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-off"),
+                "Communication action ux-emotes-off must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-enemy-emotes-hide", out var cf6, out var cv6) && cf6 == "HideEnemySummonerEmotes" && cv6 == "true" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf6, cv6) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"HideEnemySummonerEmotes\":true}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-enemy-emotes-hide"),
+                "Communication action ux-enemy-emotes-hide must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-enemy-emotes-show", out var cf7, out var cv7) && cf7 == "HideEnemySummonerEmotes" && cv7 == "false" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf7, cv7) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"HideEnemySummonerEmotes\":false}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-enemy-emotes-show"),
+                "Communication action ux-enemy-emotes-show must use its source-backed single-field patch.");
             var restrictions = new System.Collections.Generic.Dictionary<string, object> { { "PotatoModeForced", true } };
             Require(!LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", restrictions) &&
                 !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions) &&

@@ -182,6 +182,24 @@ namespace FACM.League
                 LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-block"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxInvitesAllow,
                 LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-invites-allow"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxCommunicationStatus,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-communication-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxChatPremade,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-chat-premade"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxChatTeam,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-chat-team"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxChatAll,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-chat-all"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEmotesOn,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-emotes-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEmotesSilent,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-emotes-silent"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEmotesOff,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-emotes-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEnemyEmotesHide,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-enemy-emotes-hide"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEnemyEmotesShow,
+                LeagueGameRepairUiText.UxCommunicationHint, () => ManageWindowAsync("ux-enemy-emotes-show"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.SkipSettlement,
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,

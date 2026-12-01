@@ -339,7 +339,7 @@ namespace FACM.League
                 action == "window-larger" || action == "window-save-placement" || action == "window-load-placement" ||
                 action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70" ||
                 action == "window-appearance-reset" || action == "queue-restore" ||
-                LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _);
+                LeagueClientUxRepairWriteApiClient.IsUxSettingsAction(action);
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -369,7 +369,7 @@ namespace FACM.League
         public Task<LeagueGameRepairResult> ManageWindowAsync(string action, CancellationToken token)
         {
             if (!IsWindowAction(action)) return Task.FromResult(Result(false, false, "invalid", "窗口操作无效", "invalid-action"));
-            if (LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _))
+            if (LeagueClientUxRepairWriteApiClient.IsUxSettingsAction(action))
             {
                 lock (_sync)
                 {

@@ -31,6 +31,16 @@ namespace FACM.League
         public const string UxCollectionsOn = "开启收藏通知";
         public const string UxInvitesBlock = "屏蔽陌生人组队邀请";
         public const string UxInvitesAllow = "允许陌生人组队邀请";
+        public const string UxCommunicationHint = "当前账号的原生游戏聊天和表情偏好，仅在空闲大厅修改。";
+        public const string UxCommunicationStatus = "查询游戏聊天与表情设置";
+        public const string UxChatPremade = "聊天仅限开黑队伍";
+        public const string UxChatTeam = "聊天显示己方";
+        public const string UxChatAll = "聊天显示所有人";
+        public const string UxEmotesOn = "显示游戏表情";
+        public const string UxEmotesSilent = "游戏表情静音";
+        public const string UxEmotesOff = "关闭游戏表情显示";
+        public const string UxEnemyEmotesHide = "隐藏敌方表情";
+        public const string UxEnemyEmotesShow = "显示敌方表情";
         public const string QueueMinimize = "排队自动最小化";
         public const string QueueMinimizeDisable = "关闭排队自动最小化";
         public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";
