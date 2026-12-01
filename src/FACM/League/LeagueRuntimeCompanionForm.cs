@@ -1086,6 +1086,7 @@ namespace FACM.League
             {
                 _renderedBuildFingerprint = fingerprint;
                 ResetRecommendationSections();
+                _renderedGuide = null;
             }
 
             var championId = build.ChampionId > 0 ? build.ChampionId : 0;
@@ -1393,13 +1394,13 @@ namespace FACM.League
 
         private void SetActionButtonsEnabled(bool enabled)
         {
-            if (_quitButton != null)
-                _quitButton.Enabled = enabled && _controller.SupportsChampSelectQuit && _controller.CurrentSnapshot.CanQuit;
-            if (_muteButton != null)
-                _muteButton.Enabled = enabled && _controller.SupportsChampSelectMute && _controller.CurrentSnapshot.SessionAvailable;
-            if (_allyTeam.Action != null)
-                _allyTeam.Action.Enabled = enabled && _controller.SupportsDraftSwaps && _controller.CurrentSnapshot.SessionAvailable;
             var build = _controller.CurrentSnapshot;
+            if (_quitButton != null)
+                _quitButton.Enabled = enabled && _controller.SupportsChampSelectQuit && build.CanQuit;
+            if (_muteButton != null)
+                _muteButton.Enabled = enabled && _controller.SupportsChampSelectMute && build.SessionAvailable;
+            if (_allyTeam.Action != null)
+                _allyTeam.Action.Enabled = enabled && _controller.SupportsDraftSwaps && build.SessionAvailable;
             var canApply = enabled && build.CanApplyBuild && build.BuildRevision == _renderedBuildRevision;
             if (_runes.Action != null)
                 _runes.Action.Enabled = canApply && build.AllowsRunes && _controller.SupportsBuildApply && _runes.Host.Visible;

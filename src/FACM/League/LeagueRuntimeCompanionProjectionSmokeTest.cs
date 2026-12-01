@@ -11,6 +11,7 @@ namespace FACM.League
             ValidateExactPositionCounterEvidence();
             ValidateRevealedCounterWithoutPositionKeepsSourceEvidenceShape();
             ValidateNetworkFreeSpellPresentation();
+            ValidateBuildContextRevision();
         }
 
         private static void ValidateExactPositionCounterEvidence()
@@ -149,6 +150,53 @@ namespace FACM.League
                 "Spell presentation made a hidden anonymous enemy row visible by itself.");
             Require(string.Equals(clone.Players[1].PresentationSuffix, "Flash/Ignite", StringComparison.Ordinal),
                 "Hidden-row fail-closed behavior unexpectedly discarded exposed spell IDs from the defensive clone.");
+        }
+
+        private static void ValidateBuildContextRevision()
+        {
+            var state = new LeagueBenchQuickPickState
+            {
+                SessionAvailable = true, GameId = 123, SelectionId = "draft-a",
+                QueueId = 420, GameMode = "CLASSIC", LocalChampionId = 58, LocalPlayerCellId = 1
+            };
+            state.Players.Add(new LeagueLivePlayerRow { IsLocalPlayer = true, CellId = 1, Position = "TOP" });
+            var build = new LeagueBuildAdvisorSnapshot
+            {
+                Connected = true, Activity = LeagueActivityLevel.ChampSelect,
+                GameId = 123, SelectionId = "draft-a", QueueId = 420, GameMode = "CLASSIC",
+                ChampionId = 58, Mode = "ranked", Position = "top", Version = "16.23",
+                Source = "OP.GG", Status = "ready", Recommendation = new LeagueBuildRecommendation()
+            };
+            Require(LeagueRuntimeCompanionSnapshot.MatchesObservedBuild(build, state),
+                "Matching draft recommendation was rejected.");
+            Require(LeagueRuntimeCompanionSnapshot.SameBuildContext(state, state),
+                "Read-only observation without an owner must not continuously invalidate itself.");
+            var snapshot = new LeagueRuntimeCompanionSnapshot
+            {
+                SessionAvailable = true, LocalChampionId = 58, Build = build,
+                QuickPickState = state, BuildRevision = 12
+            };
+            Require(snapshot.HasBuild && !snapshot.CanApplyBuild && snapshot.Clone().BuildRevision == 12,
+                "Read-only recommendation must remain visible without gaining mutation authority.");
+            var next = LeagueRuntimeCompanionSnapshot.CloneBuild(build);
+            next.Version = "16.24";
+            Require(!LeagueRuntimeCompanionSnapshot.SameBuildSelection(build, next),
+                "A different recommendation patch must invalidate the displayed revision.");
+            next.GameId = 124;
+            Require(!LeagueRuntimeCompanionSnapshot.MatchesObservedBuild(next, state),
+                "A delayed result from another draft must not be presented.");
+            next.GameId = 123;
+            next.Position = "mid";
+            Require(!LeagueRuntimeCompanionSnapshot.MatchesObservedBuild(next, state),
+                "A delayed result from another assigned role must not be presented.");
+            var newState = new LeagueBenchQuickPickState
+            {
+                SessionAvailable = true, GameId = 124, SelectionId = "draft-b",
+                QueueId = 420, GameMode = "CLASSIC", LocalChampionId = 58, LocalPlayerCellId = 1
+            };
+            newState.Players.Add(new LeagueLivePlayerRow { IsLocalPlayer = true, CellId = 1, Position = "TOP" });
+            Require(!LeagueRuntimeCompanionSnapshot.SameBuildContext(state, newState),
+                "Same-champion draft replacement must invalidate the recommendation context.");
         }
 
         private static void Require(bool condition, string message)

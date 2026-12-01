@@ -51,7 +51,9 @@ namespace FACM
                 {
                     var markup = reader.ReadToEnd();
                     Require(markup.Contains("shell-ready") && markup.Contains("swap:") &&
-                        markup.Contains("apply:runes") && markup.Contains("apply:items") &&
+                        markup.Contains("send('apply:'+id+':'+snapshot.buildRevision)") &&
+                        markup.Contains("Number.isInteger(snapshot.buildRevision)") &&
+                        !markup.Contains("send('confirm:yes')") &&
                         markup.Contains("quit:yes") && markup.Contains("augmentFilters"),
                         "WebView2 Champion Select companion command contract is incomplete.");
                 }

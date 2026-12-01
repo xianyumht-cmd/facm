@@ -216,6 +216,11 @@ namespace FACM.League
                 Require(result.BlockReason == "draft-changed" && api.Writes.Count == 0,
                     "A prepared loadout must not cross a game ID change.");
                 plan.GameId = 123;
+                plan.Position = "top";
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "queue-changed" && api.Writes.Count == 0,
+                    "A prepared ranked recommendation must not cross an assigned-role change before the first write.");
+                plan.Position = "mid";
                 api.TimerPhase = "GAME_STARTING";
                 result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
                 Require(result.BlockReason == "selection-closed" && api.Writes.Count == 0,

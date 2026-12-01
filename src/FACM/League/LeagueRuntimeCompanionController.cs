@@ -632,7 +632,6 @@ namespace FACM.League
                     _snapshot.Build = accepted;
                     _snapshot.BuildError = result != null && accepted == null ? "context-changed" : error;
                     _snapshot.UpdatedAtUtc = DateTime.UtcNow;
-                    if (_snapshot.Build != null && result.ChampionId > 0) _buildChampionHint = result.ChampionId;
                     _buildRequest = null;
                     publish = true;
                 }
@@ -949,8 +948,9 @@ namespace FACM.League
                 throw new InvalidOperationException("Runtime Companion rune-only plan trimming is unsafe.");
 
             fullPlan = CreateSmokePlan();
+            fullPlan.PresetPerkIds.Add(8005);
             TrimPlanForTarget(fullPlan, LeagueRuntimeCompanionApplyTarget.SummonerSpells);
-            if (fullPlan.HasRunes || !fullPlan.HasSpells)
+            if (fullPlan.HasRunes || !fullPlan.HasSpells || fullPlan.PresetPerkIds.Count != 0)
                 throw new InvalidOperationException("Runtime Companion spell-only plan trimming is unsafe.");
         }
 

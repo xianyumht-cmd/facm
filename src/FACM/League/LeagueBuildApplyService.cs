@@ -490,6 +490,18 @@ namespace FACM.League
             return null;
         }
 
+        // An assigned ranked role may change before the first writer preflight, not just between writes.
+        // Preserve existing mode restrictions and unknown-role fallback.
+        internal static bool HasConflictingRecommendationPosition(string mode, string position, LeagueLiveSnapshot live, LeagueLivePlayerRow local)
+        {
+            if (live == null || local == null || !string.Equals(mode, "ranked", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(LeagueBuildAdvisorDataService.ResolveOpggMode(live.QueueId, live.GameMode), "ranked", StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(position) || string.Equals(position, "all", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var actual = LeagueBuildAdvisorDataService.ResolveOpggPosition(local.Position, mode);
+            return actual != "all" && !string.Equals(position, actual, StringComparison.OrdinalIgnoreCase);
+        }
+
         private static string ContextBlockReason(LeagueBuildApplyPlan plan, LeagueLiveSnapshot live, LeagueLiveSnapshot baseline)
         {
             var reason = DraftWindowBlockReason(plan.GameId, plan.SelectionId, live);
@@ -526,6 +538,8 @@ namespace FACM.League
                 if (!string.Equals(plan.PresetGroup, group, StringComparison.Ordinal))
                     return "preset-group-changed";
             }
+            else if (HasConflictingRecommendationPosition(plan.Mode, plan.Position, live, local))
+                return "queue-changed";
             return null;
         }
 

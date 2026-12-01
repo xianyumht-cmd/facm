@@ -149,7 +149,8 @@ namespace FACM.League
                     result.BlockReason = "champion-changed";
                     return result;
                 }
-                if (plan.QueueId > 0 && live.QueueId > 0 && plan.QueueId != live.QueueId)
+                if ((plan.QueueId > 0 && live.QueueId > 0 && plan.QueueId != live.QueueId) ||
+                    LeagueBuildApplyService.HasConflictingRecommendationPosition(plan.Mode, plan.Position, live, local))
                 {
                     result.Status = "blocked";
                     result.BlockReason = "queue-changed";
@@ -200,7 +201,8 @@ namespace FACM.League
                     else if (live.QueueId > 0 && finalLive.QueueId != live.QueueId ||
                         !string.Equals(live.GameMode, finalLive.GameMode, StringComparison.OrdinalIgnoreCase) ||
                         local != null && finalLocal != null &&
-                        !string.Equals(local.Position, finalLocal.Position, StringComparison.OrdinalIgnoreCase))
+                        !string.Equals(local.Position, finalLocal.Position, StringComparison.OrdinalIgnoreCase) ||
+                        LeagueBuildApplyService.HasConflictingRecommendationPosition(plan.Mode, plan.Position, finalLive, finalLocal))
                         blocked = "queue-changed";
                 }
                 if (blocked != null)

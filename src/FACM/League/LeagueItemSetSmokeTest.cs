@@ -146,6 +146,11 @@ namespace FACM.League
                 Require(result.BlockReason == "draft-changed" && files.MutationCount == before,
                     "A prepared item set must not cross a draft ID change.");
                 plan.GameId = 123;
+                plan.Position = "top";
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "queue-changed" && files.MutationCount == before,
+                    "A prepared ranked item set must not cross an assigned-role change.");
+                plan.Position = "mid";
                 lcu.AfterInstallRead = () => lcu.GameId = 124;
                 result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
                 Require(result.BlockReason == "draft-changed" && files.MutationCount == before,

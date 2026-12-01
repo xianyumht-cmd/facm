@@ -256,8 +256,9 @@ namespace FACM.League
                 before.LocalPlayerCellId != after.LocalPlayerCellId ||
                 !string.Equals(before.GameMode, after.GameMode, StringComparison.OrdinalIgnoreCase)) return false;
             if (!before.SessionAvailable) return true;
-            if (before.ClientSession == null || after.ClientSession == null ||
-                !LeagueEncounterReplayService.SessionMatches(before.ClientSession, after.ClientSession)) return false;
+            if ((before.ClientSession != null || after.ClientSession != null) &&
+                (before.ClientSession == null || after.ClientSession == null ||
+                !LeagueEncounterReplayService.SessionMatches(before.ClientSession, after.ClientSession))) return false;
             if ((before.GameId > 0 || after.GameId > 0 ||
                 !string.IsNullOrEmpty(before.SelectionId) || !string.IsNullOrEmpty(after.SelectionId)) &&
                 !before.SameDraft(after)) return false;
@@ -274,6 +275,7 @@ namespace FACM.League
                 before.QueueId == after.QueueId &&
                 string.Equals(before.SelectionId, after.SelectionId, StringComparison.Ordinal) &&
                 string.Equals(before.QueueType, after.QueueType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(before.GameMode, after.GameMode, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(before.Mode, after.Mode, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(before.Position, after.Position, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(before.Version, after.Version, StringComparison.OrdinalIgnoreCase) &&
