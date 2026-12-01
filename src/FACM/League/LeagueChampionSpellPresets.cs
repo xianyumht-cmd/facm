@@ -194,7 +194,7 @@ namespace FACM.League
                     StringComparison.Ordinal))
             {
                 _pending = null;
-                _attempted = null;
+                // Transient missing data within a draft cannot rearm a consumed write.
                 return new LeagueAutoApplyDecision { Reason = "inactive" };
             }
 

@@ -736,6 +736,7 @@ namespace FACM.League
             HashSet<string> attempted, HashSet<string> reported, string trace,
             LeagueAutoBenchEpisodeGuard guard)
         {
+            var manualRevision = _swapArbiter.ManualRevision;
             var state = LeagueLiveDataService.ParseBenchPayload(session);
             if (!state.SessionAvailable || !state.BenchEnabled || state.LocalChampionId <= 0 ||
                 !LeagueQueueModePolicy.IsBaseAram(state.QueueId, state.GameMode) &&
@@ -772,6 +773,11 @@ namespace FACM.League
                     if (!await _swapArbiter.Gate.WaitAsync(0, episode.Token).ConfigureAwait(false)) return true;
                     try
                     {
+                        if (!_swapArbiter.HasTrackedAnswers)
+                        {
+                            guard.ClearTradeTiming();
+                            return false;
+                        }
                         var bytes = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
                         var observed = LeagueLiveDataService.ParseBenchPayload(
                             await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
@@ -793,7 +799,7 @@ namespace FACM.League
                 return false;
             }
             var key = "trade:" + incoming.Id + ":" + incoming.RequestedChampionId;
-            if (attempted.Contains(key)) return true;
+            if (_session == null && attempted.Contains(key)) return true;
             var priorities = LeagueAutoSelectGroupCatalog.FilterSpecials(
                 LeagueAutoSelectProfiles.Candidates(profiles, mode, role, true, pickId), mode,
                 _session == null ? null : LeagueSgpMatchHistoryApiClient.CurrentServerId(_session()), true);
@@ -837,7 +843,8 @@ namespace FACM.League
                 // enclosing draft afterwards so a reused trade id cannot authorize a stale answer.
                 var last = LeagueLiveDataService.ParseBenchPayload(
                     await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
-                if (!IsCurrent(episode) || !SameBenchIdentity(current, last) ||
+                if (!IsCurrent(episode) || !last.HasDraftMutationTime || manualRevision != _swapArbiter.ManualRevision ||
+                    !SameBenchIdentity(current, last) ||
                     current.LocalChampionId != last.LocalChampionId ||
                     !string.Equals(current.TimerPhase, last.TimerPhase, StringComparison.OrdinalIgnoreCase))
                 {
@@ -852,14 +859,14 @@ namespace FACM.League
                 var scoped = _tradeWrite as ILeagueDraftSwapWriteApi;
                 last.ClientSession = owner;
                 if (_session != null && (scoped == null || owner == null ||
-                    !_swapArbiter.TryClaimAnswer(last, incoming.Id, this, true))) return true;
+                    !_swapArbiter.TryClaimAnswer(last, incoming.Id, this, true, incoming.RequestedChampionId, accept))) return true;
                 var written = _session == null
                     ? await _tradeWrite.TryAnswerAsync(incoming.Id, accept, episode.Token).ConfigureAwait(false)
                     : scoped == null || owner == null ? null
                         : await scoped.TryHandleSwapAsync(LeagueDraftSwapKind.Champion, incoming.Id,
                             accept ? LeagueDraftSwapAction.Accept : LeagueDraftSwapAction.Decline, owner, episode.Token).ConfigureAwait(false);
                 RecordAttempt(attempted, key, written);
-                if (_session != null && !attempted.Contains(key))
+                if (_session != null)
                     _swapArbiter.AllowServerRetry(last, incoming.Id, this, written);
                 var outcome = written == null ? "unverified_transport" :
                     written.IsSuccessStatusCode ? "submitted_unverified" : "failed_http_" + written.StatusCode;
@@ -941,6 +948,7 @@ namespace FACM.League
             HashSet<string> attempted, HashSet<string> reported, string trace,
             LeagueAutoBenchEpisodeGuard guard)
         {
+            var manualRevision = _swapArbiter.ManualRevision;
             var state = await ReadBenchAsync(session, episode.Token).ConfigureAwait(false);
             if (!IsCurrent(episode)) return;
             if (!state.SessionAvailable || !state.BenchEnabled || state.LocalChampionId <= 0 ||
@@ -1013,10 +1021,18 @@ namespace FACM.League
                 var freshTarget = profile.BenchUseMastery
                     ? SelectMasteryTarget(guard.MasteryScores, fresh, profile.BenchMinMasteryPoints, profile.BenchPreferHigherPriority)
                     : SelectBenchTarget(candidates, fresh.LocalChampionId, fresh.ChampionIds, profile.BenchPreferHigherPriority);
-                if (!SameBenchContext(state, fresh, desired) || freshTarget != desired)
+                if (!SameBenchContext(state, fresh, desired) || freshTarget != desired || !fresh.HasDraftMutationTime ||
+                    manualRevision != _swapArbiter.ManualRevision)
                 {
                     CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "stale", watch.ElapsedMilliseconds);
                     return;
+                }
+                if (_session != null && profile.BenchHandleTradeEnabled)
+                {
+                    var activeTrade = await _read.TryGetBytesAsync(OngoingChampionTradePath, episode.Token).ConfigureAwait(false);
+                    var last = LeagueLiveDataService.ParseBenchPayload(await ReadSelectionSessionAsync(episode.Token).ConfigureAwait(false));
+                    if (!IsCurrent(episode) || !IsKnownInactiveTrade(activeTrade) || !SameBenchIdentity(fresh, last) ||
+                        fresh.LocalChampionId != last.LocalChampionId || !last.HasDraftMutationTime) return;
                 }
                 CompactTraceLog.Record(trace, "autoselect-bench", "preflight", "ok", watch.ElapsedMilliseconds);
                 // A stale preflight may recover on the next phase tick. Fence only an actual POST.
@@ -1087,6 +1103,11 @@ namespace FACM.League
             fallback.GameMode = primary.GameMode;
             fallback.AutoSelectGroup = primary.AutoSelectGroup;
             fallback.AutoSelectContext = primary.AutoSelectContext;
+            if (fallback.GameId <= 0) fallback.GameId = primary.GameId;
+            if (string.IsNullOrEmpty(fallback.SelectionId)) fallback.SelectionId = primary.SelectionId;
+            if (primary.DraftMutationDeadlineUtcMs.HasValue &&
+                (!fallback.DraftMutationDeadlineUtcMs.HasValue || primary.DraftMutationDeadlineUtcMs.Value < fallback.DraftMutationDeadlineUtcMs.Value))
+                fallback.DraftMutationDeadlineUtcMs = primary.DraftMutationDeadlineUtcMs;
             if (!PreservePrimaryBenchRole(primary, fallback)) return primary;
             fallback.SwapRoute = LeagueBenchSwapRoute.TeamBuilder;
             if (!fallback.TimerPayloadPresent)

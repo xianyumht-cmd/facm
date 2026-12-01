@@ -231,6 +231,9 @@ namespace FACM.League
         public int TimerMillisecondsLeft { get; set; }
         internal LeagueChampSelectTimerSample TimerSample { get; set; }
         internal bool TimerPayloadPresent { get; set; }
+        internal long? DraftMutationDeadlineUtcMs { get; set; }
+        internal bool HasDraftMutationTime => !DraftMutationDeadlineUtcMs.HasValue ||
+            DraftMutationDeadlineUtcMs.Value > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         internal bool TimerActionSetsPresent { get; set; }
         internal LeagueChampSelectActionSetSample TimerActionSet { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }

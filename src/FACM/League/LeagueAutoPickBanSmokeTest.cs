@@ -662,6 +662,9 @@ namespace FACM.League
             Require(first != null && different != null && first.ContextKey != different.ContextKey &&
                 LeagueAutoSelectContext.Bind(Bytes(draft), Bytes(flow.Replace("9000000001", "9000000002"))) == null,
                 "Queue identity alone cannot bind different drafts or conflicting 64-bit game IDs.");
+            var fallbackId = LeagueLiveDataService.ParseBenchPayload(LeagueAutoSelectContext.Bind(
+                Bytes(Session("pick", 0, 0)), Bytes(flow)));
+            Require(fallbackId.GameId == 9000000001L, "Verified Gameflow ID must reach swap arbitration.");
             var profiles = new List<LeagueAutoSelectProfile>();
             foreach (var mode in LeagueAutoSelectProfiles.Modes)
                 foreach (var role in mode == "ranked" || mode == "rift" || mode == "custom" ? LeagueAutoSelectProfiles.Roles : new[] { "default" })
@@ -1261,6 +1264,11 @@ namespace FACM.League
                     shared.TryClaimAnswer(draft, 73, auto, true) &&
                     !shared.TryClaimAnswer(draft, 73, auto, true),
                     "Only the original actor may consume its guarded explicit server-failure retry.");
+                shared.AllowServerRetry(draft, 73, auto, new LeagueClientWriteResponse { StatusCode = 503 });
+                Require(!shared.TryClaimAnswer(draft, 73, auto, true), "A second server failure must not extend retry budget.");
+                var revision = shared.ManualRevision;
+                shared.MarkManualMutation();
+                Require(shared.ManualRevision != revision, "Manual mutation must invalidate a delayed automatic observation.");
                 shared.ObserveEmpty(draft);
                 Require(!shared.TryClaimAnswer(draft, 73, manual, false),
                     "Empty without a positively resolved answer must not rearm an uncertain write.");

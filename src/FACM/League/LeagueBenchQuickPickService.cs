@@ -114,7 +114,7 @@ namespace FACM.League
                     !string.Equals(expected.TimerPhase, state.TimerPhase, StringComparison.Ordinal) ||
                     expected.LocalChampionId != state.LocalChampionId ||
                     expected.SwapRoute != state.SwapRoute ||
-                    expected.LocalPickActionId != state.LocalPickActionId || !state.CanChoose(championId))
+                    expected.LocalPickActionId != state.LocalPickActionId || !state.CanChoose(championId) || !state.HasDraftMutationTime)
                     return Result(LeagueBenchSwapStatus.TargetUnavailable, championId, 0, stopwatch);
 
                 // Consume the observation even if the writer throws or is canceled.
@@ -126,6 +126,7 @@ namespace FACM.League
                     {
                         if (_actionWriter == null || !state.LocalPickActionId.HasValue)
                             return Result(LeagueBenchSwapStatus.BenchDisabled, championId, 0, stopwatch);
+                        _arbiter.MarkManualMutation();
                         var scopedAction = _actionWriter as ILeagueScopedChampSelectActionWriteApi;
                         response = state.ClientSession == null
                             ? await _actionWriter.TryApplyAsync("pick", state.LocalPickActionId.Value,
@@ -136,6 +137,7 @@ namespace FACM.League
                     }
                     else
                     {
+                        _arbiter.MarkManualMutation();
                         var scopedBench = _writer as ILeagueScopedBenchSwapWriteApi;
                         response = state.ClientSession == null
                             ? await _writer.TrySwapAsync(championId, state.SwapRoute, cancellationToken).ConfigureAwait(false)
@@ -228,6 +230,8 @@ namespace FACM.League
                 // One explicit click, one scoped bodyless POST; a lost response is not safe to repeat.
                 _lastReroll = current;
                 Volatile.Write(ref _latest, null);
+                if (!current.HasDraftMutationTime) return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
+                _arbiter.MarkManualMutation();
                 var response = await reroll.TryRerollAsync(current.ClientSession, token).ConfigureAwait(false);
                 if (response != null && !response.IsSuccessStatusCode && response.StatusCode < 500)
                 {
@@ -487,11 +491,14 @@ namespace FACM.League
                 if (!SameSwapContext(fresh, beforeWrite) || !_live.IsQuickPickClientCurrent(beforeWrite) ||
                     action == LeagueDraftSwapAction.Request && !ProposalStillCurrent(request, beforeWrite))
                     return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
+                if (action != LeagueDraftSwapAction.Clear && !beforeWrite.HasDraftMutationTime)
+                    return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                 if (current.Kind == LeagueDraftSwapKind.Champion &&
                     (action == LeagueDraftSwapAction.Accept || action == LeagueDraftSwapAction.Decline) &&
                     !_arbiter.TryClaimAnswer(beforeWrite, current.Id, this, false))
                     return Result(LeagueBenchSwapStatus.VerificationFailed, 0, 0, watch);
                 _handledSwaps.Add(key);
+                _arbiter.MarkManualMutation();
                 var response = await writer.TryHandleSwapAsync(current.Kind, current.Id, action,
                     beforeWrite.ClientSession, token).ConfigureAwait(false);
                 if (response != null && !response.IsSuccessStatusCode && response.StatusCode < 500)
@@ -561,6 +568,7 @@ namespace FACM.League
             var stopwatch = Stopwatch.StartNew();
             try
             {
+                _arbiter.MarkManualMutation();
                 var response = await _writer.TrySwapAsync(championId, route, cancellationToken).ConfigureAwait(false);
                 return await VerifyResponseAsync(response, championId, stopwatch, cancellationToken, null).ConfigureAwait(false);
             }

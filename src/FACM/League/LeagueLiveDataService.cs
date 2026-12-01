@@ -410,6 +410,10 @@ namespace FACM.League
                                 teamBuilderState.TimerPhase = state.TimerPhase;
                             if (teamBuilderState.TimerMillisecondsLeft <= 0)
                                 teamBuilderState.TimerMillisecondsLeft = state.TimerMillisecondsLeft;
+                            if (state.DraftMutationDeadlineUtcMs.HasValue &&
+                                (!teamBuilderState.DraftMutationDeadlineUtcMs.HasValue ||
+                                 state.DraftMutationDeadlineUtcMs.Value < teamBuilderState.DraftMutationDeadlineUtcMs.Value))
+                                teamBuilderState.DraftMutationDeadlineUtcMs = state.DraftMutationDeadlineUtcMs;
                             if (teamBuilderState.AllyBans.Count == 0)
                                 foreach (var value in state.AllyBans) teamBuilderState.AllyBans.Add(value);
                             if (teamBuilderState.EnemyBans.Count == 0)
@@ -742,6 +746,9 @@ namespace FACM.League
             var timer = ReadDictionary(data, "timer");
             state.TimerPhase = ReadString(timer, "phase");
             state.TimerMillisecondsLeft = ReadInt(timer, "adjustedTimeLeftInPhase");
+            long mutationRemaining;
+            if (LeagueAutoSelectContext.TryGetFiniteRemaining(timer, observedEpoch, out mutationRemaining))
+                state.DraftMutationDeadlineUtcMs = observedEpoch + mutationRemaining;
             state.TimerPayloadPresent = data.ContainsKey("timer");
             state.TimerActionSetsPresent = data.ContainsKey("actions");
             if (state.TimerPhase == "BAN_PICK" || !state.TimerPayloadPresent)

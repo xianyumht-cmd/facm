@@ -71,6 +71,7 @@ namespace FACM.League
                 var draftId = Text(session, "id");
                 if (draftId.Length > 256) return null;
                 var gameId = selectionGameId > 0 ? selectionGameId : flowGameId;
+                if (gameId > 0) session["gameId"] = gameId;
                 session["autoSelectRole"] = role;
                 session["queueId"] = id;
                 session["gameMode"] = mode;

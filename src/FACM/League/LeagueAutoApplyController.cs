@@ -493,10 +493,13 @@ namespace FACM.League
             ThrowIfDisposed();
             value = LeagueAutoApplyCoordinator.NormalizeDelay(value);
             if (value == LoadoutDelayMs) return;
-            var previous = _settings.LeagueAutoLoadoutDelayMs;
-            _settings.LeagueAutoLoadoutDelayMs = value;
-            try { _settings.Save(); }
-            catch { _settings.LeagueAutoLoadoutDelayMs = previous; throw; }
+            lock (_sync)
+            {
+                var previous = _settings.LeagueAutoLoadoutDelayMs;
+                _settings.LeagueAutoLoadoutDelayMs = value;
+                try { _settings.Save(); }
+                catch { _settings.LeagueAutoLoadoutDelayMs = previous; throw; }
+            }
             // Active writes keep their existing transaction fences. The next observation
             // restarts only a pending stability window, never an already-consumed attempt.
             Publish(LastStatus, null);

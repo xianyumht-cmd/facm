@@ -50,6 +50,12 @@ namespace FACM.League
         private LeagueBenchQuickPickState _draft;
         private readonly Dictionary<int, object> _answers = new Dictionary<int, object>();
         private readonly HashSet<int> _retry = new HashSet<int>();
+        private readonly HashSet<int> _retryGranted = new HashSet<int>();
+        private readonly Dictionary<int, string> _answerIdentity = new Dictionary<int, string>();
+        private long _manualRevision;
+        internal long ManualRevision => Interlocked.Read(ref _manualRevision);
+        internal void MarkManualMutation() => Interlocked.Increment(ref _manualRevision);
+        internal bool HasTrackedAnswers => _answers.Count != 0;
         private readonly HashSet<int> _resolved = new HashSet<int>();
 
         // Called only under Gate. An incomplete read is not a new draft.
@@ -64,22 +70,34 @@ namespace FACM.League
                     !(_draft.GameId > 0 && state.GameId > 0 && _draft.GameId != state.GameId) &&
                     !(!string.IsNullOrEmpty(_draft.SelectionId) && !string.IsNullOrEmpty(state.SelectionId) &&
                         !string.Equals(_draft.SelectionId, state.SelectionId, StringComparison.Ordinal))) return false;
-                _draft = state;
+                _draft = new LeagueBenchQuickPickState { SessionAvailable = true, ClientSession = state.ClientSession,
+                    GameId = state.GameId, SelectionId = state.SelectionId, QueueId = state.QueueId,
+                    LocalPlayerCellId = state.LocalPlayerCellId };
                 _answers.Clear();
                 _retry.Clear();
+                _retryGranted.Clear();
+                _answerIdentity.Clear();
                 _resolved.Clear();
+            }
+            else
+            {
+                if (_draft.GameId <= 0) _draft.GameId = state.GameId;
+                if (string.IsNullOrEmpty(_draft.SelectionId)) _draft.SelectionId = state.SelectionId;
             }
             return true;
         }
 
-        internal bool TryClaimAnswer(LeagueBenchQuickPickState state, int id, object actor, bool allowRetry)
+        internal bool TryClaimAnswer(LeagueBenchQuickPickState state, int id, object actor, bool allowRetry,
+            int requestedChampion = 0, bool accept = false)
         {
             if (id <= 0 || actor == null || !Bind(state)) return false;
+            var identity = requestedChampion.ToString(CultureInfo.InvariantCulture) + ":" + accept;
             object previous;
             if (_answers.TryGetValue(id, out previous))
-                return allowRetry && ReferenceEquals(previous, actor) && _retry.Remove(id);
+                return allowRetry && ReferenceEquals(previous, actor) && _answerIdentity[id] == identity && _retry.Remove(id);
             if (_answers.Count >= 128) return false;
             _answers.Add(id, actor);
+            _answerIdentity.Add(id, identity);
             return true;
         }
 
@@ -87,7 +105,8 @@ namespace FACM.League
         {
             object previous;
             if (response != null && response.StatusCode >= 500 && Bind(state) &&
-                _answers.TryGetValue(id, out previous) && ReferenceEquals(previous, actor))
+                _answers.TryGetValue(id, out previous) && ReferenceEquals(previous, actor) &&
+                !_resolved.Contains(id) && _retryGranted.Add(id))
                 _retry.Add(id);
         }
 
@@ -107,6 +126,8 @@ namespace FACM.League
             {
                 _answers.Remove(id);
                 _retry.Remove(id);
+                _retryGranted.Remove(id);
+                _answerIdentity.Remove(id);
             }
             _resolved.Clear();
         }
