@@ -300,6 +300,10 @@ namespace FACM.AppHost.Modules
             return !_disposed && InsightPhase == "EndOfGame" ? result : null;
         }
 
+        internal bool CanShowPostgameReview(LeaguePostgameReviewContext context) =>
+            !_disposed && InsightPhase == "EndOfGame" && context != null &&
+            LeagueEncounterReplayService.SessionMatches(context.Owner, _leagueClient.CachedSession);
+
         internal Task<LeaguePostgameSocialResult> ReadPostgameSocialAsync(CancellationToken token)
         {
             ThrowIfDisposed();

@@ -8,7 +8,7 @@ The shared postgame scoreboard owner projects source CHERRY subteam IDs and plac
 
 ## 2026-12-01 — Current-match postgame review (G1)
 
-LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on a standard or verified Arena layout, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. The browser receives display rows only. Insight refresh or route change cancels the work and retires its result. Both source reads retain distinct unavailable states.
+LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on a standard or verified Arena layout, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. Both views page through the bounded parsed timeline in memory. The browser receives one page of up to 24 display rows per message, and its page commands require the active review revision. Insight refresh and route or phase changes cancel the work and retire its result. Both source reads retain distinct unavailable states.
 
 ## 2026-12-01 — Same-match postgame team comparisons (G1)
 

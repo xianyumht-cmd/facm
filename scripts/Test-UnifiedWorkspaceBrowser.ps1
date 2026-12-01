@@ -479,16 +479,35 @@ scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.incl
  getComputedStyle(document.querySelector('#insightPostgame')).whiteSpace==='pre-line';
 var reviewCard=document.querySelector('#postgameReviewCard'),reviewButton=document.querySelector('#postgameReviewButton');
 var reviewRows=document.querySelector('#postgameReviewEvents'),reviewStatus=document.querySelector('#postgameReviewStatus');
+var reviewNav=document.querySelector('#postgameReviewNavigation'),reviewPrev=document.querySelector('#postgameReviewPrevious'),reviewNext=document.querySelector('#postgameReviewNext');
 scenePass=scenePass&&reviewCard.hidden;
 sendFixture({type:'quick-insights',canReviewPostgame:true});
 reviewButton.click();
 scenePass=scenePass&&!reviewCard.hidden&&reviewButton.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:read';
-sendFixture({type:'postgame-review',status:'',rating:['MVP 参考 · Fixture','KDA 1/1'],events:['10:00 · 己方纳什男爵','<img src=x>']});
-scenePass=scenePass&&reviewRows.children.length===2&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
+var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,status:'第 1 / 2 页 · 事件 1–24 / 25',
+ rating:['MVP 参考 · Fixture','KDA 1/1'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
+sendFixture(reviewFirst);
+scenePass=scenePass&&reviewRows.children.length===24&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
+ !reviewNav.hidden&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
  document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1');
+reviewNext.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:page:7:2';
+sendFixture({type:'postgame-review',revision:7,page:2,pages:2,status:'第 2 / 2 页 · 事件 25–25 / 25',rating:reviewFirst.rating,events:['22:00 · 基地水晶摧毁']});
+sendFixture({type:'postgame-review',revision:6,page:1,pages:2,status:'stale',events:['stale']});
+scenePass=scenePass&&reviewRows.children.length===1&&reviewRows.start===25&&reviewRows.textContent.includes('22:00')&&
+ reviewStatus.textContent.includes('25 / 25')&&!reviewPrev.disabled&&reviewNext.disabled;
+reviewPrev.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:page:7:1';
+sendFixture(reviewFirst);
 sendFixture({type:'quick-insights-loading'});
-sendFixture({type:'postgame-review',status:'late',events:['stale']});
-scenePass=scenePass&&reviewCard.hidden&&reviewRows.children.length===0&&reviewStatus.textContent==='';
+sendFixture(reviewFirst);
+scenePass=scenePass&&reviewCard.hidden&&reviewNav.hidden&&reviewRows.children.length===0&&reviewStatus.textContent==='';
+sendFixture({type:'quick-insights',canReviewPostgame:true});
+reviewButton.click();
+sendFixture(reviewFirst);
+scenePass=scenePass&&reviewButton.disabled&&reviewRows.children.length===0&&reviewNav.hidden;
+sendFixture({type:'postgame-review',revision:8,page:1,pages:1,status:'unavailable'});
+scenePass=scenePass&&!reviewButton.disabled&&reviewRows.children.length===0&&reviewNav.hidden&&reviewStatus.textContent==='unavailable';
 sendFixture({type:'quick-insights',ranked:'单双排 黄金 II 50 LP · 评级相对段位参考 +12 LP',rewards:'Reward overview',
  rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
 scenePass=scenePass&&document.querySelector('#insightRanked').textContent.includes('参考 +12 LP')&&

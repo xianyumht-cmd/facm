@@ -69,7 +69,11 @@ namespace FACM.League
         private LeaguePostgameSocialPanel _postgameSocialPanel;
         private Button _postgameReviewButton;
         private TextBox _postgameReviewText;
+        private FlowLayoutPanel _postgameReviewNavigation;
+        private Button _postgameReviewPrevious, _postgameReviewNext;
         private LeaguePostgameReviewContext _postgameReview;
+        private LeaguePostgameReview _postgameReviewResult;
+        private int _postgameReviewPage;
         private CancellationTokenSource _postgameReviewRequest;
         private ComboBox _rewardKind;
         private TextBox _rewardFilter;
@@ -620,7 +624,7 @@ namespace FACM.League
                     row.Controls.Add(value, 0, 1);
                     if (keys[i] == "postgame")
                     {
-                        row.RowCount = 5;
+                        row.RowCount = 6;
                         _postgameReviewButton = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAction), 144, FacmButtonTone.Secondary);
                         _postgameReviewButton.Visible = false;
                         _postgameReviewButton.Click += async delegate { await ReadPostgameReviewAsync(); };
@@ -629,8 +633,17 @@ namespace FACM.League
                             Height = 120, Visible = false, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAction),
                             BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
                         row.Controls.Add(_postgameReviewText, 0, 3);
+                        _postgameReviewNavigation = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top,
+                            Visible = false, Margin = Padding.Empty };
+                        _postgameReviewPrevious = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPrevious), 90, FacmButtonTone.Secondary);
+                        _postgameReviewNext = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewNext), 90, FacmButtonTone.Secondary);
+                        _postgameReviewPrevious.Click += delegate { TurnPostgameReviewPage(-1); };
+                        _postgameReviewNext.Click += delegate { TurnPostgameReviewPage(1); };
+                        _postgameReviewNavigation.Controls.Add(_postgameReviewPrevious);
+                        _postgameReviewNavigation.Controls.Add(_postgameReviewNext);
+                        row.Controls.Add(_postgameReviewNavigation, 0, 4);
                         _postgameSocialPanel = new LeaguePostgameSocialPanel(_module);
-                        row.Controls.Add(_postgameSocialPanel, 0, 4);
+                        row.Controls.Add(_postgameSocialPanel, 0, 5);
                     }
                     if (keys[i] == "rewards")
                     {
@@ -1285,6 +1298,7 @@ namespace FACM.League
             if (expected == null || _postgameReviewRequest != null) return;
             var source = new CancellationTokenSource();
             _postgameReviewRequest = source;
+            ClearPostgameReviewPages();
             _postgameReviewButton.Enabled = false;
             _postgameReviewText.Text = UiTextRuntime.Text(UiTextKeys.LeagueSocialLoading);
             _postgameReviewText.Show();
@@ -1292,8 +1306,11 @@ namespace FACM.League
             {
                 var review = await _module.ReadPostgameReviewAsync(expected, source.Token);
                 if (ReferenceEquals(_postgameReviewRequest, source) && !_postgameReviewText.IsDisposed && !source.IsCancellationRequested)
-                    _postgameReviewText.Lines = review == null ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) } :
-                        review.Rating.Concat(review.Events).Concat(new[] { review.Status }).Where(x => !string.IsNullOrEmpty(x)).ToArray();
+                {
+                    _postgameReviewResult = review;
+                    if (review == null) _postgameReviewText.Text = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable);
+                    else RenderPostgameReviewPage(1);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -1313,11 +1330,40 @@ namespace FACM.League
             }
         }
 
+        private void TurnPostgameReviewPage(int step)
+        {
+            var page = _postgameReviewPage + step;
+            if (_postgameReviewResult == null || page < 1 || page > _postgameReviewResult.PageCount ||
+                !_module.CanShowPostgameReview(_postgameReview)) return;
+            RenderPostgameReviewPage(page);
+        }
+
+        private void RenderPostgameReviewPage(int page)
+        {
+            var review = _postgameReviewResult;
+            _postgameReviewPage = page;
+            _postgameReviewText.Lines = review.Rating.Concat(new[] { review.PageStatus(page) }).Concat(review.EventsAtPage(page))
+                .Where(line => !string.IsNullOrEmpty(line)).ToArray();
+            _postgameReviewText.SelectionStart = 0;
+            _postgameReviewText.ScrollToCaret();
+            _postgameReviewPrevious.Enabled = page > 1;
+            _postgameReviewNext.Enabled = page < review.PageCount;
+            _postgameReviewNavigation.Visible = review.PageCount > 1;
+        }
+
+        private void ClearPostgameReviewPages()
+        {
+            _postgameReviewResult = null;
+            _postgameReviewPage = 0;
+            if (_postgameReviewNavigation != null && !_postgameReviewNavigation.IsDisposed) _postgameReviewNavigation.Hide();
+        }
+
         private void CancelInsightRead()
         {
             var review = _postgameReviewRequest;
             _postgameReviewRequest = null;
             _postgameReview = null;
+            ClearPostgameReviewPages();
             review?.Cancel();
             if (_postgameReviewButton != null && !_postgameReviewButton.IsDisposed) _postgameReviewButton.Hide();
             if (_postgameReviewText != null && !_postgameReviewText.IsDisposed)

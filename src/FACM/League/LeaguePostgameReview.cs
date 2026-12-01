@@ -48,11 +48,38 @@ namespace FACM.League
 
     internal sealed class LeaguePostgameReview
     {
-        internal const int EventLimit = 24;
-        internal string[] Events;
-        internal int Total;
-        internal bool HasTimeline;
-        internal string[] Rating;
+        internal const int EventsPerPage = 24;
+        private readonly string[] _events;
+        private readonly bool _hasTimeline;
+        internal readonly string[] Rating;
+
+        private LeaguePostgameReview(string[] events, bool hasTimeline, string[] rating)
+        {
+            _events = events;
+            _hasTimeline = hasTimeline;
+            Rating = rating;
+        }
+
+        internal int PageCount => Math.Max(1, (_events.Length + EventsPerPage - 1) / EventsPerPage);
+
+        internal string[] EventsAtPage(int page)
+        {
+            if (page < 1 || page > PageCount) return Array.Empty<string>();
+            var start = (page - 1) * EventsPerPage;
+            var rows = new string[Math.Min(EventsPerPage, _events.Length - start)];
+            Array.Copy(_events, start, rows, 0, rows.Length);
+            return rows;
+        }
+
+        internal string PageStatus(int page)
+        {
+            if (page < 1 || page > PageCount) return string.Empty;
+            if (!_hasTimeline) return UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable);
+            if (_events.Length == 0) return UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty);
+            if (PageCount == 1) return string.Empty;
+            return LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewPage, page, PageCount,
+                (page - 1) * EventsPerPage + 1, Math.Min(page * EventsPerPage, _events.Length), _events.Length);
+        }
 
         internal static LeaguePostgameReview Project(LeaguePostgameReviewContext context, LeagueMatchTimeline timeline,
             LeaguePlayerMatchBreakdown breakdown = null)
@@ -63,8 +90,7 @@ namespace FACM.League
             var hasTimeline = timeline != null && timeline.GameId == context.GameId && timeline.Frames.Count > 0;
             if (!hasTimeline && rating == null) return null;
             var until = context.DurationSeconds > 0 ? (context.DurationSeconds + 60L) * 1000L : TimeSpan.FromHours(12).TotalMilliseconds;
-            var rows = new List<string>(EventLimit);
-            var total = 0;
+            var rows = new List<string>(EventsPerPage);
             var events = hasTimeline ? timeline.Events.Where(item => item != null && item.Timestamp >= 0 && item.Timestamp <= until) :
                 Enumerable.Empty<LeagueMatchTimelineEvent>();
             var legacyFirstBlood = ReadLegacyFirstBlood(context, history, events);
@@ -73,8 +99,6 @@ namespace FACM.League
             {
                 var label = ReferenceEquals(item, legacyFirstBlood) ? UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood) : EventLabel(item);
                 if (label == null) continue;
-                total++;
-                if (rows.Count == EventLimit) continue;
                 LeaguePlayerMatchParticipant killer = null;
                 participants?.TryGetValue(item.KillerId, out killer);
                 var team = TeamLabel(item, context, killer);
@@ -82,9 +106,8 @@ namespace FACM.League
                 if (team != null) row += " · " + team;
                 rows.Add(row);
             }
-            return new LeaguePostgameReview { Events = rows.ToArray(), Total = total, HasTimeline = hasTimeline,
-                Rating = rating ?? (context.IsStandardTeams || context.IsArena
-                    ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()) };
+            return new LeaguePostgameReview(rows.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
+                ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()));
         }
 
         private static LeagueMatchTimelineEvent ReadLegacyFirstBlood(LeaguePostgameReviewContext context,
@@ -209,9 +232,5 @@ namespace FACM.League
                 default: return null;
             }
         }
-
-        internal string Status => !HasTimeline ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable) :
-            Events.Length == 0 ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty) :
-            Total > Events.Length ? LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewLimited, Events.Length, Total) : string.Empty;
     }
 }

@@ -2,6 +2,8 @@
 
 The Arena postgame card now follows the Tencent 16.23 trio queue table when grouping players. The on-demand review uses the existing Akari 17-point model for CHERRY duos and trios when same-match scoreboard and history agree on queue, local subteam, all group sizes and consistent placement. Complete combat and scoring inputs and explicit team outcomes remain required. More than one winning subteam is valid when the source reports it. History accepts participant-level or nested Arena fields and discards contradictions. Verified participants also supply timeline team attribution where available. Contradictory standard-mode evidence retains the event without a side. Other layouts, actual League Client inline placement and Tencent field acceptance remain open.
 
+Native and Glass can page through every recognized event in the verified timeline, including late-game objectives. Each page contains up to 24 events and displays its range when there is more than one page. Page turns use the current review in memory, with no additional client data request. Refresh and route or phase changes clear the previous review and its navigation.
+
 Baseline `5d1f13b7` passed Windows Build (46683814155), Glass Candidate (46683815197), UI Text (46683814544), and Mayhem Source (46683815032).
 
 ## 2026-12-01 — Arena subteam postgame comparison (G1, PR #371)
@@ -10,7 +12,7 @@ The postgame card groups CHERRY by its source subteam field, verifies one consis
 
 ## 2026-12-01 — Current-match postgame review (G1, PR #371)
 
-Native and Glass offer an explicit review in the same postgame card. The existing verified insight supplies the 64-bit game ID and account, and the action rechecks both and the EndOfGame phase before reading and before publishing. The local history timeline provides up to 24 recognized key events and a visible total when truncated. First blood uses a positive special event or corroborated match-history flags and the first valid rival kill. Standard two-team matches can also display a reference MVP with the existing Akari 17-point scorer, nine component values for a single winner and ties at presented precision. Each result can be shown independently if the counterpart is missing. No polling, alternate account lookup, cross-region fallback or catalog loading was added. League Client inline placement and actual Tencent client acceptance remain open.
+Native and Glass offer an explicit review in the same postgame card. The existing verified insight supplies the 64-bit game ID and account, and the action rechecks both and the EndOfGame phase before reading and before publishing. First blood uses a positive special event or corroborated match-history flags and the first valid rival kill. Standard two-team matches can also display a reference MVP with the existing Akari 17-point scorer, nine component values for a single winner and ties at presented precision. Each result can be shown independently if the counterpart is missing. No polling, alternate account lookup, cross-region fallback or catalog loading was added. League Client inline placement and actual Tencent client acceptance remain open.
 
 Baseline `f819e6c3` passed Windows Build (46677838755), Glass Candidate (46677838494), UI Text (46677837609), and Mayhem Source (46677837365).
 

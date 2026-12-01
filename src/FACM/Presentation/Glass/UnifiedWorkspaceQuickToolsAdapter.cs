@@ -1,6 +1,7 @@
 using System;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using FACM.League;
@@ -19,6 +20,8 @@ namespace FACM.Presentation.Glass
         private string _insightPhase;
         private CancellationTokenSource _insightCancellation;
         private CancellationTokenSource _postgameReviewCancellation;
+        private LeaguePostgameReview _postgameReviewResult;
+        private int _postgameReviewRevision;
         private LeagueInsightSnapshot _insightSnapshot;
         private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
@@ -208,11 +211,17 @@ namespace FACM.Presentation.Glass
             _insightPhase = null;
         }
 
-        private void CancelInsightRequest()
+        private void CancelPostgameReview()
         {
             var review = _postgameReviewCancellation;
             _postgameReviewCancellation = null;
+            _postgameReviewResult = null;
             review?.Cancel();
+        }
+
+        private void CancelInsightRequest()
+        {
+            CancelPostgameReview();
             var previous = _insightCancellation;
             _insightCancellation = null;
             _insightSnapshot = null; _rewardRevision++;
@@ -263,6 +272,7 @@ namespace FACM.Presentation.Glass
         private void PublishInsights(LeagueInsightSnapshot data, string phase, string lootStatus = null)
         {
             if (!_canPublish() || !_insightsOpen) return;
+            CancelPostgameReview();
             _insightSnapshot = data; _rewardRevision++;
             var values = LeagueInsightPresentation.Project(data, phase).ToDictionary(x => x.Key, x => (object)x.Value, StringComparer.Ordinal);
             values.Add("lootStatus", lootStatus);
@@ -646,6 +656,17 @@ namespace FACM.Presentation.Glass
             return TryParseCustomRoomCommand(request, out revision, out action, out value, out options);
         }
 
+        internal static bool TryParsePostgameReviewPage(string request, out int revision, out int page)
+        {
+            revision = 0;
+            page = 0;
+            const string prefix = "room:review:page:";
+            if (string.IsNullOrEmpty(request) || request.Length > prefix.Length + 21 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var parts = request.Substring(prefix.Length).Split(':');
+            return parts.Length == 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out revision) &&
+                revision > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
+        }
+
         private async void ReadPostgameReview()
         {
             var expected = _insightSnapshot?.PostgameReview;
@@ -653,16 +674,22 @@ namespace FACM.Presentation.Glass
             if (!_insightsOpen || !_canPublish() || expected == null || module == null || _postgameReviewCancellation != null) return;
             var source = new CancellationTokenSource();
             _postgameReviewCancellation = source;
+            _postgameReviewResult = null;
+            _postgameReviewRevision++;
             try
             {
                 var review = await module.ReadPostgameReviewAsync(expected, source.Token);
-                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReview(review);
+                if (PostgameReviewCurrent(module, source, expected))
+                {
+                    _postgameReviewResult = review;
+                    PublishPostgameReviewPage(1);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
                 AppLog.Info("Postgame review unavailable: " + error.GetType().Name);
-                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReview(null);
+                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReviewPage(1);
             }
             finally
             {
@@ -675,15 +702,25 @@ namespace FACM.Presentation.Glass
             _insightsOpen && _canPublish() && ReferenceEquals(module, _owner()) && ReferenceEquals(_postgameReviewCancellation, source) &&
             ReferenceEquals(_insightSnapshot?.PostgameReview, expected) && !source.IsCancellationRequested;
 
-        private void PublishPostgameReview(LeaguePostgameReview review)
+        private void PublishPostgameReviewPage(int page)
         {
-            _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", events = review?.Events, rating = review?.Rating,
-                status = review == null ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) : review.Status }));
+            var review = _postgameReviewResult;
+            _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", revision = _postgameReviewRevision,
+                page, pages = review?.PageCount ?? 1, events = review?.EventsAtPage(page), rating = review?.Rating,
+                status = review?.PageStatus(page) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
         }
 
         internal async void HandleRoom(string request)
         {
             if (request == "room:review:read") { ReadPostgameReview(); return; }
+            if (TryParsePostgameReviewPage(request, out var reviewRevision, out var reviewPage))
+            {
+                if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
+                    reviewRevision == _postgameReviewRevision && _postgameReviewResult != null &&
+                    reviewPage <= _postgameReviewResult.PageCount && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                    PublishPostgameReviewPage(reviewPage);
+                return;
+            }
             if (RecognizesLootCommand(request)) { HandleLoot(request); return; }
             if (UnifiedWorkspacePostgameSocialAdapter.Recognizes(request))
             { _postgameSocial.Handle(request); return; }
@@ -958,6 +995,12 @@ namespace FACM.Presentation.Glass
         {
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
             UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
+            if (!TryParsePostgameReviewPage("room:review:page:7:2", out var reviewRevision, out var reviewPage) ||
+                reviewRevision != 7 || reviewPage != 2 || TryParsePostgameReviewPage("room:review:page:0:2", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:0", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:+2", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:2:1", out _, out _))
+                throw new InvalidOperationException("Postgame review page commands escaped their revision and page contract.");
             int revision;
             LeagueLobbyRoomAction action;
             long value;

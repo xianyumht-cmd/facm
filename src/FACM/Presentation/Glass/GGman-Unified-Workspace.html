@@ -773,6 +773,10 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
           <div id="postgameReviewRating" style="overflow-wrap:anywhere;white-space:pre-line"></div>
           <div id="postgameReviewStatus" class="muted" role="status"></div>
           <ol id="postgameReviewEvents" aria-label="关键事件" style="max-height:180px;overflow:auto"></ol>
+          <div id="postgameReviewNavigation" class="actions" hidden>
+            <button id="postgameReviewPrevious" data-postgame-review-step="-1" disabled>上一页</button>
+            <button id="postgameReviewNext" data-postgame-review-step="1" disabled>下一页</button>
+          </div>
         </div>
       </div>
         <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootAckBatch" hidden disabled>批量清除新增标记</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="seriesRead" disabled>系列任务目录</button><button id="missionClaimBatch" hidden disabled>批量领取单选任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="eventRead" disabled>查看活动奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
@@ -1646,6 +1650,7 @@ function renderConversation(state){
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var postgameSocialState=null;
+var postgameReviewPaging=null,postgameReviewLastRevision=0;
 function resetPostgameSocial(){
   postgameSocialState=null;
   get("postgameSocialPanel").hidden=true;
@@ -2151,11 +2156,14 @@ function lootLoading(){
   get("lootActionStatus").textContent="读取中…";
 }
 function resetPostgameReview(visible){
+  postgameReviewPaging=null;
   get("postgameReviewCard").hidden=!visible;
   get("postgameReviewButton").disabled=!visible;
   get("postgameReviewStatus").textContent="";
   get("postgameReviewRating").textContent="";
   get("postgameReviewEvents").replaceChildren();
+  get("postgameReviewNavigation").hidden=true;
+  get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
 }
 function resetQuickInsights(open){
   get("lootActionStatus").textContent="";
@@ -2423,12 +2431,19 @@ document.addEventListener("click",function(event){
     get("toolResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
   }
-  if(mode==="quicktools"&&target.dataset.action==="postgame-review"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
-    target.disabled=true;
-    get("postgameReviewStatus").textContent="读取中…";
-    get("postgameReviewRating").textContent="";
-    get("postgameReviewEvents").replaceChildren();
-    post("room:review:read");return;
+  if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
+    if(target.dataset.action==="postgame-review"){
+      if(target.disabled)return;
+      resetPostgameReview(true);
+      target.disabled=true;
+      get("postgameReviewStatus").textContent="读取中…";
+      post("room:review:read");return;
+    }
+    if(target.dataset.postgameReviewStep){
+      if(target.disabled||!postgameReviewPaging)return;
+      var reviewPage=postgameReviewPaging.page+Number(target.dataset.postgameReviewStep);
+      post("room:review:page:"+postgameReviewPaging.revision+":"+reviewPage);return;
+    }
   }
   if(mode==="quicktools"&&target.dataset.postgameSocial&&get("quickInsights").style.display!=="none"&&!get("postgameSocialPanel").hidden){
     var action=target.dataset.postgameSocial;
@@ -2906,13 +2921,24 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="postgame-review"){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
+      var review=e.data;
+      if(!Number.isInteger(review.revision)||!Number.isInteger(review.page)||!Number.isInteger(review.pages)||
+        review.page<1||review.page>review.pages)return;
+      if(postgameReviewPaging? review.revision!==postgameReviewPaging.revision||review.pages!==postgameReviewPaging.pages :
+        !get("postgameReviewButton").disabled||review.revision<=postgameReviewLastRevision||review.page!==1)return;
+      postgameReviewLastRevision=review.revision;
+      postgameReviewPaging={revision:review.revision,page:review.page,pages:review.pages};
       var events=get("postgameReviewEvents");events.replaceChildren();
-      (Array.isArray(e.data.events)?e.data.events.slice(0,24):[]).forEach(function(text){
+      events.start=(review.page-1)*24+1;events.scrollTop=0;
+      (Array.isArray(review.events)?review.events.slice(0,24):[]).forEach(function(text){
         var row=document.createElement("li");row.textContent=String(text);events.appendChild(row);
       });
-      get("postgameReviewRating").textContent=(Array.isArray(e.data.rating)?e.data.rating.slice(0,2):[]).join("\n");
-      get("postgameReviewStatus").textContent=String(e.data.status||"");
+      get("postgameReviewRating").textContent=(Array.isArray(review.rating)?review.rating.slice(0,2):[]).join("\n");
+      get("postgameReviewStatus").textContent=String(review.status||"");
       get("postgameReviewButton").disabled=false;
+      get("postgameReviewNavigation").hidden=review.pages===1;
+      get("postgameReviewPrevious").disabled=review.page===1;
+      get("postgameReviewNext").disabled=review.page===review.pages;
     }
     return;
   }

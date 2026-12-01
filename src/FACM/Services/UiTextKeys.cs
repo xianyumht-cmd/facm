@@ -53,7 +53,9 @@ namespace FACM.Services
         public const string LeaguePostgameReviewRatingTied = "LeaguePostgameReviewRatingTied";
         public const string LeaguePostgameReviewRatingFactors = "LeaguePostgameReviewRatingFactors";
         public const string LeaguePostgameReviewEmpty = "LeaguePostgameReviewEmpty";
-        public const string LeaguePostgameReviewLimited = "LeaguePostgameReviewLimited";
+        public const string LeaguePostgameReviewPage = "LeaguePostgameReviewPage";
+        public const string LeaguePostgameReviewPrevious = "LeaguePostgameReviewPrevious";
+        public const string LeaguePostgameReviewNext = "LeaguePostgameReviewNext";
         public const string LeaguePostgameReviewAllied = "LeaguePostgameReviewAllied";
         public const string LeaguePostgameReviewEnemy = "LeaguePostgameReviewEnemy";
         public const string LeaguePostgameReviewArenaSquad = "LeaguePostgameReviewArenaSquad";

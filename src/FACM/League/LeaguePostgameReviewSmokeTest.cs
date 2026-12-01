@@ -34,28 +34,38 @@ namespace FACM.League
                     monsterSubType = "ELDER_DRAGON", buildingType = "TOWER_BUILDING", teamId = 100, killerTeamId = 100 }).ToArray() } }
             })), gameId, false);
             var result = LeaguePostgameReview.Project(context, timeline);
-            Require(result?.Total == 3 && result.Events[0] == "0:10 · " + UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood) +
+            Require(result?.EventsAtPage(1).Length == 3 && result.EventsAtPage(1)[0] == "0:10 · " + UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood) +
                 " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) &&
-                result.Events[1].Contains(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewElder)) &&
-                result.Events[2] == "0:40 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTower),
+                result.EventsAtPage(1)[1].Contains(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewElder)) &&
+                result.EventsAtPage(1)[2] == "0:40 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTower),
                 "Key events must stay chronological and drop contradictory team, unrelated and implausibly late values.");
             Require(LeaguePostgameReview.Project(context, new LeagueMatchTimeline { GameId = gameId }) == null &&
                 LeaguePostgameReview.Project(context, new LeagueMatchTimeline { GameId = gameId + 1 }) == null,
                 "Missing or different-game timeline was projected as safe data.");
             timeline.Events.Clear();
             result = LeaguePostgameReview.Project(context, timeline);
-            Require(result?.Events.Length == 0 && result.Status == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty),
+            Require(result?.EventsAtPage(1).Length == 0 && result.PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty),
                 "A valid timeline without recognized events must remain distinguishable from an unavailable read.");
-            var known = new LeagueMatchTimelineEvent { Type = "BUILDING_KILL", Timestamp = 150,
-                Data = new System.Collections.Generic.Dictionary<string, object> { ["buildingType"] = "NEXUS_BUILDING", ["teamId"] = 200 } };
-            timeline.Events.AddRange(Enumerable.Repeat(known, 29));
+            timeline.Events.AddRange(Enumerable.Range(0, 29).Select(second => new LeagueMatchTimelineEvent {
+                Type = "BUILDING_KILL", Timestamp = second * 1000,
+                Data = new Dictionary<string, object> { ["buildingType"] = second == 28 ? "NEXUS_BUILDING" : "TOWER_BUILDING", ["teamId"] = 200 }
+            }));
             result = LeaguePostgameReview.Project(context, timeline);
-            Require(result?.Events.Length == LeaguePostgameReview.EventLimit && result.Total == 29 && !string.IsNullOrEmpty(result.Status) &&
-                result.Events[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
-                "The bounded view must disclose omitted events and retain positive objective attribution.");
+            var firstPage = result?.EventsAtPage(1);
+            var lastPage = result?.EventsAtPage(2);
+            Require(firstPage?.Length == LeaguePostgameReview.EventsPerPage && result.PageCount == 2 && lastPage?.Length == 5 &&
+                firstPage.Last().StartsWith("0:23 · ", StringComparison.Ordinal) && lastPage.First().StartsWith("0:24 · ", StringComparison.Ordinal) &&
+                lastPage.Last() == "0:28 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewNexus) + " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) &&
+                result.PageStatus(2) == LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewPage, 2, 2, 25, 29, 29) &&
+                result.EventsAtPage(0).Length == 0 && result.EventsAtPage(int.MaxValue).Length == 0 && result.PageStatus(3) == string.Empty,
+                "All known events must remain chronological across bounded pages, including the last objective and its verified attribution.");
+            timeline.Events.RemoveRange(24, 5);
+            result = LeaguePostgameReview.Project(context, timeline);
+            Require(result.PageCount == 1 && result.EventsAtPage(1).Length == 24 && result.PageStatus(1) == string.Empty,
+                "An exact single page does not need navigation or a range summary.");
             game.GameMode = "CHERRY";
             context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
-            Require(LeaguePostgameReview.Project(context, timeline).Events[0] == "0:00 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewNexus),
+            Require(LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0] == "0:00 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTower),
                 "Special modes must not inherit the standard two-team attribution.");
             game.GameMode = "CLASSIC";
             context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
@@ -90,24 +100,24 @@ namespace FACM.League
             timeline.Frames.Add(new LeagueMatchTimelineFrame { Timestamp = 0 });
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_KILL", Timestamp = 80000, KillerId = 1, VictimId = 6 });
             var review = LeaguePostgameReview.Project(context, timeline, breakdown);
-            Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.Events.Length == 1 &&
-                review.Events[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&
-                review.Events[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
+            Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.EventsAtPage(1).Length == 1 &&
+                review.EventsAtPage(1)[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&
+                review.EventsAtPage(1)[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
                 "A complete match did not identify its top reference score or the corroborated legacy first blood.");
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 90000, KillerId = 6,
                 Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100 } });
-            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Events[1] ==
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
                 "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
                 "Conflicting event and matched history ownership must leave the event's side blank.");
             timeline.Events.RemoveAt(1);
-            Require(LeaguePostgameReview.Project(context, null, breakdown).Status == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
+            Require(LeaguePostgameReview.Project(context, null, breakdown).PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");
             members[9].VisionScore = null;
             review = LeaguePostgameReview.Project(context, timeline, breakdown);
-            Require(review.Rating.SequenceEqual(new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) && review.Events.Length == 1,
+            Require(review.Rating.SequenceEqual(new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) && review.EventsAtPage(1).Length == 1,
                 "Missing score input selected a winner or hid an independently verified timeline.");
             breakdown.Participants[9].RawBooleanStats.Clear();
-            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Events.Length == 0,
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1).Length == 0,
                 "A historical first blood was inferred from an incomplete set of source flags.");
             members[9].VisionScore = 10;
             members[0].Kills = 1; members[0].Assists = 2; members[0].CreepScore = 20;
@@ -161,9 +171,9 @@ namespace FACM.League
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_SPECIAL_KILL", Timestamp = 45000, KillerId = size + 1,
                 Data = new Dictionary<string, object> { ["killType"] = "KILL_MULTI", ["multiKillLength"] = 2, ["killerTeamId"] = 100 } });
             review = LeaguePostgameReview.Project(context, timeline, breakdown);
-            Require(review?.HasTimeline == true && review.Rating.SequenceEqual(new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
-                review.Events.Single().EndsWith(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9), StringComparison.Ordinal) &&
-                !LeaguePostgameReview.Project(context, timeline).Events.Single().Contains(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9)),
+            Require(review != null && review.Rating.SequenceEqual(new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                review.EventsAtPage(1).Single().EndsWith(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9), StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1).Single().Contains(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9)),
                 "Unknown Arena vision must not become a known zero or hide an available timeline.");
             members.Last().VisionScore = 0;
             breakdown.Match.QueueId++;
