@@ -205,12 +205,13 @@ namespace FACM.AppHost.Modules
             return writer == null ? Task.FromResult<LeagueClientWriteResponse>(null) : writer.TrySendJsonAsync(method, path, json, cancellationToken);
         }
 
-        Task<LeagueClientWriteResponse> ILeagueGameflowReconnectWriteApi.TryReconnectAsync(CancellationToken cancellationToken)
+        Task<LeagueClientWriteResponse> ILeagueGameflowReconnectWriteApi.TryReconnectAsync(
+            LeagueClientSession expected, CancellationToken cancellationToken)
         {
             var writer = _writer;
             return writer == null
                 ? Task.FromResult<LeagueClientWriteResponse>(null)
-                : writer.TrySendJsonAsync("POST", LeagueClientWriteApiClient.ReconnectPath, null, cancellationToken);
+                : writer.TryReconnectAsync(expected, cancellationToken);
         }
 
         Task<LeagueClientWriteResponse> ILeaguePostGameWriteApi.TrySendAsync(string method, string path, string json, CancellationToken cancellationToken)

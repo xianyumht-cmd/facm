@@ -1124,6 +1124,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <h3 class="repair-group">大厅窗口</h3>
       <div class="tool-row"><button data-repair-action="window">恢复窗口</button></div>
       <div class="tool-row"><button id="repairAuto" data-repair-action="auto">启用自动修复</button></div>
+      <div class="tool-row"><button data-repair-action="launch-recovery">加载诊断与重连</button></div>
       <div class="tool-row"><button data-repair-action="window-pin">大厅置顶</button></div>
       <div class="tool-row"><button data-repair-action="window-unpin">取消大厅置顶</button></div>
       <div class="tool-row"><button data-repair-action="window-center">大厅居中</button></div>
@@ -2795,7 +2796,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("clientConnection").textContent="LOL · "+headline;
     document.getElementById("statusConnection").textContent=headline;
     document.getElementById("statusPhase").textContent=secondary;
-    document.getElementById("statusHint").textContent="";
+    document.getElementById("statusHint").textContent=e.data.connected&&e.data.phase==="GameStart"&&e.data.launchDelayed===true?
+      "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
@@ -3963,7 +3965,7 @@ function updateSceneShortcut(state){
   var button=get("sceneShortcut");button.dataset.route=route;button.textContent=label;
 }
 function phaseLabel(phase){
-  var labels={None:"空闲",Disconnected:"未连接",Lobby:"组队大厅",Matchmaking:"正在匹配",ReadyCheck:"确认对局",ChampSelect:"选择英雄",InProgress:"游戏中",GameStart:"准备进入游戏",WaitingForStats:"结算中",PreEndOfGame:"赛后结算",EndOfGame:"赛后大厅",Reconnect:"重连中",TerminatedInError:"客户端异常"};
+  var labels={None:"空闲",Disconnected:"未连接",Lobby:"组队大厅",Matchmaking:"正在匹配",ReadyCheck:"确认对局",ChampSelect:"选择英雄",InProgress:"游戏中",GameStart:"准备进入游戏",FailedToLaunch:"游戏启动失败",WaitingForStats:"结算中",PreEndOfGame:"赛后结算",EndOfGame:"赛后大厅",Reconnect:"等待重连",TerminatedInError:"客户端异常"};
   return labels[String(phase||"")]||"已连接";
 }
 function renderPetChoices(data){

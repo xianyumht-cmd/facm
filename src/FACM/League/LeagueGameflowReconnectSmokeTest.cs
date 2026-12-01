@@ -44,6 +44,112 @@ namespace FACM.League
             ValidateMissingPhaseRecovery();
             ValidateSessionReplacement();
             ValidateDisposal();
+            ValidateManualRecovery();
+            ValidateManualAndAutomaticShareClaim();
+            ValidateLaunchObservation();
+        }
+
+        private static void ValidateManualRecovery()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 1, 2999, "fixture", "https", "test");
+            var current = owner;
+            var state = new LeagueDashboardPhaseState { Connected = true, Phase = "FailedToLaunch" };
+            var read = new FakeRead { Phase = "\"FailedToLaunch\"", Patcher = "[{\"action\":\"Repairing\"}]" };
+            var write = new FakeWrite();
+            using (var controller = new LeagueGameflowReconnectController(read, write, new FakeClock(), () => current))
+            {
+                controller.Observe(state);
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.ClientRepairing && write.Count == 0 && read.Count == 0,
+                    "Active client repair must block manual reconnect before phase preflight.");
+                read.Patcher = "[{}]";
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Unavailable && write.Count == 0,
+                    "Unknown patcher evidence enabled manual reconnect.");
+                read.Patcher = "[]";
+                read.Phase = "\"GameStart\"";
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Unavailable && write.Count == 0,
+                    "A stale launch failure authorized a reconnect while the game was starting.");
+                read.Phase = "\"FailedToLaunch\"";
+                var firstId = 9000000001L;
+                read.GameId = firstId;
+                read.OnSessionRead = () => read.GameId++;
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Unavailable && write.Count == 0,
+                    "A same-phase replacement match authorized a stale recovery request.");
+                read.GameId = firstId;
+                read.OnSessionRead = () => current = new LeagueClientSession("LeagueClientUx", 2, 2999, "fixture", "https", "test");
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Unavailable && write.Count == 0,
+                    "Owner replacement during manual phase preflight was ignored.");
+                current = owner;
+                read.OnSessionRead = null;
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Submitted && write.Count == 1 && ReferenceEquals(write.Expected, owner),
+                    "Eligible FailedToLaunch did not submit the command on the observed LCU owner.");
+                controller.Observe(null);
+                controller.Observe(state);
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.AlreadyRequested && write.Count == 1,
+                    "Missing observation rearmed a reconnect already submitted in this episode.");
+            }
+        }
+
+        private static void ValidateManualAndAutomaticShareClaim()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 1, 2999, "fixture", "https", "test");
+            var clock = new FakeClock();
+            var read = new FakeRead();
+            var write = new FakeWrite();
+            using (var controller = new LeagueGameflowReconnectController(read, write, clock, () => owner))
+            {
+                var reconnect = Reconnecting();
+                controller.Configure(true);
+                controller.Observe(reconnect);
+                var receipt = new TaskCompletionSource<LeagueClientWriteResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+                write.Pending = receipt.Task;
+                var request = controller.RequestAsync(reconnect, CancellationToken.None);
+                Require(write.Count == 1 && !request.IsCompleted, "Manual reconnect did not hold the shared claim.");
+                clock.Release(0);
+                controller.PendingForSmokeTest.GetAwaiter().GetResult();
+                Require(write.Count == 1 && controller.RequestAsync(reconnect, CancellationToken.None).GetAwaiter().GetResult() ==
+                    LeagueReconnectOutcome.AlreadyRequested, "Concurrent automatic or manual reconnect duplicated the POST.");
+                receipt.SetResult(null);
+                Require(request.GetAwaiter().GetResult() == LeagueReconnectOutcome.Unconfirmed,
+                    "Lost reconnect receipt was reported as a success.");
+                controller.Observe(new LeagueDashboardPhaseState { Connected = true, Phase = "InProgress" });
+                controller.Observe(reconnect);
+                write.Pending = null;
+                write.StatusCode = 409;
+                Require(controller.RequestAsync(reconnect, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Rejected && write.Count == 2,
+                    "A positively new recovery episode failed to submit or lost the rejection.");
+            }
+        }
+
+        private static void ValidateLaunchObservation()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 1, 2999, "fixture", "https", "test");
+            var replacement = new LeagueClientSession("LeagueClientUx", 2, 2999, "fixture", "https", "test");
+            var state = new LeagueDashboardPhaseState { Connected = true, Phase = "GameStart", GameProcessObserved = false };
+            var observation = new LeagueGameLaunchObservation();
+            Require(observation.Observe(state, owner, TimeSpan.Zero) == LeagueGameLaunchStatus.Observing &&
+                    observation.Observe(state, owner, TimeSpan.FromSeconds(15)) == LeagueGameLaunchStatus.Observing &&
+                    observation.Observe(state, owner, TimeSpan.FromSeconds(30)) == LeagueGameLaunchStatus.ProcessMissing,
+                "Launch diagnosis requires consecutive timed observations.");
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(31)) == LeagueGameLaunchStatus.Observing &&
+                    observation.Observe(state, replacement, TimeSpan.FromSeconds(61)) == LeagueGameLaunchStatus.Observing,
+                "A client replacement or gap inherited stale launch-duration evidence.");
+            state.GameProcessObserved = null;
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(62)) == LeagueGameLaunchStatus.Unobservable,
+                "Unavailable process enumeration was treated as process absence.");
+            state.GameProcessObserved = true;
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(63)) == LeagueGameLaunchStatus.ProcessPresent,
+                "A present game process was not distinguished from a missing process.");
+            state.Phase = "InProgress";
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(64)) == LeagueGameLaunchStatus.None,
+                "Launch evidence remained after exit.");
         }
 
         private static void ValidateDefaultsAndRepeatedEvents()
@@ -242,14 +348,25 @@ namespace FACM.League
         private sealed class FakeRead : ILeagueClientApi
         {
             public string Phase = "\"Reconnect\"";
+            public string Patcher = "[]";
             public int Count;
             public int MissingReads;
             public Action OnRead;
+            public Action OnSessionRead;
+            public long GameId = 9000000001L;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
             {
-                Require(path == LeagueGameflowReconnectController.PhasePath, "Unexpected reconnect preflight path.");
                 cancellationToken.ThrowIfCancellationRequested();
+                if (path == LeagueGameflowReconnectController.PatcherPath) return Task.FromResult(Bytes(Patcher));
+                if (path == LeagueGameflowReconnectController.SessionPath)
+                {
+                    var result = Bytes("{\"phase\":" + Phase + ",\"gameData\":{\"gameId\":" +
+                        GameId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}");
+                    OnSessionRead?.Invoke();
+                    return Task.FromResult(result);
+                }
+                Require(path == LeagueGameflowReconnectController.PhasePath, "Unexpected reconnect preflight path.");
                 Count++;
                 OnRead?.Invoke();
                 if (MissingReads-- > 0) return Task.FromResult<byte[]>(null);
@@ -261,12 +378,15 @@ namespace FACM.League
         {
             public int Count;
             public int StatusCode = 204;
+            public LeagueClientSession Expected;
+            public Task<LeagueClientWriteResponse> Pending;
 
-            public Task<LeagueClientWriteResponse> TryReconnectAsync(CancellationToken cancellationToken)
+            public Task<LeagueClientWriteResponse> TryReconnectAsync(LeagueClientSession expected, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Count++;
-                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = StatusCode });
+                Expected = expected;
+                return Pending ?? Task.FromResult(new LeagueClientWriteResponse { StatusCode = StatusCode });
             }
         }
 

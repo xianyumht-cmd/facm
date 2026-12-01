@@ -1,20 +1,26 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using FACM.Services;
 
 namespace FACM.League
 {
     internal interface ILeagueGameflowReconnectWriteApi
     {
-        Task<LeagueClientWriteResponse> TryReconnectAsync(CancellationToken cancellationToken);
+        Task<LeagueClientWriteResponse> TryReconnectAsync(LeagueClientSession expected, CancellationToken cancellationToken);
     }
+
+    internal enum LeagueReconnectOutcome { Unavailable, ClientRepairing, AlreadyRequested, Submitted, Rejected, Unconfirmed }
 
     internal sealed class LeagueGameflowReconnectController : IDisposable
     {
         internal const string PhasePath = "/lol-gameflow/v1/gameflow-phase";
+        internal const string SessionPath = "/lol-gameflow/v1/session";
+        internal const string PatcherPath = "/patcher/v1/product-state";
         internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(10);
         internal static readonly TimeSpan MissingPhaseRetryDelay = TimeSpan.FromSeconds(2);
         internal const int MaxPhasePreflightAttempts = 3;
@@ -26,10 +32,15 @@ namespace FACM.League
         private readonly object _sync = new object();
         private CancellationTokenSource _episode;
         private LeagueClientSession _episodeSession;
+        private LeagueClientSession _observedSession;
+        private string _observedPhase;
+        private int _observationRevision;
         private Task _pending;
         private bool _enabled;
         private bool _inReconnect;
         private bool _writeAttemptedThisPhase;
+        private bool _writeInFlight;
+        private bool _manualPending;
         private bool _disposed;
         private string _trace;
 
@@ -84,38 +95,99 @@ namespace FACM.League
 
         public void Observe(LeagueDashboardPhaseState state)
         {
-            var reconnect = state != null && state.Connected &&
-                string.Equals(state.Phase, "Reconnect", StringComparison.OrdinalIgnoreCase);
+            var phase = state != null && state.Connected ? state.Phase : null;
+            var reconnect = string.Equals(phase, "Reconnect", StringComparison.OrdinalIgnoreCase);
+            var session = _sessionProvider?.Invoke();
             CancellationTokenSource previous = null;
             string previousTrace = null;
             string previousOutcome = null;
             lock (_sync)
             {
                 if (_disposed) return;
-                var sessionChanged = reconnect && _episode != null && _sessionProvider != null &&
-                    !LeagueMatchmakingAutomationController.SameOwner(_episodeSession, _sessionProvider());
-                if (!reconnect || sessionChanged)
+                var sessionChanged = _observedSession != null && session != null &&
+                    !LeagueMatchmakingAutomationController.SameOwner(_observedSession, session);
+                var ownerUnavailable = _sessionProvider != null && session == null;
+                if (sessionChanged || ownerUnavailable || !string.Equals(_observedPhase, phase, StringComparison.OrdinalIgnoreCase))
+                    _observationRevision++;
+                if (!reconnect || sessionChanged || ownerUnavailable)
                 {
                     previous = _episode;
                     _episode = null;
-                    if (_inReconnect && _writeAttemptedThisPhase)
-                    {
-                        previousTrace = _trace;
-                        previousOutcome = ClassifyObservedExit(state, !sessionChanged && SameEpisodeSession());
-                    }
                     _episodeSession = null;
-                    _writeAttemptedThisPhase = false;
                 }
-                else if (!_inReconnect)
+                var claimEnded = sessionChanged || (!ownerUnavailable && IsConfirmedExit(phase));
+                var observationLost = _observedPhase != null && phase == null;
+                if (_writeAttemptedThisPhase && (claimEnded || observationLost))
                 {
-                    _writeAttemptedThisPhase = false;
+                    previousTrace = _trace;
+                    previousOutcome = ClassifyObservedExit(state, !sessionChanged);
+                    if (claimEnded) _writeAttemptedThisPhase = false;
                 }
-                _inReconnect = reconnect;
+                if (session != null) _observedSession = session;
+                _observedPhase = phase;
+                _inReconnect = reconnect && !ownerUnavailable;
             }
             Cancel(previous);
             if (previousTrace != null)
                 CompactTraceLog.Record(previousTrace, "reconnect", "phase", previousOutcome, 0);
             if (reconnect) StartIfEligible();
+        }
+
+        internal async Task<LeagueReconnectOutcome> RequestAsync(LeagueDashboardPhaseState state, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            LeagueClientSession expected;
+            var expectedPhase = state?.Phase;
+            string trace;
+            int revision;
+            lock (_sync)
+            {
+                if (_disposed || state == null || !state.Connected || !IsManualPhase(expectedPhase) ||
+                    !string.Equals(_observedPhase, expectedPhase, StringComparison.OrdinalIgnoreCase))
+                    return LeagueReconnectOutcome.Unavailable;
+                expected = _observedSession;
+                if (expected == null || !LeagueMatchmakingAutomationController.SameOwner(expected, _sessionProvider?.Invoke()))
+                    return LeagueReconnectOutcome.Unavailable;
+                if (_writeAttemptedThisPhase || _writeInFlight || _manualPending)
+                    return LeagueReconnectOutcome.AlreadyRequested;
+                _manualPending = true;
+                revision = _observationRevision;
+            }
+
+            try
+            {
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                    var gameId = await ReadGameIdAsync(expectedPhase, deadline.Token).ConfigureAwait(false);
+                    if (gameId <= 0) return LeagueReconnectOutcome.Unavailable;
+                    var repairing = ParseRepairing(await _read.TryGetBytesAsync(PatcherPath, deadline.Token).ConfigureAwait(false));
+                    deadline.Token.ThrowIfCancellationRequested();
+                    if (!repairing.HasValue) return LeagueReconnectOutcome.Unavailable;
+                    if (repairing.Value) return LeagueReconnectOutcome.ClientRepairing;
+                    var latestGameId = await ReadGameIdAsync(expectedPhase, deadline.Token).ConfigureAwait(false);
+                    lock (_sync)
+                    {
+                        if (_disposed || revision != _observationRevision ||
+                            !LeagueMatchmakingAutomationController.SameOwner(expected, _sessionProvider?.Invoke()) ||
+                            latestGameId != gameId)
+                            return LeagueReconnectOutcome.Unavailable;
+                        if (_writeAttemptedThisPhase || _writeInFlight) return LeagueReconnectOutcome.AlreadyRequested;
+                        deadline.Token.ThrowIfCancellationRequested();
+                        trace = CompactTraceLog.NewId();
+                        ClaimWrite(trace);
+                    }
+                    return await SubmitAsync(expected, trace, deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return LeagueReconnectOutcome.Unconfirmed;
+            }
+            finally
+            {
+                lock (_sync) _manualPending = false;
+            }
         }
 
         private void StartIfEligible()
@@ -128,18 +200,19 @@ namespace FACM.League
             {
                 if (_disposed || !_enabled || !_inReconnect || _episode != null || _writeAttemptedThisPhase)
                     return;
+                if (_sessionProvider != null && !LeagueMatchmakingAutomationController.SameOwner(_observedSession, session))
+                    return;
                 _episode = new CancellationTokenSource();
                 _episodeSession = session;
-                _trace = CompactTraceLog.NewId();
                 episode = _episode;
-                trace = _trace;
+                trace = CompactTraceLog.NewId();
             }
             CompactTraceLog.Record(trace, "reconnect", "schedule", "armed", 0);
-            var operation = RunAsync(episode, trace);
+            var operation = RunAsync(episode, session, trace);
             lock (_sync) _pending = operation;
         }
 
-        private async Task RunAsync(CancellationTokenSource episode, string trace)
+        private async Task RunAsync(CancellationTokenSource episode, LeagueClientSession expected, string trace)
         {
             var watch = Stopwatch.StartNew();
             try
@@ -171,15 +244,11 @@ namespace FACM.League
                 {
                     if (_disposed || !_enabled || !_inReconnect || !ReferenceEquals(_episode, episode) ||
                         !SameEpisodeSession()) return;
-                    if (_writeAttemptedThisPhase) return;
-                    _writeAttemptedThisPhase = true;
+                    if (_writeAttemptedThisPhase || _writeInFlight) return;
+                    ClaimWrite(trace);
                 }
 
-                var response = await _write.TryReconnectAsync(episode.Token).ConfigureAwait(false);
-                CompactTraceLog.Record(trace, "reconnect", "write",
-                    response == null ? "failed_unavailable" :
-                    response.IsSuccessStatusCode ? "submitted" : "failed_http_" + response.StatusCode,
-                    watch.ElapsedMilliseconds);
+                await SubmitAsync(expected, trace, episode.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (episode.IsCancellationRequested)
             {
@@ -193,6 +262,38 @@ namespace FACM.League
             finally
             {
                 episode.Dispose();
+            }
+        }
+
+        private void ClaimWrite(string trace)
+        {
+            _trace = trace;
+            _writeAttemptedThisPhase = true;
+            _writeInFlight = true;
+        }
+
+        private async Task<LeagueReconnectOutcome> SubmitAsync(LeagueClientSession expected, string trace, CancellationToken token)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var response = await _write.TryReconnectAsync(expected, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var current = _sessionProvider?.Invoke();
+                if ((current != null && !LeagueMatchmakingAutomationController.SameOwner(expected, current)) ||
+                    (current == null && _sessionProvider != null && response?.IsSuccessStatusCode == true))
+                    response = null;
+                CompactTraceLog.Record(trace, "reconnect", "write", response == null ? "unconfirmed" :
+                    response.IsSuccessStatusCode ? "submitted" : "failed_http_" + response.StatusCode,
+                    watch.ElapsedMilliseconds);
+                if (response?.IsSuccessStatusCode == true) return LeagueReconnectOutcome.Submitted;
+                if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                    return LeagueReconnectOutcome.Rejected;
+                return LeagueReconnectOutcome.Unconfirmed;
+            }
+            finally
+            {
+                lock (_sync) _writeInFlight = false;
             }
         }
 
@@ -220,9 +321,75 @@ namespace FACM.League
 
         internal static bool IsReconnectPhase(byte[] payload)
         {
+            return IsPhase(payload, "Reconnect");
+        }
+
+        private static bool IsPhase(byte[] payload, string expected)
+        {
             if (payload == null || payload.Length < 2 || payload.Length > 64) return false;
             var phase = Encoding.UTF8.GetString(payload).Trim();
-            return string.Equals(phase, "\"Reconnect\"", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(phase, "\"" + expected + "\"", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsManualPhase(string phase)
+        {
+            return string.Equals(phase, "Reconnect", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(phase, "FailedToLaunch", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool? ParseRepairing(byte[] bytes)
+        {
+            var rows = ParseJson(bytes, 64 * 1024) as object[];
+            if (rows == null) return null;
+            var unknown = false;
+            foreach (var row in rows)
+            {
+                var product = row as Dictionary<string, object>;
+                object action;
+                if (product == null || !product.TryGetValue("action", out action) || !(action is string) ||
+                    string.IsNullOrWhiteSpace((string)action))
+                    unknown = true;
+                else if (string.Equals((string)action, "Repairing", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return unknown ? (bool?)null : false;
+        }
+
+        private async Task<long> ReadGameIdAsync(string phase, CancellationToken token)
+        {
+            var bytes = await _read.TryGetBytesAsync(SessionPath, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var session = ParseJson(bytes, 256 * 1024) as Dictionary<string, object>;
+            object phaseValue, dataValue, gameId;
+            if (session == null || !session.TryGetValue("phase", out phaseValue) ||
+                !string.Equals(phaseValue as string, phase, StringComparison.OrdinalIgnoreCase) ||
+                !session.TryGetValue("gameData", out dataValue)) return 0;
+            var gameData = dataValue as Dictionary<string, object>;
+            if (gameData == null || !gameData.TryGetValue("gameId", out gameId)) return 0;
+            return gameId is int ? (int)gameId : gameId is long ? (long)gameId : 0;
+        }
+
+        private static object ParseJson(byte[] bytes, int maxLength)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > maxLength) return null;
+            try
+            {
+                return new JavaScriptSerializer { MaxJsonLength = maxLength, RecursionLimit = 32 }
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes));
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        private static bool IsConfirmedExit(string phase)
+        {
+            switch (phase?.ToUpperInvariant())
+            {
+                case "NONE": case "LOBBY": case "MATCHMAKING": case "READYCHECK": case "CHAMPSELECT":
+                case "INPROGRESS": case "PREENDOFGAME": case "WAITINGFORSTATS": case "ENDOFGAME":
+                case "TERMINATEDINERROR": return true;
+                default: return false;
+            }
         }
 
         internal Task PendingForSmokeTest

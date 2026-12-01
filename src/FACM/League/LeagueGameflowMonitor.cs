@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using FACM.Performance;
@@ -48,6 +49,7 @@ namespace FACM.League
                 ClientProcessDetected = state.ClientProcessDetected,
                 GameProcessDetected = state.GameProcessDetected,
                 GameProcessObserved = state.GameProcessObserved,
+                LaunchStatus = state.LaunchStatus,
                 Phase = state.Phase,
                 IsRankedQueue = state.IsRankedQueue,
                 Activity = state.Activity,
@@ -71,6 +73,7 @@ namespace FACM.League
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly CancellationToken _token;
         private readonly LeagueQueueHistoryObserver _queueHistory;
+        private readonly LeagueGameLaunchObservation _launch = new LeagueGameLaunchObservation();
         private LeagueDashboardPhaseState _current;
         private Task _worker;
         private Task _retirement;
@@ -111,6 +114,7 @@ namespace FACM.League
 
         private async Task RunAsync()
         {
+            var clock = Stopwatch.StartNew();
             while (!_token.IsCancellationRequested)
             {
                 LeagueDashboardPhaseState next = null;
@@ -131,8 +135,25 @@ namespace FACM.League
                 }
 
                 if (_token.IsCancellationRequested) return;
+                var launchOwner = queueOwner;
+                if (next != null && next.Connected && string.Equals(next.Phase, "GameStart", StringComparison.OrdinalIgnoreCase) &&
+                    launchOwner != null)
+                {
+                    try
+                    {
+                        if (!LeagueMatchmakingAutomationController.SameOwner(launchOwner, _queueHistory.Owner))
+                            launchOwner = null;
+                    }
+                    catch (Exception error)
+                    {
+                        launchOwner = null;
+                        AppLog.Info("Game launch owner unavailable: " + error.GetType().Name);
+                    }
+                }
+                var launchStatus = _launch.Observe(next, launchOwner, clock.Elapsed);
                 if (next != null)
                 {
+                    next.LaunchStatus = launchStatus;
                     bool changed;
                     lock (_sync)
                     {
@@ -142,13 +163,15 @@ namespace FACM.League
                             !string.Equals(_current.Phase, next.Phase, StringComparison.OrdinalIgnoreCase) ||
                             _current.ClientProcessDetected != next.ClientProcessDetected ||
                             _current.GameProcessDetected != next.GameProcessDetected ||
-                            _current.GameProcessObserved != next.GameProcessObserved;
+                            _current.GameProcessObserved != next.GameProcessObserved ||
+                            _current.LaunchStatus != next.LaunchStatus;
                         _current = LeagueGameflowEventDispatcher.Clone(next);
                     }
                     if (changed)
                         AppLog.Info("Gameflow health; connected=" + next.Connected +
                             "; phase=" + next.Phase + "; activity=" + next.Activity + "; clientProcess=" + next.ClientProcessDetected +
-                            "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown"));
+                            "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown") +
+                            "; launch=" + next.LaunchStatus);
                     if (_token.IsCancellationRequested) return;
                     LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor", _token);
                     if (_queueHistory != null && !_token.IsCancellationRequested)

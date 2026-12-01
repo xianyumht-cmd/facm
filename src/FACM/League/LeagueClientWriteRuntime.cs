@@ -53,11 +53,23 @@ namespace FACM.League
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }
 
-        public async Task<LeagueClientWriteResponse> TrySendJsonAsync(
+        public Task<LeagueClientWriteResponse> TrySendJsonAsync(
             string method,
             string path,
             string json,
             CancellationToken cancellationToken)
+        {
+            return SendAsync(method, path, json, null, cancellationToken);
+        }
+
+        internal Task<LeagueClientWriteResponse> TryReconnectAsync(LeagueClientSession expected, CancellationToken cancellationToken)
+        {
+            return expected == null ? Task.FromResult<LeagueClientWriteResponse>(null)
+                : SendAsync("POST", ReconnectPath, null, expected, cancellationToken);
+        }
+
+        private async Task<LeagueClientWriteResponse> SendAsync(
+            string method, string path, string json, LeagueClientSession expected, CancellationToken cancellationToken)
         {
             var verb = (method ?? string.Empty).Trim().ToUpperInvariant();
             var normalizedPath = NormalizePath(path);
@@ -66,7 +78,8 @@ namespace FACM.League
 
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
-            if (session == null) return null;
+            if (session == null || (expected != null &&
+                !LeagueMatchmakingAutomationController.SameOwner(expected, session))) return null;
 
             LeagueSessionHttpClientPool.Lease lease;
             try
@@ -85,7 +98,8 @@ namespace FACM.League
                     using (var request = new HttpRequestMessage(new HttpMethod(verb), normalizedPath))
                     {
                         // Reconnect is a bodyless LCU command. Other JSON writers keep their existing contract.
-                        if (!string.Equals(normalizedPath, ReconnectPath, StringComparison.Ordinal))
+                        var reconnect = string.Equals(normalizedPath, ReconnectPath, StringComparison.Ordinal);
+                        if (!reconnect)
                             request.Content = new StringContent(json ?? string.Empty, Encoding.UTF8, "application/json");
                         using (var response = await lease.Client.SendAsync(
                             request,
@@ -99,7 +113,7 @@ namespace FACM.League
                             return new LeagueClientWriteResponse
                             {
                                 StatusCode = (int)response.StatusCode,
-                                Body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
+                                Body = reconnect ? null : await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
                             };
                         }
                     }

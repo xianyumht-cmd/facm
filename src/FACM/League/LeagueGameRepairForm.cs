@@ -136,6 +136,8 @@ namespace FACM.League
                 UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreHint), () => ManageWindowAsync("queue-restore"), FacmButtonTone.Secondary));
 
             _lobbySection = CreateSection(LeagueGameRepairUiText.LobbyGroup);
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueLaunchRecovery),
+                UiTextRuntime.Text(UiTextKeys.LeagueLaunchRecoveryHint), LaunchRecoveryAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxStatus,
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-status"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxLowOn,
@@ -472,6 +474,22 @@ namespace FACM.League
         {
             var result = await _repair.RestartClientUxAsync(CancellationToken.None).ConfigureAwait(true);
             ShowRepairResult(result);
+        }
+
+        private async Task LaunchRecoveryAsync()
+        {
+            using (var cancellation = new CancellationTokenSource())
+            {
+                EventHandler closed = delegate { cancellation.Cancel(); };
+                Disposed += closed;
+                try
+                {
+                    var result = await _efficiency.RunLaunchRecoveryAsync(cancellation.Token).ConfigureAwait(true);
+                    if (!cancellation.IsCancellationRequested) ShowRepairResult(result);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                finally { Disposed -= closed; }
+            }
         }
 
         private async Task ExitGameAsync()

@@ -1,3 +1,7 @@
+## 2026-12-01 — Game launch diagnosis and reconnect (E2)
+
+The existing Gameflow monitor derives monotonic launch observations only during GameStart. Sustained missing process evidence requires 30 seconds of same-owner negative probes with no gap above 20 seconds. Present/unknown observations and phase exit clear that streak. Native Repair and the unified Repair Shard call the existing Efficiency reconnect owner. One manual preflight has a five-second deadline and verifies current session, phase, game ID and patcher state. The existing bodyless writer uses the expected LCU owner. Both entry points share a write claim with opt-in automatic reconnect. Missing observations preserve the claim; an observed owner or recovery-stage exit can retire it. No new timer, process search, background worker or WebView instance.
+
 ## 2026-12-01 — Draft composition publication
 
 The companion publishes roster and derived composition under the same state lock; metadata loading remains outside the lock. Reuse projection until the normalized selected/intent/role key changes or metadata arrives. Local observation timeout is not lifetime cancellation. Native interruption text is explicit and withdrawn on recovery. Public range version remains separately identified; no assertion of Tencent patch parity.

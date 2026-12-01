@@ -162,7 +162,7 @@ namespace FACM.AppHost.Modules
                 () => _leagueClient.CurrentSession);
             ConfigureMatchmakingStopController();
             _reconnect = new LeagueGameflowReconnectController(_leagueClient,
-                (ILeagueGameflowReconnectWriteApi)_leagueClient, () => _leagueClient.CurrentSession);
+                (ILeagueGameflowReconnectWriteApi)_leagueClient, () => _leagueClient.CachedSession);
             _reconnect.Configure(AutoReconnectEnabled);
             _autoSelect = new LeagueAutoPickBanController(_leagueClient,
                 (ILeagueChampSelectActionWriteApi)_leagueClient, (ILeagueBenchSwapWriteApi)_leagueClient,
@@ -799,6 +799,41 @@ namespace FACM.AppHost.Modules
             ThrowIfDisposed();
             if (_actions == null) throw new InvalidOperationException("League Efficiency action service is not initialized.");
             return _actions.ExitGameAsync();
+        }
+
+        internal async Task<LeagueGameRepairResult> RunLaunchRecoveryAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
+            var state = _dashboard.CurrentGameflowState;
+            var key = UiTextKeys.LeagueReconnectUnavailable;
+            if (state != null && state.Connected &&
+                string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase))
+            {
+                var age = DateTime.UtcNow - state.UpdatedAtUtc;
+                var launch = age >= TimeSpan.Zero && age <= TimeSpan.FromSeconds(20)
+                    ? state.LaunchStatus : LeagueGameLaunchStatus.Unobservable;
+                key = launch == LeagueGameLaunchStatus.ProcessMissing ? UiTextKeys.LeagueLaunchProcessMissing :
+                    launch == LeagueGameLaunchStatus.ProcessPresent ? UiTextKeys.LeagueLaunchProcessPresent :
+                    launch == LeagueGameLaunchStatus.Observing ? UiTextKeys.LeagueLaunchObserving :
+                    UiTextKeys.LeagueLaunchUnobservable;
+            }
+            else if (_reconnect != null)
+            {
+                switch (await _reconnect.RequestAsync(state, token).ConfigureAwait(false))
+                {
+                    case LeagueReconnectOutcome.Submitted: key = UiTextKeys.LeagueReconnectSubmitted; break;
+                    case LeagueReconnectOutcome.AlreadyRequested: key = UiTextKeys.LeagueReconnectAlreadyRequested; break;
+                    case LeagueReconnectOutcome.Rejected: key = UiTextKeys.LeagueReconnectRejected; break;
+                    case LeagueReconnectOutcome.Unconfirmed: key = UiTextKeys.LeagueReconnectUnconfirmed; break;
+                    case LeagueReconnectOutcome.ClientRepairing: key = UiTextKeys.LeagueReconnectClientRepairing; break;
+                }
+            }
+            return new LeagueGameRepairResult
+            {
+                Success = key == UiTextKeys.LeagueReconnectSubmitted,
+                Message = UiTextRuntime.Text(key)
+            };
         }
 
         public Task<LeagueEfficiencyActionResult> RunCloseLobbyAsync()

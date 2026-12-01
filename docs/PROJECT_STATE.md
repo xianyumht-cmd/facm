@@ -1,3 +1,7 @@
+## 2026-12-01 — E2 launch diagnosis and explicit reconnect (PR #371)
+
+Baseline 751b5a8 passed four actual jobs (142394876356, 142394876704, 142394877088, 142394876869). E2 adds GameStart process-evidence tracking and an explicit Native/Glass Repair action with source-backed FailedToLaunch/Reconnect, patcher, 64-bit game identity and scoped transport checks. Manual and existing automatic recovery share one write claim; missing observations do not rearm it. A successful HTTP receipt is shown as submission, with later InProgress observed separately. Deterministic fixtures cover owner and match replacement, repair block, concurrent dispatch, absent receipt and observation gaps. Exact Windows CI and field validation remain open.
+
 ## 2026-12-01 — D11/D12 second review and production regression queue
 
 D11/D12 second pass publishes roster and derived composition atomically, avoids recomputation on unchanged selection, treats nested LCU timeout as missing observation rather than lifetime cancellation, exposes and clears the native warning text, preserves range-source version caveat and covers reorder/selection transitions. CI for exact new head pending. Production cleanup regression [#372](https://github.com/xianyumht-cmd/facm/issues/372) queued without reordering: unified preview rejects >350 plan targets before storing preview, without a dedicated log event. Repair must separate display bounds from safe execution; current GGman runtime log/reproduction not available.
