@@ -76,15 +76,24 @@ namespace FACM.League
             return result;
         }
 
+        internal IGrouping<int, LeagueEndOfGamePlayerLine>[] VerifiedArenaSubteams()
+        {
+            var size = LeagueCherryTeams.SubteamSize(QueueId);
+            if (GameMode != "CHERRY" || !CanCompareArena || Players == null || Players.Count < 2 * size || Players.Count > 20 ||
+                Players.Any(x => x == null || x.SummonerId <= 0 ||
+                x.IsBot || !x.Subteam.HasValue || !x.Placement.HasValue) || Players.Select(x => x.SummonerId).Distinct().Count() != Players.Count)
+                return null;
+            var groups = Players.GroupBy(x => x.Subteam.Value).ToArray();
+            return groups.All(g => g.Count() == size && g.Select(x => x.Placement).Distinct().Count() == 1 &&
+                g.First().Placement >= 1 && g.First().Placement <= groups.Length) ? groups : null;
+        }
+
         private IReadOnlyList<string> ArenaComparison()
         {
-            if (!CanCompareArena || Players.Count < 4 || Players.Count > 20 || Players.Any(x => x == null || x.SummonerId <= 0 ||
-                x.IsBot || !x.Subteam.HasValue || !x.Placement.HasValue) || Players.Select(x => x.SummonerId).Distinct().Count() != Players.Count)
-                return Array.Empty<string>();
+            var groups = VerifiedArenaSubteams();
+            if (groups == null) return Array.Empty<string>();
             var local = Players.Where(x => x.IsLocalPlayer).Take(2).ToArray();
-            if (local.Length != 1) return Array.Empty<string>();
-            var groups = Players.GroupBy(x => x.Subteam.Value).ToArray();
-            if (groups.Any(g => g.Count() != 2 || g.Select(x => x.Placement).Distinct().Count() != 1 || g.First().Placement > groups.Length))
+            if (local.Length != 1)
                 return Array.Empty<string>();
             var own = groups.Single(g => g.Key == local[0].Subteam.Value).ToArray();
             var position = own[0].Placement.Value;
@@ -249,7 +258,8 @@ namespace FACM.League
             return summary;
         }
 
-        internal async Task<LeagueEndOfGameSummary> ReadArenaClientStatsAsync(long expectedGameId, string account, CancellationToken token)
+        internal async Task<LeagueEndOfGameSummary> ReadArenaClientStatsAsync(long expectedGameId, string account, CancellationToken token,
+            int queueId = 0)
         {
             if (expectedGameId <= 0 || !LeagueDynamicMessageService.SafePuuid(account)) return null;
             var bytes = await _reader.TryGetBytesAsync(GameClientStatsPath, token).ConfigureAwait(false);
@@ -259,7 +269,8 @@ namespace FACM.League
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
             if (root == null || !root.TryGetValue("statsBlock", out var rawBlock) || !(rawBlock is Dictionary<string, object> block) ||
-                !block.TryGetValue("players", out var rawPlayers) || !(rawPlayers is object[] players) || players.Length < 4 || players.Length > 20)
+                !block.TryGetValue("players", out var rawPlayers) || !(rawPlayers is object[] players) ||
+                players.Length < 2 * LeagueCherryTeams.SubteamSize(queueId) || players.Length > 20)
                 return null;
             var hasOuterId = root.ContainsKey("gameId");
             var hasInnerId = block.ContainsKey("gameId");
@@ -292,7 +303,7 @@ namespace FACM.League
                     Placement = LeagueCherryTeams.ValidPlacement(ReadCount(player, "subteamStanding")) });
             }
             return roster.Count(x => x.IsLocalPlayer) == 1 ? new LeagueEndOfGameSummary
-            { Available = true, GameId = expectedGameId, GameMode = "CHERRY", Players = roster, CanCompareArena = true } : null;
+            { Available = true, GameId = expectedGameId, GameMode = "CHERRY", QueueId = queueId, Players = roster, CanCompareArena = true } : null;
         }
 
         private static bool MatchesGame(Dictionary<string, object> data, long expected) =>

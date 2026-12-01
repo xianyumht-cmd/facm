@@ -12,7 +12,9 @@ namespace FACM.League
         internal readonly string Account;
         internal readonly long GameId, SelfId;
         internal readonly string Mode;
-        internal readonly int TeamId, DurationSeconds;
+        internal readonly int TeamId, DurationSeconds, QueueId;
+        internal readonly int? ArenaSubteam;
+        internal readonly IReadOnlyDictionary<int, int> ArenaPlacements;
 
         private LeaguePostgameReviewContext(LeagueClientSession owner, string account, LeagueEndOfGameSummary game,
             LeagueEndOfGamePlayerLine local)
@@ -24,6 +26,9 @@ namespace FACM.League
             TeamId = local.TeamId;
             SelfId = local.SummonerId;
             DurationSeconds = game.GameLengthSeconds;
+            QueueId = game.QueueId;
+            ArenaSubteam = local.Subteam;
+            ArenaPlacements = game.VerifiedArenaSubteams()?.ToDictionary(group => group.Key, group => group.First().Placement.Value);
         }
 
         internal static LeaguePostgameReviewContext Create(LeagueClientSession owner, string account,
@@ -37,6 +42,8 @@ namespace FACM.League
         }
 
         internal bool IsStandardTeams => (Mode == "CLASSIC" || Mode == "ARAM") && (TeamId == 100 || TeamId == 200);
+        internal bool IsArena => Mode == "CHERRY";
+        internal bool CanReadMatchDetails => IsStandardTeams || IsArena && ArenaSubteam.HasValue && ArenaPlacements != null;
     }
 
     internal sealed class LeaguePostgameReview
@@ -51,7 +58,8 @@ namespace FACM.League
             LeaguePlayerMatchBreakdown breakdown = null)
         {
             if (context == null) return null;
-            var rating = ProjectRating(context, breakdown);
+            var history = HasHistoryRoster(context, breakdown) ? breakdown : null;
+            var rating = ProjectRating(context, history);
             var hasTimeline = timeline != null && timeline.GameId == context.GameId && timeline.Frames.Count > 0;
             if (!hasTimeline && rating == null) return null;
             var until = context.DurationSeconds > 0 ? (context.DurationSeconds + 60L) * 1000L : TimeSpan.FromHours(12).TotalMilliseconds;
@@ -59,28 +67,30 @@ namespace FACM.League
             var total = 0;
             var events = hasTimeline ? timeline.Events.Where(item => item != null && item.Timestamp >= 0 && item.Timestamp <= until) :
                 Enumerable.Empty<LeagueMatchTimelineEvent>();
-            var legacyFirstBlood = ReadLegacyFirstBlood(context, breakdown, events);
+            var legacyFirstBlood = ReadLegacyFirstBlood(context, history, events);
+            var participants = hasTimeline ? history?.Participants.ToDictionary(p => p.ParticipantId) : null;
             foreach (var item in events)
             {
                 var label = ReferenceEquals(item, legacyFirstBlood) ? UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood) : EventLabel(item);
                 if (label == null) continue;
                 total++;
                 if (rows.Count == EventLimit) continue;
-                var team = Team(item, context);
+                LeaguePlayerMatchParticipant killer = null;
+                participants?.TryGetValue(item.KillerId, out killer);
+                var team = TeamLabel(item, context, killer);
                 var row = LeagueMatchTimelineParser.Time(item.Timestamp) + " · " + label;
-                if (team.HasValue)
-                    row += " · " + UiTextRuntime.Text(team.Value == context.TeamId ? UiTextKeys.LeaguePostgameReviewAllied : UiTextKeys.LeaguePostgameReviewEnemy);
+                if (team != null) row += " · " + team;
                 rows.Add(row);
             }
             return new LeaguePostgameReview { Events = rows.ToArray(), Total = total, HasTimeline = hasTimeline,
-                Rating = rating ?? (context.IsStandardTeams
+                Rating = rating ?? (context.IsStandardTeams || context.IsArena
                     ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()) };
         }
 
         private static LeagueMatchTimelineEvent ReadLegacyFirstBlood(LeaguePostgameReviewContext context,
             LeaguePlayerMatchBreakdown breakdown, IEnumerable<LeagueMatchTimelineEvent> events)
         {
-            if (!HasStandardHistoryRoster(context, breakdown) || events.Any(x => x.Type == "CHAMPION_SPECIAL_KILL" &&
+            if (!context.IsStandardTeams || breakdown == null || events.Any(x => x.Type == "CHAMPION_SPECIAL_KILL" &&
                 LeagueMatchTimelineParser.Text(x.Data, "killType") == "KILL_FIRST_BLOOD")) return null;
             var players = breakdown.Participants;
             if (players.Any(p => p.RawBooleanStats == null || !p.RawBooleanStats.ContainsKey("firstBloodKill"))) return null;
@@ -91,30 +101,47 @@ namespace FACM.League
             return first != null && first.KillerId == winners[0].ParticipantId && victim != null && victim.TeamId != winners[0].TeamId ? first : null;
         }
 
-        private static bool HasStandardHistoryRoster(LeaguePostgameReviewContext context, LeaguePlayerMatchBreakdown breakdown)
+        private static bool HasHistoryRoster(LeaguePostgameReviewContext context, LeaguePlayerMatchBreakdown breakdown)
         {
             var match = breakdown?.Match;
             var players = breakdown?.Participants;
-            return context.IsStandardTeams && match != null && match.GameId == context.GameId && match.GameMode == context.Mode &&
-                match.DataSource == LeaguePlayerHistorySource.Lcu && match.RosterIdentitiesComplete && players?.Count == 10 &&
-                players.All(p => p != null && p.ParticipantId > 0 && p.ParticipantId <= 20 && !(p.PlayerSubteamId > 0) &&
-                    LeagueDynamicMessageService.SafePuuid(p.PuuId)) && players.Count(p => p.TeamId == 100) == 5 &&
-                players.Count(p => p.TeamId == 200) == 5 && players.Select(p => p.ParticipantId).Distinct().Count() == 10 &&
-                players.Select(p => p.PuuId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 10 &&
-                players.Count(p => p.PuuId == context.Account && p.TeamId == context.TeamId && p.ParticipantId == match.ParticipantId) == 1;
+            if (!context.CanReadMatchDetails || match == null || match.GameId != context.GameId || match.GameMode != context.Mode ||
+                match.DataSource != LeaguePlayerHistorySource.Lcu || !match.RosterIdentitiesComplete || players == null ||
+                players.Count < 4 || players.Count > 20 || players.Any(p => p == null || p.ParticipantId <= 0 || p.ParticipantId > 20 ||
+                    !LeagueDynamicMessageService.SafePuuid(p.PuuId)) || players.Select(p => p.ParticipantId).Distinct().Count() != players.Count ||
+                players.Select(p => p.PuuId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != players.Count) return false;
+            var self = players.SingleOrDefault(p => p.PuuId == context.Account && p.ParticipantId == match.ParticipantId);
+            if (self == null) return false;
+            if (context.IsStandardTeams)
+                return players.Count == 10 && self.TeamId == context.TeamId && players.All(p => !(p.PlayerSubteamId > 0)) &&
+                    players.Count(p => p.TeamId == 100) == 5 && players.Count(p => p.TeamId == 200) == 5;
+            if (context.QueueId > 0 && context.QueueId != match.QueueId || self.PlayerSubteamId != context.ArenaSubteam) return false;
+            var groups = players.GroupBy(p => p.PlayerSubteamId.GetValueOrDefault()).ToArray();
+            var size = LeagueCherryTeams.SubteamSize(context.QueueId);
+            return groups.Length == context.ArenaPlacements.Count && groups.All(group =>
+                context.ArenaPlacements.TryGetValue(group.Key, out var placement) && group.Count() == size &&
+                group.All(p => p.SubteamPlacement == placement));
         }
 
         private static string[] ProjectRating(LeaguePostgameReviewContext context, LeaguePlayerMatchBreakdown breakdown)
         {
-            if (!HasStandardHistoryRoster(context, breakdown)) return null;
+            if (breakdown == null) return null;
             var match = breakdown.Match;
             var players = breakdown.Participants;
             var teams = breakdown.Teams;
-            if (match.ParticipantRoster?.Length != 10 || teams?.Count != 2 || teams.Any(t => t == null || !t.Win.HasValue) ||
-                teams.Count(t => t.Win == true) != 1 || !teams.Select(x => x.TeamId).OrderBy(x => x).SequenceEqual(new[] { 100, 200 }) ||
+            if (match.ParticipantRoster?.Length != players.Count || teams == null || teams.Any(t => t == null || !t.Win.HasValue) ||
                 players.Any(p => !p.CreepScoreAvailable || !p.HasScoreInputs)) return null;
+            if (context.IsArena)
+            {
+                if (teams.Count != context.ArenaPlacements.Count || teams.Select(t => t.TeamId).Distinct().Count() != teams.Count ||
+                    teams.Any(t => !t.IsCherry || !context.ArenaPlacements.TryGetValue(t.TeamId, out var placement) ||
+                        t.SubteamPlacement != placement || t.PlayerCount != LeagueCherryTeams.SubteamSize(context.QueueId)) ||
+                    !teams.Any(t => t.Win == true) || !teams.Any(t => t.Win == false)) return null;
+            }
+            else if (teams.Count != 2 || teams.Count(t => t.Win == true) != 1 ||
+                !teams.Select(t => t.TeamId).OrderBy(id => id).SequenceEqual(new[] { 100, 200 })) return null;
 
-            var scores = players.Select(p => new { Player = p, Score = LeagueHistoryAkariScore.CalculateSingle(match, p, teams, false) }).ToArray();
+            var scores = players.Select(p => new { Player = p, Score = LeagueHistoryAkariScore.CalculateSingle(match, p, teams, context.IsArena) }).ToArray();
             if (scores.Any(x => x.Score == null)) return null;
             var max = scores.Max(x => Math.Round(x.Score.Total, 2, MidpointRounding.AwayFromZero));
             var top = scores.Where(x => Math.Round(x.Score.Total, 2, MidpointRounding.AwayFromZero) == max).ToArray();
@@ -138,15 +165,21 @@ namespace FACM.League
 
         private static string RatingNumber(double value) => value.ToString("0.00", CultureInfo.CurrentCulture);
 
-        private static long? Team(LeagueMatchTimelineEvent entry, LeaguePostgameReviewContext context)
+        private static string TeamLabel(LeagueMatchTimelineEvent entry, LeaguePostgameReviewContext context,
+            LeaguePlayerMatchParticipant killer)
         {
+            if (context.IsArena && killer?.PlayerSubteamId is int squad)
+                return squad == context.ArenaSubteam ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) :
+                    LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, squad);
             if (!context.IsStandardTeams) return null;
-            var killer = LeagueMatchTimelineParser.Number(entry.Data, "killerTeamId");
+            var reported = LeagueMatchTimelineParser.Number(entry.Data, "killerTeamId");
+            if (reported.HasValue && reported != 100 && reported != 200) return null;
             var defending = entry.Type == "BUILDING_KILL" ? LeagueMatchTimelineParser.Number(entry.Data, "teamId") : null;
             var attacker = defending == 100 || defending == 200 ? 300 - defending : null;
-            if (killer == 100 || killer == 200)
-                return !attacker.HasValue || attacker == killer ? killer : null;
-            return !killer.HasValue ? attacker : null;
+            var inferred = (long?)killer?.TeamId;
+            var team = reported ?? attacker ?? inferred;
+            if (!team.HasValue || attacker.HasValue && team != attacker || inferred.HasValue && team != inferred) return null;
+            return UiTextRuntime.Text(team == context.TeamId ? UiTextKeys.LeaguePostgameReviewAllied : UiTextKeys.LeaguePostgameReviewEnemy);
         }
 
         private static string EventLabel(LeagueMatchTimelineEvent entry)

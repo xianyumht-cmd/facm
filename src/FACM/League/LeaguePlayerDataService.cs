@@ -1428,8 +1428,8 @@ namespace FACM.League
                 {
                     ParticipantId = id,
                     TeamId = ReadInt(participant, "teamId"),
-                    PlayerSubteamId = LeagueCherryTeams.ValidSubteamId(ReadOptionalCount(stats, "playerSubteamId")),
-                    SubteamPlacement = LeagueCherryTeams.ValidPlacement(ReadOptionalCount(stats, "subteamPlacement")),
+                    PlayerSubteamId = LeagueCherryTeams.ValidSubteamId(ReadSubteamValue(participant, stats, "playerSubteamId")),
+                    SubteamPlacement = LeagueCherryTeams.ValidPlacement(ReadSubteamValue(participant, stats, "subteamPlacement")),
                     PuuId = puuid,
                     PlayerName = SafeDisplayName(name),
                     ChampionId = ReadInt(participant, "championId"),
@@ -1591,6 +1591,14 @@ namespace FACM.League
             return source != null && source.TryGetValue(key, out value) && value != null &&
                 int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out parsed) && parsed >= 0
                 ? (int?)parsed : null;
+        }
+
+        private static int? ReadSubteamValue(Dictionary<string, object> participant, Dictionary<string, object> stats, string key)
+        {
+            var detail = ReadOptionalCount(stats, key);
+            var compact = ReadOptionalCount(participant, key);
+            if (detail > 0 && compact > 0 && detail != compact) return null;
+            return detail > 0 ? detail : compact;
         }
 
         private static bool? ReadOptionalBool(Dictionary<string, object> source, string key)
@@ -2235,8 +2243,8 @@ namespace FACM.League
                 ChampionId = participant == null ? 0 : ReadInt(participant, "championId"),
                 MapId = ReadInt(game, "mapId"),
                 TeamId = participant == null ? 0 : ReadInt(participant, "teamId"),
-                PlayerSubteamId = LeagueCherryTeams.ValidSubteamId(ReadOptionalCount(stats, "playerSubteamId")),
-                SubteamPlacement = LeagueCherryTeams.ValidPlacement(ReadOptionalCount(stats, "subteamPlacement")),
+                PlayerSubteamId = LeagueCherryTeams.ValidSubteamId(ReadSubteamValue(participant, stats, "playerSubteamId")),
+                SubteamPlacement = LeagueCherryTeams.ValidPlacement(ReadSubteamValue(participant, stats, "subteamPlacement")),
                 ParticipantId = participantId > 0 && participant != null ? participantId : 0,
                 HasSmite = participant != null && (ReadInt(participant, "spell1Id") == 11 || ReadInt(participant, "spell2Id") == 11),
                 Kills = stats == null ? 0 : ReadInt(stats, "kills"),

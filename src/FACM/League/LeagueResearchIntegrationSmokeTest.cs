@@ -597,6 +597,24 @@ namespace FACM.League
             result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
             Require(result.EndOfGame?.TeamComparison().Last() == LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaCs, "10", 1, "10") &&
                 !fixture.Reads.Contains(LeagueEndOfGameStatsService.GameClientStatsPath), "A valid legacy Arena scoreboard was replaced or lost independent CS data.");
+
+            fixture.EogBody = null;
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("\"gameMode\":\"CHERRY\"", "\"gameMode\":\"CHERRY\",\"id\":1740");
+            var trios = Enumerable.Range(0, 18).Select(i => new { PUUID = i == 0 ? account : "fixture-trio-" + i,
+                playerId = 3000000200L + i, subteamId = i / 3 + 1, subteamStanding = i / 3 + 1,
+                damageDealtToChampions = 6 - i / 3, goldEarned = 10 });
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = trios } });
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.QueueId == 1740 && result.EndOfGame.TeamComparison().SequenceEqual(new[]
+            {
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaPlacement, 1, 6),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaDamage, "18", 2, "15"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaGold, "30", 2, "30")
+            }), "The Arena fallback must use verified queue identity to form all six trios.");
+            fixture.Reads.Clear();
+            fixture.ArenaAfter = fixture.ArenaFlow.Replace("1740", "1700");
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Count == 0, "Conflicting queue identity must prevent subteam comparison.");
         }
 
         private static void ValidateConversationManagement()

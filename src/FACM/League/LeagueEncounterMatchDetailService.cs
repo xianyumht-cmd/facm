@@ -52,7 +52,7 @@ namespace FACM.League
         {
             var match = new LeaguePlayerMatchSummary { GameId = context.GameId, DataSource = LeaguePlayerHistorySource.Lcu };
             var timeline = await _players.LoadMatchTimelineAsync(context.Account, match, token, context.Owner).ConfigureAwait(false);
-            var breakdown = context.IsStandardTeams && IsSameSession(context.Owner)
+            var breakdown = context.CanReadMatchDetails && IsSameSession(context.Owner)
                 ? await LeagueInsightService.ReadGroupAsync(t => _players.LoadMatchBreakdownAsync(
                     new LeaguePlayerProfile { PuuId = context.Account }, context.GameId, t,
                     allowSgpFallback: false, loadCatalogs: false), token).ConfigureAwait(false)

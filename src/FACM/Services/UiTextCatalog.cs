@@ -62,6 +62,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameReviewLimited, "显示前 {0} 项，共 {1} 项"),
             Pair(UiTextKeys.LeaguePostgameReviewAllied, "己方"),
             Pair(UiTextKeys.LeaguePostgameReviewEnemy, "对方"),
+            Pair(UiTextKeys.LeaguePostgameReviewArenaSquad, "竞技场小队 {0}"),
             Pair(UiTextKeys.LeaguePostgameReviewElder, "远古巨龙"),
             Pair(UiTextKeys.LeaguePostgameReviewVilemaw, "卑鄙之喉"),
             Pair(UiTextKeys.LeaguePostgameReviewTower, "防御塔摧毁"),

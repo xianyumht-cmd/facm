@@ -56,6 +56,7 @@ namespace FACM.Services
         public const string LeaguePostgameReviewLimited = "LeaguePostgameReviewLimited";
         public const string LeaguePostgameReviewAllied = "LeaguePostgameReviewAllied";
         public const string LeaguePostgameReviewEnemy = "LeaguePostgameReviewEnemy";
+        public const string LeaguePostgameReviewArenaSquad = "LeaguePostgameReviewArenaSquad";
         public const string LeaguePostgameReviewElder = "LeaguePostgameReviewElder";
         public const string LeaguePostgameReviewVilemaw = "LeaguePostgameReviewVilemaw";
         public const string LeaguePostgameReviewTower = "LeaguePostgameReviewTower";

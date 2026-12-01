@@ -182,23 +182,25 @@ namespace FACM.League
         {
             var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            var gameId = ParsePostgameScope(before, out var queue, out var mode);
+            var gameId = ParsePostgameScope(before, out var queue, out var mode, out var queueId);
             if (gameId <= 0) return;
             if (rankedOnly && queue == null) return;
             var stats = await ReadGroupAsync(_endOfGame.ReadAsync, token).ConfigureAwait(false);
             var arenaFallback = !rankedOnly && stats?.Available != true && mode == "CHERRY" &&
                 LeagueDynamicMessageService.SafePuuid(arenaAccount) && ParsePostgameScope(before, out _, "EndOfGame") == gameId;
             if (arenaFallback)
-                stats = await ReadGroupAsync(t => _endOfGame.ReadArenaClientStatsAsync(gameId, arenaAccount, t), token).ConfigureAwait(false);
+                stats = await ReadGroupAsync(t => _endOfGame.ReadArenaClientStatsAsync(gameId, arenaAccount, t, queueId), token).ConfigureAwait(false);
             if (stats?.Available != true || stats.GameId != gameId) return;
             LeagueLpChangeNotice receipt = null;
             if (queue != null && stats.QueueType == queue)
                 receipt = await ReadGroupAsync(_ranked.ReadLpChangeAsync, token).ConfigureAwait(false);
             var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            if (ParsePostgameScope(after, out var afterQueue, out var afterMode, arenaFallback ? "EndOfGame" : null) != gameId ||
+            if (ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
                 arenaFallback && afterMode != "CHERRY") return;
-            stats.CanCompareArena &= mode == "CHERRY" && afterMode == "CHERRY";
+            stats.CanCompareArena &= mode == "CHERRY" && afterMode == "CHERRY" && queueId == afterQueueId &&
+                (queueId == 0 || stats.QueueId == 0 || stats.QueueId == queueId);
+            if (stats.CanCompareArena && stats.QueueId == 0) stats.QueueId = queueId;
             result.EndOfGame = stats;
             if (queue != null && afterQueue == queue &&
                 LeagueRankedProgress.ReceiptMatches(stats, receipt))
@@ -242,12 +244,14 @@ namespace FACM.League
         }
 
         internal static long ParsePostgameScope(byte[] bytes, out string queueType, string requiredPhase = null) =>
-            ParsePostgameScope(bytes, out queueType, out _, requiredPhase);
+            ParsePostgameScope(bytes, out queueType, out _, out _, requiredPhase);
 
-        private static long ParsePostgameScope(byte[] bytes, out string queueType, out string gameMode, string requiredPhase = null)
+        private static long ParsePostgameScope(byte[] bytes, out string queueType, out string gameMode, out int observedQueue,
+            string requiredPhase = null)
         {
             queueType = null;
             gameMode = null;
+            observedQueue = 0;
             if (bytes == null || bytes.Length == 0) return 0;
             try
             {
@@ -266,8 +270,9 @@ namespace FACM.League
                 {
                     if (queue.TryGetValue("gameMode", out raw)) gameMode = raw as string;
                     if (queue.TryGetValue("id", out id) && int.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
-                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var queueId))
+                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var queueId) && queueId > 0)
                     {
+                        observedQueue = queueId;
                         var expected = LeagueRankedProgress.Queue(queueId);
                         if (!queue.TryGetValue("type", out raw) || (raw as string) == expected)
                             queueType = expected;

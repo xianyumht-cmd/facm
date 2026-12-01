@@ -6,6 +6,16 @@ namespace FACM.League
 {
     internal static class LeagueCherryTeams
     {
+        // Tencent 16.23 match history CHERRY_SIZE_3_QUEUES.
+        internal static int SubteamSize(int queueId)
+        {
+            switch (queueId)
+            {
+                case 1740: case 1750: case 1751: case 1753: case 1756: case 1759: case 1562: case 1565: return 3;
+                default: return 2;
+            }
+        }
+
         internal static bool IsCherry(string mode)
         {
             return string.Equals(mode, "CHERRY", StringComparison.OrdinalIgnoreCase);

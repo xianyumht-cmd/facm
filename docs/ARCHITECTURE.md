@@ -1,10 +1,14 @@
+## 2026-12-02 — Verified Arena rating and timeline attribution (G1)
+
+The same scoreboard topology supplies both Arena comparisons and the native-only review context. Duo and trio sizing is selected by verified queue identity. The review cross-checks the history roster and explicit subteam outcomes before using the existing Akari scorer. Participant-level and nested history subteam fields converge on one validated group and placement. The review uses matched participant identity to attribute events when source fields permit, keeping player identifiers and proof data native.
+
 ## 2026-12-01 — Arena subteam postgame comparison (G1)
 
-The shared postgame scoreboard owner projects source CHERRY subteam IDs and placements independently of the enclosing team array. The local identity selects the two-person squad. The lowest placement number among other squads supplies a benchmark only when unique. An unavailable legacy scoreboard may trigger one on-demand game-client stats read for an exact EndOfGame CHERRY match and checked account. Known source quantities are never joined across those payloads.
+The shared postgame scoreboard owner projects source CHERRY subteam IDs and placements independently of the enclosing team array. The local identity selects the source-sized squad. The lowest placement number among other squads supplies a benchmark only when unique. An unavailable legacy scoreboard may trigger one on-demand game-client stats read for an exact EndOfGame CHERRY match and checked account. Known source quantities are never joined across those payloads.
 
 ## 2026-12-01 — Current-match postgame review (G1)
 
-LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on standard team layouts, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. The browser receives display rows only. Insight refresh or route change cancels the work and retires its result. Both source reads retain distinct unavailable states.
+LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on a standard or verified Arena layout, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. The browser receives display rows only. Insight refresh or route change cancels the work and retires its result. Both source reads retain distinct unavailable states.
 
 ## 2026-12-01 — Same-match postgame team comparisons (G1)
 

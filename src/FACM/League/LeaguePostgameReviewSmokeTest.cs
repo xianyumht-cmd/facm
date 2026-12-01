@@ -60,6 +60,8 @@ namespace FACM.League
             game.GameMode = "CLASSIC";
             context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
             ValidateRatingAndLegacyFirstBlood(context);
+            ValidateArenaRating(owner, gameId, 1700, 2, 8);
+            ValidateArenaRating(owner, gameId, 1740, 3, 6);
         }
 
         private static void ValidateRatingAndLegacyFirstBlood(LeaguePostgameReviewContext context)
@@ -89,8 +91,15 @@ namespace FACM.League
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_KILL", Timestamp = 80000, KillerId = 1, VictimId = 6 });
             var review = LeaguePostgameReview.Project(context, timeline, breakdown);
             Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.Events.Length == 1 &&
-                review.Events[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)),
+                review.Events[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&
+                review.Events[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
                 "A complete match did not identify its top reference score or the corroborated legacy first blood.");
+            timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 90000, KillerId = 6,
+                Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100 } });
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Events[1] ==
+                "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                "Conflicting event and matched history ownership must leave the event's side blank.");
+            timeline.Events.RemoveAt(1);
             Require(LeaguePostgameReview.Project(context, null, breakdown).Status == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");
             members[9].VisionScore = null;
@@ -109,6 +118,56 @@ namespace FACM.League
             breakdown.Match.GameId++;
             Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
                 "Cross-game history data produced a rating.");
+        }
+
+        private static void ValidateArenaRating(LeagueClientSession owner, long gameId, int queueId, int size, int groups)
+        {
+            const string account = "owner-fixture";
+            var members = Enumerable.Range(0, groups * size).Select(i => new LeaguePlayerMatchSummary
+            {
+                ParticipantId = i + 1, PuuId = i == 0 ? account : "arena-peer-" + i, TeamId = 100,
+                PlayerSubteamId = i / size + 8, SubteamPlacement = i / size + 1,
+                Kills = i == 0 ? 20 : 1, Deaths = 1, Assists = i == 0 ? 4 : 1,
+                CreepScore = i == 0 ? 180 : 0, DamageDealtToChampions = i == 0 ? 2000 : 100, DamageTaken = 500,
+                TotalHeal = 0, GoldEarned = i == 0 ? 1200 : 100, VisionScore = 0, ParticipantResolved = true,
+                StatisticsAvailable = true, WinResult = i / size < 2 ? "win" : "loss"
+            }).ToArray();
+            var game = new LeagueEndOfGameSummary { Available = true, GameId = gameId, GameMode = "CHERRY", QueueId = queueId,
+                CanCompareArena = true, Players = members.Select(m => new LeagueEndOfGamePlayerLine { SummonerId = 3000000400L + m.ParticipantId,
+                    IsLocalPlayer = m.ParticipantId == 1, Subteam = m.PlayerSubteamId, Placement = m.SubteamPlacement }).ToArray() };
+            var context = LeaguePostgameReviewContext.Create(owner, account, game, "EndOfGame");
+            var breakdown = new LeaguePlayerMatchBreakdown
+            {
+                Match = new LeaguePlayerMatchSummary { DataSource = LeaguePlayerHistorySource.Lcu, GameId = gameId, QueueId = queueId,
+                    GameMode = "CHERRY", GameType = "MATCHED_GAME", GameDurationSeconds = 1000, ParticipantId = 1,
+                    ParticipantRoster = members, RosterIdentitiesComplete = true },
+                Participants = members.Select(m => new LeaguePlayerMatchParticipant { ParticipantId = m.ParticipantId,
+                    PuuId = m.PuuId, TeamId = m.TeamId, PlayerSubteamId = m.PlayerSubteamId, SubteamPlacement = m.SubteamPlacement,
+                    PlayerName = "Arena player " + m.ParticipantId, HasScoreInputs = true, CreepScoreAvailable = true }).ToList(),
+                Teams = members.GroupBy(m => m.PlayerSubteamId.Value).Select(g => new LeagueMatchTeamScore { TeamId = g.Key,
+                    IsCherry = true, SubteamPlacement = g.First().SubteamPlacement, PlayerCount = g.Count(), Win = g.First().WinResult == "win" }).ToList()
+            };
+            var review = LeaguePostgameReview.Project(context, null, breakdown);
+            Require(review?.Rating.Length == 2 && review.Rating[0].Contains("Arena player 1"),
+                "Complete duo/trio history must rank by verified subteams and explicit win flags, including multiple winning squads.");
+            var last = breakdown.Participants.Last();
+            last.SubteamPlacement = 1;
+            Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
+                "Conflicting scoreboard and historical subteam placements must suppress the rating.");
+            last.SubteamPlacement = groups;
+            members.Last().VisionScore = null;
+            var timeline = new LeagueMatchTimeline { GameId = gameId };
+            timeline.Frames.Add(new LeagueMatchTimelineFrame { Timestamp = 0 });
+            timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_SPECIAL_KILL", Timestamp = 45000, KillerId = size + 1,
+                Data = new Dictionary<string, object> { ["killType"] = "KILL_MULTI", ["multiKillLength"] = 2, ["killerTeamId"] = 100 } });
+            review = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(review?.HasTimeline == true && review.Rating.SequenceEqual(new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                review.Events.Single().EndsWith(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9), StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).Events.Single().Contains(LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, 9)),
+                "Unknown Arena vision must not become a known zero or hide an available timeline.");
+            members.Last().VisionScore = 0;
+            breakdown.Match.QueueId++;
+            Require(LeaguePostgameReview.Project(context, null, breakdown) == null, "A conflicting Arena queue produced a rating.");
         }
 
         private static void Require(bool condition, string message)
