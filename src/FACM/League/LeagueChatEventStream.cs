@@ -19,6 +19,7 @@ namespace FACM.League
         internal string ConversationId;
         internal string MessageId;
         internal long SenderId;
+        internal string Body;
         internal string Availability;
         internal bool FriendsChanged;
     }
@@ -165,9 +166,14 @@ namespace FACM.League
                 var messageId = Uri.UnescapeDataString(parts[6]);
                 if (!SafeId(conversationId) || !SafeId(messageId)) return false;
                 long senderId;
-                if (Text(data, "type") != "chat" || Text(data, "isHistorical").Equals("True", StringComparison.OrdinalIgnoreCase) ||
+                if (Text(data, "type") != "chat" || !Text(data, "isHistorical").Equals("False", StringComparison.OrdinalIgnoreCase) ||
                     !long.TryParse(Text(data, "fromSummonerId"), out senderId) || senderId <= 0) return false;
-                message = new LeagueChatMessageEvent { ConversationId = conversationId, MessageId = messageId, SenderId = senderId };
+                var body = data.TryGetValue("body", out raw) ? raw as string : null;
+                message = new LeagueChatMessageEvent
+                {
+                    ConversationId = conversationId, MessageId = messageId, SenderId = senderId,
+                    Body = body?.Length <= 500 ? body : null
+                };
                 return true;
             }
             catch (Exception) { return false; }

@@ -1,3 +1,7 @@
+## 2026-12-01 — Private auto-reply safety (H6)
+
+LeagueAutoReplyController binds reply eligibility at chat subscription time, then verifies the PUUID, summoner ID and conversation around each attempt. Positive live-message evidence, echo suppression, a bounded replay set and thread-safe attempt reservations hold through the existing scoped write. A changed account requests a reconnect. The friend presence and offline observers reuse the same stream without assuming reply eligibility.
+
 ## 2026-12-01 — Friend presence reminders (H4)
 
 LeagueFriendPresenceReminder persists hashed account/platform and friend keys in a local bounded preference file. Social management verifies the account, phase and selected friend identity before a local change. LeagueAutoReplyController fans out verified friends collection signals on the same authenticated socket. An asynchronous observer coalesces bursts, resamples the roster in an account fence, and emits a guarded notification through the existing shell tray. Each connection has its own baseline and a cancellable lifetime.

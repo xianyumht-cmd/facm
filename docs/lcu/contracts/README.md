@@ -86,3 +86,7 @@ Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 173000–173430 and 1257550
 ## Friend presence reminders (H4)
 
 Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 179660–180570 establish the friends resource, presence sort values and presentation normalization. The event inventory identifies `OnJsonApiEvent_lol-chat_v1_friends` for `/lol-chat/v1/friends`. The shared aggregate event serves as an invalidation, and GGman confirms a freshly read roster scoped to the same client and signed-in account. Explicit offline is distinct from missing or ambiguous roster evidence. Initial snapshots, reconnects and subscription edits establish a fresh baseline. Actual Tencent event delivery remains unverified.
+
+## Private auto-reply safety (H6)
+
+Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 176700–177030 and 1263090–1263570 show the private chat message fields, including explicit false `isHistorical`, and the encoded conversation messages resource. GGman requires positive live create evidence and a verified private conversation. A local rolling attempt budget and account-bound replay state constrain its existing configurable reply. This path provides no evidence of a League Client-wide keyword filter.

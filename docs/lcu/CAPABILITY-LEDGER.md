@@ -111,7 +111,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | H3 | Custom presence/status presentation | LeaguePresenceService; LeagueOfflineStatusLockController; PresenceShard | Partial — initial/scoped/event correction CI verified; live visibility and merge semantics open. |
 | H4 | Friend presence notifications | LeagueFriendPresenceReminder; LeagueChatEventStream; Native/Glass social management | Candidate — local per-friend opt-in, verified roster transitions, single bounded stream observer and Windows tray delivery. Live Tencent event and desktop validation remain open. |
 | H5 | Friend group communication | LeagueMatchmakingWriteRuntime; QuickMessagesShard | Partial — existing explicit communication; group selection and rate limits open. |
-| H6 | Keyword filters/auto reply | LeagueAutoReplyController; LeagueChatEventStream | Partial — existing auto reply; actual supported keyword filtering and loop audit. |
+| H6 | Keyword filters/auto reply | LeagueAutoReplyController; LeagueChatEventStream | Partial — private reply now requires verified stream/account identity, live-message evidence, a scoped replay guard, canned-echo suppression and bounded per-account/conversation attempts. Actual Tencent behavior and supported keyword filtering remain open. |
 | I1 | Remove single-instance restriction | Owner excluded | No implementation or substitute project. |
 | I2 | League Client developer diagnostics | HLMD research reports; GGman WebView2 diagnostics | Open — authorized League Client diagnostics availability; no bypass. |
 | I3 | Lobby UI extension framework | Existing Shards and external Runtime Companion | Open — genuine supported page integration; separate fallback. |

@@ -1241,6 +1241,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <h3>私聊自动回复</h3>
       <label><input type="checkbox" id="advancedReplyEnabled"> 启用私聊自动回复</label>
       <label><input type="checkbox" id="advancedReplyAway"> 只在离开状态回复</label>
+      <p class="muted">同一会话每分钟最多回复 1 次，当前账号每分钟最多 4 次。</p>
       <div class="advanced-stack"><input type="text" id="advancedReplyText" maxlength="500" placeholder="请输入自动回复内容" aria-label="自动回复文本"></div>
       <button data-action="advanced-save" data-advanced-group="reply">保存自动回复</button>
       <div class="advanced-feedback" data-advanced-feedback="reply" role="status"></div>

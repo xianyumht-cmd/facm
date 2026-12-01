@@ -782,7 +782,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.LoginRankDivisionHint, "选择 I / II / III / IV；大师、宗师与王者不会发送小段。" },
             { LeagueEfficiencyUiTextKeys.LoginRankSaved, "登录展示段位设置已保存。" },
             { LeagueEfficiencyUiTextKeys.AutoReply, "私聊自动回复" },
-            { LeagueEfficiencyUiTextKeys.AutoReplyHint, "收到新的私聊时发送已保存的回复，默认关闭；离开输入框后保存，最多500字。" },
+            { LeagueEfficiencyUiTextKeys.AutoReplyHint, "收到新的私聊时发送已保存的回复，默认关闭。同一会话每分钟最多回复 1 次，账号最多 4 次。离开输入框后保存，最多 500 字。" },
             { LeagueEfficiencyUiTextKeys.ReplyAway, "仅离开时回复" },
             { LeagueEfficiencyUiTextKeys.ReplyAwayHint, "开启后，只有大厅当前状态为离开时才自动回复。" },
             { LeagueEfficiencyUiTextKeys.ReplyText, "自动回复内容" },

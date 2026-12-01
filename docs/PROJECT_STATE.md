@@ -1,6 +1,12 @@
+## 2026-12-01 — Private auto-reply safety (H6, PR #371)
+
+Private auto-reply binds the stream to a verified PUUID and summoner ID. Automatic replies require a positive live private-chat message, unchanged signed-in identity and conversation evidence, and the existing away check when enabled. Canned echoes, self messages and duplicate events are ignored. Attempt limits are one per conversation and four per account per rolling minute, with uncertain outcomes consuming an attempt. Limits and event deduplication survive socket reconnects during the application lifetime. League Client keyword filtering and real Tencent behavior remain unverified.
+
 ## 2026-12-01 — Friend presence reminders (H4, PR #371)
 
 Native and Glass social management let the current account enable or disable Windows tray reminders for a verified friend. Preferences are device-local and scoped to account and Tencent platform. The shared chat event stream coalesces friend collection notifications and reads the authoritative roster after verifying the account. First samples and reconnects establish baselines. Only observed transitions between online and offline generate a reminder. Missing or unknown rows, account replacement and preference changes retire stale evidence. Live Tencent frame delivery and tray appearance remain field checks.
+
+Commit `31db8b18` passed Windows Build (46620923974), Glass Candidate (46620923971), UI Text (46620923895) and Mayhem Source (46620923947).
 
 Baseline `a9200dab` passed Windows Build (46611933224), Glass Candidate (46611933161), UI Text (46611933128) and Mayhem Source (46611933130).
 
