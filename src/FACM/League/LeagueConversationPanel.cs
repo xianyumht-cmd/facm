@@ -234,9 +234,9 @@ namespace FACM.League
                 Render(result.Snapshot, LeagueConversationService.Status(result.State));
                 _archiveView = result.Archive;
                 _archiveHistory.Visible = _archiveView != null;
-                _archiveCount.Text = _archiveView == null ? "" : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
+                _archiveCount.Text = _archiveView == null ? string.Empty : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
                     _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
-                _archiveHistory.Text = _archiveView == null ? "" : string.Join(Environment.NewLine, _archiveView.Rows
+                _archiveHistory.Text = _archiveView == null ? string.Empty : string.Join(Environment.NewLine, _archiveView.Rows
                     .Select(row => (row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " +
                         LeagueConversationService.DisplayBody(row.Body)));
             }
@@ -252,7 +252,7 @@ namespace FACM.League
         {
             _archiveView = null;
             _archiveQuery.Clear();
-            _archiveCount.Text = "";
+            _archiveCount.Text = string.Empty;
             _archiveHistory.Clear(); _archiveHistory.Visible = false;
         }
         internal void CancelConversation()
