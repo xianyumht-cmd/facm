@@ -117,7 +117,7 @@ namespace FACM.League
                 phase == "WaitingForStats" || phase == "PreEndOfGame" || phase == "EndOfGame";
         }
 
-        public async Task<LeagueInsightSnapshot> ReadAsync(string phase, CancellationToken cancellationToken)
+        public async Task<LeagueInsightSnapshot> ReadAsync(string phase, CancellationToken cancellationToken, string account = null)
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -168,7 +168,7 @@ namespace FACM.League
                 }
                 if (postgame)
                 {
-                    await ReadPostgameAsync(result, false, cancellationToken).ConfigureAwait(false);
+                    await ReadPostgameAsync(result, false, cancellationToken, phase == "EndOfGame" ? account : null).ConfigureAwait(false);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (lobby && KnownReplacement(queueOwner, ReadQueueOwner(sessionSource)))
@@ -178,21 +178,27 @@ namespace FACM.League
             finally { _gate.Release(); }
         }
 
-        internal async Task ReadPostgameAsync(LeagueInsightSnapshot result, bool rankedOnly, CancellationToken token)
+        internal async Task ReadPostgameAsync(LeagueInsightSnapshot result, bool rankedOnly, CancellationToken token, string arenaAccount = null)
         {
             var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            var gameId = ParsePostgameScope(before, out var queue);
+            var gameId = ParsePostgameScope(before, out var queue, out var mode);
             if (gameId <= 0) return;
             if (rankedOnly && queue == null) return;
             var stats = await ReadGroupAsync(_endOfGame.ReadAsync, token).ConfigureAwait(false);
+            var arenaFallback = !rankedOnly && stats?.Available != true && mode == "CHERRY" &&
+                LeagueDynamicMessageService.SafePuuid(arenaAccount) && ParsePostgameScope(before, out _, "EndOfGame") == gameId;
+            if (arenaFallback)
+                stats = await ReadGroupAsync(t => _endOfGame.ReadArenaClientStatsAsync(gameId, arenaAccount, t), token).ConfigureAwait(false);
             if (stats?.Available != true || stats.GameId != gameId) return;
             LeagueLpChangeNotice receipt = null;
             if (queue != null && stats.QueueType == queue)
                 receipt = await ReadGroupAsync(_ranked.ReadLpChangeAsync, token).ConfigureAwait(false);
             var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            if (ParsePostgameScope(after, out var afterQueue) != gameId) return;
+            if (ParsePostgameScope(after, out var afterQueue, out var afterMode, arenaFallback ? "EndOfGame" : null) != gameId ||
+                arenaFallback && afterMode != "CHERRY") return;
+            stats.CanCompareArena &= mode == "CHERRY" && afterMode == "CHERRY";
             result.EndOfGame = stats;
             if (queue != null && afterQueue == queue &&
                 LeagueRankedProgress.ReceiptMatches(stats, receipt))
@@ -235,9 +241,13 @@ namespace FACM.League
             catch (Exception) { return null; }
         }
 
-        internal static long ParsePostgameScope(byte[] bytes, out string queueType, string requiredPhase = null)
+        internal static long ParsePostgameScope(byte[] bytes, out string queueType, string requiredPhase = null) =>
+            ParsePostgameScope(bytes, out queueType, out _, requiredPhase);
+
+        private static long ParsePostgameScope(byte[] bytes, out string queueType, out string gameMode, string requiredPhase = null)
         {
             queueType = null;
+            gameMode = null;
             if (bytes == null || bytes.Length == 0) return 0;
             try
             {
@@ -252,14 +262,16 @@ namespace FACM.League
                     !long.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
                         System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) || value <= 0)
                     return 0;
-                if (game.TryGetValue("queue", out raw) && raw is Dictionary<string, object> queue &&
-                    queue.TryGetValue("id", out id) &&
-                    int.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
-                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var queueId))
+                if (game.TryGetValue("queue", out raw) && raw is Dictionary<string, object> queue)
                 {
-                    var expected = LeagueRankedProgress.Queue(queueId);
-                    if (!queue.TryGetValue("type", out raw) || (raw as string) == expected)
-                        queueType = expected;
+                    if (queue.TryGetValue("gameMode", out raw)) gameMode = raw as string;
+                    if (queue.TryGetValue("id", out id) && int.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
+                        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var queueId))
+                    {
+                        var expected = LeagueRankedProgress.Queue(queueId);
+                        if (!queue.TryGetValue("type", out raw) || (raw as string) == expected)
+                            queueType = expected;
+                    }
                 }
                 return value;
             }

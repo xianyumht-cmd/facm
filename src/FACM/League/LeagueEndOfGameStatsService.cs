@@ -29,6 +29,7 @@ namespace FACM.League
         internal long SummonerId;
         internal bool IsBot;
         internal long? NeutralMinions;
+        internal int? Subteam, Placement;
     }
 
     internal sealed class LeagueEndOfGameSummary
@@ -43,7 +44,7 @@ namespace FACM.League
         public string QueueType { get; set; }
         public bool? RankedResultWon { get; set; }
         public IReadOnlyList<LeagueEndOfGamePlayerLine> Players { get; set; }
-        internal bool CanCompareTeams;
+        internal bool CanCompareTeams, CanCompareArena;
 
         public string DurationText
         {
@@ -56,7 +57,9 @@ namespace FACM.League
 
         internal IReadOnlyList<string> TeamComparison()
         {
-            if (!Available || !CanCompareTeams || Players == null || Players.Count != 10) return Array.Empty<string>();
+            if (!Available || Players == null) return Array.Empty<string>();
+            if (GameMode == "CHERRY") return ArenaComparison();
+            if (!CanCompareTeams || Players.Count != 10) return Array.Empty<string>();
             var self = Players.Where(x => x.IsLocalPlayer).Take(2).ToArray();
             if (self.Length != 1 || Players.Any(x => x.SummonerId <= 0 || x.IsBot || x.TeamId != 100 && x.TeamId != 200) ||
                 Players.Select(x => x.SummonerId).Distinct().Count() != Players.Count) return Array.Empty<string>();
@@ -73,14 +76,42 @@ namespace FACM.League
             return result;
         }
 
+        private IReadOnlyList<string> ArenaComparison()
+        {
+            if (!CanCompareArena || Players.Count < 4 || Players.Count > 20 || Players.Any(x => x == null || x.SummonerId <= 0 ||
+                x.IsBot || !x.Subteam.HasValue || !x.Placement.HasValue) || Players.Select(x => x.SummonerId).Distinct().Count() != Players.Count)
+                return Array.Empty<string>();
+            var local = Players.Where(x => x.IsLocalPlayer).Take(2).ToArray();
+            if (local.Length != 1) return Array.Empty<string>();
+            var groups = Players.GroupBy(x => x.Subteam.Value).ToArray();
+            if (groups.Any(g => g.Count() != 2 || g.Select(x => x.Placement).Distinct().Count() != 1 || g.First().Placement > groups.Length))
+                return Array.Empty<string>();
+            var own = groups.Single(g => g.Key == local[0].Subteam.Value).ToArray();
+            var position = own[0].Placement.Value;
+            var result = new List<string> { LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaPlacement, position, groups.Length) };
+            var other = groups.Where(g => g.Key != local[0].Subteam.Value).OrderBy(g => g.First().Placement).ToArray();
+            var comparisonRank = other[0].First().Placement.Value;
+            if (other.Count(g => g.First().Placement == comparisonRank) != 1) return result;
+            var benchmark = other[0].ToArray();
+            AddComparison(result, own, benchmark, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
+                UiTextKeys.LeaguePostgameArenaDamage, comparisonRank);
+            AddComparison(result, own, benchmark, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
+                UiTextKeys.LeaguePostgameArenaGold, comparisonRank);
+            AddComparison(result, own, benchmark, x => x.MinionsKnown && x.NeutralMinions.HasValue
+                ? x.MinionsKilled + (decimal)x.NeutralMinions.Value : (decimal?)null, UiTextKeys.LeaguePostgameArenaCs, comparisonRank);
+            return result;
+        }
+
         private static void AddComparison(List<string> output, LeagueEndOfGamePlayerLine[] allies, LeagueEndOfGamePlayerLine[] enemies,
-            Func<LeagueEndOfGamePlayerLine, decimal?> read, string label)
+            Func<LeagueEndOfGamePlayerLine, decimal?> read, string label, int? otherPlace = null)
         {
             var ours = SumIfKnown(allies, read);
             var theirs = SumIfKnown(enemies, read);
-            if (ours.HasValue && theirs.HasValue)
-                output.Add(LeagueQueueText.Format(label, ours.Value.ToString("N0", CultureInfo.CurrentCulture),
-                    theirs.Value.ToString("N0", CultureInfo.CurrentCulture)));
+            if (!ours.HasValue || !theirs.HasValue) return;
+            var ownTotal = ours.Value.ToString("N0", CultureInfo.CurrentCulture);
+            var otherTotal = theirs.Value.ToString("N0", CultureInfo.CurrentCulture);
+            output.Add(otherPlace.HasValue ? LeagueQueueText.Format(label, ownTotal, otherPlace.Value, otherTotal) :
+                LeagueQueueText.Format(label, ownTotal, otherTotal));
         }
 
         private static decimal? SumIfKnown(IEnumerable<LeagueEndOfGamePlayerLine> players, Func<LeagueEndOfGamePlayerLine, decimal?> read)
@@ -103,6 +134,7 @@ namespace FACM.League
     internal sealed class LeagueEndOfGameStatsService
     {
         internal const string StatsPath = "/lol-end-of-game/v1/eog-stats-block";
+        internal const string GameClientStatsPath = "/lol-end-of-game/v1/gameclient-eog-stats-block";
 
         private readonly ILeagueClientApi _reader;
 
@@ -180,7 +212,9 @@ namespace FACM.League
                             MinionsKnown = minionsKnown,
                             MinionsKilled = minionsKnown ? (int)minions : 0,
                             NeutralMinions = neutralKnown ? neutral : (long?)null,
-                            IsBot = ReadBool(member, "botPlayer") == true
+                            IsBot = ReadBool(member, "botPlayer") == true,
+                            Subteam = mode == "CHERRY" ? LeagueCherryTeams.ValidSubteamId(ReadCount(stats, "PLAYER_SUBTEAM")) : null,
+                            Placement = mode == "CHERRY" ? LeagueCherryTeams.ValidPlacement(ReadCount(stats, "PLAYER_SUBTEAM_PLACEMENT")) : null
                         };
                         if (TryReadNonnegativeLong(member, "summonerId", out var memberId)) line.SummonerId = memberId;
                         line.IsLocalPlayer = localKnown && line.SummonerId == localId;
@@ -208,11 +242,64 @@ namespace FACM.League
                     ReadBool(root, "ranked") == true && ReadBool(root, "invalid") == false &&
                     ReadBool(root, "gameEndedInEarlySurrender") == false ? rankedResultWon : null,
                 Players = players,
-                CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam
+                CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam,
+                CanCompareArena = mode == "CHERRY" && ReadBool(root, "invalid") != true && ReadBool(root, "gameEndedInEarlySurrender") != true
             };
             AppLog.Info("End-of-game stats: players=" + players.Count.ToString(CultureInfo.InvariantCulture));
             return summary;
         }
+
+        internal async Task<LeagueEndOfGameSummary> ReadArenaClientStatsAsync(long expectedGameId, string account, CancellationToken token)
+        {
+            if (expectedGameId <= 0 || !LeagueDynamicMessageService.SafePuuid(account)) return null;
+            var bytes = await _reader.TryGetBytesAsync(GameClientStatsPath, token).ConfigureAwait(false);
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return null;
+            Dictionary<string, object> root;
+            try { root = new JavaScriptSerializer { RecursionLimit = 32 }.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>; }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            if (root == null || !root.TryGetValue("statsBlock", out var rawBlock) || !(rawBlock is Dictionary<string, object> block) ||
+                !block.TryGetValue("players", out var rawPlayers) || !(rawPlayers is object[] players) || players.Length < 4 || players.Length > 20)
+                return null;
+            var hasOuterId = root.ContainsKey("gameId");
+            var hasInnerId = block.ContainsKey("gameId");
+            if (ReadBool(root, "invalid") == true || ReadBool(block, "invalid") == true ||
+                ReadBool(root, "gameEndedInEarlySurrender") == true || ReadBool(block, "gameEndedInEarlySurrender") == true ||
+                (!hasOuterId && !hasInnerId) || hasOuterId && !MatchesGame(root, expectedGameId) ||
+                hasInnerId && !MatchesGame(block, expectedGameId)) return null;
+            var roster = new List<LeagueEndOfGamePlayerLine>(players.Length);
+            var ids = new HashSet<long>();
+            var accounts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in players)
+            {
+                var player = entry as Dictionary<string, object>;
+                var puuid = player != null && player.TryGetValue("PUUID", out var rawAccount) ? rawAccount as string : null;
+                if (!LeagueDynamicMessageService.SafePuuid(puuid) || !accounts.Add(puuid) || ReadBool(player, "botPlayer") == true) return null;
+                var hasSummoner = player.TryGetValue("summonerId", out var summoner) && summoner != null;
+                if (!TryReadNonnegativeLong(player, "summonerId", out var id) && hasSummoner) return null;
+                if ((id == 0 && (!TryReadNonnegativeLong(player, "playerId", out id) || id <= 0)) || !ids.Add(id)) return null;
+                var kills = ReadCount(player, "playerKills");
+                var deaths = ReadCount(player, "playerDeaths");
+                var assists = ReadCount(player, "playerAssists");
+                var damageKnown = TryReadNonnegativeLong(player, "damageDealtToChampions", out var damage);
+                var goldKnown = TryReadNonnegativeLong(player, "goldEarned", out var gold);
+                roster.Add(new LeagueEndOfGamePlayerLine { IsLocalPlayer = puuid == account, SummonerId = id,
+                    Kills = kills.GetValueOrDefault(), Deaths = deaths.GetValueOrDefault(), Assists = assists.GetValueOrDefault(),
+                    KdaKnown = kills.HasValue && deaths.HasValue && assists.HasValue,
+                    DamageKnown = damageKnown, DamageToChampions = damageKnown ? damage : 0,
+                    GoldKnown = goldKnown, GoldEarned = goldKnown ? gold : 0,
+                    Subteam = LeagueCherryTeams.ValidSubteamId(ReadCount(player, "subteamId")),
+                    Placement = LeagueCherryTeams.ValidPlacement(ReadCount(player, "subteamStanding")) });
+            }
+            return roster.Count(x => x.IsLocalPlayer) == 1 ? new LeagueEndOfGameSummary
+            { Available = true, GameId = expectedGameId, GameMode = "CHERRY", Players = roster, CanCompareArena = true } : null;
+        }
+
+        private static bool MatchesGame(Dictionary<string, object> data, long expected) =>
+            TryReadNonnegativeLong(data, "gameId", out var id) && id == expected;
+
+        private static int? ReadCount(Dictionary<string, object> data, string key) =>
+            TryReadNonnegativeLong(data, key, out var value) && value <= int.MaxValue ? (int?)value : null;
 
         private static string ReadString(Dictionary<string, object> value, string key)
         {

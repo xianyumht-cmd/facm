@@ -78,7 +78,7 @@ namespace FACM.AppHost.Modules
             if (owner == null || session == null) return null;
             var before = await ReadInsightAccountAsync(token).ConfigureAwait(false);
             if (!LeagueDynamicMessageService.SafePuuid(before) || !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
-            var snapshot = await owner.ReadAsync(phase, token).ConfigureAwait(false);
+            var snapshot = await owner.ReadAsync(phase, token, before).ConfigureAwait(false);
             var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(owner, _insights) || !string.Equals(before, after, StringComparison.Ordinal) ||

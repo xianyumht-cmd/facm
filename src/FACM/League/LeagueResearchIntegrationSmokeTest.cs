@@ -15,6 +15,7 @@ namespace FACM.League
             LeagueRankedProgressSmokeTest.Validate();
             LeaguePostgameSocialSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidatePostgameComparison();
+            ValidateArenaPostgame();
             LeaguePostgameReviewSmokeTest.Validate();
             var someOtherPhase = Bytes("{\"phase\":\"PreEndOfGame\",\"gameData\":{\"gameId\":4000000008}}");
             Require(LeagueInsightService.ParsePostgameScope(someOtherPhase, out _) == 4000000008L &&
@@ -543,6 +544,59 @@ namespace FACM.League
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,
                 "Duplicate identities, other team layouts or early remakes cannot produce a regular two-team projection.");
+        }
+
+        private static void ValidateArenaPostgame()
+        {
+            const long gameId = 8000000342L;
+            const string account = "fixture-local";
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var fixture = new FakeClient { ArenaFlow = "{\"phase\":\"EndOfGame\",\"gameData\":{\"gameId\":8000000342,\"queue\":{\"gameMode\":\"CHERRY\"}}}" };
+            object[] ArenaPlayers(bool tie = false) => Enumerable.Range(0, 6).Select(i => (object)new
+            {
+                PUUID = i == 0 ? account : "fixture-arena-" + i, playerId = 3000000200L + i,
+                subteamId = new[] { 5, 9, 7 }[i / 2], subteamStanding = new[] { 2, 1, tie ? 1 : 3 }[i / 2],
+                playerKills = 0, playerDeaths = 1, playerAssists = 2, damageDealtToChampions = i < 2 ? 5 : 0,
+                goldEarned = i < 2 ? 10 : 20
+            }).ToArray();
+            fixture.ArenaBody = serializer.Serialize(new { statsBlock = new { gameId, players = ArenaPlayers() } });
+            var insightService = new LeagueInsightService(fixture);
+            var result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            var rows = result.EndOfGame?.TeamComparison();
+            Require(rows != null && rows.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaPlacement, 2, 3),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaDamage, "10", 1, "0"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaGold, "20", 1, "40") }) &&
+                result.EndOfGame.Players.Single(p => p.IsLocalPlayer).KdaKnown && result.RankedReceipt == null,
+                "Arena fallback must group source subteams and retain zero totals and a verified local participant.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = ArenaPlayers(true) } });
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Count == 1, "Tied comparison ranks must retain placement without choosing a benchmark.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId = gameId + 1, statsBlock = new { gameId, players = ArenaPlayers() } });
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null,
+                "Conflicting nested and outer Arena game IDs were accepted.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = ArenaPlayers() } });
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, "other-account").GetAwaiter().GetResult().EndOfGame == null,
+                "An Arena scoreboard was published without finding the current account.");
+            fixture.Reads.Clear();
+            fixture.ArenaAfter = fixture.ArenaFlow.Replace("EndOfGame", "Lobby");
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null,
+                "Arena fallback remained visible after the verified scoreboard phase ended.");
+            fixture.ArenaAfter = null;
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("CHERRY", "CLASSIC");
+            fixture.Reads.Clear();
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null &&
+                !fixture.Reads.Contains(LeagueEndOfGameStatsService.GameClientStatsPath), "A standard-mode scoreboard attempted Arena fallback.");
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("CLASSIC", "CHERRY");
+            var legacy = Enumerable.Range(0, 4).Select(i => new { summonerId = 3000000200L + i,
+                stats = new Dictionary<string, int> { ["PLAYER_SUBTEAM"] = i < 2 ? 5 : 9, ["PLAYER_SUBTEAM_PLACEMENT"] = i < 2 ? 2 : 1,
+                    ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = 10, ["GOLD_EARNED"] = 20, ["MINIONS_KILLED"] = 5, ["NEUTRAL_MINIONS_KILLED"] = 0 }
+            }).ToArray();
+            fixture.EogBody = serializer.Serialize(new { gameId, gameMode = "CHERRY", invalid = false, localPlayer = new { summonerId = 3000000200L },
+                teams = new[] { new { teamId = 100, players = legacy.Take(2).ToArray() }, new { teamId = 200, players = legacy.Skip(2).ToArray() } } });
+            fixture.Reads.Clear();
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Last() == LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaCs, "10", 1, "10") &&
+                !fixture.Reads.Contains(LeagueEndOfGameStatsService.GameClientStatsPath), "A valid legacy Arena scoreboard was replaced or lost independent CS data.");
         }
 
         private static void ValidateConversationManagement()
@@ -4745,7 +4799,7 @@ namespace FACM.League
             public bool MissionFailure;
             public string MissionBody;
             public string BlockedBody;
-            public string EogBody;
+            public string EogBody, ArenaBody, ArenaFlow, ArenaAfter;
             public int SearchReads;
             public int PartySearchReads, LobbyReads, ServiceNoticeReads;
             public string ServiceNoticeBody;
@@ -4783,6 +4837,12 @@ namespace FACM.League
                 }
                 if (path == LeagueBlockedPlayersService.BlockedPlayersPath) body = BlockedBody;
                 if (path == LeagueEndOfGameStatsService.StatsPath) body = EogBody;
+                if (path == LeagueEndOfGameStatsService.GameClientStatsPath) body = ArenaBody;
+                if (path == LeagueLiveDataService.GameflowSessionPath)
+                {
+                    body = ArenaFlow;
+                    if (ArenaAfter != null && Reads.Count(x => x == path) % 2 == 0) body = ArenaAfter;
+                }
                 if (path == LeagueFriendActivityService.FriendsPath && FriendFailure) throw new InvalidOperationException("Fixture failure");
                 if (path == LeagueChampSelectMuteService.PhasePath) body = "\"" + Phase + "\"";
                 if (path == LeagueChampSelectMuteService.SessionPath)

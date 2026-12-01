@@ -40,6 +40,10 @@ namespace FACM.Services
         public const string LeaguePostgameCompareDamage = "LeaguePostgameCompareDamage";
         public const string LeaguePostgameCompareGold = "LeaguePostgameCompareGold";
         public const string LeaguePostgameCompareCs = "LeaguePostgameCompareCs";
+        public const string LeaguePostgameArenaPlacement = "LeaguePostgameArenaPlacement";
+        public const string LeaguePostgameArenaDamage = "LeaguePostgameArenaDamage";
+        public const string LeaguePostgameArenaGold = "LeaguePostgameArenaGold";
+        public const string LeaguePostgameArenaCs = "LeaguePostgameArenaCs";
         public const string LeaguePostgameReviewAction = "LeaguePostgameReviewAction";
         public const string LeaguePostgameReviewUnavailable = "LeaguePostgameReviewUnavailable";
         public const string LeaguePostgameReviewTimelineUnavailable = "LeaguePostgameReviewTimelineUnavailable";
