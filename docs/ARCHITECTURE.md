@@ -1,3 +1,7 @@
+## 2026-12-01 — Configured Windows crash dump folders (I9)
+
+LeagueClientDiagnosticEvidence resolves read-only WER LocalDumps folder values for the three allowlisted processes. A per-executable DumpFolder overrides the global value in its registry view. Configured local-volume roots and the historical default are deduplicated and scanned nonrecursively with one shared budget. Ancestors are checked in root-to-leaf order before enumeration. The diagnostics ZIP receives schema 3 of the sanitized projection, with no source paths or dump bytes.
+
 ## 2026-12-01 — Group-filtered friend chat (H5)
 
 LeagueFriendConversation binds the selected social row, group and peer to one current owner and account. LeagueConversationService takes a fresh roster and conversation snapshot before opening or sending, checks the participant evidence and projects one recipient to either UI. The shared typed writer exposes an exact create-chat operation and continues to use existing readback for explicit sends. An uncertain creation stays claimed until a later read observes the expected conversation. Its bounded send window is shared by Native and Glass for the lifetime of the app.

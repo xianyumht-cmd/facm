@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Xml;
+using Microsoft.Win32;
 
 namespace FACM.Services
 {
@@ -15,22 +17,18 @@ namespace FACM.Services
         private static readonly string[] ProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
         private const int EventLimit = 128, ResultLimit = 24, DumpScanLimit = 128, ProcessLimit = 32;
         private const int DumpStreamLimit = 128;
+        private const string WerLocalDumpsKey = @"SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps";
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
         internal static string Capture(DateTime utcNow)
         {
             var output = new StringBuilder();
-            output.AppendLine("LeagueClientEvidenceSchema=2");
+            output.AppendLine("LeagueClientEvidenceSchema=3");
             output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
             AppendProcesses(output);
             LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit);
             AppendEvents(output, utcNow);
-            try
-            {
-                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(local)) output.AppendLine("DumpScan=unavailable");
-                else AppendDumps(output, Path.Combine(local, "CrashDumps"), utcNow);
-            }
+            try { AppendDumps(output, ResolveDumpSources(output), utcNow); }
             catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
             return output.ToString();
         }
@@ -197,50 +195,170 @@ namespace FACM.Services
             return null;
         }
 
-        private static void AppendDumps(StringBuilder output, string root, DateTime utcNow)
+        private sealed class DumpSource
         {
-            var scanned = 0; var included = 0;
-            try
+            internal string Root;
+            internal bool Default;
+            internal readonly HashSet<string> Apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            internal string Kind => Default ? "default" : "wer_registry";
+        }
+
+        private static IEnumerable<DumpSource> ResolveDumpSources(StringBuilder output)
+        {
+            var sources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(local))
             {
-                if (!Directory.Exists(root)) { output.AppendLine("DumpScan=default_folder_missing"); return; }
-                // Reject redirected directories rather than following a user-controlled path.
-                for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
-                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
-                    { output.AppendLine("DumpScan=reparse_path_skipped"); return; }
-                var watch = Stopwatch.StartNew();
-                foreach (var path in Directory.EnumerateFiles(root, "*.dmp", SearchOption.TopDirectoryOnly))
+                var fallback = LocalDumpFolder(Path.Combine(local, "CrashDumps"));
+                foreach (var name in ProcessNames) AddDumpSource(sources, fallback, name + ".exe", true);
+            }
+            var views = Environment.Is64BitOperatingSystem
+                ? new[] { RegistryView.Registry64, RegistryView.Registry32 } : new[] { RegistryView.Default };
+            foreach (var view in views)
+            {
+                try
                 {
-                    if (scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000)
-                    { output.AppendLine("DumpScan=limited"); return; }
-                    scanned++;
-                    var app = DumpApp(Path.GetFileName(path));
-                    if (app == null) continue;
-                    try
+                    using (var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                    using (var settings = hive.OpenSubKey(WerLocalDumpsKey, writable: false))
                     {
-                        var info = new FileInfo(path);
-                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
-                            info.LastWriteTimeUtc > utcNow.AddMinutes(1)) continue;
-                        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        if (settings == null) continue;
+                        string global = null;
+                        try { global = DumpFolderValue(settings); }
+                        catch (Exception error) { output.AppendLine("DumpConfig=global_unavailable_" + error.GetType().Name); }
+                        foreach (var name in ProcessNames)
                         {
-                            var initialLength = stream.Length;
-                            var initialWrite = info.LastWriteTimeUtc;
-                            var evidence = InspectDump(stream);
-                            info.Refresh();
-                            if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
-                                (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                            { output.AppendLine("Dump=" + app + ";State=changed_during_read"); continue; }
-                            output.AppendLine("Dump=" + app + ";Utc=" + initialWrite.ToString("O", Invariant) +
-                                ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
-                            included++;
+                            var app = name + ".exe";
+                            try
+                            {
+                                using (var overrideKey = settings.OpenSubKey(app, writable: false))
+                                {
+                                    var configured = DumpFolderValue(overrideKey) ?? global;
+                                    var folder = LocalDumpFolder(configured);
+                                    if (configured != null && folder == null)
+                                        output.AppendLine("DumpConfig=" + app + ";State=nonlocal_or_invalid");
+                                    AddDumpSource(sources, folder, app, false);
+                                }
+                            }
+                            catch (Exception error) { output.AppendLine("DumpConfig=" + app + ";State=unavailable_" + error.GetType().Name); }
                         }
                     }
-                    catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
-                    catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
                 }
-                output.AppendLine("DumpScan=complete_default_folder");
+                catch (Exception error) { output.AppendLine("DumpConfig=unavailable_" + error.GetType().Name); }
             }
-            catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
-            finally { output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant)); }
+            return sources.Values.OrderBy(x => x.Default);
+        }
+
+        private static string DumpFolderValue(RegistryKey key)
+        {
+            var value = key?.GetValue("DumpFolder", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            return value == null ? null : value as string ?? string.Empty;
+        }
+
+        private static string LocalDumpFolder(string configured)
+        {
+            if (string.IsNullOrWhiteSpace(configured) || configured.Length > 512) return null;
+            try
+            {
+                var expanded = Environment.ExpandEnvironmentVariables(configured.Trim());
+                if (expanded.Length < 3 || expanded.Length > 512 || expanded[1] != ':' ||
+                    expanded[2] != '\\' && expanded[2] != '/' || expanded.IndexOf(':', 2) >= 0 ||
+                    expanded.IndexOf('%') >= 0 || !IsDriveLetter(expanded[0])) return null;
+                var path = Path.GetFullPath(expanded);
+                var volume = Path.GetPathRoot(path);
+                var type = new DriveInfo(volume).DriveType;
+                if (type != DriveType.Fixed && type != DriveType.Removable) return null;
+                return path.Length == volume.Length ? path : path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch (ArgumentException) { return null; }
+            catch (NotSupportedException) { return null; }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        private static bool IsDriveLetter(char value)
+        { return value >= 'A' && value <= 'Z' || value >= 'a' && value <= 'z'; }
+
+        private static void AddDumpSource(Dictionary<string, DumpSource> sources, string root, string app, bool isDefault)
+        {
+            if (root == null) return;
+            if (!sources.TryGetValue(root, out var source))
+            {
+                source = new DumpSource { Root = root, Default = isDefault };
+                sources.Add(root, source);
+            }
+            source.Apps.Add(app);
+        }
+
+        private static void AppendDumps(StringBuilder output, IEnumerable<DumpSource> sources, DateTime utcNow)
+        {
+            var scanned = 0; var included = 0;
+            var inspected = false;
+            var watch = Stopwatch.StartNew();
+            foreach (var source in sources)
+            {
+                if (DumpBudgetReached(scanned, included, watch)) break;
+                inspected = true;
+                try
+                {
+                    var ancestors = new Stack<DirectoryInfo>();
+                    for (var dir = new DirectoryInfo(source.Root); dir != null; dir = dir.Parent) ancestors.Push(dir);
+                    if (ancestors.Any(dir => (File.GetAttributes(dir.FullName) & FileAttributes.ReparsePoint) != 0))
+                    {
+                        output.AppendLine("DumpFolder=" + source.Kind + ";State=reparse_path_skipped");
+                        continue;
+                    }
+                    foreach (var app in source.Apps)
+                    {
+                        if (DumpBudgetReached(scanned, included, watch)) break;
+                        foreach (var path in Directory.EnumerateFiles(source.Root, app + ".*.dmp", SearchOption.TopDirectoryOnly))
+                        {
+                            if (DumpBudgetReached(scanned, included, watch)) break;
+                            scanned++;
+                            if (DumpApp(Path.GetFileName(path)) != app) continue;
+                            if (AppendDump(output, path, app, source.Kind, utcNow)) included++;
+                        }
+                    }
+                    output.AppendLine("DumpFolder=" + source.Kind + ";State=" +
+                        (DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+                }
+                catch (DirectoryNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
+                catch (FileNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
+                catch (Exception error) { output.AppendLine("DumpFolder=" + source.Kind + ";State=unavailable_" + error.GetType().Name); }
+            }
+            output.AppendLine("DumpScan=" + (!inspected ? "unavailable" :
+                DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+            output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant));
+        }
+
+        private static bool DumpBudgetReached(int scanned, int included, Stopwatch watch)
+        {
+            return scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000;
+        }
+
+        private static bool AppendDump(StringBuilder output, string path, string app, string source, DateTime utcNow)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
+                    info.LastWriteTimeUtc > utcNow.AddMinutes(1)) return false;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var initialLength = stream.Length;
+                    var initialWrite = info.LastWriteTimeUtc;
+                    var evidence = InspectDump(stream);
+                    info.Refresh();
+                    if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
+                        (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    { output.AppendLine("Dump=" + app + ";State=changed_during_read"); return false; }
+                    output.AppendLine("Dump=" + app + ";Source=" + source + ";Utc=" + initialWrite.ToString("O", Invariant) +
+                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
+                    return true;
+                }
+            }
+            catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+            catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+            return false;
         }
 
         // MINIDUMP_HEADER (32 bytes), directory entries (12 bytes), and the
@@ -377,10 +495,49 @@ namespace FACM.Services
             }
         }
 
+        private static void ValidateDumpSources()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "ggman-private-dump-fixture-" + Guid.NewGuid().ToString("N"));
+            var configured = Path.Combine(root, "custom");
+            var fallback = Path.Combine(root, "default");
+            var now = DateTime.UtcNow;
+            try
+            {
+                Directory.CreateDirectory(configured);
+                Directory.CreateDirectory(fallback);
+                File.WriteAllBytes(Path.Combine(configured, "LeagueClientUx.exe.12345.dmp"), new byte[32]);
+                File.WriteAllText(Path.Combine(configured, "LeagueClient.exe.88888.dmp"), "private-raw-content");
+                File.WriteAllText(Path.Combine(configured, "unrelated.exe.4321.dmp"), "private-unrelated-content");
+                var old = Path.Combine(configured, "LeagueClientUx.exe.98765.dmp");
+                File.WriteAllBytes(old, new byte[32]);
+                File.SetLastWriteTimeUtc(old, now.AddDays(-8));
+                File.WriteAllBytes(Path.Combine(fallback, "LeagueClientUxRender.exe.54321.dmp"), new byte[32]);
+
+                var sources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+                AddDumpSource(sources, configured, "LeagueClientUx.exe", false);
+                AddDumpSource(sources, configured.ToUpperInvariant(), "LeagueClientUx.exe", false);
+                AddDumpSource(sources, fallback, "LeagueClientUxRender.exe", true);
+                var output = new StringBuilder();
+                AppendDumps(output, sources.Values, now);
+                var summary = output.ToString();
+                Require(sources.Count == 2 && summary.Contains("DumpIncluded=2") &&
+                    summary.Contains("Dump=LeagueClientUx.exe;Source=wer_registry;") &&
+                    summary.Contains("Dump=LeagueClientUxRender.exe;Source=default;") &&
+                    !summary.Contains("Dump=LeagueClient.exe;") && !summary.Contains("unrelated") &&
+                    !summary.Contains("private-") && !summary.Contains("12345.dmp") && !summary.Contains("54321.dmp"));
+                Require(LocalDumpFolder(@"\\server\share\dumps") == null && LocalDumpFolder(@"C:relative") == null &&
+                    LocalDumpFolder(@"C:\folder:alternate") == null && LocalDumpFolder(@"\\?\C:\device") == null);
+                if (Path.DirectorySeparatorChar == '\\' && new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Fixed)
+                    Require(string.Equals(LocalDumpFolder(configured + "\\"), configured, StringComparison.OrdinalIgnoreCase));
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
         internal static void ValidateForSmokeTest()
         {
             LeagueClientCpuSample.ValidateForSmokeTest();
             ValidateModuleProjection();
+            ValidateDumpSources();
             const string begin = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
             const string end = "</EventData></Event>";
             var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);

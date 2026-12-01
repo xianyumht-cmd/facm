@@ -94,3 +94,7 @@ Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 176700–177030 and 1263090
 ## Group-filtered one-to-one friend chat (H5)
 
 Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 1262130–1263020 use the friend ID as the key for an existing chat or `POST /lol-chat/v1/conversations` with `{id: String(friend.id), type: "chat"}`. At 532625 the participant resource and friend lookup bind the active conversation ID to a roster row. GGman also requires fresh account, group, block list and peer evidence from its existing reads. A create receipt alone does not open a composer or permit send. This observed route covers explicit one-to-one communication. Consent-based multi-recipient behavior remains open.
+
+## Configured Windows crash dump folders (I9)
+
+Windows Error Reporting documents `DumpFolder` under the machine LocalDumps registry key, with per-executable values overriding global values. GGman reads only the allowlisted League Client keys on explicit diagnostics export, accepts local-volume directories with valid paths and applies the existing age and minidump limits. Configured registry roots outside the supported scope and redirected paths produce sanitized status labels. [Microsoft WER LocalDumps documentation](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps)

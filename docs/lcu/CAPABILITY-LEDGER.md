@@ -120,7 +120,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | I6 | Prevent mandatory League Client updates | Owner excluded | No implementation or substitute project. |
 | I7 | League Client resource customization | AppearanceShard; HLMD resource research | Open — actual supported League Client resource customization; GGman skins not parity. |
 | I8 | Unowned cosmetic client-side preview | ProfileCustomizationShard; existing cosmetic catalog services | Open — actual visual-only lobby preview and entitlement distinction. |
-| I9 | League Client crash dump analysis | DiagnosticsExportService; HLMD crash incident reports | Partial — explicit sanitized Windows Application Error/Hang/WER and default local minidump structure/exception code evidence plus GGman diagnostics; bounded fault-module/relative-offset mapping; custom client dump locations, stack/symbol analysis and field validation remain open. |
+| I9 | League Client crash dump analysis | DiagnosticsExportService; LeagueClientDiagnosticEvidence; HLMD crash incident reports | Partial — sanitized Windows crash/hang/WER and bounded minidump fault projection from default and configured WER folders. Custom non-WER client locations, stack/symbol analysis and field validation remain open. |
 
 ## Additional L1 groups
 

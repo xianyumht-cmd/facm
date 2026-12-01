@@ -1,3 +1,7 @@
+## 2026-12-01 — Configured Windows crash dump folders (I9, PR #371)
+
+The existing explicit diagnostics export reads Windows Error Reporting LocalDumps settings for the three League Client executables, including global defaults, per-executable overrides and both Windows registry views on 64-bit hosts. It also retains the default local folder as a historical source. The scan groups normalized directory paths, scopes each source to its authorized executables, shares the existing time and entry budget, and emits schema 3 with redacted source labels. Registry settings and raw dump files remain read-only. Field validation with an actual custom WER installation and symbol/stack analysis are outstanding.
+
 ## 2026-12-01 — Group-filtered one-to-one friend chat (H5, PR #371)
 
 Native and Glass social management can filter by a verified friend group and open the explicitly selected friend's direct chat. The service reuses an existing conversation when present and otherwise creates only the exact requested chat. It requires a verified recipient before showing the locked composer, clears an earlier draft when opening a different context and waits for a separate send action. The scoped send reconfirms account, group, block list and participant, then uses the existing message readback. Rolling attempt limits are three per recipient and six per account per minute. Uncertain creation is reconciled through later observations without blind retransmission. Consent-based multi-recipient communication and Tencent field validation remain open.
