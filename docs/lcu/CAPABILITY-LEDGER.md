@@ -98,7 +98,7 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | E1 | Game-renderer loading-screen overlay | Owner excluded | No implementation or substitute project. |
 | E2 | Loading stall diagnosis and one-click reconnect | LeagueGameflowReconnectController; LeagueDashboardPhaseService | Partial — independent executable observation CI verified; loading diagnosis and actual reconnect audit. |
 | E3 | Preload matchup guides | LeagueRuntimeCompanionController; existing guide request lifecycle | Partial — prefetch by selected matchup and cancellation coverage. |
-| F1 | Live data in League Client lobby | LeagueLiveDataService; LiveMatchShard | Partial — existing authorized live data; actual lobby panel outstanding. |
+| F1 | Live data in League Client lobby | LeagueLiveDataService; LiveMatchShard | Owner-excluded (2026-12-01) — no actual League Client in-match lobby panel. Existing service/shard and external/window-anchored consumers remain; not an unfinished target. |
 | F2 | Key-event screenshots and recordings | No confirmed capture owner | Open — supported OS capture, event evidence, retention and resource budget. |
 | F3 | In-game voice/text operation in game process | Owner excluded | No implementation or substitute project. |
 | G1 | Enhanced actual postgame page | LeagueEndOfGameStatsService; LeagueInsightService; history services | Partial — existing stats; actual postgame placement and analysis. |
