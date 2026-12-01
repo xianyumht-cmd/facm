@@ -731,6 +731,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <label>会话<select id="conversationTarget" disabled></select></label>
         <div class="actions"><button data-chat-action="View" disabled>查看记录</button><button data-chat-action="Activate" disabled>切换会话</button><button data-chat-action="Deactivate" disabled>取消当前会话</button></div>
         <div id="conversationMembers" class="muted"></div>
+        <label>本窗口隐藏关键词（逗号分隔，区分大小写）<input id="conversationDisplayKeywords" maxlength="120" type="search" autocomplete="off" disabled></label>
         <div id="conversationHistory" role="log" aria-label="聊天记录" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
         <div class="actions"><select id="conversationPreset" aria-label="快捷消息" disabled></select><button data-chat-action="preset" disabled>填入</button></div>
         <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
@@ -1549,6 +1550,7 @@ function resetConversation(){
   get("conversationTarget").replaceChildren();get("conversationPreset").replaceChildren();
   get("conversationHistory").replaceChildren();get("conversationMembers").textContent="";
   get("conversationText").value="";get("conversationStatus").textContent="";get("conversationActive").textContent="—";
+  get("conversationDisplayKeywords").value="";
   get("conversationArchive").open=false;get("conversationArchiveQuery").value="";get("conversationArchiveConfirm").checked=false;
   get("conversationArchiveSummary").textContent="";get("conversationArchiveResults").replaceChildren();
 }
@@ -1562,6 +1564,8 @@ function normalizedConversationText(text){
   var result=lines.join("\n");return result.length<=300?result:"";
 }
 function renderConversation(state){
+  var displayKeywords=get("conversationDisplayKeywords");
+  if(state.resetDisplayKeywords&&state!==conversationState)displayKeywords.value="";
   conversationState=state;conversationRevision=Number(state.revision)||0;
   get("conversationPanel").hidden=false;
   get("conversationActive").textContent=String(state.active||"—");
@@ -1587,6 +1591,7 @@ function renderConversation(state){
     var row=selectedRow();
     target.disabled=!state.available||!target.options.length;
     input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
+    displayKeywords.disabled=!(row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length);
     query.disabled=confirm.disabled=!state.archiveAvailable;
     var validArchive=!query.disabled&&!/[\u0000-\u001f\u007f-\u009f]/.test(query.value);
     get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
@@ -1607,15 +1612,19 @@ function renderConversation(state){
     if(!state.historyKnown){history.textContent="聊天记录不可用";return;}
     if(!state.history.length){history.textContent="暂无聊天记录";return;}
     if(state.historyLimited){var note=document.createElement("div");note.className="muted";note.textContent="仅显示最近80条聊天消息";history.appendChild(note);}
+    var keywords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean),hidden=0;
     state.history.forEach(function(x){
+      var body=String(x.body||"");
+      if(keywords.some(function(term){return body.includes(term);})){hidden++;return;}
       var row=document.createElement("div");
-      row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+String(x.body||"");
+      row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+body;
       history.appendChild(row);
     });
+    if(hidden){var count=document.createElement("div");count.className="muted";count.textContent="已隐藏 "+hidden+" 条消息";history.appendChild(count);}
     history.scrollTop=history.scrollHeight;
   }
   target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
-  input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
+  displayKeywords.oninput=renderDetail;input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var rewardDetails=null;

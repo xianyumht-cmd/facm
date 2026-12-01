@@ -51,6 +51,8 @@ namespace FACM.Services
         public const string LeagueConversationHistoryUnknown = "LeagueConversationHistoryUnknown";
         public const string LeagueConversationHistoryEmpty = "LeagueConversationHistoryEmpty";
         public const string LeagueConversationHistoryLimit = "LeagueConversationHistoryLimit";
+        public const string LeagueConversationDisplayKeywords = "LeagueConversationDisplayKeywords";
+        public const string LeagueConversationHiddenCount = "LeagueConversationHiddenCount";
         public const string LeagueArchiveSave = "LeagueArchiveSave";
         public const string LeagueArchiveSearch = "LeagueArchiveSearch";
         public const string LeagueArchiveExport = "LeagueArchiveExport";

@@ -55,6 +55,19 @@ namespace FACM.League
 
     internal sealed class LeagueConversationSnapshot
     {
+        internal const int DisplayKeywordLimit = 120;
+
+        internal static string[] DisplayKeywords(string text)
+        {
+            return (text ?? string.Empty).Split(',', '，').Select(term => term.Trim(' ', '\t', '\u3000'))
+                .Where(term => term.Length > 0).ToArray();
+        }
+
+        internal static bool HidesDisplayBody(string body, string[] keywords)
+        {
+            return keywords.Any(term => body.IndexOf(term, StringComparison.Ordinal) >= 0);
+        }
+
         internal LeagueClientSession Owner;
         internal string Self, Phase, ActiveId, SelectedId;
         internal long SelfId;

@@ -508,6 +508,15 @@ namespace FACM.League
             Require(view.State == "loaded" && view.Snapshot.Messages.Count == 1 &&
                 view.Snapshot.Members.Count == 1 && view.Snapshot.Messages[0].Sender == 3000000002L &&
                 api.Writes == 0, "Viewing a selected conversation must be read-only and preserve large sender IDs.");
+            var displayBody = LeagueConversationService.DisplayBody(view.Snapshot.Messages[0].Body);
+            var keywords = LeagueConversationSnapshot.DisplayKeywords(" , previous ， 关键词 ,, ");
+            Require(keywords.SequenceEqual(new[] { "previous", "关键词" }) &&
+                LeagueConversationSnapshot.HidesDisplayBody(displayBody, keywords) &&
+                LeagueConversationSnapshot.HidesDisplayBody("测试关键词", keywords) &&
+                !LeagueConversationSnapshot.HidesDisplayBody("PREVIOUS", keywords) &&
+                !LeagueConversationSnapshot.HidesDisplayBody(displayBody, LeagueConversationSnapshot.DisplayKeywords(" , ， ")) &&
+                view.Snapshot.VisibleMessages().Single().Body == "previous" && api.Writes == 0,
+                "Keyword filtering must match displayed bodies literally without changing the transcript or writing to the client.");
             var result = service.ApplyAsync(view.Snapshot, LeagueConversationAction.Activate, 2, "", CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "confirmed" && result.Snapshot.ActiveId == "room-chat" && api.Writes == 1,
                 "Active conversation must confirm exact selected ID.");

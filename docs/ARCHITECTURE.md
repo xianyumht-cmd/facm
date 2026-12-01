@@ -1,3 +1,7 @@
+## 2026-12-01 — Conversation keyword visibility (H6)
+
+Native and Glass apply literal comma-separated keywords to the displayed body of each recent message in the existing conversation transcript. Filter text stays in the current view and is cleared on owner change or close. The source snapshot, archive, outbound composer and auto-reply input retain their existing behavior. Glass filters locally without bridge traffic.
+
 ## 2026-12-01 — Configured Windows crash dump folders (I9)
 
 LeagueClientDiagnosticEvidence resolves read-only WER LocalDumps folder values for the three allowlisted processes. A per-executable DumpFolder overrides the global value in its registry view. Configured local-volume roots and the historical default are deduplicated and scanned nonrecursively with one shared budget. Ancestors are checked in root-to-leaf order before enumeration. The diagnostics ZIP receives schema 3 of the sanitized projection, with no source paths or dump bytes.

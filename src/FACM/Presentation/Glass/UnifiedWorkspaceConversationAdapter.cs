@@ -151,11 +151,13 @@ namespace FACM.Presentation.Glass
             LeagueConversationArchive.View archive = null)
         {
             if (!_canPublish()) return;
+            var resetDisplayKeywords = _snapshot?.SameOwner(state) != true;
             _snapshot = state; _revision++;
             _publish(new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.Serialize(new
             {
                 type = "conversation-state", revision = _revision, available = state != null, result,
                 friendTarget = state?.Friend != null,
+                resetDisplayKeywords,
                 status = status ?? (state == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) : ""),
                 active = state == null ? "" : state.ActiveLabel,
                 selected = state == null ? 0 : state.IndexOf(state.SelectedId ?? state.ActiveId),

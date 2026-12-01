@@ -1,3 +1,7 @@
+## 2026-12-01 — Conversation keyword visibility (H6, PR #371)
+
+The Native and Glass conversation panels now hide displayed messages containing user-entered literal keywords. The user can clear the text to reveal the rows again. The filter works on the current chat history view and never changes the saved transcript, export, send or automatic reply. The original client source exposes a region-governed built-in language filter. A supported native custom-keyword contract and Tencent field acceptance remain open.
+
 ## 2026-12-01 — Configured Windows crash dump folders (I9, PR #371)
 
 The existing explicit diagnostics export reads Windows Error Reporting LocalDumps settings for the three League Client executables, including global defaults, per-executable overrides and both Windows registry views on 64-bit hosts. It also retains the default local folder as a historical source. The scan groups normalized directory paths, scopes each source to its authorized executables, shares the existing time and entry budget, and emits schema 3 with redacted source labels. Registry settings and raw dump files remain read-only. Field validation with an actual custom WER installation and symbol/stack analysis are outstanding.
