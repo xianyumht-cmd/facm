@@ -36,6 +36,7 @@ namespace FACM.League
         private string _sgpOwnerPuuid;
         private long _sgpGameId;
         private DateTime _sgpUntilUtc;
+        private string _lastDraftPuuid;
         private int _lastBenchSwapRoute;
         private LeagueBenchQuickPickState _quickPickOptions;
 
@@ -55,7 +56,7 @@ namespace FACM.League
         internal async Task<LeagueLiveSnapshot> RefreshViewAsync(bool includeSgp, CancellationToken token)
         {
             var session = _session?.Invoke();
-            var snapshot = await RefreshAsync(token).ConfigureAwait(false);
+            var snapshot = await RefreshAsync(token, useDraftIdentityHint: false).ConfigureAwait(false);
             if (snapshot.Phase != "InProgress" || snapshot.GameId <= 0 || session == null) return snapshot;
             if (!LeagueEncounterReplayService.SessionMatches(session, _session())) return null;
             if (includeSgp) await TryRefreshSgpTeamsAsync(snapshot, token).ConfigureAwait(false);
@@ -105,7 +106,7 @@ namespace FACM.League
             get { return (LeagueBenchSwapRoute)Volatile.Read(ref _lastBenchSwapRoute); }
         }
 
-        public async Task<LeagueLiveSnapshot> RefreshAsync(CancellationToken cancellationToken)
+        public async Task<LeagueLiveSnapshot> RefreshAsync(CancellationToken cancellationToken, bool useDraftIdentityHint = true)
         {
             await _requestGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -138,6 +139,11 @@ namespace FACM.League
                     {
                         var bytes = await _client.TryGetBytesAsync(GameflowSessionPath, timeout.Token).ConfigureAwait(false);
                         ApplyCurrentGame(snapshot, bytes);
+                        if (useDraftIdentityHint && _lastDraftPuuid != null)
+                        {
+                            var candidates = snapshot.Players.Where(row => string.Equals(row.PuuId, _lastDraftPuuid, StringComparison.Ordinal)).Take(2).ToArray();
+                            if (candidates.Length == 1) candidates[0].IsLocalPlayer = true;
+                        }
                     }
                 }
 
@@ -747,7 +753,8 @@ namespace FACM.League
             AppendChampSelectTeam(snapshot, ReadValue(data, "myTeam"), "ally");
             AppendChampSelectTeam(snapshot, ReadValue(data, "theirTeam"), "enemy");
             ApplyLocalAction(snapshot, ReadValue(data, "actions"));
-
+            _lastDraftPuuid = snapshot.Players.FirstOrDefault(row => row.IsLocalPlayer &&
+                LeagueSgpMatchHistoryApiClient.SafePuuid(row.PuuId))?.PuuId;
         }
 
         internal LeagueBenchQuickPickState ParseBenchState(byte[] bytes)

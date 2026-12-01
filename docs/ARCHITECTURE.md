@@ -12,6 +12,8 @@ The shared postgame scoreboard owner projects source CHERRY subteam IDs and plac
 
 `LeagueLivePlayerListReader` is shared transport code for the live view and existing respawn consumers. Its fixed 128 KiB loopback read now applies the two-second deadline through the body. The live module owns its reader. Glass publishes one bounded presentation snapshot with decimal-string game identity and cancels its visible in-game refresh on route departure, hide, phase change or disposal. The Native view uses its existing refresh cadence.
 
+The read-only build advisor retains the draft identity hint for its existing in-game cache lookup. Both visible live-roster surfaces opt out of that hint and use authenticated account evidence for the local row and relative sides.
+
 ## 2026-12-01 — Current-match postgame review (G1)
 
 LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on a standard or verified Arena layout, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. Both views page through the bounded parsed timeline in memory. The browser receives one page of up to 24 display rows per message, and its page commands require the active review revision. Insight refresh and route or phase changes cancel the work and retire its result. Both source reads retain distinct unavailable states.

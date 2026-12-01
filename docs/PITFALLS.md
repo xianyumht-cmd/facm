@@ -1,3 +1,7 @@
+## Preserve the build advisor cache when tightening live roster identity (2026-12-02)
+
+The in-game read-only build advisor uses the local draft row to find a cached recommendation without making a new OP.GG request. Removing the hint from the shared raw refresh broke `ValidateUnresolvedRankedPosition` in `19367d2b`. Keep the raw hint available to cache consumers and disable it for the visible live roster, which rechecks the authenticated account before showing relative sides or scores. Run the build advisor and League Live smoke paths together when changing this owner.
+
 ## 2026-12-01 — Do not toggle from an alias mismatch
 
 An exact four-field mute tuple missing from muted-players does not prove the target is unmuted if an observed same-field nonzero summoner ID or meaningful PUUID overlaps a different tuple. Reject ambiguous aliases, malformed/duplicate identities and stale draft/roster/owner evidence instead of guessing or retrying. A toggle HTTP success without verified readback is not completion.

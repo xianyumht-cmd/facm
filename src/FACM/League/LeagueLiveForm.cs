@@ -232,7 +232,8 @@ namespace FACM.League
             try
             {
                 var snapshot = (!Visible || IsEffectivelyMinimized()) && !includeSgp
-                    ? await _service.RefreshAsync(_lifetime.Token) : await _service.RefreshViewAsync(includeSgp, _lifetime.Token);
+                    ? await _service.RefreshAsync(_lifetime.Token, useDraftIdentityHint: false)
+                    : await _service.RefreshViewAsync(includeSgp, _lifetime.Token);
                 if (!Visible || IsDisposed || _lifetime.IsCancellationRequested) return;
                 ApplySnapshot(snapshot);
                 if (includeSgp && snapshot?.Phase == "InProgress" && !snapshot.SgpEnriched)

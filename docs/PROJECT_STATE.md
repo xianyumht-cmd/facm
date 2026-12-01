@@ -2,6 +2,8 @@
 
 Native and Glass show available levels, KDA, CS and vision on existing live roster rows. A confirmed local player on Gameflow `teamTwo` now identifies that side as allied in a supported two-team match. The read requires a stable authenticated account, client session, 64-bit game ID, phase and local roster row. The player list supplies the same local identity and at least one additional verified participant. Missing or contradictory evidence leaves the affected scores unavailable. Glass refreshes every ten seconds after the previous read finishes while the open page is in `InProgress`, and uses its shared phase notifications to cancel and refresh on transitions. Explicit GSM enrichment remains opt-in. Real Tencent payloads, low-end resource measurements and League Client page placement still require field acceptance. F2 capture remains open.
 
+The first candidate `19367d2b` passed browser, UI text and Mayhem checks, with failures in the Windows and Glass build steps. Running the built .NET Framework assembly reproduced an in-game cache-only Build Advisor regression. The shared draft identity hint is restored for existing cache consumers, while the visible live roster opts out and still requires a current account read.
+
 The preceding G1 candidate `e04c8f7a` passed [Windows Build](https://github.com/xianyumht-cmd/facm/actions/runs/46695579121), [Glass Candidate](https://github.com/xianyumht-cmd/facm/actions/runs/46695578849), [UI Text](https://github.com/xianyumht-cmd/facm/actions/runs/46695578827) and [Mayhem Source](https://github.com/xianyumht-cmd/facm/actions/runs/46695579088).
 
 ## 2026-12-02 — Arena trio and reference MVP (G1, PR #371)
