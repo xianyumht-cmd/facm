@@ -1,3 +1,7 @@
+## 2026-12-01 — Friend presence reminders (H4)
+
+LeagueFriendPresenceReminder persists hashed account/platform and friend keys in a local bounded preference file. Social management verifies the account, phase and selected friend identity before a local change. LeagueAutoReplyController fans out verified friends collection signals on the same authenticated socket. An asynchronous observer coalesces bursts, resamples the roster in an account fence, and emits a guarded notification through the existing shell tray. Each connection has its own baseline and a cancellable lifetime.
+
 ## 2026-12-01 — Local conversation history (H1)
 
 LeagueConversationService serializes archive operations beside existing conversation actions and revalidates League Client owner, signed-in account and phase before using an account scope and after storage returns. Save reuses the verified selected history read. Search, deletion and export read no remote conversation history. The store hashes platform/account and message keys, writes a bounded DPAPI CurrentUser file atomically under the Windows local application data directory, and prunes it on access. Native and Glass use the same store and bounded result view. Export uses the system save dialog and a minimal JSON projection with display names, timestamps, message text and observed-change times.

@@ -99,6 +99,7 @@ namespace FACM.AppHost.Modules
             MainForm.MouseUp += HandleDesktopEntryMouseUp;
             _leagueDashboard.GameflowStateChanged += HandleGameflowStateChanged;
             _leagueEfficiency.ReadyReminder += HandleReadyReminder;
+            _leagueEfficiency.FriendPresenceReminder += HandleFriendPresenceReminder;
 
             var initialState = _leagueDashboard.CurrentGameflowState;
             LeagueShellContextState.Update(initialState);
@@ -130,9 +131,15 @@ namespace FACM.AppHost.Modules
             MainForm?.PostReadyReminder(guard);
         }
 
+        private void HandleFriendPresenceReminder(string message, Func<bool> guard)
+        {
+            MainForm?.PostFriendPresenceReminder(message, guard);
+        }
+
         public void Dispose()
         {
             _leagueEfficiency.ReadyReminder -= HandleReadyReminder;
+            _leagueEfficiency.FriendPresenceReminder -= HandleFriendPresenceReminder;
             _leagueDashboard.GameflowStateChanged -= HandleGameflowStateChanged;
             LeagueShellContextState.Clear();
 

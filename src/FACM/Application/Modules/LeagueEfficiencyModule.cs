@@ -69,6 +69,7 @@ namespace FACM.AppHost.Modules
         private LeagueMatchmakingStopController _matchmakingStop;
         private readonly LeagueLobbyRoomService _lobbyRoom;
         private readonly LeagueSocialManagementService _social;
+        private readonly LeagueFriendPresenceReminder _friendPresence;
         private readonly LeagueConversationService _conversations;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
@@ -100,8 +101,10 @@ namespace FACM.AppHost.Modules
             _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
             _lobbyRoom = new LeagueLobbyRoomService(_leagueClient, (ILeagueLobbyRoomWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
+            _friendPresence = new LeagueFriendPresenceReminder(_leagueClient, () => _leagueClient.CurrentSession,
+                () => _leagueClient.CachedSession, (message, guard) => FriendPresenceReminder?.Invoke(message, guard));
             _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession);
+                () => _leagueClient.CurrentSession, _friendPresence);
             _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
@@ -117,6 +120,7 @@ namespace FACM.AppHost.Modules
 
         public event Action<LeagueHonorAttemptStatus> HonorStatusChanged;
         internal event Action<Func<bool>> ReadyReminder;
+        internal event Action<string, Func<bool>> FriendPresenceReminder;
         public event Action DynamicMessageContextChanged;
 
         public LeagueHonorAttemptStatus LastHonorStatus
@@ -185,7 +189,7 @@ namespace FACM.AppHost.Modules
                 sessionProvider: () => _leagueClient.CurrentSession);
             _offlineLock.Configure(LockOfflineStatusEnabled);
             _autoReply = new LeagueAutoReplyController(_leagueClient, (ILeaguePrivateChatWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession, _offlineLock);
+                () => _leagueClient.CurrentSession, _offlineLock, _friendPresence);
             ConfigureAutoReply();
             _respawnOverlay = new LeagueRespawnOverlayHost(_leagueClient, () => _leagueClient.CurrentSession);
             _respawnOverlay.Configure(RespawnOverlayEnabled, _dashboard.CurrentGameflowState);
@@ -310,11 +314,17 @@ namespace FACM.AppHost.Modules
             return _social.ReadAsync(token);
         }
 
-        internal Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+        internal async Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
             int index, int group, string text, CancellationToken token)
         {
             ThrowIfDisposed();
-            return _social.ApplyAsync(expected, action, index, group, text, token);
+            var result = await _social.ApplyAsync(expected, action, index, group, text, token).ConfigureAwait(false);
+            if (result.State == "confirmed" && LeagueSocialManagementService.IsPresenceAction(action) && !_disposed)
+            {
+                _autoReply?.RefreshFriendPresence();
+                _autoReply?.Observe(_dashboard.CurrentGameflowState);
+            }
+            return result;
         }
 
         internal Task<LeagueLobbyRoomSnapshot> ReadLobbyRoomAsync(CancellationToken token)
@@ -1420,6 +1430,7 @@ namespace FACM.AppHost.Modules
             DynamicMessageContextChanged = null;
             _readyReminder?.Dispose();
             ReadyReminder = null;
+            FriendPresenceReminder = null;
             _dynamicMessages?.Dispose();
             _encounterRecorder?.Dispose();
             _autoReply?.Dispose();

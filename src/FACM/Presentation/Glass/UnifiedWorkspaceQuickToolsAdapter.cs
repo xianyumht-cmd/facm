@@ -738,8 +738,11 @@ namespace FACM.Presentation.Glass
                 if (!TryParseSocialCommand(request, out command, out action)) return;
                 string method, path, body;
                 if (command.Revision != _socialRevision ||
-                    !LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
-                        command.Text, out method, out path, out body))
+                    !(LeagueSocialManagementService.IsPresenceAction(action)
+                        ? command.Group == -1 && command.Text.Length == 0 &&
+                            LeagueSocialManagementService.CanSetPresence(_socialSnapshot?.At(command.Index), action)
+                        : LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
+                            command.Text, out method, out path, out body)))
                 { PublishSocial(null, "社交状态已变化，请刷新"); return; }
             }
             var expected = _socialSnapshot;
@@ -755,7 +758,12 @@ namespace FACM.Presentation.Glass
                 else
                 {
                     var result = await module.ApplySocialAsync(expected, action, command.Index, command.Group, command.Text, source.Token);
-                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, LeagueSocialManagementService.Status(result.State));
+                    if (SocialCurrent(module, source))
+                    {
+                        var row = LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
+                        var selected = row == null ? 0 : result.Snapshot?.Friends?.FindIndex(x => x.Id == row.Id && x.Puuid == row.Puuid) + 1 ?? 0;
+                        PublishSocial(result.Snapshot, LeagueSocialManagementService.Status(result.State), selected);
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -773,20 +781,20 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
         }
 
-        private void PublishSocial(LeagueSocialSnapshot snapshot, string status)
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0)
         {
             if (!_insightsOpen || !_canPublish()) return;
             _socialSnapshot = snapshot;
             _socialRevision++;
             _publish(new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
             {
-                type = "social-state", revision = _socialRevision, available = snapshot != null,
+                type = "social-state", revision = _socialRevision, available = snapshot != null, selected,
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
-                    group = x.Group, note = x.Note,
+                    group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
                     canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
                     canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
                         !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),

@@ -913,7 +913,7 @@ chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarg
  !archiveResults.textContent&&archiveQuery.value==='';
 document.querySelector('[data-social-action="read"]').click();
 sendFixture({type:'social-state',revision:5,available:true,canRequest:true,canCreate:true,
- rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true,canNote:true},
+ rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true,canNote:true,presenceReminder:false},
  {index:2,label:'Group',kind:'group',canToggle:true,canGroupEdit:true,canGroupRemove:true},
  {index:3,label:'Missing group',kind:'friend',group:42,note:' preserved ',canMove:true,canNote:false}],
  groups:[{id:0,label:'Default'},{id:2,label:'Group'}]});
@@ -934,6 +934,16 @@ if(socialCommand.startsWith('room:social:apply:')){
  var parsedSocial=JSON.parse(socialCommand.substring('room:social:apply:'.length));
  socialPass=socialPass&&parsedSocial.Revision===5&&parsedSocial.Index===2&&parsedSocial.Action==='ToggleGroup';
 }
+sendFixture({type:'social-state',revision:6,available:true,selected:2,rows:[
+ {index:1,label:'Group',kind:'group'}, {index:2,label:'Watched',kind:'friend',note:'private note',presenceReminder:false}]});
+var presenceOn=document.querySelector('[data-social-action="FriendPresenceOn"]');
+var presenceOff=document.querySelector('[data-social-action="FriendPresenceOff"]');
+socialPass=socialPass&&socialTarget.value==='2'&&!presenceOn.disabled&&presenceOff.disabled;
+presenceOn.click();
+socialPass=socialPass&&window.__sceneCommands.at(-1)==='room:social:apply:{"Revision":6,"Action":"FriendPresenceOn","Index":2,"Group":-1,"Text":""}';
+sendFixture({type:'social-state',revision:7,available:true,selected:2,rows:[
+ {index:1,label:'Group',kind:'group'}, {index:2,label:'Watched',kind:'friend',presenceReminder:true}]});
+socialPass=socialPass&&socialTarget.value==='2'&&presenceOn.disabled&&!presenceOff.disabled;
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0;
 sendFixture('detail:player');

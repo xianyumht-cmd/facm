@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FACM.League
+{
+    internal static class LeagueFriendPresenceSmokeTest
+    {
+        internal static async Task ValidateAsync()
+        {
+            const string friendFrame = "[8,\"OnJsonApiEvent\",{\"eventType\":\"Update\",\"uri\":\"/lol-chat/v1/friends\",\"data\":[]}]";
+            Require(LeagueChatEventStream.TryParse(friendFrame, out var message) && message.FriendsChanged &&
+                message.ConversationId == null && !LeagueChatEventStream.TryParse(friendFrame.Replace("/friends", "/friend-counts"), out _) &&
+                !LeagueChatEventStream.TryParse(friendFrame.Replace("Update", "Unknown"), out _),
+                "Only valid collection notifications may request a friend presence read.");
+            var largeRoster = friendFrame.Replace("[]", "[\"" + new string('x', 70000) + "\"]");
+            Require(!LeagueChatEventStream.TryParse(largeRoster, out _) &&
+                LeagueChatEventStream.TryParse(largeRoster, out message, true) && message.FriendsChanged &&
+                !LeagueChatEventStream.TryParse(largeRoster.Replace("/friends", "/friend-counts"), out _, true),
+                "Only the opted-in friend collection can exceed the ordinary frame limit.");
+            var root = Path.Combine(Path.GetTempPath(), "ggman-presence-" + Guid.NewGuid().ToString("N"));
+            var path = Path.Combine(root, "settings.txt");
+            var client = new Fixture();
+            var session = client.Session;
+            var deliveries = new List<string>();
+            var guards = new List<Func<bool>>();
+            var reminder = new LeagueFriendPresenceReminder(client, () => client.Session, () => client.Session,
+                (text, guard) => { deliveries.Add(text); guards.Add(guard); }, path);
+            var social = new LeagueSocialManagementService(client, client, () => client.Session, reminder);
+            var token = CancellationToken.None;
+            try
+            {
+                Require(!reminder.HasPreferences && !File.Exists(path), "Friend reminders must be opt-in.");
+                var view = await social.ReadAsync(token).ConfigureAwait(false);
+                Require(view.At(1).PresenceReminder == false && view.At(2).PresenceReminder == null,
+                    "Unverifiable friend keys became eligible for notifications.");
+                Require(!LeagueSocialManagementService.TryBuild(view, LeagueSocialAction.FriendPresenceOn, 1, -1, "",
+                    out _, out _, out _), "Local settings must not build a League Client mutation.");
+                var saved = await social.ApplyAsync(view, LeagueSocialAction.FriendPresenceOn, 1, -1, "", token).ConfigureAwait(false);
+                Require(saved.State == "confirmed" && reminder.HasPreferences &&
+                    !File.ReadAllText(path).Contains("friend-puuid") && client.Writes == 0, "Preference was not saved locally and privately.");
+                var reloaded = new LeagueFriendPresenceReminder(client, () => client.Session, () => client.Session, (_, __) => { }, path);
+                var fresh = await new LeagueSocialManagementService(client, client, () => client.Session, reloaded)
+                    .ReadAsync(token).ConfigureAwait(false);
+                Require(fresh.At(1).PresenceReminder == true, "Saved preference did not survive restart.");
+                using (var observer = new LeagueFriendPresenceReminder.Observer(reminder, session))
+                using (var lifetime = new CancellationTokenSource())
+                {
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(deliveries.Count == 0, "Baseline generated a notification.");
+                    client.Availability = "chat";
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(deliveries.Count == 1 && deliveries[0].Contains("Watched") && guards[0](),
+                        "Offline to online transition was not delivered.");
+                    client.Availability = "away";
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(deliveries.Count == 1, "Online availability changes duplicated notifications.");
+                    client.OmitWatched = true;
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(deliveries.Count == 1 && !guards[0](), "Disappearance was interpreted as offline.");
+                    client.OmitWatched = false;
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    client.Availability = "offline";
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(deliveries.Count == 2 && guards[1](), "Online to offline transition was not delivered.");
+                    client.Account = "other-puuid";
+                    observer.VerifyAccount();
+                    Require(!guards[1](), "An account invalidation did not retire the queued notification.");
+                    var other = await social.ReadAsync(token).ConfigureAwait(false);
+                    Require(other.At(1).PresenceReminder == false, "Another account inherited the watch preference.");
+                    var rejected = await social.ApplyAsync(saved.Snapshot, LeagueSocialAction.FriendPresenceOff, 1, -1, "", token)
+                        .ConfigureAwait(false);
+                    Require(rejected.State == "stale" && reminder.HasPreferences && client.Writes == 0,
+                        "An account replacement could clear the earlier account's preference.");
+                }
+                client.Account = "self-puuid";
+                client.Availability = "chat";
+                using (var observer = new LeagueFriendPresenceReminder.Observer(reminder, session))
+                {
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 2, "A reconnect reported an initial online friend as a transition.");
+                    var reverted = await social.ApplyAsync(saved.Snapshot, LeagueSocialAction.FriendPresenceOff, 1, -1, "", token)
+                        .ConfigureAwait(false);
+                    Require(reverted.State == "confirmed" && reverted.Snapshot.At(1).PresenceReminder == false &&
+                        !reminder.HasPreferences && client.Writes == 0, "Turning off the preference failed to remove it locally.");
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        private static void Require(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+
+        private sealed class Fixture : ILeagueClientApi, ILeagueSocialWriteApi
+        {
+            internal LeagueClientSession Session = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture", "https", "smoke", "HN1", "TENCENT");
+            internal string Account = "self-puuid", Availability = "offline";
+            internal bool OmitWatched;
+            internal int Writes;
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var json = path == LeaguePostGameAutomationController.CurrentSummonerPath ? "{\"puuid\":\"" + Account + "\"}" :
+                    path == LeaguePostGameAutomationController.GameflowPhasePath ? "\"Lobby\"" :
+                    path == LeagueSocialManagementService.FriendsPath ?
+                        (OmitWatched ? "[" : "[{\"id\":\"a-friend\",\"puuid\":\"friend-puuid\",\"gameName\":\"Watched\",\"availability\":\"" +
+                            Availability + "\"},") + "{\"id\":\"b-friend\",\"gameName\":\"No identity\",\"availability\":\"chat\"}]" : "[]";
+                return Task.FromResult(Encoding.UTF8.GetBytes(json));
+            }
+
+            public Task<LeagueClientWriteResponse> TryApplySocialAsync(LeagueSocialSnapshot expected,
+                LeagueSocialAction action, int index, int group, string text, CancellationToken token)
+            {
+                Writes++;
+                throw new InvalidOperationException("Presence smoke test must not issue a client write.");
+            }
+        }
+    }
+}

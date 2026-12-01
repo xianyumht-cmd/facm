@@ -1,3 +1,9 @@
+## 2026-12-01 — Friend presence reminders (H4, PR #371)
+
+Native and Glass social management let the current account enable or disable Windows tray reminders for a verified friend. Preferences are device-local and scoped to account and Tencent platform. The shared chat event stream coalesces friend collection notifications and reads the authoritative roster after verifying the account. First samples and reconnects establish baselines. Only observed transitions between online and offline generate a reminder. Missing or unknown rows, account replacement and preference changes retire stale evidence. Live Tencent frame delivery and tray appearance remain field checks.
+
+Baseline `a9200dab` passed Windows Build (46611933224), Glass Candidate (46611933161), UI Text (46611933128) and Mayhem Source (46611933130).
+
 ## 2026-12-01 — Local conversation history (H1, PR #371)
 
 Native and Glass conversation management can explicitly save client-visible messages, search by body/sender/conversation, export all matching rows to a user-selected JSON file, and delete the current account's archive after confirmation. A fresh selected-conversation read supplies the saved rows. Archive-only operations reuse owner, phase and account verification with zero message-history requests. Each platform/account archive keeps up to 1,000 rows from the last 30 days and prunes on access. DPAPI protects the local file for the Windows user. Opt-in saves, expiry, export and deletion leave League Client conversations untouched. The current account must be verifiable to access the archive. Re-saving records a body change when the same conversation, message ID and timestamp are observed again. An omitted row carries no deletion evidence. Actual Tencent verification and H2 recall/deletion events remain outstanding.

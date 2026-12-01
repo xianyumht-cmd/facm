@@ -19,6 +19,8 @@ namespace FACM.League
         private readonly ILeaguePrivateChatWriteApi _writer;
         private readonly Func<LeagueClientSession> _session;
         private readonly LeagueOfflineStatusLockController _offlineLock;
+        private readonly LeagueFriendPresenceReminder _friendPresence;
+        private LeagueFriendPresenceReminder.Observer _presenceObserver;
         private readonly object _sync = new object();
         private CancellationTokenSource _active;
         private Task _running;
@@ -30,9 +32,9 @@ namespace FACM.League
         private readonly Queue<string> _seenOrder = new Queue<string>();
 
         internal LeagueAutoReplyController(ILeagueClientApi reader, ILeaguePrivateChatWriteApi writer, Func<LeagueClientSession> session,
-            LeagueOfflineStatusLockController offlineLock = null)
+            LeagueOfflineStatusLockController offlineLock = null, LeagueFriendPresenceReminder friendPresence = null)
         {
-            _reader = reader; _writer = writer; _session = session; _offlineLock = offlineLock;
+            _reader = reader; _writer = writer; _session = session; _offlineLock = offlineLock; _friendPresence = friendPresence;
         }
 
         internal static string NormalizeText(string text)
@@ -59,7 +61,8 @@ namespace FACM.League
             {
                 if (_disposed) return;
                 _offlineLock?.ObserveInitial(state);
-                var session = state != null && state.Connected && (_enabled && _text.Length > 0 || _lockOffline) ? _session() : null;
+                var session = state != null && state.Connected &&
+                    (_enabled && _text.Length > 0 || _lockOffline || _friendPresence?.HasPreferences == true) ? _session() : null;
                 if (session == null || _observed != null && !LeagueEncounterReplayService.SessionMatches(_observed, session)) _active?.Cancel();
                 if (_running != null && !_running.IsCompleted || session == null || DateTime.UtcNow < _retryAfter) return;
                 if (_observed == null || !LeagueEncounterReplayService.SessionMatches(_observed, session)) { _seen.Clear(); _seenOrder.Clear(); }
@@ -70,24 +73,47 @@ namespace FACM.League
                 var away = _awayOnly;
                 var replyEnabled = _enabled && text.Length > 0;
                 var lockOffline = _lockOffline;
+                var presence = _friendPresence == null ? null : new LeagueFriendPresenceReminder.Observer(_friendPresence, session);
+                _presenceObserver = presence;
                 _running = Task.Run(async () =>
                 {
                     try
                     {
                         _offlineLock?.ResetEventBaseline();
-                        await LeagueChatEventStream.RunAsync(session, (message, token) =>
+                        using (var presenceLifetime = CancellationTokenSource.CreateLinkedTokenSource(active.Token))
                         {
-                            if (!LeagueEncounterReplayService.SessionMatches(session, _session())) { active.Cancel(); return Task.CompletedTask; }
-                            if (message.Availability != null)
-                                return lockOffline && _offlineLock != null ? _offlineLock.ObserveEventAsync(message.Availability, token, session) : Task.CompletedTask;
-                            return replyEnabled ? ProcessAsync(session, message, text, away, token) : Task.CompletedTask;
-                        }, active.Token, async token =>
-                        {
-                            if (!lockOffline || _offlineLock == null) return;
-                            var presence = await ReadAsync("/lol-chat/v1/me", token).ConfigureAwait(false);
-                            if (LeagueEncounterReplayService.SessionMatches(session, _session()))
-                                await _offlineLock.ObserveEventAsync(LeagueChatEventStream.Text(presence, "availability"), token, session).ConfigureAwait(false);
-                        }).ConfigureAwait(false);
+                            var monitor = presence?.RunAsync(presenceLifetime.Token) ?? Task.CompletedTask;
+                            try
+                            {
+                                await LeagueChatEventStream.RunAsync(session, (message, token) =>
+                                {
+                                    if (!LeagueEncounterReplayService.SessionMatches(session, _session())) { active.Cancel(); return Task.CompletedTask; }
+                                    if (message.FriendsChanged)
+                                    {
+                                        if (_friendPresence?.HasPreferences == true) presence.Signal();
+                                        return Task.CompletedTask;
+                                    }
+                                    if (message.Availability != null)
+                                    {
+                                        if (_friendPresence?.HasPreferences == true) presence.VerifyAccount();
+                                        return lockOffline && _offlineLock != null ? _offlineLock.ObserveEventAsync(message.Availability, token, session) : Task.CompletedTask;
+                                    }
+                                    return replyEnabled ? ProcessAsync(session, message, text, away, token) : Task.CompletedTask;
+                                }, active.Token, async token =>
+                                {
+                                    presence?.Signal(ready: true, sample: _friendPresence.HasPreferences);
+                                    if (!lockOffline || _offlineLock == null) return;
+                                    var selfPresence = await ReadAsync("/lol-chat/v1/me", token).ConfigureAwait(false);
+                                    if (LeagueEncounterReplayService.SessionMatches(session, _session()))
+                                        await _offlineLock.ObserveEventAsync(LeagueChatEventStream.Text(selfPresence, "availability"), token, session).ConfigureAwait(false);
+                                }, () => _friendPresence?.HasPreferences == true).ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                presenceLifetime.Cancel();
+                                await monitor.ConfigureAwait(false);
+                            }
+                        }
                     }
                     catch (Exception exception)
                     {
@@ -98,11 +124,23 @@ namespace FACM.League
                         lock (_sync)
                         {
                             if (ReferenceEquals(_active, active)) _active = null;
+                            _presenceObserver = null;
                             _retryAfter = DateTime.UtcNow.AddSeconds(10);
                         }
                         active.Dispose();
+                        presence?.Dispose();
                     }
                 });
+            }
+        }
+
+        internal void RefreshFriendPresence()
+        {
+            lock (_sync)
+            {
+                if (_disposed) return;
+                _retryAfter = DateTime.MinValue;
+                if (_friendPresence?.HasPreferences == true) _presenceObserver?.Signal();
             }
         }
 

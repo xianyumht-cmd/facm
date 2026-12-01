@@ -46,6 +46,7 @@ namespace FACM.League
             AddRow(new[] { LeagueSocialAction.CreateGroup, LeagueSocialAction.RenameGroup, LeagueSocialAction.RemoveGroup });
             AddRow(new[] { LeagueSocialAction.ToggleGroup });
             AddRow(new[] { LeagueSocialAction.MoveFriend, LeagueSocialAction.SetNote, LeagueSocialAction.RemoveFriend });
+            AddRow(new[] { LeagueSocialAction.FriendPresenceOn, LeagueSocialAction.FriendPresenceOff });
             AddRow(new[] { LeagueSocialAction.Block, LeagueSocialAction.Unblock });
             _body.Controls.Add(_status); Controls.Add(_body);
             _target.SelectedIndexChanged += delegate
@@ -87,6 +88,8 @@ namespace FACM.League
                 case LeagueSocialAction.RemoveFriend: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRemove);
                 case LeagueSocialAction.Block: return UiTextRuntime.Text(UiTextKeys.LeagueSocialBlock);
                 case LeagueSocialAction.Unblock: return UiTextRuntime.Text(UiTextKeys.LeagueSocialUnblock);
+                case LeagueSocialAction.FriendPresenceOn: return UiTextRuntime.Text(UiTextKeys.LeagueFriendPresenceEnable);
+                case LeagueSocialAction.FriendPresenceOff: return UiTextRuntime.Text(UiTextKeys.LeagueFriendPresenceDisable);
                 default: return "";
             }
         }
@@ -107,7 +110,11 @@ namespace FACM.League
             var choice = combo.SelectedItem as Choice;
             return choice == null ? fallback : choice.Index;
         }
-        private string InputFor(LeagueSocialAction action) { return action == LeagueSocialAction.SetNote ? _text.Text : _text.Text.Trim(); }
+        private string InputFor(LeagueSocialAction action)
+        {
+            if (LeagueSocialManagementService.IsPresenceAction(action)) return string.Empty;
+            return action == LeagueSocialAction.SetNote ? _text.Text : _text.Text.Trim();
+        }
         private void UpdateEnabled()
         {
             var idle = _request == null;
@@ -116,11 +123,14 @@ namespace FACM.League
             foreach (var action in _actions)
             {
                 string method, path, body;
-                action.Value.Enabled = idle && LeagueSocialManagementService.TryBuild(_snapshot, action.Key,
-                    Selected(_target, 0), Selected(_group, -1), InputFor(action.Key), out method, out path, out body);
+                var index = Selected(_target, 0);
+                action.Value.Enabled = idle && (LeagueSocialManagementService.IsPresenceAction(action.Key)
+                    ? LeagueSocialManagementService.CanSetPresence(_snapshot?.At(index), action.Key)
+                    : LeagueSocialManagementService.TryBuild(_snapshot, action.Key, index,
+                        Selected(_group, -1), InputFor(action.Key), out method, out path, out body));
             }
         }
-        private void Render(LeagueSocialSnapshot snapshot, string status)
+        private void Render(LeagueSocialSnapshot snapshot, string status, int selected = 0)
         {
             _snapshot = snapshot; _body.Visible = true;
             _target.Items.Clear(); _group.Items.Clear();
@@ -132,7 +142,7 @@ namespace FACM.League
                     _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
             }
             _group.SelectedIndex = -1;
-            if (_target.Items.Count > 0) _target.SelectedIndex = 0;
+            if (_target.Items.Count > 0) _target.SelectedIndex = selected > 0 && selected <= _target.Items.Count ? selected - 1 : 0;
             _status.Text = status ?? (snapshot == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) :
                 "好友 " + (snapshot.Friends == null ? "—" : snapshot.Friends.Count.ToString()) +
                 " · 请求 " + (snapshot.Requests == null ? "—" : snapshot.Requests.Count.ToString()) +
@@ -148,9 +158,17 @@ namespace FACM.League
             {
                 if (action.HasValue)
                 {
-                    var result = await _module.ApplySocialAsync(_snapshot, action.Value, Selected(_target, 0),
-                        Selected(_group, -1), InputFor(action.Value), source.Token);
-                    if (Current(source)) { _text.Clear(); Render(result.Snapshot, LeagueSocialManagementService.Status(result.State)); }
+                    var index = Selected(_target, 0);
+                    var presenceAction = LeagueSocialManagementService.IsPresenceAction(action.Value);
+                    var selected = presenceAction ? _snapshot?.At(index) : null;
+                    var result = await _module.ApplySocialAsync(_snapshot, action.Value, index,
+                        presenceAction ? -1 : Selected(_group, -1), InputFor(action.Value), source.Token);
+                    if (Current(source))
+                    {
+                        var selectedIndex = selected == null ? 0 : result.Snapshot?.Friends?.FindIndex(row =>
+                            row.Id == selected.Id && row.Puuid == selected.Puuid) + 1 ?? 0;
+                        _text.Clear(); Render(result.Snapshot, LeagueSocialManagementService.Status(result.State), selectedIndex);
+                    }
                 }
                 else
                 {

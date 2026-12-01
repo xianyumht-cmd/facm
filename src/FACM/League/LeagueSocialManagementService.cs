@@ -12,14 +12,15 @@ namespace FACM.League
     internal enum LeagueSocialAction
     {
         Request, Accept, Reject, Cancel, CreateGroup, RenameGroup, RemoveGroup,
-        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup
+        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup, FriendPresenceOn, FriendPresenceOff
     }
 
     internal sealed class LeagueSocialRow
     {
-        internal string Kind, Id, Puuid, Name, Tag, Note, Direction;
+        internal string Kind, Id, Puuid, Name, Tag, Note, Direction, Availability;
         internal int? Group;
         internal bool? Meta, Localized, Collapsed;
+        internal bool? PresenceReminder;
         internal int? Priority;
         internal string Label
         {
@@ -93,14 +94,17 @@ namespace FACM.League
         private readonly ILeagueClientApi _read;
         private readonly ILeagueSocialWriteApi _write;
         private readonly Func<LeagueClientSession> _session;
+        private readonly LeagueFriendPresenceReminder _presence;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueSocialSnapshot _uncertain;
  
-        internal LeagueSocialManagementService(ILeagueClientApi read, ILeagueSocialWriteApi write, Func<LeagueClientSession> session)
+        internal LeagueSocialManagementService(ILeagueClientApi read, ILeagueSocialWriteApi write, Func<LeagueClientSession> session,
+            LeagueFriendPresenceReminder presence = null)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _write = write ?? throw new ArgumentNullException(nameof(write));
             _session = session ?? throw new ArgumentNullException(nameof(session));
+            _presence = presence;
         }
 
         internal static bool SafeId(string value)
@@ -164,7 +168,7 @@ namespace FACM.League
                 if (kind == "group" && !Text(name, 128)) return null;
                 result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note,
                     Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
-                    Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority") });
+                    Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = Str(row, "availability") });
             }
             return result.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         }
@@ -257,6 +261,15 @@ namespace FACM.League
             }
         }
 
+        internal static bool IsPresenceAction(LeagueSocialAction action)
+        { return action == LeagueSocialAction.FriendPresenceOn || action == LeagueSocialAction.FriendPresenceOff; }
+
+        internal static bool CanSetPresence(LeagueSocialRow row, LeagueSocialAction action)
+        {
+            return IsPresenceAction(action) && row?.Kind == "friend" && row.PresenceReminder.HasValue &&
+                row.PresenceReminder.Value != (action == LeagueSocialAction.FriendPresenceOn);
+        }
+
         internal static bool Confirms(LeagueSocialSnapshot before, LeagueSocialSnapshot after,
             LeagueSocialAction action, int index, int group, string text)
         {
@@ -340,8 +353,10 @@ namespace FACM.League
             var after = await AccountAsync(token).ConfigureAwait(false);
             var finalPhase = await PhaseAsync(token).ConfigureAwait(false);
             if (after != self || phase != finalPhase || !Current(owner)) return null;
-            return new LeagueSocialSnapshot { Owner = owner, Self = self, Phase = phase, Friends = friends.Result,
+            var snapshot = new LeagueSocialSnapshot { Owner = owner, Self = self, Phase = phase, Friends = friends.Result,
                 Requests = requests.Result, Groups = groups.Result, Blocked = blocked.Result };
+            _presence?.Populate(snapshot);
+            return snapshot;
         }
         internal async Task<LeagueSocialSnapshot> ReadAsync(CancellationToken token)
         {
@@ -364,6 +379,9 @@ namespace FACM.League
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                if (IsPresenceAction(action))
+                    return group == -1 && text == string.Empty
+                        ? await SetPresenceAsync(expected, action, index, token).ConfigureAwait(false) : Result("stale", null);
                 string method, path, body;
                 if (!TryBuild(expected, action, index, group, text, out method, out path, out body) || !Current(expected.Owner))
                     return Result("stale", null);
@@ -401,6 +419,29 @@ namespace FACM.League
             }
             finally { _gate.Release(); }
         }
+
+        private async Task<LeagueSocialResult> SetPresenceAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+            int index, CancellationToken token)
+        {
+            var selected = expected?.At(index);
+            if (_presence == null || !CanSetPresence(selected, action)) return Result("stale", null);
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(6));
+                try
+                {
+                    var fresh = await ReadCoreAsync(expected.Owner, budget.Token, expected).ConfigureAwait(false);
+                    if (!expected.SameOwner(fresh)) return Result("stale", null);
+                    var row = fresh.Friends?.Find(x => x.Id == selected.Id && x.Puuid == selected.Puuid);
+                    if (!CanSetPresence(row, action)) return Result("stale", fresh);
+                    var enabled = action == LeagueSocialAction.FriendPresenceOn;
+                    if (!_presence.Save(fresh, row, enabled, budget.Token)) return Result("presence-failed", fresh);
+                    row.PresenceReminder = enabled;
+                    return Current(fresh.Owner) ? Result("confirmed", fresh) : Result("stale", null);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("presence-failed", null); }
+            }
+        }
         private static LeagueSocialResult Result(string state, LeagueSocialSnapshot snapshot)
         {
             return new LeagueSocialResult { State = state, Snapshot = snapshot };
@@ -412,6 +453,7 @@ namespace FACM.League
                 case "confirmed": return "操作已确认";
                 case "rejected": return "客户端拒绝操作";
                 case "stale": return "社交状态已变化，请刷新";
+                case "presence-failed": return FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueFriendPresenceSaveFailed);
                 default: return "操作未确认，请查看客户端";
             }
         }

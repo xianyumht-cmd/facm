@@ -82,3 +82,7 @@ Tencent 16.23 `rcp-fe-lol-postgame.js` offsets 494990–496880 use `votePool.vot
 ## Local conversation archive (H1)
 
 Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 173000–173430 and 1257550–1258220 close or unobserve the selected conversation's encoded messages resource as the conversation and UI retire. Offsets 1263090–1263570 show the ordinary chat message fields and posting resource. The archive consumes only a fresh, authenticated read of that conversation's existing message list with the current identity and phase still verified. The explicit archive, search, export and delete commands affect local application data. The source observations do not establish user-visible message-recall or deletion semantics for H2.
+
+## Friend presence reminders (H4)
+
+Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 179660–180570 establish the friends resource, presence sort values and presentation normalization. The event inventory identifies `OnJsonApiEvent_lol-chat_v1_friends` for `/lol-chat/v1/friends`. The shared aggregate event serves as an invalidation, and GGman confirms a freshly read roster scoped to the same client and signed-in account. Explicit offline is distinct from missing or ambiguous roster evidence. Initial snapshots, reconnects and subscription edits establish a fresh baseline. Actual Tencent event delivery remains unverified.

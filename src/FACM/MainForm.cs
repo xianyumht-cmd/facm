@@ -399,6 +399,21 @@ namespace FACM
             catch (InvalidOperationException) { }
         }
 
+        internal void PostFriendPresenceReminder(string message, Func<bool> guard)
+        {
+            if (IsDisposed || _exiting || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (IsDisposed || _exiting || guard == null || !guard()) return;
+                    try { _tray.ShowBalloonTip(2500, UiTextRuntime.Text(UiTextKeys.LeagueFriendPresenceTitle), message, ToolTipIcon.Info); }
+                    catch (Exception error) { AppLog.Info("Friend presence tray unavailable: " + error.GetType().Name); }
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
         public void ApplyGameflowState(LeagueDashboardPhaseState state)
         {
             if (IsDisposed || _exiting) return;
