@@ -37,6 +37,9 @@ namespace FACM.Services
         public const string LeaguePostgameSocialVerbal = "LeaguePostgameSocialVerbal";
         public const string LeaguePostgameSocialName = "LeaguePostgameSocialName";
         public const string LeaguePostgameSocialVoice = "LeaguePostgameSocialVoice";
+        public const string LeaguePostgameCompareDamage = "LeaguePostgameCompareDamage";
+        public const string LeaguePostgameCompareGold = "LeaguePostgameCompareGold";
+        public const string LeaguePostgameCompareCs = "LeaguePostgameCompareCs";
         public const string LeagueSocialUnavailable = "LeagueSocialUnavailable";
         public const string LeagueSocialRequest = "LeagueSocialRequest";
         public const string LeagueSocialAccept = "LeagueSocialAccept";

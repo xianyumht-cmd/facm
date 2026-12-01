@@ -65,6 +65,11 @@ namespace FACM.League
                     if (data.RankedEstimates != null && data.RankedEstimates.TryGetValue(receipt.QueueType, out var estimate))
                         gameText += " · " + estimate;
                 }
+                if (postgame)
+                {
+                    var comparison = game.TeamComparison();
+                    if (comparison.Count > 0) gameText += "\n" + string.Join("\n", comparison);
+                }
             }
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {

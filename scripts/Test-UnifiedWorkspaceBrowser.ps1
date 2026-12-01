@@ -472,9 +472,11 @@ scenePass=scenePass&&postgameReport.disabled&&window.__sceneCommands[window.__sc
  'room:postgame:apply:{"revision":7,"index":2,"action":"Report","categories":["LEAVING_AFK"],"comment":"explicit details"}';
 sendFixture({type:'postgame-social-availability',available:false});
 scenePass=scenePass&&postgameSocialPanel.hidden&&postgameComment.value==='';
-sendFixture({type:'quick-insights',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）'});
+sendFixture({type:'quick-insights',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）\n对英雄伤害 · 己方 100 / 对方 120'});
 scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.includes('+24 LP')&&
- document.querySelector('#insightPostgame').textContent.includes('样本不足');
+ document.querySelector('#insightPostgame').textContent.includes('样本不足')&&
+ document.querySelector('#insightPostgame').textContent.includes('\n对英雄伤害 · 己方 100 / 对方 120')&&
+ getComputedStyle(document.querySelector('#insightPostgame')).whiteSpace==='pre-line';
 sendFixture({type:'quick-insights',ranked:'单双排 黄金 II 50 LP · 评级相对段位参考 +12 LP',rewards:'Reward overview',
  rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
 scenePass=scenePass&&document.querySelector('#insightRanked').textContent.includes('参考 +12 LP')&&

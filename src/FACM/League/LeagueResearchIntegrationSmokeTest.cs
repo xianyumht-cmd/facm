@@ -14,6 +14,7 @@ namespace FACM.League
         {
             LeagueRankedProgressSmokeTest.Validate();
             LeaguePostgameSocialSmokeTest.ValidateAsync().GetAwaiter().GetResult();
+            ValidatePostgameComparison();
             ValidateLobbyRoom();
             ValidateSocialManagement();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
@@ -496,6 +497,47 @@ namespace FACM.League
                 }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = StatusCode });
             }
+        }
+
+        private static void ValidatePostgameComparison()
+        {
+            var fixture = new FakeClient();
+            var reader = new LeagueEndOfGameStatsService(fixture);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false)
+            {
+                return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
+                {
+                    var stats = new Dictionary<string, long> { ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = own ? 0 : 4,
+                        ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1 };
+                    if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
+                    return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
+                        botPlayer = false, stats };
+                }).ToArray() };
+            }
+            LeagueEndOfGameSummary Read(object first, object second, string mode = "CLASSIC", bool early = false)
+            {
+                fixture.EogBody = serializer.Serialize(new { gameId = 8000000341L, gameMode = mode, invalid = false,
+                    gameEndedInEarlySurrender = early, localPlayer = new { summonerId = 3000000100L }, teams = new[] { first, second } });
+                return reader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+            var result = Read(BuildTeam(200, false), BuildTeam(100, true));
+            var teamSummary = result.TeamComparison();
+            Require(teamSummary.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamage, "0", "20"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareGold, "50", "40"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30") }),
+                "Postgame comparisons did not retain sorted team identity, known zero or total lane and jungle CS.");
+            var insight = new LeagueInsightSnapshot { EndOfGame = result };
+            Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
+                !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
+                "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
+            result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
+            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2] }),
+                "One missing stat must suppress only that metric, with no fabricated zero total.");
+            Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
+                Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
+                Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,
+                "Duplicate identities, other team layouts or early remakes cannot produce a regular two-team projection.");
         }
 
         private static void ValidateConversationManagement()

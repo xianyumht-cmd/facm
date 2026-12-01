@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,9 @@ namespace FACM.League
         public int MinionsKilled { get; set; }
         public bool MinionsKnown { get; set; }
         public bool IsLocalPlayer { get; set; }
+        internal long SummonerId;
+        internal bool IsBot;
+        internal long? NeutralMinions;
     }
 
     internal sealed class LeagueEndOfGameSummary
@@ -39,6 +43,7 @@ namespace FACM.League
         public string QueueType { get; set; }
         public bool? RankedResultWon { get; set; }
         public IReadOnlyList<LeagueEndOfGamePlayerLine> Players { get; set; }
+        internal bool CanCompareTeams;
 
         public string DurationText
         {
@@ -47,6 +52,47 @@ namespace FACM.League
                 if (GameLengthSeconds <= 0) return "-";
                 return GameLengthSeconds / 60 + ":" + (GameLengthSeconds % 60).ToString("00", CultureInfo.InvariantCulture);
             }
+        }
+
+        internal IReadOnlyList<string> TeamComparison()
+        {
+            if (!Available || !CanCompareTeams || Players == null || Players.Count != 10) return Array.Empty<string>();
+            var self = Players.Where(x => x.IsLocalPlayer).Take(2).ToArray();
+            if (self.Length != 1 || Players.Any(x => x.SummonerId <= 0 || x.IsBot || x.TeamId != 100 && x.TeamId != 200) ||
+                Players.Select(x => x.SummonerId).Distinct().Count() != Players.Count) return Array.Empty<string>();
+            var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
+            var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
+            if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
+            var result = new List<string>(3);
+            AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
+                UiTextKeys.LeaguePostgameCompareDamage);
+            AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
+                UiTextKeys.LeaguePostgameCompareGold);
+            AddComparison(result, allies, enemies, x => x.MinionsKnown && x.NeutralMinions.HasValue
+                ? x.MinionsKilled + (decimal)x.NeutralMinions.Value : (decimal?)null, UiTextKeys.LeaguePostgameCompareCs);
+            return result;
+        }
+
+        private static void AddComparison(List<string> output, LeagueEndOfGamePlayerLine[] allies, LeagueEndOfGamePlayerLine[] enemies,
+            Func<LeagueEndOfGamePlayerLine, decimal?> read, string label)
+        {
+            var ours = SumIfKnown(allies, read);
+            var theirs = SumIfKnown(enemies, read);
+            if (ours.HasValue && theirs.HasValue)
+                output.Add(LeagueQueueText.Format(label, ours.Value.ToString("N0", CultureInfo.CurrentCulture),
+                    theirs.Value.ToString("N0", CultureInfo.CurrentCulture)));
+        }
+
+        private static decimal? SumIfKnown(IEnumerable<LeagueEndOfGamePlayerLine> players, Func<LeagueEndOfGamePlayerLine, decimal?> read)
+        {
+            decimal sum = 0;
+            foreach (var player in players)
+            {
+                var value = read(player);
+                if (!value.HasValue) return null;
+                sum += value.Value;
+            }
+            return sum;
         }
     }
 
@@ -86,8 +132,12 @@ namespace FACM.League
 
             var players = new List<LeagueEndOfGamePlayerLine>();
             var playerTeams = 0;
+            var localListedOnOwnTeam = false;
             bool? rankedResultWon = null;
             var teams = root.ContainsKey("teams") ? root["teams"] as object[] : null;
+            var mode = ReadString(root, "gameMode");
+            var comparisonRoster = (mode == "CLASSIC" || mode == "ARAM") && teams?.Length == 2 &&
+                ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") != true;
             if (teams != null)
             {
                 foreach (var teamItem in teams)
@@ -98,6 +148,8 @@ namespace FACM.League
                     if (isPlayerTeam) playerTeams++;
                     var teamId = (int)ReadDouble(team, "teamId");
                     var members = team.ContainsKey("players") ? team["players"] as object[] : null;
+                    comparisonRoster &= members?.Length == 5 && TryReadNonnegativeLong(team, "teamId", out var strictTeamId) &&
+                        (strictTeamId == 100 || strictTeamId == 200);
                     if (members == null) continue;
                     foreach (var memberItem in members)
                     {
@@ -111,6 +163,7 @@ namespace FACM.League
                         var damageKnown = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", out damage);
                         var goldKnown = TryReadNonnegativeLong(stats, "GOLD_EARNED", out gold);
                         var minionsKnown = TryReadNonnegativeLong(stats, "MINIONS_KILLED", out minions) && minions <= int.MaxValue;
+                        var neutralKnown = TryReadNonnegativeLong(stats, "NEUTRAL_MINIONS_KILLED", out var neutral) && neutral <= int.MaxValue;
                         var line = new LeagueEndOfGamePlayerLine
                         {
                             TeamId = teamId,
@@ -125,10 +178,13 @@ namespace FACM.League
                             DamageToChampions = damageKnown ? damage : 0,
                             GoldEarned = goldKnown ? gold : 0,
                             MinionsKnown = minionsKnown,
-                            MinionsKilled = minionsKnown ? (int)minions : 0
+                            MinionsKilled = minionsKnown ? (int)minions : 0,
+                            NeutralMinions = neutralKnown ? neutral : (long?)null,
+                            IsBot = ReadBool(member, "botPlayer") == true
                         };
-                        long memberId;
-                        line.IsLocalPlayer = localKnown && TryReadNonnegativeLong(member, "summonerId", out memberId) && memberId == localId;
+                        if (TryReadNonnegativeLong(member, "summonerId", out var memberId)) line.SummonerId = memberId;
+                        line.IsLocalPlayer = localKnown && line.SummonerId == localId;
+                        localListedOnOwnTeam |= line.IsLocalPlayer && isPlayerTeam;
                         if (line.IsLocalPlayer && isPlayerTeam && ReadBool(member, "leaver") != true &&
                             ReadBool(member, "wasAfk") != true && ReadBool(stats, "WAS_AFK") != true)
                             rankedResultWon = ReadBool(team, "isWinningTeam");
@@ -145,13 +201,14 @@ namespace FACM.League
                 Available = true,
                 GameId = gameId,
                 GameLengthSeconds = (int)ReadDouble(root, "gameLength"),
-                GameMode = ReadString(root, "gameMode"),
+                GameMode = mode,
                 QueueId = (int)ReadDouble(root, "queueId"),
                 QueueType = ReadString(root, "queueType"),
                 RankedResultWon = playerTeams == 1 && players.FindAll(player => player.IsLocalPlayer).Count == 1 &&
                     ReadBool(root, "ranked") == true && ReadBool(root, "invalid") == false &&
                     ReadBool(root, "gameEndedInEarlySurrender") == false ? rankedResultWon : null,
-                Players = players
+                Players = players,
+                CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam
             };
             AppLog.Info("End-of-game stats: players=" + players.Count.ToString(CultureInfo.InvariantCulture));
             return summary;

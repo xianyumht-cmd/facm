@@ -1,3 +1,7 @@
+## 2026-12-01 — Same-match postgame team comparisons (G1)
+
+LeagueEndOfGameStatsService retains the scoreboard's raw numeric identity and nullable neutral-minion count for in-process projection. LeagueInsightPresentation overlays up to three own-versus-opposing team lines from the same already game-fenced result. Each metric sums only complete known values across both verified five-person teams. Both surfaces consume the shared text projection without extra LCU reads.
+
 ## 2026-12-01 — Explicit postgame player actions (G4)
 
 LeaguePostgameSocialService projects the current scoreboard roster against the signed-in account, friend and block lists, and game-specific report state. It serializes explicit writes across Native and Glass and re-resolves the clicked row by summoner ID and PUUID if the scoreboard order changes. Its typed Matchmaking transport reuses the existing session and HTTP pool. Glass exposes a revision and row indices; writer identifiers and raw report responses stay native. Phase, route or owner changes discard stale drafts and no action runs automatically. Confirmation requires a corresponding state change while the same account and match remain current.
