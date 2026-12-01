@@ -592,10 +592,11 @@ namespace FACM.League
                 _roomPanel = new LeagueLobbyRoomPanel(_module, _ui);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_roomPanel, 0, 1);
-                _socialPanel = new LeagueSocialPanel(_module);
+                _conversationPanel = new LeagueConversationPanel(_module);
+                _socialPanel = new LeagueSocialPanel(_module, () => _conversationPanel.CanPresentFriend,
+                    _conversationPanel.PresentFriend);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_socialPanel, 0, 2);
-                _conversationPanel = new LeagueConversationPanel(_module);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_conversationPanel, 0, 3);
                 var keys = new[] { "penalty", "queue", "server", "friends", "rewards", "ranked", "postgame" };

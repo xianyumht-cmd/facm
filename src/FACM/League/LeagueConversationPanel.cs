@@ -108,6 +108,16 @@ namespace FACM.League
             row.Controls.AddRange(controls); return row;
         }
         private int Selected { get { var row = _entries.SelectedItem as Choice; return row == null ? 0 : row.Index; } }
+        internal bool CanPresentFriend => !IsDisposed && Visible && _request == null;
+
+        internal bool PresentFriend(LeagueConversationSnapshot snapshot)
+        {
+            if (!CanPresentFriend || snapshot?.Friend == null) return false;
+            Render(snapshot, T(UiTextKeys.LeagueFriendChatOpened));
+            _message.Clear();
+            _message.Focus();
+            return true;
+        }
         private void UpdateEnabled()
         {
             var idle = _request == null;

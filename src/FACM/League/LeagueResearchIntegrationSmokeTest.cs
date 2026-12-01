@@ -18,6 +18,7 @@ namespace FACM.League
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateSocialTransactions();
             ValidateConversationManagement();
+            LeagueFriendConversationSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateConversationArchive();
             ValidateRewardDetails();
             ValidateLootActions();

@@ -12,7 +12,7 @@ namespace FACM.League
     internal enum LeagueSocialAction
     {
         Request, Accept, Reject, Cancel, CreateGroup, RenameGroup, RemoveGroup,
-        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup, FriendPresenceOn, FriendPresenceOff
+        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup, FriendPresenceOn, FriendPresenceOff, OpenFriendChat
     }
 
     internal sealed class LeagueSocialRow
@@ -77,6 +77,7 @@ namespace FACM.League
     {
         internal string State;
         internal LeagueSocialSnapshot Snapshot;
+        internal LeagueConversationSnapshot Conversation;
     }
 
     internal interface ILeagueSocialWriteApi
@@ -337,7 +338,7 @@ namespace FACM.League
             }
         }
         private async Task<LeagueSocialSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token,
-            LeagueSocialSnapshot expected = null)
+            LeagueSocialSnapshot expected = null, bool friendDirectory = false)
         {
             if (!Current(owner)) return null;
             var phase = await PhaseAsync(token).ConfigureAwait(false);
@@ -346,7 +347,7 @@ namespace FACM.League
             if (!SafeId(self) || !Current(owner) ||
                 expected != null && (expected.Self != self || expected.Phase != phase)) return null;
             var friends = RowsAsync(FriendsPath, "friend", token);
-            var requests = RowsAsync(RequestsPath, "request", token);
+            var requests = friendDirectory ? Task.FromResult<List<LeagueSocialRow>>(null) : RowsAsync(RequestsPath, "request", token);
             var groups = RowsAsync(GroupsPath, "group", token);
             var blocked = RowsAsync(BlockedPath, "blocked", token);
             await Task.WhenAll(friends, requests, groups, blocked).ConfigureAwait(false);
@@ -355,10 +356,13 @@ namespace FACM.League
             if (after != self || phase != finalPhase || !Current(owner)) return null;
             var snapshot = new LeagueSocialSnapshot { Owner = owner, Self = self, Phase = phase, Friends = friends.Result,
                 Requests = requests.Result, Groups = groups.Result, Blocked = blocked.Result };
-            _presence?.Populate(snapshot);
+            if (!friendDirectory) _presence?.Populate(snapshot);
             return snapshot;
         }
-        internal async Task<LeagueSocialSnapshot> ReadAsync(CancellationToken token)
+        internal Task<LeagueSocialSnapshot> ReadAsync(CancellationToken token) => ReadSnapshotAsync(token, false);
+        internal Task<LeagueSocialSnapshot> ReadFriendDirectoryAsync(CancellationToken token) => ReadSnapshotAsync(token, true);
+
+        private async Task<LeagueSocialSnapshot> ReadSnapshotAsync(CancellationToken token, bool friendDirectory)
         {
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -366,7 +370,7 @@ namespace FACM.League
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(6));
-                    try { return await ReadCoreAsync(_session(), budget.Token).ConfigureAwait(false); }
+                    try { return await ReadCoreAsync(_session(), budget.Token, friendDirectory: friendDirectory).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
                 }
             }
@@ -454,6 +458,8 @@ namespace FACM.League
                 case "rejected": return "客户端拒绝操作";
                 case "stale": return "社交状态已变化，请刷新";
                 case "presence-failed": return FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueFriendPresenceSaveFailed);
+                case "friend-chat-open": case "friend-chat-unverified": case "friend-chat-pending":
+                    return LeagueConversationService.Status(state);
                 default: return "操作未确认，请查看客户端";
             }
         }

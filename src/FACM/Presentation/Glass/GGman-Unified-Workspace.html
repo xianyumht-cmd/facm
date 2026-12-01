@@ -714,6 +714,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       </div>
       <div id="socialPanel" hidden>
         <div class="tool-row"><strong>社交管理</strong><button data-social-action="read">刷新社交</button></div>
+        <label>按分组筛选好友<select id="socialFilter" disabled></select></label>
         <label>好友 / 请求 / 分组 / 黑名单<select id="socialTarget" disabled></select></label>
         <label>目标分组<select id="socialGroup" disabled></select></label>
         <input id="socialText" type="text" maxlength="128" placeholder="Riot ID、备注或分组名称" aria-label="好友名称、备注或分组名称" disabled>
@@ -721,6 +722,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
         <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
         <div class="actions"><button data-social-action="FriendPresenceOn" disabled>开启上下线提醒</button><button data-social-action="FriendPresenceOff" disabled>关闭上下线提醒</button></div>
+        <div class="actions"><button data-social-action="OpenFriendChat" disabled>打开所选好友私聊</button></div>
         <div class="actions"><button data-social-action="Block" disabled>屏蔽玩家</button><button data-social-action="Unblock" disabled>解除屏蔽</button></div>
         <div id="socialStatus" class="muted" role="status" aria-live="polite"></div>
       </div>
@@ -1482,16 +1484,16 @@ function socialLoading(){
 function renderSocial(state){
   socialState=state;socialRevision=Number(state.revision)||0;
   get("socialPanel").hidden=false;
-  var target=get("socialTarget"),group=get("socialGroup"),text=get("socialText");
-  target.replaceChildren();group.replaceChildren();text.value="";
-  [[target,state.rows,"index"],[group,state.groups,"id"]].forEach(function(pair){
-    (pair[1]||[]).forEach(function(row){
-      var option=document.createElement("option");option.value=String(row[pair[2]]);
-      option.textContent=String(row.label||"");pair[0].appendChild(option);
-    });
-  });
-  if(state.selected>0&&Array.from(target.options).some(function(x){return x.value===String(state.selected);}))target.value=String(state.selected);
-  target.disabled=!state.available||!target.options.length;
+  var target=get("socialTarget"),group=get("socialGroup"),filter=get("socialFilter"),text=get("socialText");
+  var preferred=Number.isInteger(state.filter)?String(state.filter):filter.value;
+  target.replaceChildren();group.replaceChildren();filter.replaceChildren();text.value="";
+  function option(container,id,label){
+    var node=document.createElement("option");node.value=String(id);node.textContent=String(label||"");container.appendChild(node);
+  }
+  option(filter,-1,"全部联系人");
+  (state.groups||[]).forEach(function(row){option(group,row.id,row.label);option(filter,row.id,row.label);});
+  if(Array.from(filter.options).some(function(x){return x.value===preferred;}))filter.value=preferred;
+  filter.disabled=!state.available||filter.options.length<2;
   group.disabled=!state.available||!group.options.length;text.disabled=!state.available;
   get("socialStatus").textContent=String(state.status||"");
   function update(){
@@ -1512,7 +1514,8 @@ function renderSocial(state){
         action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||
         action==="Unblock"&&kind==="blocked"||
         action==="FriendPresenceOn"&&kind==="friend"&&row.presenceReminder===false||
-        action==="FriendPresenceOff"&&kind==="friend"&&row.presenceReminder===true;
+        action==="FriendPresenceOff"&&kind==="friend"&&row.presenceReminder===true||
+        action==="OpenFriendChat"&&kind==="friend"&&row.canOpenChat;
       button.disabled=!allowed;
     });
   }
@@ -1523,11 +1526,22 @@ function renderSocial(state){
     if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
     update();
   }
-  target.onchange=selectSocialRow;group.onchange=text.oninput=update;selectSocialRow();
+  function populateTargets(selected){
+    var filterId=Number(filter.value);
+    target.replaceChildren();
+    (state.rows||[]).forEach(function(row){
+      if(filterId<0||row.kind==="friend"&&row.group===filterId)option(target,row.index,row.label);
+    });
+    if(selected>0&&Array.from(target.options).some(function(x){return x.value===String(selected);}))target.value=String(selected);
+    target.disabled=!state.available||!target.options.length;
+    selectSocialRow();
+  }
+  target.onchange=selectSocialRow;group.onchange=text.oninput=update;
+  filter.onchange=function(){populateTargets(0);};populateTargets(state.selected);
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;
-  get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialText").value="";
+  get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialFilter").replaceChildren();get("socialText").value="";
 }
 var conversationRevision=0,conversationState=null;
 function resetConversation(){
@@ -1567,7 +1581,7 @@ function renderConversation(state){
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
   (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
   if(state.selected>0&&Array.from(target.options).some(function(x){return x.value===String(state.selected);}))target.value=String(state.selected);
-  if(state.result==="observed"||state.result==="stale"||!state.result||!state.available||!state.detailIndex)input.value="";
+  if(state.result==="observed"||state.result==="stale"||state.result==="friend-chat-open"||!state.result||!state.available||!state.detailIndex)input.value="";
   function selectedRow(){return (state.rows||[]).find(function(x){return String(x.index)===target.value;});}
   function update(){
     var row=selectedRow();
@@ -1602,6 +1616,7 @@ function renderConversation(state){
   }
   target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
   input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
+  if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var rewardDetails=null;
 function renderRewardDetails(data){
@@ -2361,9 +2376,10 @@ document.addEventListener("click",function(event){
     if(action==="read"){socialLoading();post("room:social:read");return;}
     if(socialRevision>0&&socialState){
       var presenceAction=action==="FriendPresenceOn"||action==="FriendPresenceOff";
+      var openingChat=action==="OpenFriendChat";
       var command={Revision:socialRevision,Action:action,Index:Number(get("socialTarget").value)||0,
-        Group:presenceAction||get("socialGroup").value===""?-1:Number(get("socialGroup").value),
-        Text:presenceAction?"":action==="SetNote"?get("socialText").value:get("socialText").value.trim()};
+        Group:openingChat?Number(get("socialFilter").value):presenceAction||get("socialGroup").value===""?-1:Number(get("socialGroup").value),
+        Text:presenceAction||openingChat?"":action==="SetNote"?get("socialText").value:get("socialText").value.trim()};
       socialLoading();post("room:social:apply:"+JSON.stringify(command));
     }return;
   }

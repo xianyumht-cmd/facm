@@ -106,7 +106,7 @@ namespace FACM.AppHost.Modules
             _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession, _friendPresence);
             _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession);
+                () => _leagueClient.CurrentSession, friendWriter: _leagueClient, readSocial: _social.ReadFriendDirectoryAsync);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
             _encounterDetails = new LeagueEncounterMatchDetailService(_leagueClient,
@@ -318,6 +318,14 @@ namespace FACM.AppHost.Modules
             int index, int group, string text, CancellationToken token)
         {
             ThrowIfDisposed();
+            if (action == LeagueSocialAction.OpenFriendChat)
+            {
+                if (text != string.Empty) return new LeagueSocialResult { State = "stale" };
+                var target = LeagueFriendConversation.From(expected, index, group);
+                var opened = await _conversations.OpenFriendAsync(target, token).ConfigureAwait(false);
+                return new LeagueSocialResult { State = opened.State, Snapshot = opened.State == "stale" ? null : expected,
+                    Conversation = opened.Snapshot };
+            }
             var result = await _social.ApplyAsync(expected, action, index, group, text, token).ConfigureAwait(false);
             if (result.State == "confirmed" && LeagueSocialManagementService.IsPresenceAction(action) && !_disposed)
             {

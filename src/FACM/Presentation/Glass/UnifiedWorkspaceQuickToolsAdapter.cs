@@ -738,12 +738,19 @@ namespace FACM.Presentation.Glass
                 if (!TryParseSocialCommand(request, out command, out action)) return;
                 string method, path, body;
                 if (command.Revision != _socialRevision ||
-                    !(LeagueSocialManagementService.IsPresenceAction(action)
+                    !(action == LeagueSocialAction.OpenFriendChat
+                        ? command.Text.Length == 0 && LeagueFriendConversation.From(_socialSnapshot, command.Index, command.Group) != null
+                        : LeagueSocialManagementService.IsPresenceAction(action)
                         ? command.Group == -1 && command.Text.Length == 0 &&
                             LeagueSocialManagementService.CanSetPresence(_socialSnapshot?.At(command.Index), action)
                         : LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
                             command.Text, out method, out path, out body)))
                 { PublishSocial(null, "社交状态已变化，请刷新"); return; }
+                if (action == LeagueSocialAction.OpenFriendChat && !_conversation.CanPresentFriend)
+                {
+                    PublishSocial(_socialSnapshot, UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy), command.Index, command.Group);
+                    return;
+                }
             }
             var expected = _socialSnapshot;
             var source = new CancellationTokenSource(); _socialCancellation = source;
@@ -760,9 +767,12 @@ namespace FACM.Presentation.Glass
                     var result = await module.ApplySocialAsync(expected, action, command.Index, command.Group, command.Text, source.Token);
                     if (SocialCurrent(module, source))
                     {
-                        var row = LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
+                        var openingChat = action == LeagueSocialAction.OpenFriendChat;
+                        var row = openingChat || LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
                         var selected = row == null ? 0 : result.Snapshot?.Friends?.FindIndex(x => x.Id == row.Id && x.Puuid == row.Puuid) + 1 ?? 0;
-                        PublishSocial(result.Snapshot, LeagueSocialManagementService.Status(result.State), selected);
+                        var status = result.Conversation != null && !_conversation.PresentFriend(module, result.Conversation)
+                            ? UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy) : LeagueSocialManagementService.Status(result.State);
+                        PublishSocial(result.Snapshot, status, selected, openingChat ? (int?)command.Group : null);
                     }
                 }
             }
@@ -781,20 +791,29 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
         }
 
-        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0)
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0, int? filter = null)
         {
             if (!_insightsOpen || !_canPublish()) return;
+            if (!filter.HasValue && _socialSnapshot?.SameOwner(snapshot) != true) filter = -1;
             _socialSnapshot = snapshot;
             _socialRevision++;
+            var friendKeys = new HashSet<string>(snapshot?.Friends?.GroupBy(x => x.Puuid, StringComparer.Ordinal)
+                .Where(x => x.Count() == 1).Select(x => x.Key) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            var blockedChatKeys = new HashSet<string>(snapshot?.Blocked?.SelectMany(x => new[] { x.Id, x.Puuid }) ??
+                Enumerable.Empty<string>(), StringComparer.Ordinal);
             _publish(new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
             {
-                type = "social-state", revision = _socialRevision, available = snapshot != null, selected,
+                type = "social-state", revision = _socialRevision, available = snapshot != null, selected, filter,
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
+                    canOpenChat = x.Kind == "friend" && x.Id != snapshot.Self && x.Puuid != snapshot.Self &&
+                        LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
+                        friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&
+                        !blockedChatKeys.Contains(x.Id) && !blockedChatKeys.Contains(x.Puuid),
                     canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
                     canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
                         !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),

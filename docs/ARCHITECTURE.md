@@ -1,3 +1,7 @@
+## 2026-12-01 — Group-filtered friend chat (H5)
+
+LeagueFriendConversation binds the selected social row, group and peer to one current owner and account. LeagueConversationService takes a fresh roster and conversation snapshot before opening or sending, checks the participant evidence and projects one recipient to either UI. The shared typed writer exposes an exact create-chat operation and continues to use existing readback for explicit sends. An uncertain creation stays claimed until a later read observes the expected conversation. Its bounded send window is shared by Native and Glass for the lifetime of the app.
+
 ## 2026-12-01 — Private auto-reply safety (H6)
 
 LeagueAutoReplyController binds reply eligibility at chat subscription time, then verifies the PUUID, summoner ID and conversation around each attempt. Positive live-message evidence, echo suppression, a bounded replay set and thread-safe attempt reservations hold through the existing scoped write. A changed account requests a reconnect. The friend presence and offline observers reuse the same stream without assuming reply eligibility.

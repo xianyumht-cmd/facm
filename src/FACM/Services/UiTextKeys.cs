@@ -80,6 +80,14 @@ namespace FACM.Services
         public const string LeagueConversationAlready = "LeagueConversationAlready";
         public const string LeagueConversationRejected = "LeagueConversationRejected";
         public const string LeagueConversationStale = "LeagueConversationStale";
+        public const string LeagueFriendChatFilter = "LeagueFriendChatFilter";
+        public const string LeagueFriendChatAll = "LeagueFriendChatAll";
+        public const string LeagueFriendChatOpen = "LeagueFriendChatOpen";
+        public const string LeagueFriendChatOpened = "LeagueFriendChatOpened";
+        public const string LeagueFriendChatUnverified = "LeagueFriendChatUnverified";
+        public const string LeagueFriendChatPending = "LeagueFriendChatPending";
+        public const string LeagueFriendChatBusy = "LeagueFriendChatBusy";
+        public const string LeagueFriendChatRate = "LeagueFriendChatRate";
         public const string LeagueConversationUnverified = "LeagueConversationUnverified";
         public const string LeagueConversationPending = "LeagueConversationPending";
         public const string ControlCenter = "ControlCenter";

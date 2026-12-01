@@ -1,3 +1,9 @@
+## 2026-12-01 — Group-filtered one-to-one friend chat (H5, PR #371)
+
+Native and Glass social management can filter by a verified friend group and open the explicitly selected friend's direct chat. The service reuses an existing conversation when present and otherwise creates only the exact requested chat. It requires a verified recipient before showing the locked composer, clears an earlier draft when opening a different context and waits for a separate send action. The scoped send reconfirms account, group, block list and participant, then uses the existing message readback. Rolling attempt limits are three per recipient and six per account per minute. Uncertain creation is reconciled through later observations without blind retransmission. Consent-based multi-recipient communication and Tencent field validation remain open.
+
+Baseline `942be0d4` passed Windows Build (46621970921), Glass Candidate (46621970861), UI Text (46621970936) and Mayhem Source (46621970866).
+
 ## 2026-12-01 — Private auto-reply safety (H6, PR #371)
 
 Private auto-reply binds the stream to a verified PUUID and summoner ID. Automatic replies require a positive live private-chat message, unchanged signed-in identity and conversation evidence, and the existing away check when enabled. Canned echoes, self messages and duplicate events are ignored. Attempt limits are one per conversation and four per account per rolling minute, with uncertain outcomes consuming an attempt. Limits and event deduplication survive socket reconnects during the application lifetime. League Client keyword filtering and real Tencent behavior remain unverified.

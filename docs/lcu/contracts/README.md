@@ -90,3 +90,7 @@ Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 179660–180570 establish t
 ## Private auto-reply safety (H6)
 
 Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 176700–177030 and 1263090–1263570 show the private chat message fields, including explicit false `isHistorical`, and the encoded conversation messages resource. GGman requires positive live create evidence and a verified private conversation. A local rolling attempt budget and account-bound replay state constrain its existing configurable reply. This path provides no evidence of a League Client-wide keyword filter.
+
+## Group-filtered one-to-one friend chat (H5)
+
+Tencent 16.23 `rcp-fe-lol-social.js` decoded offsets 1262130–1263020 use the friend ID as the key for an existing chat or `POST /lol-chat/v1/conversations` with `{id: String(friend.id), type: "chat"}`. At 532625 the participant resource and friend lookup bind the active conversation ID to a roster row. GGman also requires fresh account, group, block list and peer evidence from its existing reads. A create receipt alone does not open a composer or permit send. This observed route covers explicit one-to-one communication. Consent-based multi-recipient behavior remains open.

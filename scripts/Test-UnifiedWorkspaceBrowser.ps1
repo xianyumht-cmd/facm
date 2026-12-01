@@ -944,8 +944,22 @@ socialPass=socialPass&&window.__sceneCommands.at(-1)==='room:social:apply:{"Revi
 sendFixture({type:'social-state',revision:7,available:true,selected:2,rows:[
  {index:1,label:'Group',kind:'group'}, {index:2,label:'Watched',kind:'friend',presenceReminder:true}]});
 socialPass=socialPass&&socialTarget.value==='2'&&presenceOn.disabled&&!presenceOff.disabled;
+sendFixture({type:'conversation-state',revision:8,available:true,selected:1,detailIndex:1,historyKnown:true,
+ rows:[{index:1,label:'Old friend',canSend:true}],history:[],presets:[]});
+chatText.value='old draft';chatText.dispatchEvent(new Event('input'));
+sendFixture({type:'social-state',revision:8,available:true,groups:[{id:7,label:'Party'},{id:8,label:'Other'}],rows:[
+ {index:1,label:'Other friend',kind:'friend',group:8,canOpenChat:true},
+ {index:2,label:'Chosen friend',kind:'friend',group:7,canOpenChat:true,note:'private note'}]});
+var socialFilter=document.querySelector('#socialFilter'),openFriend=document.querySelector('[data-social-action="OpenFriendChat"]');
+socialFilter.value='7';socialFilter.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.value==='2'&&!openFriend.disabled;
+openFriend.click();
+socialPass= socialPass&&window.__sceneCommands.at(-1)==='room:social:apply:{"Revision":8,"Action":"OpenFriendChat","Index":2,"Group":7,"Text":""}';
+sendFixture({type:'conversation-state',revision:9,result:'friend-chat-open',friendTarget:true,available:true,selected:1,detailIndex:1,
+ historyKnown:true,rows:[{index:1,label:'Chosen friend',canSend:true}],history:[],presets:[]});
+socialPass=socialPass&&chatText.value===''&&chatSend.disabled&&chatTarget.options.length===1&&chatTarget.options[0].textContent==='Chosen friend';
 sendFixture({type:'social-reset'});
-socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0;
+socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');
 var gameId='9007199254740993';
 sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});

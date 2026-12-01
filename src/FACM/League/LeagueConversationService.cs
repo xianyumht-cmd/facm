@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -49,7 +50,7 @@ namespace FACM.League
     internal sealed class LeagueConversationMember
     {
         internal long Id;
-        internal string Puuid, Name;
+        internal string Puuid, Name, ChatId;
     }
 
     internal sealed class LeagueConversationSnapshot
@@ -58,6 +59,7 @@ namespace FACM.League
         internal string Self, Phase, ActiveId, SelectedId;
         internal long SelfId;
         internal bool ActiveKnown;
+        internal LeagueFriendConversation Friend;
         internal List<LeagueConversationEntry> Entries;
         internal List<LeagueConversationMessage> Messages;
         internal List<LeagueConversationMember> Members;
@@ -72,6 +74,7 @@ namespace FACM.League
         {
             var entry = Entries?.FirstOrDefault(x => x.Id == id);
             if (entry == null || !LeagueChatEventStream.SafeId(id)) return false;
+            if (Friend != null) return Friend.Id == id && (action == LeagueConversationAction.View || action == LeagueConversationAction.Send);
             if (action == LeagueConversationAction.View) return true;
             if (action == LeagueConversationAction.Deactivate) return ActiveKnown && ActiveId == id;
             if (entry.Type != "chat" && !(entry.Type == "customGame" && Phase == "Lobby") &&
@@ -98,6 +101,7 @@ namespace FACM.League
         {
             get
             {
+                if (Friend != null) return At(IndexOf(Friend.Id))?.Label ?? string.Empty;
                 if (!ActiveKnown) return UiTextRuntime.Text(UiTextKeys.LeagueConversationActiveUnknown);
                 if (ActiveId == "") return UiTextRuntime.Text(UiTextKeys.LeagueConversationInactive);
                 var entry = At(IndexOf(ActiveId));
@@ -128,6 +132,11 @@ namespace FACM.League
         private readonly ILeagueConversationWriteApi _write;
         private readonly Func<LeagueClientSession> _session;
         private readonly LeagueConversationArchive _archive;
+        private readonly ILeagueFriendConversationWriteApi _friendWriter;
+        private readonly Func<CancellationToken, Task<LeagueSocialSnapshot>> _readSocial;
+        private readonly Func<TimeSpan> _clock;
+        private readonly HashSet<string> _pendingCreations = new HashSet<string>(StringComparer.Ordinal);
+        private readonly List<FriendSend> _friendSends = new List<FriendSend>();
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueClientSession _pendingOwner;
         private string _pendingSelf;
@@ -137,13 +146,23 @@ namespace FACM.League
             internal string Fingerprint;
             internal HashSet<string> PriorIds;
         }
+        private sealed class FriendSend
+        {
+            internal string Account, Peer;
+            internal TimeSpan At;
+        }
         internal LeagueConversationService(ILeagueClientApi read, ILeagueConversationWriteApi write, Func<LeagueClientSession> session,
-            LeagueConversationArchive archive = null)
+            LeagueConversationArchive archive = null, ILeagueFriendConversationWriteApi friendWriter = null,
+            Func<CancellationToken, Task<LeagueSocialSnapshot>> readSocial = null, Func<TimeSpan> clock = null)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _write = write ?? throw new ArgumentNullException(nameof(write));
             _session = session ?? throw new ArgumentNullException(nameof(session));
             _archive = archive ?? new LeagueConversationArchive();
+            _friendWriter = friendWriter;
+            _readSocial = readSocial;
+            var watch = Stopwatch.StartNew();
+            _clock = clock ?? (() => watch.Elapsed);
         }
         internal static bool IsPostgame(string phase)
         {
@@ -244,7 +263,9 @@ namespace FACM.League
                 if (row == null) return null;
                 var puuid = Str(row, "puuid");
                 if (!string.IsNullOrEmpty(puuid) && !LeagueSocialManagementService.SafeId(puuid)) return null;
-                result.Add(new LeagueConversationMember { Id = Long(row, "summonerId"), Puuid = puuid, Name = Name(row) });
+                var chatId = Str(row, "id");
+                result.Add(new LeagueConversationMember { Id = Long(row, "summonerId"), Puuid = puuid, Name = Name(row),
+                    ChatId = LeagueChatEventStream.SafeId(chatId) ? chatId : null });
             }
             return result;
         }
@@ -365,11 +386,16 @@ namespace FACM.League
                     var ct = budget.Token;
                     try
                     {
+                        if (expected.Friend != null && (_readSocial == null ||
+                            !expected.Friend.Matches(await _readSocial(ct).ConfigureAwait(false))))
+                            return Result("stale", null);
                         var fresh = await ReadCoreAsync(expected.Owner, target.Id, ct, expected).ConfigureAwait(false);
                         if (!expected.SameOwner(fresh)) return Result("stale", null);
                         if (fresh.IndexOf(target.Id) == 0 ||
                             fresh.At(fresh.IndexOf(target.Id)).Type != target.Type || !fresh.Allows(action, target.Id))
-                            return Result("stale", fresh);
+                            return Result("stale", expected.Friend == null ? fresh : null);
+                        if (expected.Friend != null && !expected.Friend.Bind(fresh))
+                            return Result("stale", null);
                         PendingSend previous;
                         if (_pending.TryGetValue(target.Id, out previous) && Seen(fresh, previous))
                         {
@@ -390,6 +416,7 @@ namespace FACM.League
                         if (action == LeagueConversationAction.Send)
                         {
                             if (_pending.ContainsKey(target.Id) || _pending.Count >= 64) return Result("pending", fresh);
+                            if (fresh.Friend != null && !ReserveFriendSend(fresh.Friend)) return Result("friend-chat-rate", fresh);
                             pending = new PendingSend { Fingerprint = MessageFingerprint(message),
                                 PriorIds = new HashSet<string>(fresh.Messages.Select(x => x.Id), StringComparer.Ordinal) };
                             _pending.Add(target.Id, pending);
@@ -407,6 +434,7 @@ namespace FACM.League
                             if (attempt > 0) await Task.Delay(350, ct).ConfigureAwait(false);
                             observed = await ReadCoreAsync(fresh.Owner, target.Id, ct, fresh).ConfigureAwait(false);
                             if (!fresh.SameOwner(observed)) { observed = null; break; }
+                            if (fresh.Friend != null && !fresh.Friend.Bind(observed)) { observed = null; break; }
                             if (pending != null && Seen(observed, pending))
                             {
                                 _pending.Remove(target.Id);
@@ -421,6 +449,62 @@ namespace FACM.League
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified", null); }
                 }
             }
+            finally { _gate.Release(); }
+        }
+
+        private bool ReserveFriendSend(LeagueFriendConversation target)
+        {
+            var now = _clock();
+            _friendSends.RemoveAll(x => now - x.At >= TimeSpan.FromMinutes(1));
+            if (_friendSends.Count >= 64 || _friendSends.Count(x => x.Account == target.Self) >= 6 ||
+                _friendSends.Count(x => x.Account == target.Self && x.Peer == target.Peer) >= 3) return false;
+            _friendSends.Add(new FriendSend { Account = target.Self, Peer = target.Peer, At = now });
+            return true;
+        }
+
+        internal async Task<LeagueConversationResult> OpenFriendAsync(LeagueFriendConversation target, CancellationToken token)
+        {
+            if (target == null || _readSocial == null || _friendWriter == null) return Result("stale", null);
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(12));
+                    var ct = budget.Token;
+                    if (!target.Matches(await _readSocial(ct).ConfigureAwait(false))) return Result("stale", null);
+                    var state = await ReadCoreAsync(target.Owner, target.Id, ct).ConfigureAwait(false);
+                    if (!target.MatchesOwner(state) || !Current(target.Owner)) return Result("stale", null);
+                    var key = target.Self + "/" + target.Peer;
+                    if (state.IndexOf(target.Id) != 0)
+                    {
+                        if (!target.Bind(state)) return Result("friend-chat-unverified", null);
+                        _pendingCreations.Remove(key);
+                        return Result("friend-chat-open", state);
+                    }
+                    if (_pendingCreations.Count >= 64 || !_pendingCreations.Add(key)) return Result("friend-chat-pending", null);
+                    ct.ThrowIfCancellationRequested();
+                    var response = await _friendWriter.TryCreateFriendConversationAsync(target, ct).ConfigureAwait(false);
+                    if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                    {
+                        _pendingCreations.Remove(key);
+                        return Result("rejected", null);
+                    }
+                    for (var attempt = 0; attempt < 2; attempt++)
+                    {
+                        if (attempt > 0) await Task.Delay(350, ct).ConfigureAwait(false);
+                        state = await ReadCoreAsync(target.Owner, target.Id, ct).ConfigureAwait(false);
+                        if (!target.MatchesOwner(state)) return Result("stale", null);
+                        if (!target.Bind(state)) continue;
+                        if (!target.Matches(await _readSocial(ct).ConfigureAwait(false)) || !Current(target.Owner))
+                            return Result("stale", null);
+                        _pendingCreations.Remove(key);
+                        return Result("friend-chat-open", state);
+                    }
+                    return Result("friend-chat-unverified", null);
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("friend-chat-unverified", null); }
             finally { _gate.Release(); }
         }
         private static LeagueConversationResult Result(string state, LeagueConversationSnapshot snapshot)
@@ -462,6 +546,7 @@ namespace FACM.League
                         fresh = await ReadCoreAsync(expected.Owner, selected, budget.Token, expected).ConfigureAwait(false);
                         if (!expected.SameOwner(fresh) || !Current(expected.Owner)) return Result("stale", null);
                         if (fresh.SelectedId != selected || (fresh.Messages?.Count ?? 0) == 0) return Result("unavailable", fresh);
+                        if (expected.Friend != null && !expected.Friend.Bind(fresh)) return Result("stale", null);
                     }
                     else if (!await VerifyArchiveOwnerAsync(expected, budget.Token).ConfigureAwait(false)) return Result("stale", null);
                     var view = await Task.Run(() =>
@@ -503,6 +588,10 @@ namespace FACM.League
                 case "archive-exported": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExported);
                 case "archive-failed": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveFailed);
                 case "archive-loaded": return "";
+                case "friend-chat-open": return UiTextRuntime.Text(UiTextKeys.LeagueFriendChatOpened);
+                case "friend-chat-unverified": return UiTextRuntime.Text(UiTextKeys.LeagueFriendChatUnverified);
+                case "friend-chat-pending": return UiTextRuntime.Text(UiTextKeys.LeagueFriendChatPending);
+                case "friend-chat-rate": return UiTextRuntime.Text(UiTextKeys.LeagueFriendChatRate);
                 default: return UiTextRuntime.Text(UiTextKeys.LeagueConversationUnverified);
             }
         }

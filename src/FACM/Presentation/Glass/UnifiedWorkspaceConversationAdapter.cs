@@ -21,6 +21,14 @@ namespace FACM.Presentation.Glass
         private int _revision;
         internal UnifiedWorkspaceConversationAdapter(Func<bool> canPublish, Action<string> publish, Func<LeagueEfficiencyModule> owner)
         { _canPublish = canPublish; _publish = publish; _owner = owner; }
+        internal bool CanPresentFriend => _canPublish() && _request == null;
+
+        internal bool PresentFriend(LeagueEfficiencyModule module, LeagueConversationSnapshot snapshot)
+        {
+            if (!CanPresentFriend || !ReferenceEquals(module, _owner()) || snapshot?.Friend == null) return false;
+            Publish(module, snapshot, UiTextRuntime.Text(UiTextKeys.LeagueFriendChatOpened), "friend-chat-open");
+            return true;
+        }
         private sealed class Command
         {
             public Command() { }
@@ -147,6 +155,7 @@ namespace FACM.Presentation.Glass
             _publish(new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.Serialize(new
             {
                 type = "conversation-state", revision = _revision, available = state != null, result,
+                friendTarget = state?.Friend != null,
                 status = status ?? (state == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) : ""),
                 active = state == null ? "" : state.ActiveLabel,
                 selected = state == null ? 0 : state.IndexOf(state.SelectedId ?? state.ActiveId),
