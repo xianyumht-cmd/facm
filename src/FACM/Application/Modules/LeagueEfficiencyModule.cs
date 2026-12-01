@@ -290,6 +290,16 @@ namespace FACM.AppHost.Modules
             }
         }
 
+        internal async Task<LeaguePostgameReview> ReadPostgameReviewAsync(LeaguePostgameReviewContext context, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (InsightPhase != "EndOfGame" || !await _leagueClient.IsCurrentPostgameReviewAsync(context, token).ConfigureAwait(false)) return null;
+            var result = await _encounterDetails.ReadPostgameReviewAsync(context, token).ConfigureAwait(false);
+            if (result == null || _disposed || InsightPhase != "EndOfGame" ||
+                !await _leagueClient.IsCurrentPostgameReviewAsync(context, token).ConfigureAwait(false)) return null;
+            return !_disposed && InsightPhase == "EndOfGame" ? result : null;
+        }
+
         internal Task<LeaguePostgameSocialResult> ReadPostgameSocialAsync(CancellationToken token)
         {
             ThrowIfDisposed();

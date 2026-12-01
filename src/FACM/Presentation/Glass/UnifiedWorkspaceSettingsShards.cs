@@ -79,7 +79,7 @@ namespace FACM.Presentation.Glass
             int revision;
             LeagueLobbyRoomAction action;
             long value;
-            return UnifiedWorkspaceConversationAdapter.Recognizes(message) ||
+            return message == "room:review:read" || UnifiedWorkspaceConversationAdapter.Recognizes(message) ||
                 UnifiedWorkspacePostgameSocialAdapter.Recognizes(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesSocialCommand(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesCustomRoomCommand(message) ||

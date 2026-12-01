@@ -1,3 +1,7 @@
+## 2026-12-01 — Current-match postgame review (G1)
+
+LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on standard team layouts, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. The browser receives display rows only. Insight refresh or route change cancels the work and retires its result. Both source reads retain distinct unavailable states.
+
 ## 2026-12-01 — Same-match postgame team comparisons (G1)
 
 LeagueEndOfGameStatsService retains the scoreboard's raw numeric identity and nullable neutral-minion count for in-process projection. LeagueInsightPresentation overlays up to three own-versus-opposing team lines from the same already game-fenced result. Each metric sums only complete known values across both verified five-person teams. Both surfaces consume the shared text projection without extra LCU reads.

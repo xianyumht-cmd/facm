@@ -1,6 +1,12 @@
+## 2026-12-01 — Current-match postgame review (G1, PR #371)
+
+Native and Glass offer an explicit review in the same postgame card. The existing verified insight supplies the 64-bit game ID and account, and the action rechecks both and the EndOfGame phase before reading and before publishing. The local history timeline provides up to 24 recognized key events and a visible total when truncated. First blood uses a positive special event or corroborated match-history flags and the first valid rival kill. Standard two-team matches can also display a reference MVP with the existing Akari 17-point scorer, nine component values for a single winner and ties at presented precision. Each result can be shown independently if the counterpart is missing. No polling, alternate account lookup, cross-region fallback or catalog loading was added. League Client inline placement, other scoring layouts and actual Tencent client acceptance remain open.
+
+Baseline `f819e6c3` passed Windows Build (46677838755), Glass Candidate (46677838494), UI Text (46677837609), and Mayhem Source (46677837365).
+
 ## 2026-12-01 — Same-match postgame team comparisons (G1, PR #371)
 
-The shared Native and Glass postgame summary now compares champion damage, gold and combined lane/jungle CS across both teams from the already fetched scoreboard. Comparisons require a completed CLASSIC or ARAM scoreboard with two five-player teams, unique positive identities, a verified local player/team and no observed remake. Each metric requires all ten values and preserves known zero totals. The original personal stats and verified LP receipt remain visible. Inline League Client placement, special team layouts, a source-complete MVP score and timeline review remain open.
+The shared Native and Glass postgame summary now compares champion damage, gold and combined lane/jungle CS across both teams from the already fetched scoreboard. Comparisons require a completed CLASSIC or ARAM scoreboard with two five-player teams, unique positive identities, a verified local player/team and no observed remake. Each metric requires all ten values and preserves known zero totals. The original personal stats and verified LP receipt remain visible. Inline League Client placement and special team layouts remain open. The review entry above adds a bounded timeline and reference score.
 
 ## 2026-12-01 — Explicit postgame player actions (G4, PR #371)
 

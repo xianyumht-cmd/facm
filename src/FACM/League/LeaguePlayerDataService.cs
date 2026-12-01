@@ -991,7 +991,7 @@ namespace FACM.League
 
         internal async Task<LeaguePlayerMatchBreakdown> LoadMatchBreakdownAsync(
             LeaguePlayerProfile profile, long gameId, CancellationToken cancellationToken,
-            string serverId = null, bool sgpOnly = false, bool allowSgpFallback = true)
+            string serverId = null, bool sgpOnly = false, bool allowSgpFallback = true, bool loadCatalogs = true)
         {
             if (profile == null || string.IsNullOrWhiteSpace(profile.PuuId) || gameId <= 0) return null;
             LeaguePlayerMatchBreakdown breakdown;
@@ -1010,6 +1010,8 @@ namespace FACM.League
                 };
             }
             finally { _requestGate.Release(); }
+
+            if (!loadCatalogs) return breakdown;
 
             var names = await LoadChampionNamesAsync(cancellationToken).ConfigureAwait(false);
             if (names != null)
@@ -1444,6 +1446,8 @@ namespace FACM.League
                     AugmentIds = Enumerable.Range(1, 6).Select(slot => ReadInt(stats, "playerAugment" + slot)).ToArray(),
                     Kills = ReadInt(stats, "kills"), Deaths = ReadInt(stats, "deaths"),
                     Assists = ReadInt(stats, "assists"),
+                    HasScoreInputs = ReadOptionalCount(stats, "kills").HasValue && ReadOptionalCount(stats, "deaths").HasValue &&
+                        ReadOptionalCount(stats, "assists").HasValue && ReadParticipantBool(participant, stats, "win").HasValue,
                     DoubleKills = ReadOptionalCount(stats, "doubleKills"),
                     TripleKills = ReadOptionalCount(stats, "tripleKills"),
                     QuadraKills = ReadOptionalCount(stats, "quadraKills"),

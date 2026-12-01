@@ -85,6 +85,7 @@ namespace FACM.AppHost.Modules
                 !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
             owner.RecordRankedProgress(snapshot, session, before);
             owner.ProjectRankedProgress(snapshot, session, before);
+            if (snapshot != null) snapshot.PostgameReview = LeaguePostgameReviewContext.Create(session, before, snapshot.EndOfGame, phase);
             if (snapshot?.Rewards != null)
             {
                 snapshot.Rewards.Owner = session; snapshot.Rewards.Account = before; snapshot.Rewards.Phase = phase;
@@ -120,7 +121,19 @@ namespace FACM.AppHost.Modules
                 owner.ApplyAsync(expected, action, selected, token, recipeIndex, repeat, materialSelection);
         }
 
-        private async Task<string> ReadInsightAccountAsync(CancellationToken token)
+        internal async Task<bool> IsCurrentPostgameReviewAsync(LeaguePostgameReviewContext context, CancellationToken token)
+        {
+            if (context == null || !LeagueEncounterReplayService.SessionMatches(context.Owner, CurrentSession)) return false;
+            var flow = LeagueInsightService.ReadGroupAsync(t => TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t), token);
+            var account = ReadInsightAccountAsync(token, context.SelfId);
+            await Task.WhenAll(flow, account).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return string.Equals(account.Result, context.Account, StringComparison.Ordinal) &&
+                LeagueInsightService.ParsePostgameScope(flow.Result, out _, "EndOfGame") == context.GameId &&
+                LeagueEncounterReplayService.SessionMatches(context.Owner, CurrentSession);
+        }
+
+        private async Task<string> ReadInsightAccountAsync(CancellationToken token, long expectedSummoner = 0)
         {
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -131,6 +144,7 @@ namespace FACM.AppHost.Modules
                     if (bytes == null || bytes.Length == 0) return null;
                     var root = new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
                         System.Text.Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    if (expectedSummoner > 0 && LeagueMatchTimelineParser.Number(root, "summonerId") != expectedSummoner) return null;
                     object value;
                     return root != null && root.TryGetValue("puuid", out value) ? value as string : null;
                 }

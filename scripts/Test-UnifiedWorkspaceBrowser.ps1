@@ -477,6 +477,18 @@ scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.incl
  document.querySelector('#insightPostgame').textContent.includes('样本不足')&&
  document.querySelector('#insightPostgame').textContent.includes('\n对英雄伤害 · 己方 100 / 对方 120')&&
  getComputedStyle(document.querySelector('#insightPostgame')).whiteSpace==='pre-line';
+var reviewCard=document.querySelector('#postgameReviewCard'),reviewButton=document.querySelector('#postgameReviewButton');
+var reviewRows=document.querySelector('#postgameReviewEvents'),reviewStatus=document.querySelector('#postgameReviewStatus');
+scenePass=scenePass&&reviewCard.hidden;
+sendFixture({type:'quick-insights',canReviewPostgame:true});
+reviewButton.click();
+scenePass=scenePass&&!reviewCard.hidden&&reviewButton.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:read';
+sendFixture({type:'postgame-review',status:'',rating:['MVP 参考 · Fixture','KDA 1/1'],events:['10:00 · 己方纳什男爵','<img src=x>']});
+scenePass=scenePass&&reviewRows.children.length===2&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
+ document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1');
+sendFixture({type:'quick-insights-loading'});
+sendFixture({type:'postgame-review',status:'late',events:['stale']});
+scenePass=scenePass&&reviewCard.hidden&&reviewRows.children.length===0&&reviewStatus.textContent==='';
 sendFixture({type:'quick-insights',ranked:'单双排 黄金 II 50 LP · 评级相对段位参考 +12 LP',rewards:'Reward overview',
  rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
 scenePass=scenePass&&document.querySelector('#insightRanked').textContent.includes('参考 +12 LP')&&

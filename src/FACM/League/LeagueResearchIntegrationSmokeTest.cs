@@ -15,6 +15,11 @@ namespace FACM.League
             LeagueRankedProgressSmokeTest.Validate();
             LeaguePostgameSocialSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidatePostgameComparison();
+            LeaguePostgameReviewSmokeTest.Validate();
+            var someOtherPhase = Bytes("{\"phase\":\"PreEndOfGame\",\"gameData\":{\"gameId\":4000000008}}");
+            Require(LeagueInsightService.ParsePostgameScope(someOtherPhase, out _) == 4000000008L &&
+                LeagueInsightService.ParsePostgameScope(someOtherPhase, out _, "EndOfGame") == 0,
+                "Review eligible phase must be stricter than an ordinary scoreboard read.");
             ValidateLobbyRoom();
             ValidateSocialManagement();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();

@@ -184,31 +184,31 @@ namespace FACM.League
                 ParticipantId = 1, TeamId = 100, PuuId = "first"
             };
             var teams = new[] { new LeagueMatchTeamScore { TeamId = 100, Win = true } };
-            var score = LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false);
+            var score = LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false);
             Require(score != null && score.Games == 1 && score.Total > 0 && score.Total <= 17,
                 "Per-match Akari score must use complete source participant and team evidence.");
             first.ParticipantResolved = false;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Unresolved participant identity cannot inherit an Akari score.");
             first.ParticipantResolved = true;
             first.WinResult = "loss";
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Conflicting participant and team outcomes must not produce a single-match score.");
             first.WinResult = null;
             first.VisionScore = null;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Missing vision data cannot become a zero-valued per-match score.");
             first.VisionScore = 20;
             player.PuuId = "other";
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "A different participant identity must not inherit the selected player's score.");
             player.PuuId = "first";
             match.RosterIdentitiesComplete = false;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "An incomplete roster must not receive a synthetic per-match score.");
             match.RosterIdentitiesComplete = true;
             teams[0].Win = null;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Unknown team outcome must not become a loss or a per-match score.");
         }
 

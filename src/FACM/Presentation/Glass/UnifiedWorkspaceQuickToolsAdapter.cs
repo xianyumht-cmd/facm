@@ -18,6 +18,7 @@ namespace FACM.Presentation.Glass
         private bool _insightsOpen;
         private string _insightPhase;
         private CancellationTokenSource _insightCancellation;
+        private CancellationTokenSource _postgameReviewCancellation;
         private LeagueInsightSnapshot _insightSnapshot;
         private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
@@ -209,6 +210,9 @@ namespace FACM.Presentation.Glass
 
         private void CancelInsightRequest()
         {
+            var review = _postgameReviewCancellation;
+            _postgameReviewCancellation = null;
+            review?.Cancel();
             var previous = _insightCancellation;
             _insightCancellation = null;
             _insightSnapshot = null; _rewardRevision++;
@@ -263,6 +267,7 @@ namespace FACM.Presentation.Glass
             var values = LeagueInsightPresentation.Project(data, phase).ToDictionary(x => x.Key, x => (object)x.Value, StringComparer.Ordinal);
             values.Add("lootStatus", lootStatus);
             values.Add("type", "quick-insights");
+            values.Add("canReviewPostgame", data?.PostgameReview != null);
             var rewards = phase == "None" || phase == "Lobby" ? data?.Rewards : null;
             values.Add("rewardDetails", rewards == null || !rewards.Available && !rewards.CanRefresh ? null : new
             {
@@ -641,8 +646,44 @@ namespace FACM.Presentation.Glass
             return TryParseCustomRoomCommand(request, out revision, out action, out value, out options);
         }
 
+        private async void ReadPostgameReview()
+        {
+            var expected = _insightSnapshot?.PostgameReview;
+            var module = _owner();
+            if (!_insightsOpen || !_canPublish() || expected == null || module == null || _postgameReviewCancellation != null) return;
+            var source = new CancellationTokenSource();
+            _postgameReviewCancellation = source;
+            try
+            {
+                var review = await module.ReadPostgameReviewAsync(expected, source.Token);
+                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReview(review);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Postgame review unavailable: " + error.GetType().Name);
+                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReview(null);
+            }
+            finally
+            {
+                if (ReferenceEquals(_postgameReviewCancellation, source)) _postgameReviewCancellation = null;
+                source.Dispose();
+            }
+        }
+
+        private bool PostgameReviewCurrent(LeagueEfficiencyModule module, CancellationTokenSource source, LeaguePostgameReviewContext expected) =>
+            _insightsOpen && _canPublish() && ReferenceEquals(module, _owner()) && ReferenceEquals(_postgameReviewCancellation, source) &&
+            ReferenceEquals(_insightSnapshot?.PostgameReview, expected) && !source.IsCancellationRequested;
+
+        private void PublishPostgameReview(LeaguePostgameReview review)
+        {
+            _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", events = review?.Events, rating = review?.Rating,
+                status = review == null ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) : review.Status }));
+        }
+
         internal async void HandleRoom(string request)
         {
+            if (request == "room:review:read") { ReadPostgameReview(); return; }
             if (RecognizesLootCommand(request)) { HandleLoot(request); return; }
             if (UnifiedWorkspacePostgameSocialAdapter.Recognizes(request))
             { _postgameSocial.Handle(request); return; }

@@ -21,6 +21,7 @@ namespace FACM.League
         public LeagueEndOfGameSummary EndOfGame { get; set; }
         public LeagueLpChangeNotice RankedReceipt { get; set; }
         public Dictionary<string, string> RankedEstimates { get; set; }
+        internal LeaguePostgameReviewContext PostgameReview;
     }
 
     internal static class LeagueInsightPresentation
@@ -234,7 +235,7 @@ namespace FACM.League
             catch (Exception) { return null; }
         }
 
-        private static long ParsePostgameScope(byte[] bytes, out string queueType)
+        internal static long ParsePostgameScope(byte[] bytes, out string queueType, string requiredPhase = null)
         {
             queueType = null;
             if (bytes == null || bytes.Length == 0) return 0;
@@ -246,6 +247,7 @@ namespace FACM.League
                 object phase;
                 if (root == null || !root.TryGetValue("phase", out phase) ||
                     !LeaguePostGameAutomationController.IsPostGamePhase(phase as string) ||
+                    requiredPhase != null && !Equals(phase, requiredPhase) ||
                     game == null || !game.TryGetValue("gameId", out id) ||
                     !long.TryParse(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture),
                         System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) || value <= 0)

@@ -768,6 +768,12 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="dashboard-card"><span class="small">奖励</span><strong id="insightRewards">—</strong></div>
         <div class="dashboard-card"><span class="small">段位</span><strong id="insightRanked">—</strong></div>
         <div class="dashboard-card"><span class="small">赛后统计</span><strong id="insightPostgame">—</strong></div>
+        <div id="postgameReviewCard" class="dashboard-card" style="grid-column:1/-1" hidden>
+          <button id="postgameReviewButton" data-action="postgame-review">查看本局回顾</button>
+          <div id="postgameReviewRating" style="overflow-wrap:anywhere;white-space:pre-line"></div>
+          <div id="postgameReviewStatus" class="muted" role="status"></div>
+          <ol id="postgameReviewEvents" aria-label="关键事件" style="max-height:180px;overflow:auto"></ol>
+        </div>
       </div>
         <details id="rewardDetailPanel" hidden><summary>奖励明细</summary><div class="actions"><select id="rewardKind" aria-label="奖励类别"><option value="loot">战利品</option><option value="missions">任务</option><option value="recipes">配方</option><option value="milestones">里程碑</option><option value="progressRewards">进度奖励</option><option value="storeCatalog">商城</option><option value="assets">资产总览</option></select><input id="rewardFilter" aria-label="搜索奖励明细" placeholder="搜索" maxlength="80"></div><div id="rewardDetailSummary" class="muted"></div><button id="lootRefresh" disabled>刷新库存</button><button id="lootAckBatch" hidden disabled>批量清除新增标记</button><button id="assetRead" disabled>资产总览</button><button id="lootMilestones" disabled>查看里程碑</button><button id="massPreview" disabled>批量分解</button><button id="objectivesRead" disabled>查看任务</button><button id="seriesRead" disabled>系列任务目录</button><button id="missionClaimBatch" hidden disabled>批量领取单选任务</button><button id="missionViewedAll" hidden disabled>全部标记已查看</button><button id="progressRead" disabled>查看进度奖励</button><button id="eventRead" disabled>查看活动奖励</button><button id="storeRead" disabled>查看商城</button><div id="rewardDetailList" role="list" style="max-height:200px;overflow:auto;overflow-wrap:anywhere"></div></details>
       <div id="lootActionStatus" class="muted" role="status" aria-live="polite"></div>
@@ -2144,12 +2150,19 @@ function lootLoading(){
   get("rewardDetailSummary").textContent="";
   get("lootActionStatus").textContent="读取中…";
 }
+function resetPostgameReview(visible){
+  get("postgameReviewCard").hidden=!visible;
+  get("postgameReviewButton").disabled=!visible;
+  get("postgameReviewStatus").textContent="";
+  get("postgameReviewRating").textContent="";
+  get("postgameReviewEvents").replaceChildren();
+}
 function resetQuickInsights(open){
   get("lootActionStatus").textContent="";
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
   get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
-  resetSocialPanel();resetConversation();resetPostgameSocial();
+  resetSocialPanel();resetConversation();resetPostgameSocial();resetPostgameReview(false);
   get("quickToolsActions").style.display=open?"none":"block";
   get("quickInsights").style.display=open?"block":"none";
   document.querySelector("[data-action=insight-open]").setAttribute("aria-pressed",String(open));
@@ -2409,6 +2422,13 @@ document.addEventListener("click",function(event){
     if(target.disabled)return;
     get("toolResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
+  }
+  if(mode==="quicktools"&&target.dataset.action==="postgame-review"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
+    target.disabled=true;
+    get("postgameReviewStatus").textContent="读取中…";
+    get("postgameReviewRating").textContent="";
+    get("postgameReviewEvents").replaceChildren();
+    post("room:review:read");return;
   }
   if(mode==="quicktools"&&target.dataset.postgameSocial&&get("quickInsights").style.display!=="none"&&!get("postgameSocialPanel").hidden){
     var action=target.dataset.postgameSocial;
@@ -2884,8 +2904,21 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       lootLoading();
     }return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="postgame-review"){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
+      var events=get("postgameReviewEvents");events.replaceChildren();
+      (Array.isArray(e.data.events)?e.data.events.slice(0,24):[]).forEach(function(text){
+        var row=document.createElement("li");row.textContent=String(text);events.appendChild(row);
+      });
+      get("postgameReviewRating").textContent=(Array.isArray(e.data.rating)?e.data.rating.slice(0,2):[]).join("\n");
+      get("postgameReviewStatus").textContent=String(e.data.status||"");
+      get("postgameReviewButton").disabled=false;
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="quick-insights"||e.data.type==="quick-insights-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      resetPostgameReview(e.data.type==="quick-insights"&&e.data.canReviewPostgame===true);
       ["Penalty","Queue","Server","Friends","Rewards","Ranked","Postgame"].forEach(function(key){
         get("insight"+key).textContent=e.data.type==="quick-insights-loading"?"读取中…":String(e.data[key.toLowerCase()]||"未知");
       });

@@ -195,6 +195,51 @@ namespace FACM.League
                 !double.IsNaN(value.Value) && !double.IsInfinity(value.Value);
         }
 
+        // The pinned source scores each participant separately. Use the original
+        // nullable roster stats, not the scoreboard's display-zero fallbacks.
+        internal static LeagueHistoryAkariScore CalculateSingle(
+            LeaguePlayerMatchSummary match, LeaguePlayerMatchParticipant player,
+            IEnumerable<LeagueMatchTeamScore> teams, bool cherry)
+        {
+            if (match == null || player == null || match.GameId <= 0 || match.GameDurationSeconds <= 0 ||
+                !string.Equals(match.GameType, "MATCHED_GAME", StringComparison.OrdinalIgnoreCase) ||
+                !match.RosterIdentitiesComplete || match.ParticipantRoster == null ||
+                match.ParticipantRoster.Length < 2 || match.ParticipantRoster.Length > 20 ||
+                player.ParticipantId <= 0) return null;
+            var members = match.ParticipantRoster.Where(p => p != null &&
+                p.ParticipantId == player.ParticipantId).Take(2).ToList();
+            if (members.Count != 1) return null;
+            var self = members[0];
+            if (!self.ParticipantResolved || !self.StatisticsAvailable ||
+                self.Kills < 0 || self.Deaths < 0 || self.Assists < 0 || self.CreepScore < 0 ||
+                self.TeamId != player.TeamId ||
+                (cherry && self.PlayerSubteamId != player.PlayerSubteamId) ||
+                (!string.IsNullOrWhiteSpace(self.PuuId) && !string.IsNullOrWhiteSpace(player.PuuId) &&
+                 !string.Equals(self.PuuId, player.PuuId, StringComparison.OrdinalIgnoreCase)))
+                return null;
+            var groupId = LeagueCherryTeams.GroupId(player, cherry);
+            var matching = (teams ?? Enumerable.Empty<LeagueMatchTeamScore>())
+                .Where(team => team != null && team.TeamId == groupId).Take(2).ToList();
+            if (groupId <= 0 || matching.Count != 1 || !matching[0].Win.HasValue)
+                return null;
+            var rosterOutcome = LeaguePlayerHistoryAnalysis.Outcome(self);
+            if (rosterOutcome != LeagueHistoryOutcome.Unknown &&
+                rosterOutcome != (matching[0].Win.Value
+                    ? LeagueHistoryOutcome.Win : LeagueHistoryOutcome.Loss))
+                return null;
+            var candidate = new LeaguePlayerMatchSummary {
+                GameId = match.GameId, GameType = match.GameType,
+                GameDurationSeconds = match.GameDurationSeconds,
+                ParticipantId = self.ParticipantId, TeamId = self.TeamId,
+                PlayerSubteamId = self.PlayerSubteamId,
+                ParticipantResolved = true, StatisticsAvailable = true,
+                WinResult = matching[0].Win.Value ? "win" : "loss",
+                Kills = self.Kills, Deaths = self.Deaths, Assists = self.Assists,
+                CreepScore = self.CreepScore, ParticipantRoster = match.ParticipantRoster
+            };
+            return Calculate(new[] { candidate });
+        }
+
         internal static LeagueHistoryAkariScore Calculate(IEnumerable<LeaguePlayerMatchSummary> matches)
         {
             var included = new List<LeaguePlayerMatchSummary>();
@@ -227,8 +272,8 @@ namespace FACM.League
                 double gold = members.Sum(p => p.GoldEarned.Value);
                 double vision = members.Sum(p => p.VisionScore.Value);
                 var n = members.Count;
-                var participation = (self.Kills + self.Assists) /
-                    (double)Math.Max(1, members.Sum(p => p.Kills));
+                var participation = ((long)self.Kills + self.Assists) /
+                    (double)Math.Max(1L, members.Sum(p => (long)p.Kills));
                 var csPerMinute = match.CreepScore * 60d / match.GameDurationSeconds;
                 var healing = self.TotalHeal.Value / Math.Max(1d, taken / n);
                 var individual = new[]
@@ -254,8 +299,8 @@ namespace FACM.League
             score.Gold = sums[4] / count;
             score.Participation = sums[5] / count;
             score.Vision = sums[6] / count;
-            double kda = (included.Sum(p => p.Kills) + included.Sum(p => p.Assists)) /
-                (double)Math.Max(1, included.Sum(p => p.Deaths));
+            double kda = (included.Sum(p => (long)p.Kills) + included.Sum(p => (long)p.Assists)) /
+                (double)Math.Max(1L, included.Sum(p => (long)p.Deaths));
             score.Kda = Math.Min(1d, Math.Sqrt(Math.Max(0d, kda - 2d)) * 3d / 7d);
             score.WinRate = Linear(included.Count(p =>
                 LeaguePlayerHistoryAnalysis.Outcome(p) == LeagueHistoryOutcome.Win) / count, .5d, 1d, 1d);
