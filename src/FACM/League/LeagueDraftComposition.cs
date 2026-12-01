@@ -108,6 +108,17 @@ namespace FACM.League
             return rows;
         }
 
+        internal static string RosterKey(LeagueBenchQuickPickState state)
+        {
+            var roster = Roster(state);
+            if (roster == null) return null;
+            return state.QueueId.ToString(CultureInfo.InvariantCulture) + "|" + state.GameMode + "|" +
+                string.Join(";", roster.OrderBy(p => p.CellId).Select(p =>
+                    p.CellId.ToString(CultureInfo.InvariantCulture) + ":" +
+                    p.ChampionId.ToString(CultureInfo.InvariantCulture) + ":" +
+                    Hero(p).ToString(CultureInfo.InvariantCulture) + ":" + NormalizeRole(p.Position)));
+        }
+
         internal static int Hero(LeagueLivePlayerRow row) =>
             row.ChampionId > 0 ? row.ChampionId : Math.Max(0, row.ChampionPickIntent);
 
@@ -164,7 +175,7 @@ namespace FACM.League
                 "高耐久 " + durability + "/" + durabilityKnown + " · 高控制 " + control + "/" + controlKnown +
                 "\n长普攻 " + ranged + "/" + rangeKnown + (roles.Length == 0 ? "" : " · " + roles);
             var evidence = "已选 " + selected + "/5 · 预选 " + intended + " · 本机英雄资料" +
-                (ranges == null ? " · 普攻距离未知" : " · 普攻距离 Data Dragon " + ranges.Version) +
+                (ranges == null ? " · 普攻距离未知" : " · 普攻距离 Data Dragon " + ranges.Version + "（未确认与本机版本一致）") +
                 "；耐久/控制为原生评级3，长普攻≥450；仅为英雄属性提示，不代表实际出装、技能射程或对局结果。";
             return new LeagueDraftComposition { Summary = summary, Evidence = evidence,
                 Warnings = gaps.Count == 0 ? (complete && damageKnown == 5 && durabilityKnown == 5 && controlKnown == 5 && rangeKnown == 5

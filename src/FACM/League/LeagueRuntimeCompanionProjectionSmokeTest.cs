@@ -227,17 +227,26 @@ namespace FACM.League
                 ranges[i] = 125;
             }
             var catalog = new LeagueDraftRangeCatalog("16.23.1", ranges);
+            var rosterKey = LeagueDraftComposition.RosterKey(state);
+            state.Players.Reverse();
+            Require(LeagueDraftComposition.RosterKey(state) == rosterKey,
+                "Roster identity must be independent of response row order.");
+            state.Players.Reverse();
             var full = LeagueDraftComposition.Project(state, traits, catalog);
             Require(full.Warnings.Contains("偏物理") && full.Warnings.Contains("缺高耐久") &&
                 full.Warnings.Contains("缺高控制") && full.Warnings.Contains("缺长普攻") &&
                 full.Summary.Contains("位置齐全") && full.Evidence.Contains("16.23.1"),
                 "Full observed composition must expose damage, durability, control, range and role evidence.");
             state.Players[4].ChampionId = 0; state.Players[4].ChampionPickIntent = 5;
+            Require(LeagueDraftComposition.RosterKey(state) != rosterKey,
+                "Selected-to-intent transition must invalidate derived presentation.");
             var intent = LeagueDraftComposition.Project(state, traits, catalog);
             Require(!intent.Warnings.Contains("缺") || intent.Warnings == "阵容或属性未齐，不判定缺口",
                 "Tentative selection cannot establish a complete composition gap.");
             state.Players[4].ChampionId = 5;
             traits.Remove(5);
+            Require(LeagueDraftComposition.RosterKey(state) == rosterKey,
+                "An intent attached to an already selected hero must not change the roster key.");
             var partial = LeagueDraftComposition.Project(state, traits, null);
             Require(!partial.Warnings.Contains("偏物理") && !partial.Warnings.Contains("缺高耐久") &&
                 partial.Summary.Contains("4/5") && partial.Evidence.Contains("普攻距离未知"),

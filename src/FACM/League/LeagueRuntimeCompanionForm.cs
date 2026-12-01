@@ -99,6 +99,8 @@ namespace FACM.League
         private readonly RecommendationSection _allyTeam;
         private readonly RecommendationSection _enemyTeam;
         private readonly RecommendationSection _composition;
+        private LeagueDraftComposition _renderedComposition;
+        private bool _renderedDraftWarning;
         private readonly Panel _aramBalanceSection;
         private readonly Label _aramBalanceText;
         private readonly Panel _aramBalanceRule;
@@ -738,10 +740,26 @@ namespace FACM.League
                 ClearGuidePresentation();
             }
 
+            var warning = CompanionText(LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted);
             if (snapshot.DraftObservationInterrupted)
-                SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted), FacmDesignSystem.Warning);
-            else if (!hasContext)
-                SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting), FacmDesignSystem.TextMuted);
+            {
+                _renderedDraftWarning = true;
+                _contextStatus.Text = warning;
+                _contextStatus.ForeColor = FacmDesignSystem.Warning;
+                SetStatus(warning, FacmDesignSystem.Warning);
+            }
+            else
+            {
+                if (_renderedDraftWarning && string.Equals(_contextStatus.Text, warning, StringComparison.Ordinal))
+                {
+                    _contextStatus.Text = CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting);
+                    _contextStatus.ForeColor = FacmDesignSystem.TextMuted;
+                    SetStatus(_contextStatus.Text, FacmDesignSystem.TextMuted);
+                }
+                _renderedDraftWarning = false;
+                if (!hasContext)
+                    SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting), FacmDesignSystem.TextMuted);
+            }
         }
 
         private void RenderChampSelectTimer(LeagueRuntimeCompanionSnapshot snapshot)
@@ -882,13 +900,13 @@ namespace FACM.League
         private void RenderComposition(LeagueRuntimeCompanionSnapshot snapshot)
         {
             var value = snapshot.SessionAvailable ? snapshot.Composition : null;
+            if (ReferenceEquals(_renderedComposition, value)) return;
+            _renderedComposition = value;
             if (value == null)
             {
-                if (_composition.Host.Visible) HideRecommendationSection(_composition);
+                HideRecommendationSection(_composition);
                 return;
             }
-            if (_composition.Host.Visible && _composition.Value.Text == value.Summary &&
-                _composition.Evidence.Text == value.Warnings) return;
             _composition.Host.Visible = true;
             _composition.Host.Height = 84;
             _composition.Rule.Top = 83;

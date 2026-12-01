@@ -54,6 +54,7 @@ namespace FACM.League
         private readonly Dictionary<int, LeagueDraftChampionTraits> _compositionTraits = new Dictionary<int, LeagueDraftChampionTraits>();
         private readonly Dictionary<int, DateTime> _compositionAttempts = new Dictionary<int, DateTime>();
         private LeagueBenchQuickPickState _compositionOwner;
+        private string _compositionRosterKey;
         private LeagueDraftRangeCatalog _compositionRanges;
         private DateTime _rangeAttemptUtc = DateTime.MinValue;
         private CancellationTokenSource _compositionRequest;
@@ -170,6 +171,10 @@ namespace FACM.League
                 {
                     state = await _bench.RefreshAsync(cancellationToken).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The nested LCU request deadline expired, not the companion lifetime.
+                }
                 catch (OperationCanceledException)
                 {
                     throw;
@@ -180,6 +185,10 @@ namespace FACM.League
                     AppLog.Info("Runtime Companion Bench refresh unavailable: " + exception.Message);
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
+                var phaseObserved = false;
+                try { phaseObserved = _isChampSelect?.Invoke() == true; }
+                catch (Exception) { }
                 var sessionAvailable = state != null && state.SessionAvailable;
                 var guideKind = LeagueRuntimeCompanionModePolicy.Resolve(
                     sessionAvailable, state == null ? 0 : state.QueueId, state == null ? null : state.GameMode);
@@ -194,8 +203,13 @@ namespace FACM.League
                 }
 
                 CancellationTokenSource obsoleteBuild = null;
+                CancellationTokenSource obsoleteComposition, compositionRequest;
+                LeagueBenchQuickPickState compositionOwner;
+                int[] compositionIds;
+                bool readRanges;
                 lock (_stateGate)
                 {
+                    ThrowIfDisposed();
                     var prior = _snapshot.QuickPickState;
                     if (!LeagueRuntimeCompanionSnapshot.SameBuildContext(prior, state))
                     {
@@ -224,16 +238,20 @@ namespace FACM.League
                     _snapshot.TimerPhase = state == null ? null : state.TimerPhase;
                     _snapshot.TimerMillisecondsLeft = state == null ? 0 : state.TimerMillisecondsLeft;
                     _snapshot.TimerSample = sessionAvailable ? state.TimerSample : null;
-                    _snapshot.DraftObservationInterrupted = _draftHealth.Observe(_isChampSelect?.Invoke() == true,
+                    _snapshot.DraftObservationInterrupted = _draftHealth.Observe(phaseObserved,
                         sessionAvailable, string.Equals(state?.TimerPhase ?? prior?.TimerPhase, "GAME_STARTING", StringComparison.Ordinal), Stopwatch.GetTimestamp());
                     _snapshot.AllyBans = CopyInts(state == null ? null : state.AllyBans);
                     _snapshot.EnemyBans = CopyInts(state == null ? null : state.EnemyBans);
                     _snapshot.Players = CopyPlayers(state == null ? null : state.Players);
+                    PrepareCompositionLocked(state, out compositionOwner, out obsoleteComposition, out compositionRequest,
+                        out compositionIds, out readRanges);
                     _snapshot.UpdatedAtUtc = DateTime.UtcNow;
                 }
 
                 CancelAndDispose(obsoleteBuild);
-                RefreshComposition(state);
+                CancelAndDispose(obsoleteComposition);
+                if (compositionRequest != null)
+                    _ = LoadCompositionAsync(compositionOwner, compositionIds, readRanges, compositionRequest);
                 MaybeStartRecentChampionRequest(championHint);
                 MaybeStartBuildRequest(championHint);
 
@@ -445,55 +463,58 @@ namespace FACM.League
 
         private bool CompositionOwnerCurrent(LeagueBenchQuickPickState state)
         {
-            var source = _leagueClient as ILeagueClientAssetSessionSource;
-            return state?.ClientSession != null && source != null &&
-                LeagueEncounterReplayService.SessionMatches(state.ClientSession, source.AssetSession);
+            try
+            {
+                var source = _leagueClient as ILeagueClientAssetSessionSource;
+                return state?.ClientSession != null && source != null &&
+                    LeagueEncounterReplayService.SessionMatches(state.ClientSession, source.AssetSession);
+            }
+            catch (Exception) { return false; }
         }
 
-        private void RefreshComposition(LeagueBenchQuickPickState state)
+        // Publish roster and derived composition under one lock.
+        private void PrepareCompositionLocked(LeagueBenchQuickPickState state, out LeagueBenchQuickPickState owner,
+            out CancellationTokenSource obsolete, out CancellationTokenSource request, out int[] ids, out bool readRanges)
         {
-            CancellationTokenSource obsolete = null, request = null;
-            int[] ids = null;
-            var readRanges = false;
-            lock (_stateGate)
+            obsolete = null; request = null; ids = Array.Empty<int>(); readRanges = false;
+            var rows = LeagueDraftComposition.Roster(state);
+            owner = rows != null && state.ClientSession != null &&
+                (state.GameId > 0 || !string.IsNullOrEmpty(state.SelectionId)) ? state : null;
+            if (_compositionOwner != null && !_compositionOwner.SameDraft(owner))
             {
-                if (_disposed) return;
-                var rows = LeagueDraftComposition.Roster(state);
-                // The current draft/owner is required even for read-only derived presentation.
-                if (rows == null || state.ClientSession == null ||
-                    (state.GameId <= 0 && string.IsNullOrEmpty(state.SelectionId)))
-                    state = null;
-                if (_compositionOwner != null && !_compositionOwner.SameDraft(state))
-                {
-                    obsolete = _compositionRequest;
-                    _compositionRequest = null;
-                    _compositionTraits.Clear();
-                    _compositionAttempts.Clear();
-                    _compositionRanges = null;
-                    _rangeAttemptUtc = DateTime.MinValue;
-                }
-                _compositionOwner = state;
-                _snapshot.Composition = LeagueDraftComposition.Project(state, _compositionTraits, _compositionRanges);
-                if (state != null && _compositionRequest == null)
-                {
-                    var now = DateTime.UtcNow;
-                    var heroes = rows.Select(LeagueDraftComposition.Hero).Where(id => id > 0).Distinct().ToArray();
-                    ids = heroes.Where(id => !_compositionTraits.ContainsKey(id) &&
-                        (!_compositionAttempts.TryGetValue(id, out var last) || now < last ||
-                         now - last >= TimeSpan.FromSeconds(30))).ToArray();
-                    readRanges = heroes.Length != 0 && _compositionRanges == null &&
-                        (now < _rangeAttemptUtc || now - _rangeAttemptUtc >= TimeSpan.FromSeconds(30));
-                    if (ids.Length != 0 || readRanges)
-                    {
-                        foreach (var id in ids) _compositionAttempts[id] = now;
-                        if (readRanges) _rangeAttemptUtc = now;
-                        _compositionRequest = request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-                        request.CancelAfter(TimeSpan.FromSeconds(8));
-                    }
-                }
+                obsolete = _compositionRequest;
+                _compositionRequest = null;
+                _compositionTraits.Clear();
+                _compositionAttempts.Clear();
+                _compositionRanges = null;
+                _compositionRosterKey = null;
+                _rangeAttemptUtc = DateTime.MinValue;
             }
-            CancelAndDispose(obsolete);
-            if (request != null) _ = LoadCompositionAsync(state, ids, readRanges, request);
+            _compositionOwner = owner;
+            var key = LeagueDraftComposition.RosterKey(owner);
+            if (!string.Equals(_compositionRosterKey, key, StringComparison.Ordinal))
+            {
+                _compositionRosterKey = key;
+                _snapshot.Composition = LeagueDraftComposition.Project(owner, _compositionTraits, _compositionRanges);
+            }
+            if (owner == null)
+            {
+                _snapshot.Composition = null;
+                return;
+            }
+            if (_compositionRequest != null) return;
+            var now = DateTime.UtcNow;
+            var heroes = rows.Select(LeagueDraftComposition.Hero).Where(id => id > 0).Distinct().ToArray();
+            ids = heroes.Where(id => !_compositionTraits.ContainsKey(id) &&
+                (!_compositionAttempts.TryGetValue(id, out var last) || now < last ||
+                 now - last >= TimeSpan.FromSeconds(30))).ToArray();
+            readRanges = heroes.Length != 0 && _compositionRanges == null &&
+                (now < _rangeAttemptUtc || now - _rangeAttemptUtc >= TimeSpan.FromSeconds(30));
+            if (ids.Length == 0 && !readRanges) return;
+            foreach (var id in ids) _compositionAttempts[id] = now;
+            if (readRanges) _rangeAttemptUtc = now;
+            _compositionRequest = request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            request.CancelAfter(TimeSpan.FromSeconds(8));
         }
 
         private async Task LoadCompositionAsync(LeagueBenchQuickPickState owner, int[] ids, bool readRanges, CancellationTokenSource request)
@@ -528,7 +549,8 @@ namespace FACM.League
                     if (ReferenceEquals(_compositionRequest, request))
                     {
                         _compositionRequest = null;
-                        if (!_disposed && currentOwner && owner.SameDraft(_compositionOwner))
+                        if (!_disposed && currentOwner && owner.SameDraft(_compositionOwner) &&
+                            _compositionOwner.SameDraft(_snapshot.QuickPickState))
                         {
                             foreach (var pair in found) _compositionTraits[pair.Key] = pair.Value;
                             if (ranges != null) _compositionRanges = ranges;

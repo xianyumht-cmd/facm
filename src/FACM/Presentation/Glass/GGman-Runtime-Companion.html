@@ -384,6 +384,7 @@ renderTimer();
 $('dot').classList.toggle('on',!!snapshot.connected);
 $('status').classList.toggle('connected',!!snapshot.connected);
 $('statusText').textContent=snapshot.draftObservationWarning||(snapshot.connected?'':'正在连接 LOL');
+$('statusText').classList.toggle('warn',!!snapshot.draftObservationWarning);
 $('champTitle').textContent=snapshot.initialPick?'选择英雄':nice(snapshot.name,snapshot.guide&&snapshot.guide.champion?snapshot.guide.champion:snapshot.championId>0?'英雄 #'+snapshot.championId:'等待选定英雄');
 const b=snapshot.build,g=snapshot.guide;
 const kind=snapshot.guideKind||'None';

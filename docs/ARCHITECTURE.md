@@ -1,3 +1,7 @@
+## 2026-12-01 — Draft composition publication
+
+The companion publishes roster and derived composition under the same state lock; metadata loading remains outside the lock. Reuse projection until the normalized selected/intent/role key changes or metadata arrives. Local observation timeout is not lifetime cancellation. Native interruption text is explicit and withdrawn on recovery. Public range version remains separately identified; no assertion of Tencent patch parity.
+
 2026-12-01 D11/D12: D10 exact d2a7502 all actual jobs passed (Windows 46572918402, Glass 46572918456, UI 46572918397, Mayhem 46572918414). D11 native champ-select JS offsets 668423–669900 show local session/transport timeout, not per-player state. Candidate local observation interruption warning after prior valid draft and six seconds without a session while phase remains ChampSelect; no teammate AFK inference. D12 champion-details source offset ~96000+ exposes tacticalInfo.damageType and playstyleInfo durability/crowdControl. Candidate uses session/draft-bound local champion data and version-labelled shared Data Dragon attack range, assigned positions, unknown denominators and selected/intent distinction. No polling added; single bounded metadata batch, 30s failure backoff, owner reset. Data Dragon patch is separately labelled, not claimed equal to Tencent client patch. Actual inline and runtime verification outstanding; exact new-head CI pending.
 
 ## 2026-12-01 — D9 companion recommendation scope
