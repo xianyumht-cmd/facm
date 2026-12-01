@@ -108,7 +108,13 @@ namespace FACM.League
 
 
         // Explicit current-hero guide lookup: never infer ownership from a prior draft.
-        internal async Task<LeagueLiveSnapshot> ReadCurrentMayhemContextAsync(CancellationToken token)
+        internal Task<LeagueLiveSnapshot> ReadCurrentMayhemContextAsync(CancellationToken token)
+        {
+            return ReadCurrentGameGuideContextAsync("InProgress", true, token);
+        }
+
+        internal async Task<LeagueLiveSnapshot> ReadCurrentGameGuideContextAsync(string phase, bool mayhemOnly,
+            CancellationToken token)
         {
             await _requestGate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -120,14 +126,17 @@ namespace FACM.League
                     if (string.IsNullOrWhiteSpace(owner)) return null;
                     var snapshot = new LeagueLiveSnapshot();
                     ApplyCurrentGame(snapshot, await _client.TryGetBytesAsync(GameflowSessionPath, deadline.Token).ConfigureAwait(false));
-                    if (!string.Equals(snapshot.Phase, "InProgress", StringComparison.OrdinalIgnoreCase) ||
-                        snapshot.GameId <= 0 || !LeagueQueueModePolicy.IsAramMayhem(snapshot.QueueId, snapshot.GameMode)) return null;
+                    if (!string.Equals(snapshot.Phase, phase, StringComparison.OrdinalIgnoreCase) || snapshot.GameId <= 0 ||
+                        (mayhemOnly && !LeagueQueueModePolicy.IsAramMayhem(snapshot.QueueId, snapshot.GameMode))) return null;
                     var local = snapshot.Players.Where(row => string.Equals(row.PuuId, owner, StringComparison.Ordinal)).ToArray();
                     if (local.Length != 1 || local[0].ChampionId <= 0) return null;
                     var after = await ReadLocalPuuidAsync(deadline.Token).ConfigureAwait(false);
+                    deadline.Token.ThrowIfCancellationRequested();
                     if (!string.Equals(owner, after, StringComparison.Ordinal)) return null;
                     foreach (var row in snapshot.Players) row.IsLocalPlayer = ReferenceEquals(row, local[0]);
                     snapshot.Connected = true;
+                    snapshot.Activity = LeagueActivityLevel.InGame;
+                    snapshot.BudgetName = _budgets.Current.Name;
                     return snapshot;
                 }
             }

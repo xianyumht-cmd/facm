@@ -83,6 +83,7 @@ namespace FACM.AppHost.Modules
         {
             LeagueHubNavigation.ValidateForSmokeTest();
             LeagueHubUiBridge.Install(this);
+            _dashboard.GameflowStateChanged += _advisor.ObserveLoadingGuide;
             Application.Idle += StartChampSelectPopupObserver;
         }
 
@@ -367,6 +368,7 @@ namespace FACM.AppHost.Modules
         public void Dispose()
         {
             Application.Idle -= StartChampSelectPopupObserver;
+            _dashboard.GameflowStateChanged -= _advisor.ObserveLoadingGuide;
             if (_champSelectPopupTimer != null)
             {
                 _champSelectPopupTimer.Stop();

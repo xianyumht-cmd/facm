@@ -2800,6 +2800,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
+    if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
     if(!e.data.connected||e.data.phase!=="ChampSelect"){
       recommendationCanApply=false;updateRecommendationControls();
@@ -3034,7 +3035,16 @@ function renderOnlineState(data){
     data.available?"发现更新，但尚未通过安装条件":
     data.latest?"当前已是最新版本":"在线版本信息暂不可用";
 }
-var recommendationCanApply=false,recommendationBusy=false;
+var recommendationCanApply=false,recommendationBusy=false,recommendationIsLoadingMatchup=false;
+function loadingMatchupPhase(state){
+  return !!state&&state.connected&&(state.phase==="GameStart"||state.phase==="InProgress");
+}
+function clearLoadingMatchup(){
+  recommendationIsLoadingMatchup=false;
+  get("recommendationOutput").hidden=true;
+  get("recommendationRows").replaceChildren();
+  get("recommendationResult").textContent="";
+}
 function updateRecommendationControls(){
   get("recommendationRefresh").disabled=recommendationBusy;
   ["applySpells","applyItems"].forEach(function(id){get(id).disabled=recommendationBusy;});
@@ -3181,6 +3191,12 @@ function renderRecommendationFeedback(data){
 function renderRecommendation(data){
   recommendationBusy=false;
   recommendationCanApply=!!data.canApply&&(!sceneState||(sceneState.connected&&sceneState.phase==="ChampSelect"));
+  recommendationIsLoadingMatchup=data.status==="loading-matchup";
+  if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState)){
+    clearLoadingMatchup();
+    updateRecommendationControls();
+    return;
+  }
   var runes=get("applyRunes"),allowsRunes=data.allowsRunes!==false;
   if(!allowsRunes)runes.checked=false;
   else if(runes.closest("label").hidden)runes.checked=true;
@@ -3194,7 +3210,7 @@ function renderRecommendation(data){
   guideText("recommendationVersion",data.version);
   guideText("recommendationWinRate",guidePercent(data.winRate));
   var labels={"runes":"推荐符文","summoner-spells":"召唤师技能","starter-items":"出门装备",
-    "boots":"鞋类","core-items":"核心装备","skills":"技能加点","counters":"克制英雄"};
+    "boots":"鞋类","core-items":"核心装备","skills":"技能加点","counters":"克制英雄","matchup":"同位置对手"};
   var list=get("recommendationRows");list.replaceChildren();
   rows.forEach(function(row){
     var item=document.createElement("div");item.className="guide-card";
@@ -3208,6 +3224,7 @@ function renderRecommendation(data){
   var statuses={"client-required":"请先连接英雄联盟客户端","waiting-champion":"等待选中英雄",
     "waiting-champ-select":"请在选人阶段应用推荐","unsupported-mode":"当前模式不支持这项推荐",
     "in-game-cache":"已读取当前游戏的缓存推荐，游戏中不可写入","in-game-no-cache":"游戏中暂无已缓存的推荐",
+    "loading-matchup":"已预加载本局同位置对手资料，仅供查看",
     "opgg-unavailable":"推荐来源暂时不可用","timeout":"读取超时"};
   get("recommendationResult").textContent=data.status==="ready"?
     "":(statuses[data.status]||"暂时无法应用推荐");
@@ -3956,8 +3973,12 @@ function updateSceneShortcut(state){
   if(state.connected){
     var phase=String(state.phase||"");
     if(phase==="Lobby"){route="matchmaking-settings";label="排队设置";}
-    else if(phase==="Matchmaking"||phase==="ReadyCheck"||phase==="Reconnect"){route="efficiency";label="快捷工具";}
+    else if(phase==="Matchmaking"||phase==="ReadyCheck"){route="efficiency";label="快捷工具";}
+    else if(phase==="FailedToLaunch"||phase==="Reconnect"||(phase==="GameStart"&&state.launchDelayed)){
+      route="repair";label="加载诊断与重连";
+    }
     else if(phase==="ChampSelect"){route="recommendation";label="出装推荐";}
+    else if(phase==="GameStart"&&state.rankedLoading){route="recommendation";label="对位攻略";}
     else if(phase==="InProgress"||phase==="GameStart"){route="live";label="实时对局";}
     else if(["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase)){route="player";label="我的战绩";}
     else {route="dashboard";label="LOL 工作台";}

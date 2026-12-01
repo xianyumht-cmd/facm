@@ -1007,6 +1007,10 @@ namespace FACM.Services
         public const string LeagueAdvisorOpggUnavailable = "LeagueAdvisorOpggUnavailable";
         public const string LeagueAdvisorInGameCache = "LeagueAdvisorInGameCache";
         public const string LeagueAdvisorInGameNoCache = "LeagueAdvisorInGameNoCache";
+        public const string LeagueAdvisorLoadingMatchup = "LeagueAdvisorLoadingMatchup";
+        public const string LeagueAdvisorMatchupOpponent = "LeagueAdvisorMatchupOpponent";
+        public const string LeagueAdvisorMatchupWinSample = "LeagueAdvisorMatchupWinSample";
+        public const string LeagueAdvisorMatchupSample = "LeagueAdvisorMatchupSample";
         public const string LeagueAdvisorTimeout = "LeagueAdvisorTimeout";
         public const string LeagueAdvisorReady = "LeagueAdvisorReady";
         public const string LeagueAdvisorReadOnly = "LeagueAdvisorReadOnly";

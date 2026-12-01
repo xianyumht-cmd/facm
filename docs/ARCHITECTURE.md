@@ -1,3 +1,7 @@
+## 2026-12-01 — Loading matchup guide ownership (E3)
+
+LeagueBuildAdvisorModule receives the existing dashboard observation through LeagueHubModule. One eight-second, cancelable GameStart attempt uses the advisor's existing request gate and shared OP.GG data. The current Gameflow session and explicit local summoner match fence the ranked same-position projection. The service keeps one ten-minute guide result, verifies the current game, account, position and opponent again on lookup, and clones the published recommendation. Native and Glass read the same snapshot with apply disabled and clear the matchup when leaving the loading/live phases. No new poller, process access, public transport or opponent identity request.
+
 ## 2026-12-01 — Game launch diagnosis and reconnect (E2)
 
 The existing Gameflow monitor derives monotonic launch observations only during GameStart. Sustained missing process evidence requires 30 seconds of same-owner negative probes with no gap above 20 seconds. Present/unknown observations and phase exit clear that streak. Native Repair and the unified Repair Shard call the existing Efficiency reconnect owner. One manual preflight has a five-second deadline and verifies current session, phase, game ID and patcher state. The existing bodyless writer uses the expected LCU owner. Both entry points share a write claim with opt-in automatic reconnect. Missing observations preserve the claim; an observed owner or recovery-stage exit can retire it. No new timer, process search, background worker or WebView instance.

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using FACM.AppHost;
 using FACM.League;
@@ -25,6 +27,11 @@ namespace FACM.AppHost.Modules
         private LeagueBuildApplyService _applyService;
         private LeagueItemSetService _itemSetService;
         private LeagueAutoApplyController _autoApply;
+        private readonly object _loadingGuideGate = new object();
+        private CancellationTokenSource _loadingGuide;
+        private LeagueClientSession _loadingGuideSession;
+        private bool _loadingGuideAttempted;
+        private bool _loadingGuideStopped;
 
         public LeagueBuildAdvisorModule(
             SettingsModule settings,
@@ -136,6 +143,71 @@ namespace FACM.AppHost.Modules
             return form;
         }
 
+        internal void ObserveLoadingGuide(LeagueDashboardPhaseState state)
+        {
+            var phase = state?.Connected == true ? state.Phase : null;
+            var loading = string.Equals(phase, "GameStart", StringComparison.OrdinalIgnoreCase);
+            var session = loading ? _leagueClient.CachedSession : null;
+            CancellationTokenSource retired = null;
+            CancellationTokenSource request = null;
+            LeagueBuildAdvisorDataService service;
+            lock (_loadingGuideGate)
+            {
+                service = _service;
+                if (_loadingGuideStopped || service == null) return;
+                var replaced = session != null && !LeagueMatchmakingAutomationController.SameOwner(_loadingGuideSession, session);
+                if (!loading || session == null || replaced)
+                {
+                    retired = _loadingGuide;
+                    _loadingGuide = null;
+                }
+                if (replaced || (!loading && !string.IsNullOrWhiteSpace(phase)))
+                {
+                    _loadingGuideAttempted = false;
+                    _loadingGuideSession = session;
+                }
+                if (loading && session != null && !_loadingGuideAttempted)
+                {
+                    _loadingGuideAttempted = true;
+                    _loadingGuide = request = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                }
+            }
+            CancelLoadingGuide(retired);
+            if (request != null) _ = PrefetchLoadingGuideAsync(service, session, request);
+        }
+
+        private async Task PrefetchLoadingGuideAsync(LeagueBuildAdvisorDataService service,
+            LeagueClientSession session, CancellationTokenSource request)
+        {
+            try
+            {
+                await service.PrefetchLoadingMatchupAsync(session, () =>
+                {
+                    lock (_loadingGuideGate) return ReferenceEquals(_loadingGuide, request);
+                }, request.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                if (!request.IsCancellationRequested)
+                    AppLog.Info("Loading matchup prefetch unavailable: " + error.GetType().Name);
+            }
+            finally
+            {
+                lock (_loadingGuideGate)
+                {
+                    if (ReferenceEquals(_loadingGuide, request)) _loadingGuide = null;
+                }
+                request.Dispose();
+            }
+        }
+
+        private static void CancelLoadingGuide(CancellationTokenSource source)
+        {
+            try { source?.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+
         public Form CreateForm(UiTextCatalog ui)
         {
             if (_service == null) throw new InvalidOperationException("League Build Advisor module is not initialized.");
@@ -158,6 +230,15 @@ namespace FACM.AppHost.Modules
 
         public void Dispose()
         {
+            CancellationTokenSource loadingGuide;
+            lock (_loadingGuideGate)
+            {
+                _loadingGuideStopped = true;
+                loadingGuide = _loadingGuide;
+                _loadingGuide = null;
+                _loadingGuideSession = null;
+            }
+            CancelLoadingGuide(loadingGuide);
             var autoApply = _autoApply;
             var itemSetService = _itemSetService;
             var applyService = _applyService;

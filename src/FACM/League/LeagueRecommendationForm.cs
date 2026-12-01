@@ -50,6 +50,7 @@ namespace FACM.League
         private readonly Label _countersCaption;
 
         private LeagueBuildAdvisorSnapshot _snapshot;
+        private bool? _loadingGuidePhase;
         private bool _busy;
         private bool _syncingAutoToggle;
         private string _statusKey;
@@ -601,6 +602,11 @@ namespace FACM.League
             {
                 var snapshot = await _readService.RefreshAsync(force, _lifetime.Token);
                 if (IsDisposed || _lifetime.IsCancellationRequested) return;
+                if (snapshot?.Status == "loading-matchup" && _loadingGuidePhase == false)
+                {
+                    ApplyWaitingState();
+                    return;
+                }
                 _snapshot = snapshot;
                 ApplySnapshot(snapshot);
             }
@@ -707,10 +713,21 @@ namespace FACM.League
             _spellPreview.Text = DisplayRecommendation(snapshot.Recommendation, "summoner-spells");
             _itemPreview.Text = BuildItemPreview(snapshot.Recommendation);
             _skillsValue.Text = DisplayRecommendation(snapshot.Recommendation, "skills");
-            _countersValue.Text = DisplayRecommendation(snapshot.Recommendation, "counters");
+            var matchup = snapshot.Recommendation?.Rows.FirstOrDefault(row => row.Category == "matchup");
+            _countersCaption.Text = T(matchup == null
+                ? LeagueRecommendationUiTextKeys.Counters : UiTextKeys.LeagueAdvisorMatchupOpponent);
+            _countersValue.Text = matchup == null ? DisplayRecommendation(snapshot.Recommendation, "counters")
+                : matchup.Recommendation + " · " + matchup.Evidence;
             SetRecommendationStatus(CanApply(snapshot)
                 ? LeagueRecommendationUiTextKeys.Ready
-                : LeagueRecommendationUiTextKeys.Waiting);
+                : matchup == null ? LeagueRecommendationUiTextKeys.Waiting : UiTextKeys.LeagueAdvisorLoadingMatchup);
+        }
+
+        internal void ObserveGameflow(LeagueDashboardPhaseState state)
+        {
+            _loadingGuidePhase = state?.Connected == true && LeagueBuildAdvisorDataService.IsLoadingGuidePhase(state.Phase);
+            if (_loadingGuidePhase == false && _snapshot?.Status == "loading-matchup")
+                ApplyWaitingState();
         }
 
         private void ApplyWaitingState()
@@ -721,6 +738,7 @@ namespace FACM.League
             _spellPreview.Text = string.Empty;
             _itemPreview.Text = string.Empty;
             _skillsValue.Text = string.Empty;
+            _countersCaption.Text = T(LeagueRecommendationUiTextKeys.Counters);
             _countersValue.Text = string.Empty;
             SetRecommendationStatus(LeagueRecommendationUiTextKeys.Waiting);
             _applyButton.Enabled = false;

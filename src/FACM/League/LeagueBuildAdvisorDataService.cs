@@ -105,12 +105,13 @@ namespace FACM.League
         private readonly Dictionary<string, RankedPositionEntry> _rankedPositionCache = new Dictionary<string, RankedPositionEntry>(StringComparer.OrdinalIgnoreCase);
         private LeagueBuildAdvisorCatalog _catalog;
         private DateTime _catalogCachedUtc = DateTime.MinValue;
-        private bool _disposed;
+        private volatile bool _disposed;
 
         private sealed class CacheEntry
         {
             public DateTime CachedUtc { get; set; }
             public LeagueBuildRecommendation Recommendation { get; set; }
+            public string SourceVersion { get; set; }
         }
 
         private sealed class VersionEntry
@@ -124,6 +125,16 @@ namespace FACM.League
             public DateTime CachedUtc { get; set; }
             public string Position { get; set; }
         }
+
+        private sealed class LoadingMatchup
+        {
+            internal LeagueClientSession Session;
+            internal LeagueBuildAdvisorSnapshot Build;
+            internal string OwnerPuuid;
+            internal int OpponentId;
+        }
+
+        private LoadingMatchup _loadingMatchup;
 
         public LeagueBuildAdvisorDataService(ILeagueClientApi client, PerformanceBudgetProvider budgets)
             : this(client, budgets, new OpggBuildApiClient(), true)
@@ -169,6 +180,21 @@ namespace FACM.League
 
                 if (live.Activity == LeagueActivityLevel.InGame)
                 {
+                    var loading = _loadingMatchup;
+                    if (loading != null && loading.Build.GameId == live.GameId &&
+                        IsLoadingGuidePhase(live.Phase) &&
+                        IsSameLoadingSession(loading.Session))
+                    {
+                        var context = await _live.ReadCurrentGameGuideContextAsync(live.Phase, false, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (MatchesLoadingMatchup(loading, context))
+                        {
+                            var result = LeagueRuntimeCompanionSnapshot.CloneBuild(loading.Build);
+                            result.Phase = context.Phase;
+                            result.FromCache = true;
+                            return result;
+                        }
+                    }
                     var cached = FindFreshBuild(championId, mode, position, null);
                     if (cached != null)
                     {
@@ -226,7 +252,8 @@ namespace FACM.League
                     timeout.CancelAfter(TimeSpan.FromSeconds(4));
                     var path = BuildPath(championId, mode, position, version);
                     var bytes = await _opgg.TryGetBytesAsync(path, timeout.Token).ConfigureAwait(false);
-                    var recommendation = ParseBuild(bytes, catalog);
+                    string sourceVersion;
+                    var recommendation = ParseBuild(bytes, catalog, out sourceVersion);
                     if (recommendation == null)
                     {
                         snapshot.Status = "opgg-unavailable";
@@ -241,7 +268,8 @@ namespace FACM.League
                         _buildCache[key] = new CacheEntry
                         {
                             CachedUtc = DateTime.UtcNow,
-                            Recommendation = CloneRecommendation(recommendation)
+                            Recommendation = CloneRecommendation(recommendation),
+                            SourceVersion = sourceVersion
                         };
                     }
                     return snapshot;
@@ -264,9 +292,138 @@ namespace FACM.League
             }
         }
 
+        internal async Task PrefetchLoadingMatchupAsync(LeagueClientSession session, Func<bool> isCurrent, CancellationToken token)
+        {
+            if (!await _requestGate.WaitAsync(0, token).ConfigureAwait(false)) return;
+            try
+            {
+                ThrowIfDisposed();
+                if (!isCurrent() || !IsSameLoadingSession(session)) return;
+                _loadingMatchup = null;
+                var context = await _live.ReadCurrentGameGuideContextAsync("GameStart", false, token).ConfigureAwait(false);
+                LeagueLivePlayerRow local, opponent;
+                if (!TryReadLoadingMatchup(context, out local, out opponent) ||
+                    !isCurrent() || !IsSameLoadingSession(session)) return;
+
+                const string mode = "ranked";
+                var position = ResolveOpggPosition(local.Position, mode);
+                var version = await ResolveVersionAsync(mode, false, token).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(version)) return;
+                var catalog = await EnsureCatalogAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!isCurrent()) return;
+                var cached = FindFreshBuild(local.ChampionId, mode, position, version);
+                LeagueBuildRecommendation recommendation;
+                if (cached != null && string.Equals(cached.SourceVersion, version, StringComparison.OrdinalIgnoreCase))
+                    recommendation = CloneRecommendation(cached.Recommendation);
+                else
+                {
+                    var bytes = await _opgg.TryGetBytesAsync(BuildPath(local.ChampionId, mode, position, version), token)
+                        .ConfigureAwait(false);
+                    string sourceVersion;
+                    recommendation = ParseBuild(bytes, catalog, out sourceVersion);
+                    if (!string.Equals(sourceVersion, version, StringComparison.OrdinalIgnoreCase)) return;
+                }
+                token.ThrowIfCancellationRequested();
+                if (recommendation == null) return;
+                var samples = recommendation.Rows.SelectMany(row => row.CounterStats)
+                    .Where(stat => stat.ChampionId == opponent.ChampionId && stat.Games > 0)
+                    .Take(2).ToArray();
+                if (samples.Length != 1) return;
+                var sample = samples[0];
+                var rate = sample.WinRate;
+                var hasWinRate = rate.HasValue && rate.Value >= 0 && rate.Value <= 1;
+                var evidence = hasWinRate
+                    ? string.Format(UiTextRuntime.Text(UiTextKeys.LeagueAdvisorMatchupWinSample), rate.Value, sample.Games)
+                    : string.Format(UiTextRuntime.Text(UiTextKeys.LeagueAdvisorMatchupSample), sample.Games);
+                recommendation.Rows.Insert(0, new LeagueBuildAdvisorRow
+                {
+                    Category = "matchup",
+                    Recommendation = ResolveName(catalog?.Champions, opponent.ChampionId, "#" + opponent.ChampionId),
+                    Evidence = evidence,
+                    CounterStats = new[] { sample.Clone() }
+                });
+
+                var build = CreateBaseSnapshot(context);
+                build.ChampionId = local.ChampionId;
+                build.ChampionName = ResolveName(catalog?.Champions, local.ChampionId, "#" + local.ChampionId);
+                build.Mode = mode;
+                build.Position = position;
+                build.Version = version;
+                build.Status = "loading-matchup";
+                build.Recommendation = recommendation;
+                var candidate = new LoadingMatchup
+                {
+                    Build = build,
+                    Session = session,
+                    OwnerPuuid = local.PuuId,
+                    OpponentId = opponent.ChampionId
+                };
+                var latest = await _live.ReadCurrentGameGuideContextAsync("GameStart", false, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (MatchesLoadingMatchup(candidate, latest) && isCurrent()) _loadingMatchup = candidate;
+            }
+            finally { _requestGate.Release(); }
+        }
+
+        private bool IsSameLoadingSession(LeagueClientSession session)
+        {
+            return LeagueMatchmakingAutomationController.SameOwner(session,
+                (_client as ILeagueClientAssetSessionSource)?.AssetSession);
+        }
+
+        internal static bool IsLoadingGuidePhase(string phase)
+        {
+            return string.Equals(phase, "GameStart", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(phase, "InProgress", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool MatchesLoadingMatchup(LoadingMatchup value, LeagueLiveSnapshot context)
+        {
+            LeagueLivePlayerRow local, opponent;
+            var age = DateTime.UtcNow - value.Build.UpdatedAtUtc;
+            return age >= TimeSpan.Zero && age < BuildCacheDuration && IsSameLoadingSession(value.Session) &&
+                TryReadLoadingMatchup(context, out local, out opponent) && context.GameId == value.Build.GameId &&
+                context.QueueId == value.Build.QueueId && local.ChampionId == value.Build.ChampionId &&
+                string.Equals(local.PuuId, value.OwnerPuuid, StringComparison.Ordinal) &&
+                ResolveOpggPosition(local.Position, "ranked") == value.Build.Position && opponent.ChampionId == value.OpponentId;
+        }
+
+        private static bool TryReadLoadingMatchup(LeagueLiveSnapshot context, out LeagueLivePlayerRow local,
+            out LeagueLivePlayerRow opponent)
+        {
+            local = null;
+            opponent = null;
+            if (context == null || context.GameId <= 0 || (context.QueueId != 420 && context.QueueId != 440)) return false;
+            foreach (var row in context.Players)
+            {
+                if (!row.IsLocalPlayer) continue;
+                if (local != null) return false;
+                local = row;
+            }
+            if (local == null || local.ChampionId <= 0 || (local.Side != "team-1" && local.Side != "team-2")) return false;
+            var position = ResolveOpggPosition(local.Position, "ranked");
+            if (position == "all") return false;
+            var otherSide = local.Side == "team-1" ? "team-2" : "team-1";
+            foreach (var row in context.Players)
+            {
+                if (row.Side != otherSide || ResolveOpggPosition(row.Position, "ranked") != position) continue;
+                if (opponent != null || row.ChampionId <= 0) return false;
+                opponent = row;
+            }
+            return opponent != null;
+        }
+
         internal LeagueBuildRecommendation ParseBuild(byte[] bytes, LeagueBuildAdvisorCatalog catalog)
         {
+            string sourceVersion;
+            return ParseBuild(bytes, catalog, out sourceVersion);
+        }
+
+        private LeagueBuildRecommendation ParseBuild(byte[] bytes, LeagueBuildAdvisorCatalog catalog, out string sourceVersion)
+        {
             var root = ParseObject(bytes);
+            sourceVersion = ReadString(ReadDictionary(root, "meta"), "version");
             var data = ReadDictionary(root, "data");
             if (data == null) return null;
 
@@ -718,12 +875,17 @@ namespace FACM.League
                 ids.Add(id);
                 labels.Add(ResolveName(championNames, id, "#" + id));
                 var rawWins = ReadValue(row, "win") ?? ReadValue(row, "wins");
+                int games, wins;
+                if (!int.TryParse(Convert.ToString(ReadValue(row, "play"), CultureInfo.InvariantCulture),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out games) || games < 0) games = 0;
+                var hasWins = int.TryParse(Convert.ToString(rawWins, CultureInfo.InvariantCulture),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out wins) && wins >= 0 && wins <= games;
                 stats.Add(new LeagueBuildCounterStat
                 {
                     ChampionId = id,
-                    Games = Math.Max(0, ReadInt(row, "play")),
-                    Wins = rawWins == null ? 0 : Math.Max(0, ReadInt(row, "win") > 0 ? ReadInt(row, "win") : ReadInt(row, "wins")),
-                    HasWins = rawWins != null
+                    Games = games,
+                    Wins = hasWins ? wins : 0,
+                    HasWins = hasWins
                 });
             }
             if (labels.Count == 0) return;
@@ -1023,7 +1185,7 @@ namespace FACM.League
         {
             if (_disposed) return;
             _disposed = true;
-            _requestGate.Dispose();
+            // An admitted refresh still releases the managed gate after cancellation.
             if (_ownsOpgg)
             {
                 var disposable = _opgg as IDisposable;

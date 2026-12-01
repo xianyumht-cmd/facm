@@ -1,6 +1,11 @@
+## 2026-12-01 — E3 loading matchup prefetch (PR #371)
+
+The existing Gameflow observer admits one bounded prefetch in an observed GameStart episode. Ranked solo/flex requires a verified local account and exactly one revealed opponent reporting the same position. Native/Glass Recommendation consumes one short-lived, current-match read-only cache entry with the OP.GG Global source/version and a direct opponent sample. The worker stops on phase/owner replacement and does not fetch in InProgress; ambiguous or unverified evidence leaves the existing recommendation workflow available. Synthetic checks exercise direct match evidence, ambiguous roles, account and match replacement, canceled publication, cloning and no new in-game source requests. Exact Windows CI and real Tencent GameStart field coverage remain open.
+
 ## 2026-12-01 — E2 launch diagnosis and explicit reconnect (PR #371)
 
-Baseline 751b5a8 passed four actual jobs (142394876356, 142394876704, 142394877088, 142394876869). E2 adds GameStart process-evidence tracking and an explicit Native/Glass Repair action with source-backed FailedToLaunch/Reconnect, patcher, 64-bit game identity and scoped transport checks. Manual and existing automatic recovery share one write claim; missing observations do not rearm it. A successful HTTP receipt is shown as submission, with later InProgress observed separately. Deterministic fixtures cover owner and match replacement, repair block, concurrent dispatch, absent receipt and observation gaps. Exact Windows CI and field validation remain open.
+Baseline 751b5a8 passed four actual jobs (142394876356, 142394876704, 142394877088, 142394876869). E2 adds GameStart process-evidence tracking and an explicit Native/Glass Repair action with source-backed FailedToLaunch/Reconnect, patcher, 64-bit game identity and scoped transport checks. Manual and existing automatic recovery share one write claim; missing observations do not rearm it. A successful HTTP receipt is shown as submission, with later InProgress observed separately. Deterministic fixtures cover owner and match replacement, repair block, concurrent dispatch, absent receipt and observation gaps.
+Exact E2 commit 2b439bf passed the actual Windows Build (46582569246), Glass Candidate (46582569102), UI Text (46582569074) and Mayhem Source (46582569128) jobs. Field validation remains open.
 
 ## 2026-12-01 — D11/D12 second review and production regression queue
 

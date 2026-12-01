@@ -364,10 +364,14 @@ cases.forEach(function(pair){
   Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',')===tiles;
 });
 sendFixture({type:'status',connected:true,phase:'GameStart',launchDelayed:true});
-scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒');
+scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒')&&
+ document.querySelector('#sceneShortcut').dataset.route==='repair';
+sendFixture({type:'status',connected:true,phase:'GameStart',rankedLoading:true});
+scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='recommendation';
 sendFixture({type:'status',connected:true,phase:'FailedToLaunch',launchDelayed:false});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent===''&&
- document.querySelector('#statusConnection').textContent==='游戏启动失败';
+ document.querySelector('#statusConnection').textContent==='游戏启动失败'&&
+ document.querySelector('#sceneShortcut').dataset.route==='repair';
 sendFixture({type:'status',connected:false,observed:true,clientProcess:true,gameProcess:false});
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
 sendFixture('detail:repair');
@@ -956,7 +960,15 @@ sendFixture('detail:recommendation');
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[]});
 recommendationPass=recommendationPass&&apply.disabled;
+sendFixture({type:'recommendation-details',status:'loading-matchup',canApply:false,version:'16.16',
+ rows:[{category:'matchup',title:'Fixture opponent',evidence:'321 games'}]});
+recommendationPass=recommendationPass&&apply.disabled&&
+ document.querySelector('#recommendationRows').textContent.includes('同位置对手')&&
+ document.querySelector('#recommendationRows').textContent.includes('321 games')&&
+ document.querySelector('#recommendationResult').textContent.includes('仅供查看');
 sendFixture({type:'status',connected:true,phase:'ChampSelect'});
+recommendationPass=recommendationPass&&document.querySelector('#recommendationOutput').hidden&&
+ !document.querySelector('#recommendationRows').textContent.includes('Fixture opponent');
 sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[{category:'runes',title:'Fixture'}]});
 recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:false,observed:true});

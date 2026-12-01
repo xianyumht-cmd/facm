@@ -246,6 +246,7 @@ namespace FACM.League
                 case "core-items": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorCoreItems);
                 case "skills": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorSkills);
                 case "counters": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorCounters);
+                case "matchup": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorMatchupOpponent);
                 default: return category ?? string.Empty;
             }
         }
@@ -260,6 +261,7 @@ namespace FACM.League
                 case "unsupported-mode": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorUnsupportedMode);
                 case "opgg-unavailable": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorOpggUnavailable);
                 case "in-game-cache": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorInGameCache);
+                case "loading-matchup": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorLoadingMatchup);
                 case "in-game-no-cache": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorInGameNoCache);
                 case "timeout": return LeagueAdvisorText.Get(_ui, UiTextKeys.LeagueAdvisorTimeout);
                 case "ready":
