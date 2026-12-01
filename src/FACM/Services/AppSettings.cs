@@ -45,6 +45,7 @@ namespace FACM.Services
         public string LeagueCloseLobbyHotkey { get; set; } = string.Empty;
         public bool LeagueAutoHonorTeammateEnabled { get; set; } = false;
         public string LeagueAutoHonorStrategy { get; set; } = LeagueHonorStrategy.PreferLobbyMember;
+        public int LeagueAutoHonorVoteLimit { get; set; }
         public bool LeagueAutoReturnLobbyEnabled { get; set; } = false;
         public bool LeagueAutoMatchmakingEnabled { get; set; } = false;
         public bool LeagueAutoMatchmakingWaitForInvitees { get; set; } = true;
@@ -193,6 +194,7 @@ namespace FACM.Services
                 "LeagueCloseLobbyHotkey=" + Sanitize(LeagueCloseLobbyHotkey),
                 "LeagueAutoHonorTeammateEnabled=" + LeagueAutoHonorTeammateEnabled,
                 "LeagueAutoHonorStrategy=" + LeagueHonorStrategy.Normalize(LeagueAutoHonorStrategy),
+                "LeagueAutoHonorVoteLimit=" + LeagueHonorStrategy.NormalizeVoteLimit(LeagueAutoHonorVoteLimit).ToString(CultureInfo.InvariantCulture),
                 "LeagueAutoReturnLobbyEnabled=" + LeagueAutoReturnLobbyEnabled,
                 "LeagueAutoMatchmakingEnabled=" + LeagueAutoMatchmakingEnabled,
                 "LeagueAutoMatchmakingWaitForInvitees=" + LeagueAutoMatchmakingWaitForInvitees,
@@ -464,6 +466,9 @@ namespace FACM.Services
             else if (key.Equals("LeagueCloseLobbyHotkey", StringComparison.OrdinalIgnoreCase)) result.LeagueCloseLobbyHotkey = value;
             else if (key.Equals("LeagueAutoHonorTeammateEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHonorTeammateEnabled = flag;
             else if (key.Equals("LeagueAutoHonorStrategy", StringComparison.OrdinalIgnoreCase)) result.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(value);
+            else if (key.Equals("LeagueAutoHonorVoteLimit", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+                number <= LeagueHonorStrategy.MaxVoteLimit) result.LeagueAutoHonorVoteLimit = number;
             else if (key.Equals("LeagueAutoReturnLobbyEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoReturnLobbyEnabled = flag;
             else if (key.Equals("LeagueAutoMatchmakingEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingEnabled = flag;
             else if (key.Equals("LeagueAutoMatchmakingWaitForInvitees", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingWaitForInvitees = flag;
@@ -525,6 +530,7 @@ namespace FACM.Services
             result.LeagueExitGameHotkey = Sanitize(result.LeagueExitGameHotkey).Trim();
             result.LeagueCloseLobbyHotkey = Sanitize(result.LeagueCloseLobbyHotkey).Trim();
             result.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(result.LeagueAutoHonorStrategy);
+            result.LeagueAutoHonorVoteLimit = LeagueHonorStrategy.NormalizeVoteLimit(result.LeagueAutoHonorVoteLimit);
             result.LeagueInvitationStrategies = LeagueInvitationPolicies.NormalizeJson(result.LeagueInvitationStrategies);
             string rankedQueue;
             string rankedTier;

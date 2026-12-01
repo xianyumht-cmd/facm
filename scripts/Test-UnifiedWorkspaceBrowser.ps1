@@ -401,6 +401,20 @@ sendFixture({type:'repair-state',available:true,busy:false});
 scenePass=scenePass&&!document.querySelector('#repairPage [data-repair-action="ux-invites-block"]').disabled&&!queueRestore.disabled;
 sendFixture({type:'repair-state',available:false});
 scenePass=scenePass&&document.querySelector('#repairPage [data-repair-action="window-pin"]').disabled&&queueMinimize.disabled&&queueRestore.disabled&&queueTray.disabled;
+sendFixture('detail:postgame-settings');
+sendFixture({type:'postgame-settings',autoHonor:true,autoReturn:false,strategy:'all-member',voteLimit:2,maxVoteLimit:10,
+ strategies:[{value:'all-member',label:'Fixture strategy'}]});
+var postgameLimit=document.querySelector('#postgameVoteLimit');
+var postgameSave=document.querySelector('#savePostgame');
+scenePass=scenePass&&postgameLimit.value==='2';
+postgameLimit.value='1.5';
+var postgameCommands=window.__sceneCommands.length;
+postgameSave.click();
+scenePass=scenePass&&window.__sceneCommands.length===postgameCommands;
+postgameLimit.value='3';
+postgameSave.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
+ 'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 var hotkey=document.querySelector('#exitGameHotkey');

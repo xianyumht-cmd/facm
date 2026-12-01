@@ -61,9 +61,12 @@ namespace FACM.Presentation.Glass
                         module.AutoMatchmakingRoomNotices);
                 else if (key == "autoReconnect") module.UpdateReconnectSetting(enabled);
                 else if (key == "autoHonor" || key == "autoReturn")
-                    module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
+                {
+                    var saved = module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
                         key == "autoReturn" ? enabled : module.AutoReturnLobbyEnabled,
                         module.AutoHonorStrategy);
+                    if (!saved) _publish("{\"type\":\"tool-error\"}");
+                }
                 Sync();
             }
             catch (Exception exception)

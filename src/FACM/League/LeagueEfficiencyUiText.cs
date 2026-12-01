@@ -110,6 +110,7 @@ namespace FACM.League
         public const string AutoHonor = "LeagueEfficiencyAutoHonor";
         public const string AutoHonorHint = "LeagueEfficiencyAutoHonorHint";
         public const string HonorStrategyTitle = "LeagueEfficiencyHonorStrategyTitle";
+        public const string HonorVoteLimit = "LeagueEfficiencyHonorVoteLimit";
         public const string HonorPreferParty = "LeagueEfficiencyHonorPreferParty";
         public const string HonorOnlyParty = "LeagueEfficiencyHonorOnlyParty";
         public const string HonorAnyAlly = "LeagueEfficiencyHonorAnyAlly";
@@ -709,6 +710,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.AutoHonor, "赛后自动点赞" },
             { LeagueEfficiencyUiTextKeys.AutoHonorHint, "按右侧策略选择点赞对象，读取新版结算名单并验证写入；无法确认时不会盲目重复点赞。" },
             { LeagueEfficiencyUiTextKeys.HonorStrategyTitle, "点赞对象策略" },
+            { LeagueEfficiencyUiTextKeys.HonorVoteLimit, "每局点赞上限（含已选，0 为全部）" },
             { LeagueEfficiencyUiTextKeys.HonorPreferParty, "优先组队成员" },
             { LeagueEfficiencyUiTextKeys.HonorOnlyParty, "仅组队成员" },
             { LeagueEfficiencyUiTextKeys.HonorAnyAlly, "随机队友" },
@@ -720,7 +722,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.HonorLastUnknown, "上局点赞：已提交，未确认 · {0}" },
             { LeagueEfficiencyUiTextKeys.HonorLastFailed, "上局点赞：失败 · {0}" },
             { LeagueEfficiencyUiTextKeys.AutoReturn, "自动回大厅" },
-            { LeagueEfficiencyUiTextKeys.AutoReturnHint, "结算时先给点赞流程留出机会，再自动返回大厅；点赞失败也不会一直卡住。" },
+            { LeagueEfficiencyUiTextKeys.AutoReturnHint, "结算后尝试返回大厅；若客户端不支持返回且已处理点赞，则尝试关闭结算页。" },
             { LeagueEfficiencyUiTextKeys.PostGameSaved, "赛后处理设置已保存。" },
             { LeagueEfficiencyUiTextKeys.NextGameSection, "下一局" },
             { LeagueEfficiencyUiTextKeys.AutoMatchmaking, "自动开始排队" },

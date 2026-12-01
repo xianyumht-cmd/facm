@@ -1,3 +1,7 @@
+## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
+
+LeaguePostGameAutomationController keeps one episode across unknown observations for the same LCU owner. The existing honor strategies share one vote ceiling, where zero retains the available-ballot behavior and a positive value counts prior recorded choices. Confirmed subsequent votes use the current ballot baseline. A limited partial ballot may submit once while the same game and a valid postgame observation still authorize it. The existing postgame transport takes only response headers. A verified play-again route rejection can request scoreboard dismissal once with matching game IDs and honor resolution. The return observer distinguishes Lobby from idle after dismissal and from a missing or unrecognized phase.
+
 ## 2026-12-01 — Loading matchup guide ownership (E3)
 
 LeagueBuildAdvisorModule receives the existing dashboard observation through LeagueHubModule. One eight-second, cancelable GameStart attempt uses the advisor's existing request gate and shared OP.GG data. The current Gameflow session and explicit local summoner match fence the ranked same-position projection. The service keeps one ten-minute guide result, verifies the current game, account, position and opponent again on lookup, and clones the published recommendation. Native and Glass read the same snapshot with apply disabled and clear the matchup when leaving the loading/live phases. No new poller, process access, public transport or opponent identity request.

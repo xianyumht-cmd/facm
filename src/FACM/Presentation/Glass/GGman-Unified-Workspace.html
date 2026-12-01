@@ -1189,7 +1189,8 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <label><input type="checkbox" id="postgameHonor"> 自动点赞</label>
       <label><input type="checkbox" id="postgameReturn"> 完成后返回大厅</label>
     </div>
-    <div class="setting-grid"><label>点赞对象优先级<select id="postgameStrategy" aria-label="点赞对象优先级"></select></label></div>
+    <div class="setting-grid"><label>点赞对象优先级<select id="postgameStrategy" aria-label="点赞对象优先级"></select></label>
+      <label>每局点赞上限（含已选，0 为全部）<input id="postgameVoteLimit" type="number" min="0" step="1" value="0"></label></div>
     <div class="save-row"><button data-save="postgame" id="savePostgame">保存赛后设置</button><span class="muted" id="postgameResult" role="status" aria-live="polite"></span></div>
   </section>
   <section id="autoSelection">
@@ -2687,6 +2688,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="postgame-settings"){
     document.getElementById("postgameHonor").checked=!!e.data.autoHonor;
     document.getElementById("postgameReturn").checked=!!e.data.autoReturn;
+    var voteLimit=document.getElementById("postgameVoteLimit");
+    voteLimit.max=Number.isInteger(e.data.maxVoteLimit)?String(e.data.maxVoteLimit):"0";
+    voteLimit.value=Number.isInteger(e.data.voteLimit)?String(e.data.voteLimit):"0";
     var combo=document.getElementById("postgameStrategy");combo.replaceChildren();
     (e.data.strategies||[]).forEach(function(item){var option=document.createElement("option");
       option.value=String(item.value||"");option.textContent=String(item.label||"");combo.appendChild(option);});
@@ -3888,9 +3892,14 @@ function initPresenceOptions(){
 }
 initPresenceOptions();
 function savePostgame(){
+  var voteLimit=document.getElementById("postgameVoteLimit");
+  if(!Number.isInteger(voteLimit.valueAsNumber)||!voteLimit.checkValidity()){
+    document.getElementById("postgameResult").textContent="请输入有效的点赞上限";
+    voteLimit.focus();return;
+  }
   var payload={autoHonor:document.getElementById("postgameHonor").checked,
     autoReturn:document.getElementById("postgameReturn").checked,
-    strategy:document.getElementById("postgameStrategy").value};
+    strategy:document.getElementById("postgameStrategy").value,voteLimit:voteLimit.valueAsNumber};
   document.getElementById("savePostgame").disabled=true;
   document.getElementById("postgameResult").textContent="正在保存";
   post("save-postgame:"+JSON.stringify(payload));

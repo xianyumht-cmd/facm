@@ -44,6 +44,8 @@ namespace FACM.Presentation.Glass
                 type = "postgame-settings",
                 autoHonor = module.AutoHonorEnabled, autoReturn = module.AutoReturnLobbyEnabled,
                 strategy = module.AutoHonorStrategy,
+                voteLimit = module.AutoHonorVoteLimit,
+                maxVoteLimit = LeagueHonorStrategy.MaxVoteLimit,
                 strategies = LeagueHonorStrategy.Choices.Select((value, index) => new
                 {
                     value,
@@ -62,8 +64,9 @@ namespace FACM.Presentation.Glass
             if (module == null) return;
             try
             {
-                module.UpdatePostGameSettings(input.AutoHonor, input.AutoReturn, input.Strategy);
-                PostPostgameResult(LeagueEfficiencyText.Get(_ui, LeagueEfficiencyUiTextKeys.PostGameSaved));
+                var saved = module.UpdatePostGameSettings(input.AutoHonor, input.AutoReturn, input.Strategy, input.VoteLimit);
+                PostPostgameResult(LeagueEfficiencyText.Get(_ui,
+                    saved ? LeagueEfficiencyUiTextKeys.PostGameSaved : LeagueEfficiencyUiTextKeys.SaveFailed));
             }
             catch (Exception exception)
             {

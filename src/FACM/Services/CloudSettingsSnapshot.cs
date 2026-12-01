@@ -23,6 +23,7 @@ namespace FACM.Services
         public string LeagueCloseLobbyHotkey { get; set; }
         public bool LeagueAutoHonorTeammateEnabled { get; set; }
         public string LeagueAutoHonorStrategy { get; set; }
+        public int? LeagueAutoHonorVoteLimit { get; set; }
         public bool LeagueAutoReturnLobbyEnabled { get; set; }
         public bool LeagueAutoMatchmakingEnabled { get; set; }
         public bool? LeagueAutoMatchmakingWaitForInvitees { get; set; }
@@ -83,6 +84,7 @@ namespace FACM.Services
                 LeagueCloseLobbyHotkey = settings.LeagueCloseLobbyHotkey ?? string.Empty,
                 LeagueAutoHonorTeammateEnabled = settings.LeagueAutoHonorTeammateEnabled,
                 LeagueAutoHonorStrategy = FACM.League.LeagueHonorStrategy.Normalize(settings.LeagueAutoHonorStrategy),
+                LeagueAutoHonorVoteLimit = FACM.League.LeagueHonorStrategy.NormalizeVoteLimit(settings.LeagueAutoHonorVoteLimit),
                 LeagueAutoReturnLobbyEnabled = settings.LeagueAutoReturnLobbyEnabled,
                 LeagueAutoMatchmakingEnabled = settings.LeagueAutoMatchmakingEnabled,
                 LeagueAutoMatchmakingWaitForInvitees = settings.LeagueAutoMatchmakingWaitForInvitees,
@@ -147,6 +149,8 @@ namespace FACM.Services
             settings.LeagueCloseLobbyHotkey = LeagueCloseLobbyHotkey ?? string.Empty;
             settings.LeagueAutoHonorTeammateEnabled = LeagueAutoHonorTeammateEnabled;
             settings.LeagueAutoHonorStrategy = FACM.League.LeagueHonorStrategy.Normalize(LeagueAutoHonorStrategy);
+            if (LeagueAutoHonorVoteLimit >= 0 && LeagueAutoHonorVoteLimit <= FACM.League.LeagueHonorStrategy.MaxVoteLimit)
+                settings.LeagueAutoHonorVoteLimit = LeagueAutoHonorVoteLimit.Value;
             settings.LeagueAutoReturnLobbyEnabled = LeagueAutoReturnLobbyEnabled;
             settings.LeagueAutoMatchmakingEnabled = LeagueAutoMatchmakingEnabled;
             settings.LeagueAutoMatchmakingWaitForInvitees = LeagueAutoMatchmakingWaitForInvitees ?? true;

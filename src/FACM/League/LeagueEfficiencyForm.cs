@@ -19,6 +19,7 @@ namespace FACM.League
         private readonly TextBox _closeLobby;
         private readonly CheckBox _autoHonor;
         private readonly ComboBox _honorStrategy;
+        private readonly NumericUpDown _honorVoteLimit;
         private readonly CheckBox _autoReturn;
         private readonly CheckBox _autoSearch;
         private readonly CheckBox _waitForInvitees;
@@ -269,9 +270,29 @@ namespace FACM.League
             });
             _honorStrategy.SelectedIndex = Math.Max(0, Array.IndexOf(LeagueHonorStrategy.Choices, _module.AutoHonorStrategy));
             honorRow.Controls.Add(_honorStrategy, 1, 0);
+            root.RowStyles[7].Height += 36;
+            honorRow.RowCount = 3;
+            honorRow.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            var honorVoteLabel = new Label
+            {
+                Text = T(LeagueEfficiencyUiTextKeys.HonorVoteLimit),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            _honorVoteLimit = new NumericUpDown
+            {
+                Dock = DockStyle.Fill,
+                Minimum = 0,
+                Maximum = LeagueHonorStrategy.MaxVoteLimit,
+                Value = _module.AutoHonorVoteLimit,
+                AccessibleName = honorVoteLabel.Text
+            };
+            honorRow.Controls.Add(honorVoteLabel, 0, 2);
+            honorRow.Controls.Add(_honorVoteLimit, 1, 2);
             _autoReturn = AddAutomationRow(root, 8, T(LeagueEfficiencyUiTextKeys.AutoReturn), T(LeagueEfficiencyUiTextKeys.AutoReturnHint), _module.AutoReturnLobbyEnabled);
             _autoHonor.CheckedChanged += PostGameSettingChanged;
             _honorStrategy.SelectedIndexChanged += PostGameSettingChanged;
+            _honorVoteLimit.ValueChanged += PostGameSettingChanged;
             _autoReturn.CheckedChanged += PostGameSettingChanged;
 
             root.Controls.Add(SectionLabel(T(LeagueEfficiencyUiTextKeys.NextGameSection)), 0, 9);
@@ -1755,10 +1776,11 @@ namespace FACM.League
         private void PostGameSettingChanged(object sender, EventArgs e)
         {
             if (_loading) return;
-            _module.UpdatePostGameSettings(_autoHonor.Checked, _autoReturn.Checked,
-                LeagueHonorStrategy.Choices[Math.Max(0, _honorStrategy.SelectedIndex)]);
-            _status.ForeColor = FacmDesignSystem.Success;
-            _status.Text = T(LeagueEfficiencyUiTextKeys.PostGameSaved);
+            var saved = _module.UpdatePostGameSettings(_autoHonor.Checked, _autoReturn.Checked,
+                LeagueHonorStrategy.Choices[Math.Max(0, _honorStrategy.SelectedIndex)], (int)_honorVoteLimit.Value);
+            if (!saved) RefreshPostGameSettingsFromModule();
+            _status.ForeColor = saved ? FacmDesignSystem.Success : FacmDesignSystem.Warning;
+            _status.Text = T(saved ? LeagueEfficiencyUiTextKeys.PostGameSaved : LeagueEfficiencyUiTextKeys.SaveFailed);
         }
 
         private void MatchmakingSettingChanged(object sender, EventArgs e)
@@ -1954,6 +1976,7 @@ namespace FACM.League
                 _autoReturn.Checked = _module.AutoReturnLobbyEnabled;
                 _honorStrategy.SelectedIndex = Math.Max(0,
                     Array.IndexOf(LeagueHonorStrategy.Choices, _module.AutoHonorStrategy));
+                _honorVoteLimit.Value = _module.AutoHonorVoteLimit;
             }
             finally { _loading = false; }
         }

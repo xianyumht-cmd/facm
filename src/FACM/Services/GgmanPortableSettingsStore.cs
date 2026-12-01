@@ -63,6 +63,7 @@ namespace FACM.Services
                 s.LeagueAutoAcceptDelayMs < 0 || s.LeagueAutoAcceptDelayMs > 15000 ||
                 (s.LeagueAutoLoadoutDelayMs.HasValue && s.LeagueAutoLoadoutDelayMs.Value !=
                     FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(s.LeagueAutoLoadoutDelayMs.Value)) ||
+                s.LeagueAutoHonorVoteLimit < 0 || s.LeagueAutoHonorVoteLimit > FACM.League.LeagueHonorStrategy.MaxVoteLimit ||
                 s.LeagueAutoMatchmakingStopAfterMs < 1000 ||
                 s.LeagueAutoMatchmakingStopAfterMs > 600000 ||
                 (s.LeagueAutoMatchmakingStopPolicy != "never" &&
@@ -114,6 +115,8 @@ namespace FACM.Services
             settings.LeagueCloseLobbyHotkey = s.LeagueCloseLobbyHotkey;
             settings.LeagueAutoHonorTeammateEnabled = s.LeagueAutoHonorTeammateEnabled;
             settings.LeagueAutoHonorStrategy = FACM.League.LeagueHonorStrategy.Normalize(s.LeagueAutoHonorStrategy);
+            if (s.LeagueAutoHonorVoteLimit.HasValue)
+                settings.LeagueAutoHonorVoteLimit = s.LeagueAutoHonorVoteLimit.Value;
             settings.LeagueAutoReturnLobbyEnabled = s.LeagueAutoReturnLobbyEnabled;
             settings.LeagueAutoMatchmakingEnabled = s.LeagueAutoMatchmakingEnabled;
             settings.LeagueAutoMatchmakingWaitForInvitees = s.LeagueAutoMatchmakingWaitForInvitees ?? true;

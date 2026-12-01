@@ -1,6 +1,10 @@
+## 2026-12-01 — Postgame vote limits and scoreboard exit (G3/G5, PR #371)
+
+Native and Glass postgame settings now support a per-match selection limit including choices already recorded by the client. The 16.23 nested vote pool is interpreted as a total; the flat count remains a compatibility read. A partial automatic ballot can be completed once after positive same-match confirmation. Return still tries play-again first; explicit unsupported responses can fall back to guarded scoreboard dismissal. A recognized lobby or idle phase distinguishes outcomes, and missed observations do not rearm the episode. Actual Tencent UI and endpoint outcomes remain open.
+
 ## 2026-12-01 — E3 loading matchup prefetch (PR #371)
 
-The existing Gameflow observer admits one bounded prefetch in an observed GameStart episode. Ranked solo/flex requires a verified local account and exactly one revealed opponent reporting the same position. Native/Glass Recommendation consumes one short-lived, current-match read-only cache entry with the OP.GG Global source/version and a direct opponent sample. The worker stops on phase/owner replacement and does not fetch in InProgress; ambiguous or unverified evidence leaves the existing recommendation workflow available. Synthetic checks exercise direct match evidence, ambiguous roles, account and match replacement, canceled publication, cloning and no new in-game source requests. Exact Windows CI and real Tencent GameStart field coverage remain open.
+The existing Gameflow observer admits one bounded prefetch in an observed GameStart episode. Ranked solo/flex requires a verified local account and exactly one revealed opponent reporting the same position. Native/Glass Recommendation consumes one short-lived, current-match read-only cache entry with the OP.GG Global source/version and a direct opponent sample. The worker stops on phase/owner replacement and does not fetch in InProgress. Exact commit 9e15652c passed the actual Windows Build (46583852368), Glass Candidate (46583852420), UI Text (46583852370) and Mayhem Source (46583852509) jobs. Real Tencent GameStart field coverage remains open.
 
 ## 2026-12-01 — E2 launch diagnosis and explicit reconnect (PR #371)
 

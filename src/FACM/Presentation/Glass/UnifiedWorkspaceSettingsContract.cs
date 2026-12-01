@@ -24,6 +24,7 @@ namespace FACM.Presentation.Glass
     {
         internal bool AutoHonor, AutoReturn;
         internal string Strategy;
+        internal int? VoteLimit;
     }
 
     internal sealed class UnifiedRecommendationApplyChange
@@ -88,15 +89,18 @@ namespace FACM.Presentation.Glass
             {
                 var fields = new JavaScriptSerializer { MaxJsonLength = 1024 }
                     .Deserialize<Dictionary<string, object>>(json);
-                if (fields == null || fields.Count != 3) return false;
+                if (fields == null || fields.Count < 3 || fields.Count > 4) return false;
                 bool honor, returnLobby;
                 string strategy;
                 if (!Bool(fields, "autoHonor", out honor) ||
                     !Bool(fields, "autoReturn", out returnLobby) ||
                     !String(fields, "strategy", out strategy) ||
                     Array.IndexOf(LeagueHonorStrategy.Choices, strategy) < 0) return false;
+                int voteLimit = 0;
+                if (fields.Count == 4 && !Integer(fields, "voteLimit", 0, LeagueHonorStrategy.MaxVoteLimit, out voteLimit))
+                    return false;
                 result = new UnifiedPostgameChange
-                { AutoHonor = honor, AutoReturn = returnLobby, Strategy = strategy };
+                { AutoHonor = honor, AutoReturn = returnLobby, Strategy = strategy, VoteLimit = fields.Count == 4 ? voteLimit : (int?)null };
                 return true;
             }
             catch (ArgumentException) { return false; }
@@ -216,7 +220,12 @@ namespace FACM.Presentation.Glass
             UnifiedPostgameChange postgame;
             var validPostgame = "{\"autoHonor\":true,\"autoReturn\":false,\"strategy\":\"" +
                 LeagueHonorStrategy.Choices[0] + "\"}";
-            if (!TryParsePostgame(validPostgame, out postgame) || !postgame.AutoHonor ||
+            var limitedPostgame = validPostgame.Insert(validPostgame.Length - 1, ",\"voteLimit\":2");
+            if (!TryParsePostgame(validPostgame, out postgame) || !postgame.AutoHonor || postgame.VoteLimit.HasValue ||
+                !TryParsePostgame(limitedPostgame, out postgame) || postgame.VoteLimit != 2 ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"voteLimit\":\"2\""), out postgame) ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"voteLimit\":11"), out postgame) ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"unexpected\":2"), out postgame) ||
                 TryParsePostgame(validPostgame.Replace(LeagueHonorStrategy.Choices[0], "invalid-policy"), out postgame) ||
                 TryParsePostgame(validPostgame.Replace("\"autoReturn\":false", "\"autoReturn\":\"false\""), out postgame))
                 throw new InvalidOperationException("Postgame bridge must preserve source honor strategy and typed settings.");

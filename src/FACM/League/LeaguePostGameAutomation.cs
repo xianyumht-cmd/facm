@@ -36,6 +36,7 @@ namespace FACM.League
         public long GameId { get; set; }
         public int Votes { get; set; }
         public bool HasVoteCount { get; set; }
+        public int SelectedCount { get; set; }
         public List<LeagueHonorCandidate> Allies { get; private set; } = new List<LeagueHonorCandidate>();
         public List<LeagueHonorCandidate> Opponents { get; private set; } = new List<LeagueHonorCandidate>();
         public List<string> HonoredPuuids { get; private set; } = new List<string>();
@@ -43,6 +44,7 @@ namespace FACM.League
 
     internal static class LeagueHonorStrategy
     {
+        internal const int MaxVoteLimit = 10;
         internal const string PreferLobbyMember = "prefer-lobby-member";
         internal const string OnlyLobbyMember = "only-lobby-member";
         internal const string AllMember = "all-member";
@@ -57,6 +59,11 @@ namespace FACM.League
         internal static string Normalize(string strategy)
         {
             return Choices.Contains(strategy, StringComparer.Ordinal) ? strategy : PreferLobbyMember;
+        }
+
+        internal static int NormalizeVoteLimit(int value)
+        {
+            return value >= 0 && value <= MaxVoteLimit ? value : 0;
         }
     }
 
@@ -121,11 +128,13 @@ namespace FACM.League
         private LeagueHonorAttemptStatus _lastHonorStatus;
         private bool _autoHonor;
         private string _honorStrategy = LeagueHonorStrategy.PreferLobbyMember;
+        private int _honorVoteLimit;
         private bool _autoReturn;
         private bool _insidePostGame;
         private bool _cycleStarted;
         private bool _ballotRefreshAttempted;
         private bool _returnPending;
+        private bool _dismissingStats;
         private string _lastReturnOutcome;
 
         internal string LastReturnOutcome { get { lock (_sync) return _lastReturnOutcome; } }
@@ -169,21 +178,28 @@ namespace FACM.League
 
         public void Configure(bool autoHonor, bool autoReturn)
         {
-            Configure(autoHonor, autoReturn, _honorStrategy);
+            Configure(autoHonor, autoReturn, _honorStrategy, _honorVoteLimit);
         }
 
-        public void Configure(bool autoHonor, bool autoReturn, string honorStrategy)
+        public void Configure(bool autoHonor, bool autoReturn, string honorStrategy, int honorVoteLimit = 0)
         {
             lock (_sync)
             {
                 if (_disposed) return;
                 var disableHonor = _autoHonor && !autoHonor;
+                honorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
+                honorVoteLimit = LeagueHonorStrategy.NormalizeVoteLimit(honorVoteLimit);
                 var changeHonorStrategy = _autoHonor &&
-                    !string.Equals(_honorStrategy, LeagueHonorStrategy.Normalize(honorStrategy), StringComparison.Ordinal);
+                    (!string.Equals(_honorStrategy, honorStrategy, StringComparison.Ordinal) || _honorVoteLimit != honorVoteLimit);
                 _autoHonor = autoHonor;
                 _autoReturn = autoReturn;
-                if (!autoReturn) CancelMissionLocked();
-                _honorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
+                if (!autoReturn)
+                {
+                    CancelMissionLocked();
+                    if (_returnPending) FinishReturnLocked("return-observation-cancelled");
+                }
+                _honorStrategy = honorStrategy;
+                _honorVoteLimit = honorVoteLimit;
                 if (!_autoHonor && !_autoReturn)
                     CancelCycleLocked();
                 else if (disableHonor || changeHonorStrategy)
@@ -219,7 +235,7 @@ namespace FACM.League
             var next = state != null && state.Connected ? _sessionProvider() : null;
             lock (_sync)
             {
-                if (_disposed || SameOwner(_episodeOwner, next)) return;
+                if (_disposed || next == null || SameOwner(_episodeOwner, next)) return;
                 CancelCycleLocked();
                 CancelMissionLocked();
                 _insidePostGame = false;
@@ -227,7 +243,9 @@ namespace FACM.League
                 _missionAttempted = false;
                 _missionAttempts = 0;
                 _returnPending = false;
+                _dismissingStats = false;
                 _lastReturnOutcome = null;
+                _lastHonorStatus = null;
                 _episodeOwner = next;
             }
         }
@@ -235,14 +253,13 @@ namespace FACM.League
         private static bool SameOwner(LeagueClientSession first, LeagueClientSession second)
         {
             return first == null ? second == null :
-                LeagueEncounterReplayService.SessionMatches(first, second);
+                LeagueMatchmakingAutomationController.SameOwner(first, second);
         }
 
         private bool IsOwnerCurrentLocked()
         {
             return _sessionProvider == null ||
-                (_episodeOwner != null &&
-                 LeagueEncounterReplayService.SessionMatches(_episodeOwner, _sessionProvider()));
+                LeagueMatchmakingAutomationController.SameOwner(_episodeOwner, _sessionProvider());
         }
 
         private Task TryObserveMission(LeagueDashboardPhaseState state)
@@ -253,11 +270,11 @@ namespace FACM.League
             CancellationTokenSource request;
             lock (_sync)
             {
-                if (_disposed || !IsOwnerCurrentLocked()) return null;
-                if (!inPreEnd || !_autoReturn)
+                if (_disposed) return null;
+                if (!inPreEnd || !_autoReturn || !IsOwnerCurrentLocked())
                 {
                     CancelMissionLocked();
-                    if (!inPostGame)
+                    if (!inPostGame && state?.Connected == true && IsKnownPostGameExit(state.Phase))
                     {
                         _missionAttempted = false;
                         _missionAttempts = 0;
@@ -346,6 +363,7 @@ namespace FACM.League
                 _autoReturn = autoReturn;
                 _insidePostGame = true;
                 _returnPending = false;
+                _dismissingStats = false;
                 _lastReturnOutcome = null;
                 _lastHonorStatus = null;
                 _ballotRefreshAttempted = false;
@@ -361,12 +379,17 @@ namespace FACM.League
             var postGame = state != null && state.Connected && IsPostGamePhase(phase);
             lock (_sync)
             {
-                if (_disposed || !IsOwnerCurrentLocked()) return false;
+                if (_disposed) return false;
+                if (state == null || !state.Connected || (!postGame && !IsKnownPostGameExit(phase)) || !IsOwnerCurrentLocked())
+                {
+                    if (_returnPending) FinishReturnLocked("observation-lost");
+                    CancelCycleLocked();
+                    return false;
+                }
                 if (!postGame)
                 {
                     if (_returnPending)
-                        FinishReturnLocked(string.Equals(phase, "Lobby", StringComparison.OrdinalIgnoreCase) && state.Connected
-                            ? "lobby-observed" : "phase-changed-unverified");
+                        FinishReturnLocked(ResolveObservedReturn(phase, _dismissingStats));
                     _insidePostGame = false;
                     _cycleStarted = false;
                     CancelCycleLocked();
@@ -377,6 +400,7 @@ namespace FACM.League
                 if (_cycleStarted || (!_autoHonor && !_autoReturn)) return false;
                 _cycleStarted = true;
                 _returnPending = false;
+                _dismissingStats = false;
                 _lastReturnOutcome = null;
                 _lastHonorStatus = null;
                 _ballotRefreshAttempted = false;
@@ -432,6 +456,10 @@ namespace FACM.League
                 }
                 if (string.Equals(phase, "EndOfGame", StringComparison.OrdinalIgnoreCase))
                 {
+                    var gameId = await ReadPostGameIdAsync(token).ConfigureAwait(false);
+                    if (!IsStillEnabledForReturn() ||
+                        !string.Equals(await ReadPhaseAsync(token).ConfigureAwait(false), "EndOfGame", StringComparison.OrdinalIgnoreCase))
+                        continue;
                     lock (_sync)
                     {
                         if (!IsStillEnabledForReturn()) return;
@@ -440,6 +468,20 @@ namespace FACM.League
                     var response = await SendScopedAsync("POST", LeaguePostGameWriteApiClient.PlayAgainPath,
                         null, token).ConfigureAwait(false);
                     AppLog.Info("League auto return lobby: " + (IsSuccess(response) ? "submitted" : "submission-unverified"));
+                    if ((StatusCode(response) == 404 || StatusCode(response) == 405) && gameId > 0 &&
+                        CanSkipSequence() && IsStillEnabledForReturn() &&
+                        await ReadPostGameIdAsync(token).ConfigureAwait(false) == gameId &&
+                        string.Equals(await ReadPhaseAsync(token).ConfigureAwait(false), "EndOfGame", StringComparison.OrdinalIgnoreCase))
+                    {
+                        lock (_sync)
+                        {
+                            if (!_returnPending || !IsStillEnabledForReturn() || !CanSkipSequence()) return;
+                            _dismissingStats = true;
+                        }
+                        var dismissed = await SendScopedAsync("POST", LeaguePostGameWriteApiClient.DismissStatsPath,
+                            null, token).ConfigureAwait(false);
+                        AppLog.Info("League end-of-game dismiss stats: " + (IsSuccess(dismissed) ? "submitted" : "unverified"));
+                    }
                     // Even a lost response may have moved the client. Never repeat play-again blindly.
                     for (var check = 0; check < 10; check++)
                     {
@@ -448,22 +490,18 @@ namespace FACM.League
                         lock (_sync)
                         {
                             if (!_returnPending || !IsOwnerCurrentLocked()) return;
-                            if (string.Equals(observed, "Lobby", StringComparison.OrdinalIgnoreCase))
+                            if (IsKnownPostGameExit(observed))
                             {
-                                FinishReturnLocked("lobby-observed");
-                                return;
-                            }
-                            if (!string.IsNullOrEmpty(observed) && !IsPostGamePhase(observed))
-                            {
-                                FinishReturnLocked("phase-changed-unverified");
+                                FinishReturnLocked(ResolveObservedReturn(observed, _dismissingStats));
                                 return;
                             }
                         }
                     }
-                    lock (_sync) if (_returnPending && IsOwnerCurrentLocked()) FinishReturnLocked("return-unverified");
+                    lock (_sync) if (_returnPending && IsOwnerCurrentLocked())
+                        FinishReturnLocked(_dismissingStats ? "stats-dismiss-unverified" : "return-unverified");
                     return;
                 }
-                if (!string.IsNullOrEmpty(phase) && !IsPostGamePhase(phase))
+                if (IsKnownPostGameExit(phase))
                 {
                     lock (_sync) if (IsOwnerCurrentLocked()) FinishReturnLocked("phase-ineligible");
                     return;
@@ -516,9 +554,25 @@ namespace FACM.League
             catch (InvalidOperationException) { return null; }
         }
 
+        private async Task<long> ReadPostGameIdAsync(CancellationToken token)
+        {
+            var gameflow = ParseObject(await _read.TryGetBytesAsync(GameflowSessionPath, token).ConfigureAwait(false));
+            token.ThrowIfCancellationRequested();
+            return ReadLong(ReadDictionary(gameflow, "gameData"), "gameId");
+        }
+
+        private static string ResolveObservedReturn(string phase, bool dismissing)
+        {
+            if (string.Equals(phase, "Lobby", StringComparison.OrdinalIgnoreCase)) return "lobby-observed";
+            if (dismissing && string.Equals(phase, "None", StringComparison.OrdinalIgnoreCase))
+                return "stats-dismissed-observed";
+            return "phase-changed-unverified";
+        }
+
         private void FinishReturnLocked(string outcome)
         {
             _returnPending = false;
+            _dismissingStats = false;
             _lastReturnOutcome = outcome;
             AppLog.Info("League auto return lobby: " + outcome);
         }
@@ -537,7 +591,14 @@ namespace FACM.League
             try
             {
                 var cancellationToken = honorCancellation.Token;
-                var ballot = await WaitForBallotAsync(cancellationToken).ConfigureAwait(false);
+                LeagueHonorBallot ballot;
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                {
+                    deadline.CancelAfter(BallotWaitLimit);
+                    try { ballot = await WaitForBallotAsync(deadline.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+                    { ballot = null; }
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (ballot == null)
                 {
@@ -587,7 +648,7 @@ namespace FACM.League
                     var gameflow = ParseObject(await _read.TryGetBytesAsync(GameflowSessionPath, cancellationToken)
                         .ConfigureAwait(false));
                     var expectedGameId = ReadLong(ReadDictionary(gameflow, "gameData"), "gameId");
-                    if ((expectedGameId <= 0 || expectedGameId == ballot.GameId) &&
+                    if ((expectedGameId == ballot.GameId || (expectedGameId <= 0 && _sessionProvider == null)) &&
                         (ballot.Votes == 0 || ballot.Allies.Concat(ballot.Opponents).Any(IsEligibleIdentity)))
                         return ballot;
                 }
@@ -624,7 +685,12 @@ namespace FACM.League
         private async Task TryHonorBallotAsync(LeagueHonorBallot ballot, CancellationToken cancellationToken)
         {
             string strategy;
-            lock (_sync) strategy = _honorStrategy;
+            int voteLimit;
+            lock (_sync)
+            {
+                strategy = _honorStrategy;
+                voteLimit = _honorVoteLimit;
+            }
             if (strategy == LeagueHonorStrategy.OptOut)
             {
                 PublishHonorStatus(Status(ballot.GameId, "skipped", "none", "strategy-opt-out", 0, 0, null, false), cancellationToken);
@@ -679,6 +745,13 @@ namespace FACM.League
 
             var targets = new List<LeagueHonorCandidate>();
             var budget = Math.Min(ballot.Votes, candidates.Count);
+            if (voteLimit > 0) budget = Math.Min(budget, Math.Max(0, voteLimit - ballot.SelectedCount));
+            if (budget == 0)
+            {
+                PublishHonorStatus(Status(ballot.GameId, "skipped", "none", "vote-limit-reached", 0, 0, null, false), cancellationToken);
+                return;
+            }
+            var submitPartialBallot = voteLimit > 0 && budget < ballot.Votes;
             if (preferred.Count > 0 && strategy == LeagueHonorStrategy.PreferLobbyMember)
                 TakeRandomTargets(preferred, budget, targets);
             TakeRandomTargets(candidates, budget, targets);
@@ -692,6 +765,8 @@ namespace FACM.League
                     var v2 = await TryHonorV2Async(ballot, selected, cancellationToken).ConfigureAwait(false);
                     if (v2 != null)
                     {
+                        if (v2.State == "success" && submitPartialBallot)
+                            v2 = await CompleteLimitedBallotAsync(v2, targets, cancellationToken).ConfigureAwait(false);
                         PublishHonorStatus(v2, cancellationToken);
                         return;
                     }
@@ -708,6 +783,7 @@ namespace FACM.League
                 foreach (var selected in targets)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    var before = ballot;
                     if (confirmed > 0)
                     {
                         var current = ParseBallot(await _read.TryGetBytesAsync(BallotPath, cancellationToken)
@@ -722,8 +798,17 @@ namespace FACM.League
                                 lastHttpStatus, attempts, null, false), cancellationToken);
                             return;
                         }
+                        var currentSelf = await TryReadSelfPuuidAsync(cancellationToken).ConfigureAwait(false);
+                        if (!string.Equals(currentSelf, selfPuuid, StringComparison.Ordinal))
+                        {
+                            PublishHonorStatus(Status(ballot.GameId, "unknown", "v2",
+                                "votes-confirmed=" + confirmed + "/" + targets.Count + ";account-changed",
+                                lastHttpStatus, attempts, null, false), cancellationToken);
+                            return;
+                        }
+                        before = current;
                     }
-                    var result = await TryHonorV2Async(ballot, selected, cancellationToken).ConfigureAwait(false);
+                    var result = await TryHonorV2Async(before, selected, cancellationToken).ConfigureAwait(false);
                     if (result == null)
                     {
                         if (confirmed == 0) break;
@@ -746,15 +831,57 @@ namespace FACM.League
                 }
                 if (confirmed == targets.Count)
                 {
-                    PublishHonorStatus(Status(ballot.GameId, "success", "v2",
+                    var result = Status(ballot.GameId, "success", "v2",
                         "votes-confirmed=" + confirmed + "/" + targets.Count,
-                        lastHttpStatus, attempts, null, false), cancellationToken);
+                        lastHttpStatus, attempts, null, false);
+                    if (submitPartialBallot)
+                        result = await CompleteLimitedBallotAsync(result, targets, cancellationToken).ConfigureAwait(false);
+                    PublishHonorStatus(result, cancellationToken);
                     return;
                 }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             PublishHonorStatus(await TryHonorLegacyBallotAsync(ballot, targets, cancellationToken).ConfigureAwait(false), cancellationToken);
+        }
+
+        private async Task<LeagueHonorAttemptStatus> CompleteLimitedBallotAsync(LeagueHonorAttemptStatus result,
+            List<LeagueHonorCandidate> confirmed, CancellationToken token)
+        {
+            var phase = await ReadPhaseAsync(token).ConfigureAwait(false);
+            if (string.Equals(phase, "EndOfGame", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(phase, "Lobby", StringComparison.OrdinalIgnoreCase)) return result;
+
+            var ballot = IsPostGamePhase(phase)
+                ? ParseBallot(await _read.TryGetBytesAsync(BallotPath, token).ConfigureAwait(false)) : null;
+            if (ballot != null && ballot.GameId == result.GameId && ballot.HasVoteCount &&
+                confirmed.All(player => ballot.HonoredPuuids.Contains(player.Puuid, StringComparer.Ordinal)) &&
+                await ReadPostGameIdAsync(token).ConfigureAwait(false) == result.GameId &&
+                string.Equals(phase, await ReadPhaseAsync(token).ConfigureAwait(false), StringComparison.OrdinalIgnoreCase) &&
+                IsStillEnabledForHonor())
+            {
+                token.ThrowIfCancellationRequested();
+                var response = await SendScopedAsync("POST", LeaguePostGameWriteApiClient.HonorBallotSubmitPath,
+                    null, token).ConfigureAwait(false);
+                result.Attempts++;
+                result.HttpStatus = StatusCode(response);
+                foreach (var delay in VerificationDelays)
+                {
+                    await _clock.Delay(delay, token).ConfigureAwait(false);
+                    if (!IsStillEnabledForHonor()) break;
+                    phase = await ReadPhaseAsync(token).ConfigureAwait(false);
+                    if (string.Equals(phase, "EndOfGame", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(phase, "Lobby", StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.Detail += ";limited-ballot-exit-observed";
+                        return result;
+                    }
+                    if (IsKnownPostGameExit(phase)) break;
+                }
+            }
+            result.State = "unknown";
+            result.Detail += ";limited-ballot-completion-unverified";
+            return result;
         }
 
         private void TakeRandomTargets(
@@ -782,6 +909,7 @@ namespace FACM.League
             foreach (var selected in targets)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false)) break;
                 var body = _json.Serialize(new Dictionary<string, object>
                 {
                     { "puuid", selected.Puuid },
@@ -803,6 +931,8 @@ namespace FACM.League
                     "votes-sent=0/" + targets.Count + ";honor-submit-failed", failedStatus, 1, null, false);
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false))
+                return Status(ballot.GameId, "unknown", "legacy", "ballot-context-changed", 0, sent, null, false);
             var completed = await SendScopedAsync("POST", LeaguePostGameWriteApiClient.HonorBallotSubmitPath,
                 null, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
@@ -879,6 +1009,8 @@ namespace FACM.League
             });
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false))
+                return Status(ballot.GameId, "skipped", "v2", "ballot-context-changed", 0, 0, selected, false);
             var attempts = 1;
             var response = await SendScopedAsync(
                 "POST",
@@ -903,6 +1035,8 @@ namespace FACM.League
             {
                 await _clock.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false))
+                    return Status(ballot.GameId, "unknown", "v2", "ballot-context-changed", StatusCode(response), attempts, selected, false);
                 attempts++;
                 response = await SendScopedAsync(
                     "POST",
@@ -933,6 +1067,8 @@ namespace FACM.League
                 { "honorType", "HEART" }
             });
             cancellationToken.ThrowIfCancellationRequested();
+            if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false))
+                return Status(ballot.GameId, "skipped", "legacy", "ballot-context-changed", 0, 0, selected, false);
             var honorResponse = await SendScopedAsync(
                 "POST",
                 LeaguePostGameWriteApiClient.HonorPath,
@@ -942,6 +1078,8 @@ namespace FACM.League
             if (!IsSuccess(honorResponse))
                 return Status(ballot.GameId, "failed", "legacy", "honor-submit-failed", StatusCode(honorResponse), 1, selected, true);
 
+            if (!await CanSendHonorAsync(ballot.GameId, cancellationToken).ConfigureAwait(false))
+                return Status(ballot.GameId, "unknown", "legacy", "ballot-context-changed", 0, 1, selected, false);
             var ballotResponse = await SendScopedAsync(
                 "POST",
                 LeaguePostGameWriteApiClient.HonorBallotSubmitPath,
@@ -1041,6 +1179,14 @@ namespace FACM.League
             return root != null && root.TryGetValue("puuid", out value) && value != null ? Convert.ToString(value) : null;
         }
 
+        private async Task<bool> CanSendHonorAsync(long gameId, CancellationToken token)
+        {
+            // Unscoped fixture/legacy callers retain the established injected-reader contract.
+            if (_sessionProvider == null) return IsStillEnabledForHonor();
+            return await ReadPostGameIdAsync(token).ConfigureAwait(false) == gameId &&
+                IsPostGamePhase(await ReadPhaseAsync(token).ConfigureAwait(false)) && IsStillEnabledForHonor();
+        }
+
         internal LeagueHonorBallot ParseBallot(byte[] bytes)
         {
             var root = ParseObject(bytes);
@@ -1048,8 +1194,9 @@ namespace FACM.League
             var ballot = new LeagueHonorBallot { GameId = ReadLong(root, "gameId") };
 
             int votes;
-            var rawVotes = root.ContainsKey("numVotes") ? ReadValue(root, "numVotes") :
-                ReadValue(ReadDictionary(root, "votePool"), "votes");
+            var totalVotePool = root.ContainsKey("votePool");
+            var rawVotes = totalVotePool
+                ? ReadValue(ReadDictionary(root, "votePool"), "votes") : ReadValue(root, "numVotes");
             if (rawVotes != null && int.TryParse(Convert.ToString(rawVotes, CultureInfo.InvariantCulture),
                 NumberStyles.None, CultureInfo.InvariantCulture, out votes))
             {
@@ -1081,7 +1228,16 @@ namespace FACM.League
                 });
             }
 
-            foreach (var row in EnumerateDictionaries(ReadValue(root, "honoredPlayers")))
+            var rawHonored = ReadValue(root, "honoredPlayers");
+            if (ballot.HasVoteCount && rawHonored != null)
+            {
+                var selections = rawHonored as object[];
+                ballot.HasVoteCount = selections != null;
+                ballot.SelectedCount = selections?.Length ?? 0;
+                if (selections == null) ballot.Votes = 0;
+                else if (totalVotePool) ballot.Votes = Math.Max(0, ballot.Votes - ballot.SelectedCount);
+            }
+            foreach (var row in EnumerateDictionaries(rawHonored))
             {
                 var puuid = ReadString(row, "puuid");
                 if (!string.IsNullOrWhiteSpace(puuid) && !ballot.HonoredPuuids.Contains(puuid, StringComparer.Ordinal))
@@ -1096,6 +1252,18 @@ namespace FACM.League
             return string.Equals(phase, "WaitingForStats", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(phase, "PreEndOfGame", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(phase, "EndOfGame", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsKnownPostGameExit(string phase)
+        {
+            switch (phase?.ToUpperInvariant())
+            {
+                case "NONE": case "LOBBY": case "MATCHMAKING": case "READYCHECK": case "CHAMPSELECT":
+                case "GAMESTART": case "INPROGRESS": case "RECONNECT": case "WATCHINPROGRESS":
+                case "CHECKEDINTOTOURNAMENT": case "FAILEDTOLAUNCH": case "TERMINATEDINERROR":
+                    return true;
+                default: return false;
+            }
         }
 
         internal static TimeSpan ResolveReturnDelay(string phase)
@@ -1151,8 +1319,6 @@ namespace FACM.League
                 "League auto honor result: gameId=" + status.GameId +
                 "; state=" + (status.State ?? string.Empty) +
                 "; route=" + (status.Route ?? string.Empty) +
-                "; targetSummonerId=" + status.TargetSummonerId +
-                "; targetPuuid=" + (status.TargetPuuidSuffix ?? string.Empty) +
                 "; http=" + status.HttpStatus +
                 "; attempts=" + status.Attempts +
                 "; detail=" + (status.Detail ?? string.Empty));
@@ -1206,9 +1372,9 @@ namespace FACM.League
         private static bool ContainsCandidate(LeagueHonorBallot ballot, LeagueHonorCandidate selected)
         {
             if (ballot == null || selected == null) return false;
-            return ballot.Allies.Concat(ballot.Opponents).Any(candidate => candidate != null &&
-                ((selected.SummonerId > 0 && candidate.SummonerId == selected.SummonerId) ||
-                 (!string.IsNullOrWhiteSpace(selected.Puuid) && string.Equals(candidate.Puuid, selected.Puuid, StringComparison.Ordinal))));
+            return ballot.Allies.Concat(ballot.Opponents).Any(candidate => candidate != null && !candidate.BotPlayer &&
+                !string.IsNullOrWhiteSpace(selected.Puuid) && string.Equals(candidate.Puuid, selected.Puuid, StringComparison.Ordinal) &&
+                (selected.SummonerId <= 0 || candidate.SummonerId == selected.SummonerId));
         }
 
         private bool TryParseTeamChoices(byte[] bytes, out List<string> values, out string shape)

@@ -149,7 +149,7 @@ namespace FACM.AppHost.Modules
             _postGame = new LeaguePostGameAutomationController(_leagueClient,
                 (ILeaguePostGameWriteApi)_leagueClient, () => _leagueClient.CurrentSession);
             _postGame.HonorAttemptCompleted += HandleHonorAttemptCompleted;
-            _postGame.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy);
+            _postGame.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy, AutoHonorVoteLimit);
 
             var matchmakingWriter = (ILeagueMatchmakingWriteApi)_leagueClient;
             _matchmaking = new LeagueMatchmakingAutomationController(_leagueClient, matchmakingWriter,
@@ -230,6 +230,7 @@ namespace FACM.AppHost.Modules
         public string CloseLobbyHotkey { get { return _settingsModule.Settings.LeagueCloseLobbyHotkey ?? string.Empty; } }
         public bool AutoHonorEnabled { get { return _settingsModule.Settings.LeagueAutoHonorTeammateEnabled; } }
         public string AutoHonorStrategy { get { return LeagueHonorStrategy.Normalize(_settingsModule.Settings.LeagueAutoHonorStrategy); } }
+        internal int AutoHonorVoteLimit { get { return LeagueHonorStrategy.NormalizeVoteLimit(_settingsModule.Settings.LeagueAutoHonorVoteLimit); } }
         public bool AutoReturnLobbyEnabled { get { return _settingsModule.Settings.LeagueAutoReturnLobbyEnabled; } }
         public bool AutoMatchmakingEnabled { get { return _settingsModule.Settings.LeagueAutoMatchmakingEnabled; } }
         public bool AutoAcceptEnabled { get { return _settingsModule.Settings.LeagueAutoAcceptEnabled; } }
@@ -864,19 +865,34 @@ namespace FACM.AppHost.Modules
             return true;
         }
 
-        public void UpdatePostGameSettings(bool autoHonor, bool autoReturn, string honorStrategy)
+        public bool UpdatePostGameSettings(bool autoHonor, bool autoReturn, string honorStrategy, int? honorVoteLimit = null)
         {
             ThrowIfDisposed();
-            _settingsModule.Settings.LeagueAutoHonorTeammateEnabled = autoHonor;
-            _settingsModule.Settings.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
-            _settingsModule.Settings.LeagueAutoReturnLobbyEnabled = autoReturn;
-            _settingsModule.Settings.Save();
+            if (honorVoteLimit < 0 || honorVoteLimit > LeagueHonorStrategy.MaxVoteLimit) return false;
+            var settings = _settingsModule.Settings;
+            var previousHonor = settings.LeagueAutoHonorTeammateEnabled;
+            var previousStrategy = settings.LeagueAutoHonorStrategy;
+            var previousVoteLimit = settings.LeagueAutoHonorVoteLimit;
+            var previousReturn = settings.LeagueAutoReturnLobbyEnabled;
+            settings.LeagueAutoHonorTeammateEnabled = autoHonor;
+            settings.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
+            settings.LeagueAutoHonorVoteLimit = honorVoteLimit ?? previousVoteLimit;
+            settings.LeagueAutoReturnLobbyEnabled = autoReturn;
+            if (!settings.TrySave())
+            {
+                settings.LeagueAutoHonorTeammateEnabled = previousHonor;
+                settings.LeagueAutoHonorStrategy = previousStrategy;
+                settings.LeagueAutoHonorVoteLimit = previousVoteLimit;
+                settings.LeagueAutoReturnLobbyEnabled = previousReturn;
+                return false;
+            }
             if (_postGame != null)
             {
-                _postGame.Configure(autoHonor, autoReturn, AutoHonorStrategy);
+                _postGame.Configure(autoHonor, autoReturn, AutoHonorStrategy, AutoHonorVoteLimit);
                 var current = _dashboard.CurrentGameflowState;
                 if (current != null) _postGame.Observe(current);
             }
+            return true;
         }
 
         public void UpdateReconnectSetting(bool enabled)
@@ -1001,7 +1017,7 @@ namespace FACM.AppHost.Modules
             }
             // Cloud restore updates the same Settings object. Reconfigure all opt-in
             // gameflow owners, including post-game and reconnect, before observing the phase.
-            _postGame?.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy);
+            _postGame?.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy, AutoHonorVoteLimit);
             _postGame?.Observe(_dashboard.CurrentGameflowState);
             _reconnect?.Configure(AutoReconnectEnabled);
             _reconnect?.Observe(_dashboard.CurrentGameflowState);

@@ -17,6 +17,8 @@ namespace FACM.League
             ValidateDelayedBallotRefresh();
             ValidateHonorReadbackSafety();
             ValidateHonorStrategySelection();
+            ValidateLimitedHonorCompletesPartialBallot();
+            ValidateMultiVoteUsesFreshRetryBaseline();
             ValidateMultiVotePartyPriority();
             ValidateMultiVoteIncludesOpponents();
             ValidateMultiVoteStopsOnUnverifiedWrite();
@@ -33,6 +35,8 @@ namespace FACM.League
             ValidateExactlyOnceCycle();
             ValidateReturnOnly();
             ValidateReturnPhaseSafety();
+            ValidateStatsDismissalAfterUnsupportedReturn();
+            ValidateObservationLossDoesNotRearm();
             ValidateMissionCelebration();
             ValidateMissionRetryBudget();
             ValidateMissionChangedBeforeWrite();
@@ -53,6 +57,10 @@ namespace FACM.League
                 "Gate 6 transport blocked ballot submit.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Gate 6 transport blocked play-again.");
+            Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.DismissStatsPath) &&
+                    !LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("GET", LeaguePostGameWriteApiClient.DismissStatsPath) &&
+                    !LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.DismissStatsPath + "?extra=1"),
+                "Stats dismissal must use the exact sourced bodyless POST.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.SkipPreEndOfGamePath) &&
                 !LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("GET", LeaguePostGameWriteApiClient.SkipPreEndOfGamePath),
                 "Skip must use the exact researched POST route.");
@@ -91,6 +99,12 @@ namespace FACM.League
                     "Compatible votePool/eligiblePlayers ballot did not parse.");
                 Require(legacyShape.Allies.Count == 1 && legacyShape.Allies[0].SummonerId == 202,
                     "eligiblePlayers/summonerID compatibility parsing failed.");
+                var partial = controller.ParseBallot(Bytes(MultiBallotJson(3, "prior-player")));
+                var exhausted = controller.ParseBallot(Bytes(MultiBallotJson(1, "prior-player", "ally-a")));
+                Require(partial.HasVoteCount && partial.Votes == 2 && exhausted.HasVoteCount && exhausted.Votes == 0,
+                    "Client vote pool is a total and must deduct already selected players.");
+                var invalid = controller.ParseBallot(Bytes("{\"gameId\":456,\"votePool\":{\"votes\":1},\"honoredPlayers\":{}}"));
+                Require(!invalid.HasVoteCount, "Malformed selection evidence must not create votes.");
             }
             Require(LeaguePostGameAutomationController.BallotPath == "/lol-honor-v2/v1/ballot",
                 "Honor V2 ballot path must not rely on a trailing-slash redirect.");
@@ -235,6 +249,63 @@ namespace FACM.League
                 "Party-preferred multi-vote must exhaust eligible party allies before other allies without repetition.");
             Require(result != null && result.State == "success" && result.Detail == "votes-confirmed=2/2",
                 "Party-preferred multi-vote did not confirm the full ballot.");
+        }
+
+        private static void ValidateLimitedHonorCompletesPartialBallot()
+        {
+            var settings = AppSettings.ParseLines(new[] { "LeagueAutoHonorVoteLimit=1", "LeagueAutoHonorVoteLimit=-1" });
+            Require(settings.LeagueAutoHonorVoteLimit == 1 && settings.BuildLines().Contains("LeagueAutoHonorVoteLimit=1"),
+                "Stored honor limit must roundtrip and reject a malformed replacement.");
+            var restored = new AppSettings();
+            CloudSettingsSnapshot.Capture(settings).ApplyTo(restored);
+            new CloudSettingsSnapshot().ApplyTo(restored);
+            Require(restored.LeagueAutoHonorVoteLimit == 1, "Cloud roundtrip or absent legacy field lost the honor limit.");
+
+            var read = StandardRead();
+            read.Set(LeaguePostGameAutomationController.GameflowPhasePath, "\"PreEndOfGame\"");
+            read.Set(LeaguePostGameAutomationController.GameflowSessionPath, "{\"gameData\":{\"gameId\":123}}");
+            read.Set(LeaguePostGameAutomationController.BallotPath, MultiBallotJson(3, "prior-player"));
+            var write = new FakePostGameWriteApi();
+            write.OnV2Call = count => read.Set(LeaguePostGameAutomationController.BallotPath,
+                MultiBallotJson(3, "prior-player", "ally-a"));
+            write.OnBallotSubmit = () => read.Set(LeaguePostGameAutomationController.GameflowPhasePath, "\"EndOfGame\"");
+            using (var controller = new LeaguePostGameAutomationController(read, write, new FakeClock(), count => 0))
+            {
+                controller.Configure(true, false, LeagueHonorStrategy.AllMember, 2);
+                controller.RunCycleForSmokeTestAsync("PreEndOfGame", true, false, CancellationToken.None).GetAwaiter().GetResult();
+                Require(controller.LastHonorStatus?.State == "success" &&
+                        controller.LastHonorStatus.Detail.Contains("limited-ballot-exit-observed"),
+                    "Limited ballot must observe the exit after completing confirmed selections.");
+            }
+            Require(write.Calls.Select(call => call.Path).SequenceEqual(new[]
+                { LeaguePostGameWriteApiClient.HonorV2Path, LeaguePostGameWriteApiClient.HonorBallotSubmitPath }) &&
+                write.Calls[0].Json.Contains("\"puuid\":\"ally-a\"") && write.Calls[1].Json == null,
+                "A two-selection limit with one prior vote must vote once and complete the partial ballot once.");
+        }
+
+        private static void ValidateMultiVoteUsesFreshRetryBaseline()
+        {
+            var read = StandardRead();
+            read.Set(LeaguePostGameAutomationController.BallotPath, MultiBallotJson(2));
+            var write = new FakePostGameWriteApi();
+            write.V2Statuses.Enqueue(204);
+            write.V2Statuses.Enqueue(500);
+            write.V2Statuses.Enqueue(204);
+            write.OnV2Call = count =>
+            {
+                if (count != 2) read.Set(LeaguePostGameAutomationController.BallotPath,
+                    count == 1 ? MultiBallotJson(2, "ally-a") : MultiBallotJson(2, "ally-a", "ally-b"));
+            };
+            using (var controller = new LeaguePostGameAutomationController(read, write, new FakeClock(), count => 0))
+            {
+                controller.Configure(true, false, LeagueHonorStrategy.AllMember);
+                controller.RunCycleForSmokeTestAsync("EndOfGame", true, false, CancellationToken.None).GetAwaiter().GetResult();
+                Require(controller.LastHonorStatus?.State == "success" && controller.LastHonorStatus.Attempts == 3,
+                    "The second vote must compare failed submissions against the fresh remaining count.");
+            }
+            var votes = write.Calls.Where(call => call.Path == LeaguePostGameWriteApiClient.HonorV2Path).ToArray();
+            Require(votes.Length == 3 && votes[1].Json == votes[2].Json && votes[0].Json != votes[1].Json,
+                "Retry must be limited to the current confirmed recipient identity.");
         }
 
         private static void ValidateMultiVoteIncludesOpponents()
@@ -633,6 +704,55 @@ namespace FACM.League
             Require(clock.Delays[0] == TimeSpan.FromMilliseconds(3250), "Initial return delay changed.");
         }
 
+        private static void ValidateStatsDismissalAfterUnsupportedReturn()
+        {
+            foreach (var code in new int?[] { 404, 409, null })
+            {
+                var read = new FakeReadApi();
+                read.Set(LeaguePostGameAutomationController.GameflowSessionPath, "{\"gameData\":{\"gameId\":9000000001}}");
+                var write = new FakePostGameWriteApi { PlayAgainStatus = code };
+                write.OnWrite = path =>
+                {
+                    if (path == LeaguePostGameWriteApiClient.DismissStatsPath)
+                        read.Set(LeaguePostGameAutomationController.GameflowPhasePath, "\"None\"");
+                };
+                using (var controller = new LeaguePostGameAutomationController(read, write, new FakeClock(), count => 0))
+                {
+                    controller.RunCycleForSmokeTestAsync("EndOfGame", false, true, CancellationToken.None).GetAwaiter().GetResult();
+                    var expected = code == 404 ? "stats-dismissed-observed" : "return-unverified";
+                    Require(controller.LastReturnOutcome == expected &&
+                            write.Calls.Count(call => call.Path == LeaguePostGameWriteApiClient.DismissStatsPath) == (code == 404 ? 1 : 0),
+                        "Only positive unsupported return permits the verified same-match dismissal.");
+                }
+            }
+            var replacement = new FakeReadApi();
+            replacement.Set(LeaguePostGameAutomationController.GameflowSessionPath, "{\"gameData\":{\"gameId\":123}}");
+            var changed = new FakePostGameWriteApi { PlayAgainStatus = 405 };
+            changed.OnWrite = path => replacement.Set(LeaguePostGameAutomationController.GameflowSessionPath, "{\"gameData\":{\"gameId\":456}}");
+            using (var controller = new LeaguePostGameAutomationController(replacement, changed, new FakeClock(), count => 0))
+                controller.RunCycleForSmokeTestAsync("EndOfGame", false, true, CancellationToken.None).GetAwaiter().GetResult();
+            Require(changed.Calls.Count == 1, "A replacement match must not receive the fallback dismissal.");
+        }
+
+        private static void ValidateObservationLossDoesNotRearm()
+        {
+            var read = StandardRead();
+            var write = new FakePostGameWriteApi();
+            var owner = new LeagueClientSession("LeagueClientUx", 11, 2999, "fixture", "https", "test");
+            using (var controller = new LeaguePostGameAutomationController(read, write, new FakeClock(), count => 0, () => owner))
+            {
+                controller.Configure(false, true);
+                controller.ObserveForSmokeTestAsync(State("EndOfGame")).GetAwaiter().GetResult();
+                controller.ObserveForSmokeTestAsync(null).GetAwaiter().GetResult();
+                controller.ObserveForSmokeTestAsync(State("UnrecognizedPhase")).GetAwaiter().GetResult();
+                controller.ObserveForSmokeTestAsync(State("EndOfGame")).GetAwaiter().GetResult();
+                Require(write.Calls.Count == 1, "Observation loss rearmed play-again for the same owner.");
+                controller.ObserveForSmokeTestAsync(State("Lobby")).GetAwaiter().GetResult();
+                controller.ObserveForSmokeTestAsync(State("EndOfGame")).GetAwaiter().GetResult();
+                Require(write.Calls.Count == 2, "Observed exit must rearm the next postgame episode.");
+            }
+        }
+
         private static void ValidateReturnPhaseSafety()
         {
             var read = new FakeReadApi();
@@ -766,6 +886,7 @@ namespace FACM.League
             read.Set(LeaguePostGameAutomationController.CurrentSummonerPath, "{\"puuid\":\"self\"}");
             read.Set(LeaguePostGameAutomationController.TeamChoicesPath, "[]");
             read.Set(LeaguePostGameAutomationController.VoteCompletionPath, "{\"fullTeamVote\":false,\"gameId\":123}");
+            read.Set(LeaguePostGameAutomationController.GameflowSessionPath, "{\"gameData\":{\"gameId\":123}}");
             return read;
         }
 
@@ -791,13 +912,14 @@ namespace FACM.League
                 "}";
         }
 
-        private static string MultiBallotJson(int votes)
+        private static string MultiBallotJson(int votes, params string[] honored)
         {
             return "{\"gameId\":123,\"votePool\":{\"votes\":" + votes + "}," +
                    "\"eligibleAllies\":[{\"puuid\":\"self\",\"summonerId\":100}," +
                    "{\"puuid\":\"ally-a\",\"summonerId\":101}," +
                    "{\"puuid\":\"ally-b\",\"summonerId\":102}]," +
-                   "\"eligibleOpponents\":[{\"puuid\":\"enemy\",\"summonerId\":777}]}";
+                   "\"eligibleOpponents\":[{\"puuid\":\"enemy\",\"summonerId\":777}]," +
+                   "\"honoredPlayers\":[" + string.Join(",", honored.Select(player => "{\"puuid\":\"" + player + "\"}")) + "]}";
         }
 
         private static byte[] Bytes(string json)
@@ -850,6 +972,7 @@ namespace FACM.League
             public readonly List<Call> Calls = new List<Call>();
             public readonly Queue<int?> V2Statuses = new Queue<int?>();
             public readonly Queue<int> MissionStatuses = new Queue<int>();
+            public int? PlayAgainStatus = 204;
             public Action<int> OnV2Call;
             public Action OnBallotSubmit;
             public Action OnRefresh;
@@ -888,6 +1011,8 @@ namespace FACM.League
                 }
                 if (path == LeaguePostGameWriteApiClient.CompleteMissionCelebrationPath && MissionStatuses.Count > 0)
                     return Task.FromResult(Response(MissionStatuses.Dequeue()));
+                if (path == LeaguePostGameWriteApiClient.PlayAgainPath)
+                    return Task.FromResult(PlayAgainStatus.HasValue ? Response(PlayAgainStatus.Value) : null);
                 if (path == LeaguePostGameWriteApiClient.HonorBallotSubmitPath && OnBallotSubmit != null)
                     OnBallotSubmit();
                 if (path == LeaguePostGameWriteApiClient.HonorBallotRefreshPath && OnRefresh != null)

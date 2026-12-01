@@ -103,9 +103,9 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 | F3 | In-game voice/text operation in game process | Owner excluded | No implementation or substitute project. |
 | G1 | Enhanced actual postgame page | LeagueEndOfGameStatsService; LeagueInsightService; history services | Partial — existing stats; actual postgame placement and analysis. |
 | G2 | MMR change estimate | LeagueRankedStatusService; LeaguePlayerDataService | Open — observable-data MMR estimate and uncertainty. |
-| G3 | Automatic return to lobby | LeaguePostGameAutomation; LeaguePostGameWriteRuntime | CI verified at f0f3d3f7 for phase-aware return; dismiss-stats and field outstanding. |
+| G3 | Automatic return to lobby | LeaguePostGameAutomation; LeaguePostGameWriteRuntime | Candidate adds source-confirmed dismiss-stats fallback only after explicit unsupported play-again with matching game ID, eligible scoreboard phase and settled honor work. Observes Lobby, idle after dismissal, or uncertainty. Real Tencent outcomes outstanding. |
 | G4 | Inline postgame social actions | LeagueSocialService; LeagueFriendInvitationController | Partial — block helper; report/add-friend/postgame row ownership and readback. |
-| G5 | Custom honor recipient and vote count | LeaguePostGameAutomation; PostgameSettingsShard | Partial — prior ballot/confirmation CI verified; configurable votes and live confirmed payload. |
+| G5 | Custom honor recipient and vote count | LeaguePostGameAutomation; Native Efficiency; PostgameSettingsShard | Candidate adds a saved per-match selection cap to all existing recipient policies, native vote-pool subtraction, fresh subsequent ballot checks and guarded completion of a confirmed partial ballot. Actual Tencent scoreboard and inline placement outstanding. |
 | H1 | Local chat history/search/export | LeagueChatEventStream; LeagueAutoReplyController | Open — account-local history, retention, export and search. |
 | H2 | Message history and recall behavior | LeagueChatEventStream | Open — permitted update/deletion semantics; do not claim recall bypass. |
 | H3 | Custom presence/status presentation | LeaguePresenceService; LeagueOfflineStatusLockController; PresenceShard | Partial — initial/scoped/event correction CI verified; live visibility and merge semantics open. |
