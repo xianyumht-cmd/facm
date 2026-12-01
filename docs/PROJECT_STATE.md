@@ -1,3 +1,7 @@
+## 2026-12-01 — D7 arbitration and timing second-pass fixes
+
+65f55a7 and follow-up: Gameflow ID propagation, learned draft identity, one guarded same-action retry, manual mutation revision and finite deadline at final preflight, skip extra inactive reads with no shared claims. Save timing only on confirmed local settings persistence; registered portable restore validates/restores optional bounded delay (legacy absent preserves local). Scheduler observes/activates inside same lock; transient missing preset observation cannot rearm consumed attempt. Windows/UI/Mayhem at efea2e9 passed; Glass was in progress at review. Latest exact-head CI pending; no real Tencent or Windows runtime acceptance claim.
+
 ## 2026-12-01 — D7 configurable loadout scheduling candidate
 
 892bb3c and follow-up: bounded stable delay 1000–15000ms, default 1500ms, legacy cloud compatibility, shared recommended/preset scheduler with known finite countdown reserve, native and typed Glass controls, no new polling; actual scheduling is quantized by existing 2s loop. Fixed draft/queue/preset loss in recommendation copies and prevent subsequent item write after loadout block. Arbitration 8a7c3fc UI passed; Mayhem actual job 142364865300 failed with Patch is missing/exit 5, Windows canceled by new head. Latest exact-head CI pending. No deployment, phone channel or B1 reorder.

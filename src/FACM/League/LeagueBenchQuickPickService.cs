@@ -228,9 +228,9 @@ namespace FACM.League
                     return Result(LeagueBenchSwapStatus.VerificationFailed, 0, 0, watch);
 
                 // One explicit click, one scoped bodyless POST; a lost response is not safe to repeat.
+                if (!current.HasDraftMutationTime) return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                 _lastReroll = current;
                 Volatile.Write(ref _latest, null);
-                if (!current.HasDraftMutationTime) return Result(LeagueBenchSwapStatus.TargetUnavailable, 0, 0, watch);
                 _arbiter.MarkManualMutation();
                 var response = await reroll.TryRerollAsync(current.ClientSession, token).ConfigureAwait(false);
                 if (response != null && !response.IsSuccessStatusCode && response.StatusCode < 500)

@@ -61,6 +61,8 @@ namespace FACM.Services
                 s.LeagueAutoMatchmakingStartDelayMs < 0 ||
                 s.LeagueAutoMatchmakingStartDelayMs > 60000 ||
                 s.LeagueAutoAcceptDelayMs < 0 || s.LeagueAutoAcceptDelayMs > 15000 ||
+                (s.LeagueAutoLoadoutDelayMs.HasValue && s.LeagueAutoLoadoutDelayMs.Value !=
+                    FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(s.LeagueAutoLoadoutDelayMs.Value)) ||
                 s.LeagueAutoMatchmakingStopAfterMs < 1000 ||
                 s.LeagueAutoMatchmakingStopAfterMs > 600000 ||
                 (s.LeagueAutoMatchmakingStopPolicy != "never" &&
@@ -102,6 +104,8 @@ namespace FACM.Services
             settings.PetStyleId = FACM.Pets.AnimalPetCatalog.Get(s.PetStyleId).Id;
             settings.AnimalPetEnabled = s.AnimalPetEnabled;
             settings.LeagueAutoApplyRecommended = s.LeagueAutoApplyRecommended;
+            if (s.LeagueAutoLoadoutDelayMs.HasValue)
+                settings.LeagueAutoLoadoutDelayMs = s.LeagueAutoLoadoutDelayMs.Value;
             settings.LeagueChampionSpellPresetsEnabled = s.LeagueChampionSpellPresetsEnabled;
             settings.LeagueChampionSpellPresets = s.LeagueChampionSpellPresets ?? string.Empty;
             settings.LeagueChampionRunePresets = s.LeagueChampionRunePresets ?? string.Empty;
@@ -174,6 +178,7 @@ namespace FACM.Services
                 GamePath = @"E:\WeGameApps\英雄联盟",
                 BallX = 400,
                 LeagueRuntimeCompanionX = 900,
+                LeagueAutoLoadoutDelayMs = 5500,
                 LeaguePersonalStatsEnabled = true,
                 LeagueCloudRankingEnabled = true,
                 ThemeId = FACM.Theming.ThemeCatalog.DefaultThemeId,
@@ -185,8 +190,18 @@ namespace FACM.Services
                 json.Contains("CompanionX") || local.Settings.LeagueCloudRankingEnabled)
                 throw new InvalidOperationException("Portable settings leaked machine or ranking preferences.");
             var remote = Deserialize(Json.DeserializeObject(json));
-            if (remote.SchemaVersion != 1 || remote.Settings.ThemeId != local.Settings.ThemeId)
+            if (remote.SchemaVersion != 1 || remote.Settings.ThemeId != local.Settings.ThemeId ||
+                remote.Settings.LeagueAutoLoadoutDelayMs != 5500)
                 throw new InvalidOperationException("Portable settings serialization drifted.");
+            remote.Settings.LeagueAutoLoadoutDelayMs = null;
+            Validate(remote); // Old registered payloads need no schema migration.
+            remote.Settings.LeagueAutoLoadoutDelayMs = 15001;
+            try
+            {
+                Validate(remote);
+                throw new InvalidOperationException("Portable settings accepted an out-of-range loadout delay.");
+            }
+            catch (InvalidDataException) { }
         }
     }
 }

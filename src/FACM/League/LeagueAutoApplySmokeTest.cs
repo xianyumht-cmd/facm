@@ -475,6 +475,9 @@ namespace FACM.League
                 !preset.Observe(snapshot, plan, true, now.AddSeconds(4), five).ShouldExecute &&
                 preset.Observe(snapshot, plan, true, now.AddSeconds(5), five).ShouldExecute,
                 "Preset automation must respect the same configurable delay.");
+            Require(!preset.Observe(null, null, true, now.AddSeconds(6), five).ShouldExecute &&
+                !preset.Observe(snapshot, plan, true, now.AddSeconds(12), five).ShouldExecute,
+                "A missing preset observation must not rearm an already attempted draft.");
         }
 
         private static void ValidateDisableAndPhaseContract()

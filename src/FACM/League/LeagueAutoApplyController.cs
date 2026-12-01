@@ -497,8 +497,11 @@ namespace FACM.League
             {
                 var previous = _settings.LeagueAutoLoadoutDelayMs;
                 _settings.LeagueAutoLoadoutDelayMs = value;
-                try { _settings.Save(); }
-                catch { _settings.LeagueAutoLoadoutDelayMs = previous; throw; }
+                if (!_settings.TrySave())
+                {
+                    _settings.LeagueAutoLoadoutDelayMs = previous;
+                    throw new InvalidOperationException("Loadout timing persistence failed.");
+                }
             }
             // Active writes keep their existing transaction fences. The next observation
             // restarts only a pending stability window, never an already-consumed attempt.
@@ -829,18 +832,14 @@ namespace FACM.League
                 return;
             }
 
-            var decision = _coordinator.Observe(snapshot, true, DateTime.UtcNow,
-                TimeSpan.FromMilliseconds(LoadoutDelayMs));
-            if (!decision.ShouldExecute) return;
-
+            LeagueAutoApplyDecision decision;
             CancellationTokenSource active;
             lock (_sync)
             {
-                if (!Enabled || !ShouldObserveForBudget(_budgets.Current))
-                {
-                    _coordinator.ReleaseAttempt(decision.Fingerprint);
-                    return;
-                }
+                if (!Enabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                decision = _coordinator.Observe(snapshot, true, DateTime.UtcNow,
+                    TimeSpan.FromMilliseconds(LoadoutDelayMs));
+                if (!decision.ShouldExecute) return;
                 active = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
                 _activeApply = active;
             }
@@ -897,15 +896,13 @@ namespace FACM.League
             var runePreset = FindRunePreset(snapshot);
             var plan = MakePresetPlan(snapshot, preset, runePreset);
             LeagueAutoApplyDecision decision;
-            lock (_sync)
-                decision = _presetCoordinator.Observe(snapshot, plan, true, DateTime.UtcNow,
-                    TimeSpan.FromMilliseconds(LoadoutDelayMs));
-            if (!decision.ShouldExecute || plan == null) return;
-
             CancellationTokenSource active;
             lock (_sync)
             {
                 if (!PresetsEnabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                decision = _presetCoordinator.Observe(snapshot, plan, true, DateTime.UtcNow,
+                    TimeSpan.FromMilliseconds(LoadoutDelayMs));
+                if (!decision.ShouldExecute || plan == null) return;
                 active = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
                 _activeApply = active;
             }
