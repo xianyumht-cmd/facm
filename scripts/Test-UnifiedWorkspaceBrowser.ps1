@@ -899,10 +899,11 @@ chatPass=chatPass&&!archiveSave.disabled;
 archiveSave.click();
 chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":5,"Index":1,"Action":"Save","Query":"","Confirm":false}';
 sendFixture({type:'conversation-state',revision:6,available:true,archiveAvailable:true,rows:[],presets:[],
- archive:{query:'',matched:1,summary:'1 条',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>'}]}});
+ archive:{query:'',matched:1,summary:'1 条',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>',note:'再次保存时发现内容变化'}]}});
 var archiveQuery=document.querySelector('#conversationArchiveQuery'),archiveResults=document.querySelector('#conversationArchiveResults');
 var archiveExport=document.querySelector('[data-chat-action="ArchiveExport"]'),archiveClear=document.querySelector('[data-chat-action="ArchiveClear"]');
 chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&!archiveExport.disabled&&archiveClear.disabled;
+chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化');
 archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveExport.disabled;
 document.querySelector('[data-chat-action="ArchiveSearch"]').click();

@@ -573,6 +573,17 @@ namespace FACM.League
                 Require(result.State == "archive-exported" && api.DetailReads == detailReads && json.Contains("previous") &&
                     !json.Contains("old-message") && !json.Contains("self-puuid"),
                     "Export must include matching chat content without raw identifiers or extra history reads.");
+                clock = clock.AddMinutes(1);
+                api.ReplaceFirstBody("changed");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.Archive.Count == 1 && result.Archive.Rows[0].Body == "changed" &&
+                    result.Archive.Rows[0].ObservedChange != null, "A same-ID body change must mark the existing archived row.");
+                api.SuppressHistory = true;
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "unavailable" &&
+                    archive.Apply(platform, api.Self, null, "", false, null, token).Rows[0].Body == "changed",
+                    "An omitted message must not be treated as an observed deletion.");
+                api.SuppressHistory = false;
                 api.Self = "other-puuid";
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
                 Require(result.State == "stale" && System.IO.File.Exists(encrypted[0]) &&
@@ -598,6 +609,7 @@ namespace FACM.League
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Phase = "Lobby", Active = "friend@chat";
             internal bool Apply = true;
+            internal bool SuppressHistory;
             internal int Writes, DetailReads;
             private readonly List<object> _messages = new List<object>
             {
@@ -617,7 +629,7 @@ namespace FACM.League
                 if (path.EndsWith("/messages", StringComparison.Ordinal))
                 {
                     DetailReads++;
-                    return Task.FromResult(Bytes(path.Contains("friend%40chat") ? json.Serialize(_messages) : "[]"));
+                    return Task.FromResult(Bytes(path.Contains("friend%40chat") && !SuppressHistory ? json.Serialize(_messages) : "[]"));
                 }
                 if (path.EndsWith("/participants", StringComparison.Ordinal))
                     return Task.FromResult(Bytes("[{\"summonerId\":3000000002,\"puuid\":\"friend-puuid\",\"gameName\":\"Ally\"}]"));
@@ -631,6 +643,11 @@ namespace FACM.League
             {
                 _messages.Add(new { id = "new-" + _messages.Count, body = message, type = "chat", fromSummonerId = sender,
                     fromPuuid = puuid, timestamp = "2026-11-29T00:01:00Z", isHistorical = false });
+            }
+            internal void ReplaceFirstBody(string body)
+            {
+                _messages[0] = new { id = "old-message", body, type = "chat", fromSummonerId = 3000000002L,
+                    fromPuuid = "friend-puuid", timestamp = "2026-11-29T00:00:00Z", isHistorical = false };
             }
             public Task<LeagueClientWriteResponse> TryApplyConversationAsync(LeagueConversationSnapshot expected,
                 LeagueConversationAction action, string id, string message, CancellationToken token)

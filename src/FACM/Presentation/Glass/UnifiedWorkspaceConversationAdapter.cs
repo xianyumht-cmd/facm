@@ -157,7 +157,8 @@ namespace FACM.Presentation.Glass
                     query = archive.Query, matched = archive.Matched,
                     summary = LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults, archive.Count, archive.Matched, archive.Rows.Length),
                     rows = archive.Rows.Select(row => new { conversation = row.Conversation, sender = row.Sender,
-                        time = row.Timestamp, body = LeagueConversationService.DisplayBody(row.Body) }).ToArray()
+                        time = row.Timestamp, body = LeagueConversationService.DisplayBody(row.Body),
+                        note = row.ObservedChange == null ? null : UiTextRuntime.Text(UiTextKeys.LeagueArchiveObservedChange) }).ToArray()
                 },
                 historyKnown = state != null && state.Messages != null,
                 historyLimited = state != null && state.Messages != null && state.Messages.Count > 80,

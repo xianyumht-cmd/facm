@@ -238,7 +238,8 @@ namespace FACM.League
                     _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
                 _archiveHistory.Text = _archiveView == null ? string.Empty : string.Join(Environment.NewLine, _archiveView.Rows
                     .Select(row => (row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " +
-                        LeagueConversationService.DisplayBody(row.Body)));
+                        LeagueConversationService.DisplayBody(row.Body) + (row.ObservedChange == null ? string.Empty :
+                            " · " + T(UiTextKeys.LeagueArchiveObservedChange))));
             }
             catch (OperationCanceledException) { }
             catch (Exception) { if (Current(source)) Render(null, T(UiTextKeys.LeagueArchiveFailed)); }

@@ -1,4 +1,6 @@
-## 2026-12-01 — Local conversation history (H1)LeagueConversationService serializes archive operations beside existing conversation actions and revalidates League Client owner, signed-in account and phase before using an account scope and after storage returns. Save reuses the verified selected history read. Search, deletion and export read no remote conversation history. The store hashes platform/account and message keys, writes a bounded DPAPI CurrentUser file atomically under the Windows local application data directory, and prunes it on access. Native and Glass use the same store and bounded result view. Export uses the system save dialog and a minimal JSON projection with display names, timestamps and message text.
+## 2026-12-01 — Local conversation history (H1)
+
+LeagueConversationService serializes archive operations beside existing conversation actions and revalidates League Client owner, signed-in account and phase before using an account scope and after storage returns. Save reuses the verified selected history read. Search, deletion and export read no remote conversation history. The store hashes platform/account and message keys, writes a bounded DPAPI CurrentUser file atomically under the Windows local application data directory, and prunes it on access. Native and Glass use the same store and bounded result view. Export uses the system save dialog and a minimal JSON projection with display names, timestamps, message text and observed-change times.
 
 ## 2026-12-01 — Ranked trend evidence (G2)
 

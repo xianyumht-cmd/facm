@@ -479,7 +479,7 @@ namespace FACM.League
                 }
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("archive-failed", null); }
-            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException ||
+            catch (Exception e) when (e is System.IO.IOException || e is System.IO.InvalidDataException || e is UnauthorizedAccessException ||
                 e is System.Security.Cryptography.CryptographicException || e is InvalidOperationException || e is ArgumentException)
             { return Result("archive-failed", null); }
             finally { _gate.Release(); }

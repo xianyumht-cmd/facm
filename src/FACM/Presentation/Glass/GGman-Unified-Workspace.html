@@ -1554,7 +1554,8 @@ function renderConversation(state){
   query.value=archive?String(archive.query||""):"";confirm.checked=false;
   if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
     var row=document.createElement("div");
-    row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+String(x.body||"");
+    row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+String(x.body||"")+
+      (x.note?" · "+String(x.note):"");
     archiveRows.appendChild(row);
   });
   target.replaceChildren();preset.replaceChildren();

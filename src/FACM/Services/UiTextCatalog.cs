@@ -68,6 +68,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueArchiveExported, "已将匹配的聊天消息导出为 JSON。"),
             Pair(UiTextKeys.LeagueArchiveFailed, "本地聊天历史操作失败，请检查文件访问权限后重试。"),
             Pair(UiTextKeys.LeagueArchiveResults, "共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条"),
+            Pair(UiTextKeys.LeagueArchiveObservedChange, "再次保存时发现内容变化"),
             Pair(UiTextKeys.LeagueArchiveExportFilter, "JSON 文件 (*.json)|*.json"),
             Pair(UiTextKeys.LeagueConversationActive, "当前会话"),
             Pair(UiTextKeys.LeagueConversationInactive, "未选中会话"),

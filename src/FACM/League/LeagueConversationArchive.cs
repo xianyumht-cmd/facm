@@ -29,6 +29,7 @@ namespace FACM.League
             public string Sender { get; set; }
             public string Body { get; set; }
             public string Timestamp { get; set; }
+            public string ObservedChange { get; set; }
             public long SavedAt { get; set; }
         }
 
@@ -89,13 +90,18 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
+                        var timestamp = utc?.ToString("O", CultureInfo.InvariantCulture);
+                        var body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray());
+                        // A recycled message ID with a different timestamp is a fresh observation.
+                        var sameObservation = old != null && old.Timestamp == timestamp;
                         rows[id] = new Row
                         {
                             Key = id, Conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250),
                             Sender = Limit(snapshot.SenderLabel(message), 150),
-                            Body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray()),
-                            Timestamp = utc?.ToString("O", CultureInfo.InvariantCulture),
-                            SavedAt = old?.SavedAt ?? utc?.UtcTicks ?? now.UtcTicks
+                            Body = body, Timestamp = timestamp,
+                            ObservedChange = sameObservation ? (old.Body == body || timestamp == null ? old.ObservedChange :
+                                now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)) : null,
+                            SavedAt = sameObservation ? old.SavedAt : utc?.UtcTicks ?? now.UtcTicks
                         };
                         saved++;
                     }
@@ -112,7 +118,8 @@ namespace FACM.League
                 if (exportPath != null && result.Matched > 0)
                 {
                     var rowsForExport = Filter(retained, result.Query).Select(row => new
-                        { conversation = row.Conversation, sender = row.Sender, timestamp = row.Timestamp, body = row.Body });
+                        { conversation = row.Conversation, sender = row.Sender, timestamp = row.Timestamp, body = row.Body,
+                            observedChange = row.ObservedChange });
                     var content = Serializer().Serialize(new { version = 1, messages = rowsForExport.ToArray() });
                     WriteAtomic(exportPath, Utf8.GetBytes(content), token);
                 }
@@ -152,7 +159,8 @@ namespace FACM.League
                         var rows = Serializer().Deserialize<List<Row>>(Utf8.GetString(data));
                         if (rows == null || rows.Count > Capacity || rows.Any(x => x == null || x.Key?.Length != 44 ||
                             x.Conversation == null || x.Conversation.Length > 250 || x.Sender == null || x.Sender.Length > 150 ||
-                            x.Body == null || x.Body.Length > 4096 || x.Timestamp?.Length > 40 || x.SavedAt <= 0) ||
+                            x.Body == null || x.Body.Length > 4096 || x.Timestamp?.Length > 40 ||
+                            x.ObservedChange?.Length > 40 || x.SavedAt <= 0) ||
                             rows.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                             throw new InvalidDataException();
                         return rows;
