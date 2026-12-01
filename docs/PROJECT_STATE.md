@@ -1,3 +1,9 @@
+## 2026-12-01 — Explicit postgame player actions (G4, PR #371)
+
+GGman exposes add friend, block, unblock and report in the existing Native and Glass postgame summary. The player list requires a live EndOfGame session, a matching scoreboard game ID, and a verified current account and local roster row. The user explicitly selects an eligible player. The service rechecks this context and the selected player's two identities before dispatching one typed action through the existing LCU session. Friend requests, block changes and reports require their own server readback. Indeterminate replies do not resend a request or report. Custom games and bots are excluded from reporting, and voice requires the source configuration. No background refresh is introduced. Tencent/Windows field acceptance and actual League Client inline placement remain open.
+
+Baseline `a24d1183` passed Windows Build (46630417502), Glass Candidate (46630417557), UI Text (46630417480), and Mayhem Source (46630417508).
+
 ## 2026-12-01 — Conversation keyword visibility (H6, PR #371)
 
 The Native and Glass conversation panels now hide displayed messages containing user-entered literal keywords. The user can clear the text to reveal the rows again. The filter works on the current chat history view and never changes the saved transcript, export, send or automatic reply. The original client source exposes a region-governed built-in language filter. A supported native custom-keyword contract and Tencent field acceptance remain open.

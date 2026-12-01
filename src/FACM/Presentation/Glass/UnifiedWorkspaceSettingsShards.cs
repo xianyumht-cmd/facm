@@ -80,6 +80,7 @@ namespace FACM.Presentation.Glass
             LeagueLobbyRoomAction action;
             long value;
             return UnifiedWorkspaceConversationAdapter.Recognizes(message) ||
+                UnifiedWorkspacePostgameSocialAdapter.Recognizes(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesSocialCommand(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesCustomRoomCommand(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesLootCommand(message) ||

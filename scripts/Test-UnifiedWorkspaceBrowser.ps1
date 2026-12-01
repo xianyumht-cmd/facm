@@ -446,6 +446,32 @@ sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
 document.querySelector('[data-action="insight-open"]').click();
+var postgameSocialPanel=document.querySelector('#postgameSocialPanel');
+var postgamePlayer=document.querySelector('#postgameSocialPlayer'), postgameComment=document.querySelector('#postgameSocialComment');
+var postgameReport=postgameSocialPanel.querySelector('[data-postgame-social="Report"]');
+scenePass=scenePass&&postgameSocialPanel.hidden;
+sendFixture({type:'postgame-social-availability',available:true});
+postgameSocialPanel.querySelector('[data-postgame-social="read"]').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:postgame:read'&&postgamePlayer.disabled;
+sendFixture({type:'postgame-social-state',revision:7,players:[{index:1,label:'Fixture ally',request:true,block:true,report:true},
+ {index:2,label:'<img src=x> Fixture opponent',unblock:true,report:true}],categories:[{id:'LEAVING_AFK',label:'挂机或离开'},
+ {id:'VERBAL_ABUSE',label:'文字辱骂'},{id:'RANK_MANIPULATION',label:'操纵段位'},{id:'BOTTING',label:'脚本挂机'}]});
+scenePass=scenePass&&postgamePlayer.value===''&&!postgamePlayer.querySelector('img')&&postgameReport.disabled;
+postgamePlayer.value='1';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
+var why=postgameSocialPanel.querySelectorAll('#postgameSocialReasons input');
+why[0].click();why[1].click();why[2].click();
+scenePass=scenePass&&why[3].disabled&&!postgameReport.disabled;
+postgameComment.value='old draft';postgamePlayer.value='2';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
+scenePass=scenePass&&postgameComment.value===''&&postgameReport.disabled&&
+ postgameSocialPanel.querySelector('[data-postgame-social="Block"]').disabled&&
+ !postgameSocialPanel.querySelector('[data-postgame-social="Unblock"]').disabled;
+why[0].click();postgameComment.value='invalid\u0085control';postgameComment.dispatchEvent(new Event('input'));
+scenePass=scenePass&&postgameReport.disabled;
+postgameComment.value='explicit details';postgameComment.dispatchEvent(new Event('input'));postgameReport.click();
+scenePass=scenePass&&postgameReport.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]===
+ 'room:postgame:apply:{"revision":7,"index":2,"action":"Report","categories":["LEAVING_AFK"],"comment":"explicit details"}';
+sendFixture({type:'postgame-social-availability',available:false});
+scenePass=scenePass&&postgameSocialPanel.hidden&&postgameComment.value==='';
 sendFixture({type:'quick-insights',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）'});
 scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.includes('+24 LP')&&
  document.querySelector('#insightPostgame').textContent.includes('样本不足');

@@ -27,6 +27,7 @@ namespace FACM.Presentation.Glass
         private CancellationTokenSource _socialCancellation;
         private int _socialRevision;
         private readonly UnifiedWorkspaceConversationAdapter _conversation;
+        private readonly UnifiedWorkspacePostgameSocialAdapter _postgameSocial;
 
         internal UnifiedWorkspaceQuickToolsAdapter(Func<bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner)
@@ -35,6 +36,7 @@ namespace FACM.Presentation.Glass
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
             _conversation = new UnifiedWorkspaceConversationAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
+            _postgameSocial = new UnifiedWorkspacePostgameSocialAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
         }
 
         internal void Apply(string request)
@@ -166,6 +168,7 @@ namespace FACM.Presentation.Glass
         {
             if (!_canPublish()) return;
             _insightsOpen = true;
+            _postgameSocial.ObservePhase(_owner()?.InsightPhase);
             RefreshInsights();
         }
 
@@ -182,6 +185,7 @@ namespace FACM.Presentation.Glass
                 if (social != null) social.Cancel();
                 _publish("{\"type\":\"social-reset\"}");
                 _conversation.Cancel(true);
+                _postgameSocial.ObservePhase(phase);
                 RefreshInsights();
             }
         }
@@ -198,6 +202,7 @@ namespace FACM.Presentation.Glass
             _socialCancellation = null; _socialSnapshot = null; _socialRevision++;
             if (social != null) social.Cancel();
             _conversation.Cancel(false);
+            _postgameSocial.Cancel();
             CancelInsightRequest();
             _insightPhase = null;
         }
@@ -639,6 +644,8 @@ namespace FACM.Presentation.Glass
         internal async void HandleRoom(string request)
         {
             if (RecognizesLootCommand(request)) { HandleLoot(request); return; }
+            if (UnifiedWorkspacePostgameSocialAdapter.Recognizes(request))
+            { _postgameSocial.Handle(request); return; }
             if (UnifiedWorkspaceConversationAdapter.Recognizes(request))
             { _conversation.Handle(request); return; }
             if (request != null && request.StartsWith("room:social:", StringComparison.Ordinal))
@@ -909,6 +916,7 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
+            UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
             int revision;
             LeagueLobbyRoomAction action;
             long value;

@@ -19,6 +19,7 @@ namespace FACM.League
     {
         internal string Kind, Id, Puuid, Name, Tag, Note, Direction, Availability;
         internal int? Group;
+        internal long SummonerId;
         internal bool? Meta, Localized, Collapsed;
         internal bool? PresenceReminder;
         internal int? Priority;
@@ -167,7 +168,9 @@ namespace FACM.League
                     note != null && !Text(note, 512, true)) return null;
                 if (kind == "request" && direction != "in" && direction != "out") return null;
                 if (kind == "group" && !Text(name, 128)) return null;
-                result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note,
+                var summoner = Value(row, "summonerId");
+                long.TryParse(Convert.ToString(summoner, CultureInfo.InvariantCulture), NumberStyles.None, CultureInfo.InvariantCulture, out var summonerId);
+                result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note, SummonerId = summonerId,
                     Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
                     Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = Str(row, "availability") });
             }

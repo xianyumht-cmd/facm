@@ -1,3 +1,7 @@
+## 2026-12-01 — Explicit postgame player actions (G4)
+
+LeaguePostgameSocialService projects the current scoreboard roster against the signed-in account, friend and block lists, and game-specific report state. It serializes explicit writes across Native and Glass and re-resolves the clicked row by summoner ID and PUUID if the scoreboard order changes. Its typed Matchmaking transport reuses the existing session and HTTP pool. Glass exposes a revision and row indices; writer identifiers and raw report responses stay native. Phase, route or owner changes discard stale drafts and no action runs automatically. Confirmation requires a corresponding state change while the same account and match remain current.
+
 ## 2026-12-01 — Conversation keyword visibility (H6)
 
 Native and Glass apply literal comma-separated keywords to the displayed body of each recent message in the existing conversation transcript. Filter text stays in the current view and is cleared on owner change or close. The source snapshot, archive, outbound composer and auto-reply input retain their existing behavior. Glass filters locally without bridge traffic.

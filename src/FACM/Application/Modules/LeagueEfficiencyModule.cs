@@ -71,6 +71,7 @@ namespace FACM.AppHost.Modules
         private readonly LeagueSocialManagementService _social;
         private readonly LeagueFriendPresenceReminder _friendPresence;
         private readonly LeagueConversationService _conversations;
+        private readonly LeaguePostgameSocialService _postgameSocial;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
         private LeagueLobbyInvitationController _lobbyInvitations;
@@ -107,6 +108,7 @@ namespace FACM.AppHost.Modules
                 () => _leagueClient.CurrentSession, _friendPresence);
             _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession, friendWriter: _leagueClient, readSocial: _social.ReadFriendDirectoryAsync);
+            _postgameSocial = new LeaguePostgameSocialService(_leagueClient, _leagueClient, () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
             _encounterDetails = new LeagueEncounterMatchDetailService(_leagueClient,
@@ -286,6 +288,19 @@ namespace FACM.AppHost.Modules
                 var state = _dashboard.CurrentGameflowState;
                 return state != null && state.Connected ? state.Phase : null;
             }
+        }
+
+        internal Task<LeaguePostgameSocialResult> ReadPostgameSocialAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _postgameSocial.ReadAsync(token);
+        }
+
+        internal Task<LeaguePostgameSocialResult> ApplyPostgameSocialAsync(LeaguePostgameSocialSnapshot snapshot,
+            int selected, LeaguePostgameSocialAction action, string[] categories, string comment, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _postgameSocial.ApplyAsync(snapshot, selected, action, categories, comment, token);
         }
 
         internal Task<LeagueConversationSnapshot> ReadConversationsAsync(CancellationToken token)

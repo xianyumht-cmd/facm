@@ -66,6 +66,7 @@ namespace FACM.League
         private LeagueLobbyRoomPanel _roomPanel;
         private LeagueSocialPanel _socialPanel;
         private LeagueConversationPanel _conversationPanel;
+        private LeaguePostgameSocialPanel _postgameSocialPanel;
         private ComboBox _rewardKind;
         private TextBox _rewardFilter;
         private ListBox _rewardDetails;
@@ -551,7 +552,7 @@ namespace FACM.League
             Controls.Add(root);
             VisibleChanged += delegate
             {
-                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); _conversationPanel?.CancelConversation(); }
+                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); _conversationPanel?.CancelConversation(); _postgameSocialPanel?.Cancel(); }
                 else if (_insightsOpen) RefreshInsights();
             };
             root.SizeChanged += delegate { if (Visible) ReflowSettingRows(root); };
@@ -580,6 +581,7 @@ namespace FACM.League
                     _roomPanel?.CancelRoom();
                     _socialPanel?.CancelSocial();
                     _conversationPanel?.CancelConversation();
+                    _postgameSocialPanel?.Cancel();
                     CancelInsightRead();
                     _insightsRoot.Hide();
                     _settingsRoot.Show();
@@ -612,6 +614,12 @@ namespace FACM.League
                     var value = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.Text,
                         UseMnemonic = false, Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
                     row.Controls.Add(value, 0, 1);
+                    if (keys[i] == "postgame")
+                    {
+                        row.RowCount = 3;
+                        _postgameSocialPanel = new LeaguePostgameSocialPanel(_module);
+                        row.Controls.Add(_postgameSocialPanel, 0, 2);
+                    }
                     if (keys[i] == "rewards")
                     {
                         row.RowCount = 8;
@@ -1279,6 +1287,7 @@ namespace FACM.League
             if (IsDisposed || Disposing || !Visible || !_insightsOpen) return;
             CancelInsightRead();
             var phase = _module.InsightPhase;
+            _postgameSocialPanel?.ObservePhase(phase);
             _shownInsightPhase = phase;
             var source = new CancellationTokenSource();
             _insightRequest = source;
@@ -2363,6 +2372,7 @@ namespace FACM.League
             _roomPanel?.CancelRoom();
             _socialPanel?.CancelSocial();
             _conversationPanel?.CancelConversation();
+            _postgameSocialPanel?.Cancel();
             CancelInsightRead();
             _module.DynamicMessageContextChanged -= HandleInsightContextChanged;
             _catalogRequest.Cancel();

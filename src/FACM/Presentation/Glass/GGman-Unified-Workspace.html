@@ -748,6 +748,17 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
           <button data-chat-action="ArchiveClear" disabled>删除本地历史</button>
         </details>
       </div>
+      <div id="postgameSocialPanel" hidden>
+        <div class="actions"><button data-postgame-social="read">赛后玩家操作</button></div>
+        <label id="postgameSocialPlayerLabel" hidden>选择本局玩家<select id="postgameSocialPlayer" disabled></select></label>
+        <div id="postgameSocialActions" class="actions" hidden><button data-postgame-social="Request" disabled>添加好友</button><button data-postgame-social="Block" disabled>屏蔽玩家</button><button data-postgame-social="Unblock" disabled>解除屏蔽</button></div>
+        <div id="postgameSocialReport" hidden>
+          <fieldset><legend>举报原因（最多三项）</legend><div id="postgameSocialReasons" class="actions"></div></fieldset>
+          <label>补充说明（选填）<textarea id="postgameSocialComment" rows="2" maxlength="255"></textarea></label>
+          <button data-postgame-social="Report" disabled>提交举报</button>
+        </div>
+        <div id="postgameSocialStatus" class="muted" role="status" aria-live="polite"></div>
+      </div>
       <div id="quickInsightRows" class="dashboard-cards" role="status" aria-live="polite">
         <div class="dashboard-card"><span class="small">排队限制</span><strong id="insightPenalty">—</strong></div>
         <div class="dashboard-card"><span class="small">排队时间</span><strong id="insightQueue">—</strong></div>
@@ -1627,6 +1638,46 @@ function renderConversation(state){
   displayKeywords.oninput=renderDetail;input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
+var postgameSocialState=null;
+function resetPostgameSocial(){
+  postgameSocialState=null;
+  get("postgameSocialPanel").hidden=true;
+  renderPostgameSocial(null);
+}
+function renderPostgameSocial(state){
+  postgameSocialState=state;
+  var panel=get("postgameSocialPanel"),target=get("postgameSocialPlayer"),reasons=get("postgameSocialReasons"),comment=get("postgameSocialComment");
+  var players=state&&Array.isArray(state.players)?state.players:[];
+  var report=panel.querySelector('[data-postgame-social="Report"]');
+  panel.querySelector('[data-postgame-social="read"]').disabled=false;
+  target.replaceChildren();reasons.replaceChildren();comment.value="";comment.disabled=false;
+  get("postgameSocialStatus").textContent=state?String(state.message||""):"";
+  var placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="选择本局玩家";target.appendChild(placeholder);
+  players.forEach(function(player){
+    var option=document.createElement("option");option.value=String(player.index);option.textContent=String(player.label||"");target.appendChild(option);
+  });
+  (state&&Array.isArray(state.categories)?state.categories:[]).forEach(function(reason){
+    var label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.value=String(reason.id);
+    label.append(check,document.createTextNode(String(reason.label||"")));reasons.appendChild(label);
+  });
+  get("postgameSocialPlayerLabel").hidden=target.disabled=!players.length;
+  function update(clearDraft){
+    var selected=players.find(function(player){return String(player.index)===target.value;});
+    if(clearDraft){comment.value="";reasons.querySelectorAll("input").forEach(function(input){input.checked=false;});}
+    var count=reasons.querySelectorAll("input:checked").length;
+    reasons.querySelectorAll("input").forEach(function(input){input.disabled=!selected||!selected.report||!input.checked&&count>=3;});
+    get("postgameSocialActions").hidden=!selected;
+    get("postgameSocialReport").hidden=!selected||!selected.report;
+    ["Request","Block","Unblock"].forEach(function(action){panel.querySelector('[data-postgame-social="'+action+'"]').disabled=!selected||!selected[action.toLowerCase()];});
+    report.disabled=!selected||!selected.report||count===0||count>3||comment.value.length>255||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(comment.value);
+  }
+  target.onchange=function(){update(true);};reasons.onchange=comment.oninput=function(){update(false);};update(false);
+}
+function startPostgameSocial(){
+  get("postgameSocialStatus").textContent="读取中…";
+  get("postgameSocialPanel").querySelectorAll("button,select,input,textarea").forEach(function(input){input.disabled=true;});
+}
 var rewardDetails=null;
 function renderRewardDetails(data){
   rewardDetails=data||null;
@@ -2097,7 +2148,7 @@ function resetQuickInsights(open){
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
   get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
-  resetSocialPanel();resetConversation();
+  resetSocialPanel();resetConversation();resetPostgameSocial();
   get("quickToolsActions").style.display=open?"none":"block";
   get("quickInsights").style.display=open?"block":"none";
   document.querySelector("[data-action=insight-open]").setAttribute("aria-pressed",String(open));
@@ -2357,6 +2408,15 @@ document.addEventListener("click",function(event){
     if(target.disabled)return;
     get("toolResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
+  }
+  if(mode==="quicktools"&&target.dataset.postgameSocial&&get("quickInsights").style.display!=="none"&&!get("postgameSocialPanel").hidden){
+    var action=target.dataset.postgameSocial;
+    if(action==="read"){startPostgameSocial();post("room:postgame:read");return;}
+    var index=Number(get("postgameSocialPlayer").value);
+    if(!postgameSocialState||!postgameSocialState.revision||!index)return;
+    var categories=action==="Report"?Array.from(get("postgameSocialReasons").querySelectorAll("input:checked"),function(input){return input.value;}):[];
+    var comment=action==="Report"?get("postgameSocialComment").value:"";
+    startPostgameSocial();post("room:postgame:apply:"+JSON.stringify({revision:postgameSocialState.revision,index:index,action:action,categories:categories,comment:comment}));return;
   }
   if(mode==="quicktools"&&target.dataset.chatAction&&get("quickInsights").style.display!=="none"){
     if(target.disabled)return;
@@ -2789,6 +2849,16 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("matchmakingResult").textContent=e.data.ok?"设置已保存":String(e.data.message||"设置保存失败");return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="social-reset"){resetSocialPanel();return;}
+  if(e.data&&typeof e.data==="object"&&/^postgame-social-(availability|loading|state)$/.test(e.data.type)){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
+      if(e.data.type==="postgame-social-availability"){
+        if(e.data.available)get("postgameSocialPanel").hidden=false;else resetPostgameSocial();
+      }else if(!get("postgameSocialPanel").hidden){
+        if(e.data.type==="postgame-social-loading")startPostgameSocial();else renderPostgameSocial(e.data);
+      }
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-reset"){resetConversation();return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-archive-cancelled"){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&conversationState)renderConversation(conversationState);return;

@@ -13,6 +13,7 @@ namespace FACM.League
         public static void Validate()
         {
             LeagueRankedProgressSmokeTest.Validate();
+            LeaguePostgameSocialSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateLobbyRoom();
             ValidateSocialManagement();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
