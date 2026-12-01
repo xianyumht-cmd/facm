@@ -23,6 +23,7 @@ namespace FACM.League
         private readonly Button _removePresetButton;
         private readonly Button _editRunesButton;
         private readonly Label _autoStatusValue;
+        private readonly NumericUpDown _autoDelay;
         private readonly Label _contextValue;
         private readonly TextBox _spellValue;
         private readonly TextBox _runeValue;
@@ -46,8 +47,8 @@ namespace FACM.League
 
             Text = T(LeagueBuildApplyUiTextKeys.WindowTitle);
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(760, 520);
-            MinimumSize = new Size(700, 480);
+            ClientSize = new Size(760, 554);
+            MinimumSize = new Size(700, 514);
             BackColor = FacmDesignSystem.Canvas;
             ForeColor = FacmDesignSystem.Text;
             Font = new Font(FacmThemeRuntime.Current.FontName, 9.5F);
@@ -89,19 +90,35 @@ namespace FACM.League
             _autoToggle.CheckedChanged += HandleAutoToggleChanged;
             _autoController.StatusChanged += HandleAutoStatusChanged;
 
-            var contextCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Context), 140);
-            _contextValue = CreateValueLabel(170, 28);
+            var delayLabel = new Label { Text = T(LeagueAutoApplyUiTextKeys.Delay), Location = new Point(30, 134),
+                Size = new Size(292, 24), AutoEllipsis = true };
+            _autoDelay = new NumericUpDown { Minimum = LeagueAutoApplyCoordinator.MinimumDelayMs,
+                Maximum = LeagueAutoApplyCoordinator.MaximumDelayMs, Increment = 500,
+                Value = _autoController.LoadoutDelayMs, Location = new Point(326, 132),
+                Size = new Size(110, 26), AccessibleName = delayLabel.Text };
+            _autoDelay.Validated += delegate
+            {
+                try { _autoController.SetLoadoutDelayMs((int)_autoDelay.Value); }
+                catch (Exception exception)
+                {
+                    AppLog.Error("League auto loadout delay save failed", exception);
+                    _autoDelay.Value = _autoController.LoadoutDelayMs;
+                    UpdateAutoStatus("failed");
+                }
+            };
+            var contextCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Context), 174);
+            _contextValue = CreateValueLabel(204, 28);
 
-            var spellCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Spells), 204);
-            _spellValue = CreateValueBox(234, 52);
+            var spellCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Spells), 238);
+            _spellValue = CreateValueBox(268, 52);
 
-            var runeCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Runes), 296);
-            _runeValue = CreateValueBox(326, 58);
+            var runeCaption = CreateCaption(T(LeagueBuildApplyUiTextKeys.Runes), 330);
+            _runeValue = CreateValueBox(360, 58);
 
             _presetToggle = new CheckBox
             {
                 Text = T(LeagueChampionSpellPresetUiTextKeys.Toggle),
-                Location = new Point(30, 390),
+                Location = new Point(30, 424),
                 Size = new Size(345, 30),
                 ForeColor = FacmDesignSystem.Text,
                 BackColor = Color.Transparent,
@@ -110,30 +127,30 @@ namespace FACM.League
             };
             _presetToggle.CheckedChanged += HandlePresetToggleChanged;
             _editRunesButton = CreateButton(T(LeagueChampionSpellPresetUiTextKeys.EditRunes), FacmButtonTone.Secondary, 110);
-            _editRunesButton.Location = new Point(388, 388);
+            _editRunesButton.Location = new Point(388, 422);
             _editRunesButton.Click += async delegate { await EditRunesAsync(); };
             _savePresetButton = CreateButton(T(LeagueChampionSpellPresetUiTextKeys.Save), FacmButtonTone.Secondary, 110);
-            _savePresetButton.Location = new Point(506, 388);
+            _savePresetButton.Location = new Point(506, 422);
             _savePresetButton.Click += async delegate { await SaveCurrentPresetAsync(); };
             _removePresetButton = CreateButton(T(LeagueChampionSpellPresetUiTextKeys.Remove), FacmButtonTone.Secondary, 110);
-            _removePresetButton.Location = new Point(622, 388);
+            _removePresetButton.Location = new Point(622, 422);
             _removePresetButton.Click += delegate { RemoveCurrentPreset(); };
 
             _statusValue = new Label
             {
-                Location = new Point(30, 430),
+                Location = new Point(30, 464),
                 Size = new Size(480, 44),
                 ForeColor = FacmDesignSystem.TextMuted,
                 AutoEllipsis = true
             };
 
             _refreshButton = CreateButton(T(LeagueBuildApplyUiTextKeys.Refresh), FacmButtonTone.Secondary, 110);
-            _refreshButton.Location = new Point(516, 452);
+            _refreshButton.Location = new Point(516, 486);
             _refreshButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             _refreshButton.Click += async delegate { await RefreshAsync(true); };
 
             _applyButton = CreateButton(T(LeagueBuildApplyUiTextKeys.Apply), FacmButtonTone.Primary, 110);
-            _applyButton.Location = new Point(632, 452);
+            _applyButton.Location = new Point(632, 486);
             _applyButton.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             _applyButton.Enabled = false;
             _applyButton.Click += async delegate { await ApplyWithConfirmationAsync(); };
@@ -142,6 +159,8 @@ namespace FACM.League
             Controls.Add(hint);
             Controls.Add(_autoToggle);
             Controls.Add(_autoStatusValue);
+            Controls.Add(delayLabel);
+            Controls.Add(_autoDelay);
             Controls.Add(contextCaption);
             Controls.Add(_contextValue);
             Controls.Add(spellCaption);
@@ -363,6 +382,7 @@ namespace FACM.League
             {
                 _autoToggle.Checked = _autoController.Enabled;
                 _presetToggle.Checked = _autoController.PresetsEnabled;
+                if (!_autoDelay.ContainsFocus) _autoDelay.Value = _autoController.LoadoutDelayMs;
             }
             finally { _syncingAutoToggle = false; }
             UpdateAutoStatus(e == null ? _autoController.LastStatus : e.Status);

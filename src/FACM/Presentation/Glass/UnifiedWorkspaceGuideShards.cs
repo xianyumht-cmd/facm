@@ -49,7 +49,8 @@ namespace FACM.Presentation.Glass
         public bool Recognizes(string message)
         {
             return message == "recommendation-refresh" ||
-                (message != null && message.StartsWith("recommendation-apply:", StringComparison.Ordinal));
+                (message != null && (message.StartsWith("recommendation-apply:", StringComparison.Ordinal) ||
+                    message.StartsWith("recommendation-timing:", StringComparison.Ordinal)));
         }
 
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
@@ -65,6 +66,8 @@ namespace FACM.Presentation.Glass
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         {
             if (message == "recommendation-refresh") workspace.StartRecommendationRead(true);
+            else if (message.StartsWith("recommendation-timing:", StringComparison.Ordinal))
+                workspace.SaveUnifiedLoadoutDelay(message.Substring("recommendation-timing:".Length));
             else workspace.ApplyUnifiedRecommendation(message.Substring("recommendation-apply:".Length));
         }
 

@@ -41,6 +41,12 @@ namespace FACM.AppHost.Modules
         public IReadOnlyList<string> Dependencies { get { return ModuleDependencies; } }
 
         internal LeagueClientSession UnifiedRecommendationSession { get { return _leagueClient.CurrentSession; } }
+        internal int UnifiedLoadoutDelayMs => _autoApply == null ? 1500 : _autoApply.LoadoutDelayMs;
+        internal void SetUnifiedLoadoutDelayMs(int value)
+        {
+            if (_autoApply == null) throw new InvalidOperationException("Loadout automation unavailable.");
+            _autoApply.SetLoadoutDelayMs(value);
+        }
 
         internal LeagueBuildAdvisorDataService RuntimeCompanionReadService
         {

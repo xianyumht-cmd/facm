@@ -1,3 +1,7 @@
+## 2026-12-01 — D7 configurable loadout scheduling candidate
+
+892bb3c and follow-up: bounded stable delay 1000–15000ms, default 1500ms, legacy cloud compatibility, shared recommended/preset scheduler with known finite countdown reserve, native and typed Glass controls, no new polling; actual scheduling is quantized by existing 2s loop. Fixed draft/queue/preset loss in recommendation copies and prevent subsequent item write after loadout block. Arbitration 8a7c3fc UI passed; Mayhem actual job 142364865300 failed with Patch is missing/exit 5, Windows canceled by new head. Latest exact-head CI pending. No deployment, phone channel or B1 reorder.
+
 ## 2026-12-01 — D7 shared exchange arbitration candidate
 
 Baseline 1af7738 all four actual CI jobs passed (Windows 142072282489, Glass 142072225577, UI 142072223807, Mayhem 142072227103). Shared writer-scoped transaction gate for manual and automatic bench/trade operations; automatic cooldown stays outside gate and final preflight/readback inside. Shared champion answer claims prevent cross-consumer replay, retain existing guarded explicit server-failure retry for original actor, retire only with terminal/empty evidence or positive draft change. Added arbitration fixtures; candidate CI pending. Phone excluded, B1 order unchanged. Live Tencent and configurable loadout timing remain open.

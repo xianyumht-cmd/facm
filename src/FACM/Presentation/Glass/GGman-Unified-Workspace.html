@@ -1073,6 +1073,14 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <button data-action="recommendation-refresh" id="recommendationRefresh">刷新推荐</button>
       <button data-action="recommendation-apply" id="recommendationApply" disabled>应用推荐</button>
     </div>
+    <div class="guide-card" id="recommendationTiming" hidden>
+      <label for="recommendationDelay" id="recommendationDelayLabel"></label>
+      <div class="save-row">
+        <input id="recommendationDelay" type="number" step="1" disabled>
+        <button data-action="recommendation-timing" id="recommendationDelaySave" disabled></button>
+      </div>
+      <small id="recommendationDelayFeedback" role="status" aria-live="polite"></small>
+    </div>
     <div class="guide-feedback" id="recommendationFeedback" aria-live="polite" hidden></div>
     <div class="guide-results" id="recommendationOutput" hidden>
       <div class="guide-card"><strong id="recommendationChampion">—</strong><small id="recommendationContext">—</small></div>
@@ -2246,6 +2254,12 @@ document.addEventListener("click",function(event){
     get("recommendationResult").textContent="正在读取当前选人推荐";
     post("recommendation-refresh");return;
   }
+  if(target.dataset.action==="recommendation-timing"){
+    var delay=get("recommendationDelay"),value=delay.valueAsNumber;
+    if(target.disabled||!Number.isInteger(value)||!delay.checkValidity())return;
+    target.disabled=true;delay.disabled=true;
+    post("recommendation-timing:"+JSON.stringify({delayMs:value}));return;
+  }
   if(target.dataset.action==="recommendation-apply"){
     if(target.disabled)return;
     if(!get("applyRunes").checked&&!get("applySpells").checked&&!get("applyItems").checked){
@@ -2487,6 +2501,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     var err={ready:"输入英雄名称开始查询",invalid:"请输入有效的英雄名称",unavailable:"攻略服务暂时不可用",canceled:"查询已取消",
       timeout:"查询超时，请稍后重试","current-unavailable":"未确认当前海斗英雄，请手动查询","context-changed":"游戏会话已变更，请重新查询","no-data":"当前英雄没有可用的攻略数据"};
     get("mayhemResult").textContent=err[e.data.status]||"读取失败";return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="recommendation-timing"){
+    var timing=e.data,delay=get("recommendationDelay");
+    if(Number.isInteger(timing.delayMs)&&Number.isInteger(timing.minimum)&&Number.isInteger(timing.maximum)&&
+      timing.delayMs>=timing.minimum&&timing.delayMs<=timing.maximum){
+      delay.min=String(timing.minimum);delay.max=String(timing.maximum);delay.value=String(timing.delayMs);
+      get("recommendationDelayLabel").textContent=String(timing.label||"");
+      get("recommendationDelaySave").textContent=String(timing.save||"");
+      get("recommendationDelayFeedback").textContent=String(timing.feedback||"");
+      get("recommendationTiming").hidden=false;delay.disabled=false;get("recommendationDelaySave").disabled=false;
+    }
+    return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="recommendation-details"){renderRecommendation(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="recommendation-failed"){

@@ -499,6 +499,7 @@ namespace FACM.League
             catch { _settings.LeagueAutoLoadoutDelayMs = previous; throw; }
             // Active writes keep their existing transaction fences. The next observation
             // restarts only a pending stability window, never an already-consumed attempt.
+            Publish(LastStatus, null);
         }
 
         internal LeagueChampionSpellPreset FindPreset(LeagueBuildAdvisorSnapshot snapshot)

@@ -128,6 +128,25 @@ namespace FACM.Presentation.Glass
             catch (InvalidCastException) { return false; }
         }
 
+        internal static bool TryParseLoadoutDelay(string json, out int delay)
+        {
+            delay = 0;
+            if (string.IsNullOrWhiteSpace(json) || json.Length > 128) return false;
+            try
+            {
+                var fields = new JavaScriptSerializer { MaxJsonLength = 128 }
+                    .Deserialize<Dictionary<string, object>>(json);
+                object raw;
+                if (fields == null || fields.Count != 1 || !fields.TryGetValue("delayMs", out raw) || !(raw is int))
+                    return false;
+                delay = (int)raw;
+                return delay >= LeagueAutoApplyCoordinator.MinimumDelayMs && delay <= LeagueAutoApplyCoordinator.MaximumDelayMs;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (InvalidCastException) { return false; }
+        }
+
         internal static bool TryParseRecommendationApply(string json, out UnifiedRecommendationApplyChange result)
         {
             result = null;
@@ -180,6 +199,13 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
+            int delay;
+            if (!TryParseLoadoutDelay("{\"delayMs\":1500}", out delay) || delay != 1500 ||
+                TryParseLoadoutDelay("{\"delayMs\":999}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":15001}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":\"1500\"}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":1500,\"extra\":true}", out delay))
+                throw new InvalidOperationException("Loadout timing must accept only the bounded typed setting.");
             UnifiedRecommendationApplyChange applySelection;
             if (!TryParseRecommendationApply("{\"runes\":true,\"spells\":false,\"items\":true}", out applySelection) ||
                 !applySelection.Runes || applySelection.Spells || !applySelection.Items ||

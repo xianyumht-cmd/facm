@@ -77,11 +77,53 @@ namespace FACM.Presentation.Glass
         internal void StartRecommendationRead(bool force)
         {
             RecommendationAdapter.Start(LeagueHubUiBridge.UnifiedAdvisor, force);
+            PublishUnifiedLoadoutDelay(null);
         }
 
         internal void ApplyUnifiedRecommendation(string json)
         {
             RecommendationAdapter.Apply(LeagueHubUiBridge.UnifiedAdvisor, json);
+        }
+
+        private void PublishUnifiedLoadoutDelay(bool? saved)
+        {
+            if (!CanPublishOnRoute(LeagueHubNavigation.Recommendation)) return;
+            var module = LeagueHubUiBridge.UnifiedAdvisor;
+            if (module == null) return;
+            _browser.CoreWebView2.PostWebMessageAsJson(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new
+            {
+                type = "recommendation-timing",
+                delayMs = module.UnifiedLoadoutDelayMs,
+                minimum = LeagueAutoApplyCoordinator.MinimumDelayMs,
+                maximum = LeagueAutoApplyCoordinator.MaximumDelayMs,
+                label = LeagueAdvisorText.Get(_ui, LeagueAutoApplyUiTextKeys.Delay),
+                save = LeagueAdvisorText.Get(_ui, LeagueAutoApplyUiTextKeys.DelaySave),
+                feedback = !saved.HasValue ? string.Empty : LeagueAdvisorText.Get(_ui,
+                    saved.Value ? LeagueAutoApplyUiTextKeys.DelaySaved : LeagueAutoApplyUiTextKeys.DelayFailed)
+            }));
+        }
+
+        internal void SaveUnifiedLoadoutDelay(string json)
+        {
+            if (!CanPublishOnRoute(LeagueHubNavigation.Recommendation)) return;
+            var module = LeagueHubUiBridge.UnifiedAdvisor;
+            int delay;
+            if (module == null) return;
+            if (!UnifiedWorkspaceSettingsContract.TryParseLoadoutDelay(json, out delay))
+            {
+                PublishUnifiedLoadoutDelay(false);
+                return;
+            }
+            try
+            {
+                module.SetUnifiedLoadoutDelayMs(delay);
+                PublishUnifiedLoadoutDelay(true);
+            }
+            catch (System.Exception exception)
+            {
+                FACM.Services.AppLog.Error("Unified loadout delay save failed", exception);
+                PublishUnifiedLoadoutDelay(false);
+            }
         }
 
         internal void CancelRecommendationRead()

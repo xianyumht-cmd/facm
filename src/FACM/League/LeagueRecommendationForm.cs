@@ -557,7 +557,11 @@ namespace FACM.League
             }
 
             _syncingAutoToggle = true;
-            try { _autoToggle.Checked = _autoController.Enabled; }
+            try
+            {
+                _autoToggle.Checked = _autoController.Enabled;
+                if (!_autoDelay.ContainsFocus) _autoDelay.Value = _autoController.LoadoutDelayMs;
+            }
             finally { _syncingAutoToggle = false; }
             UpdateAutoStatus(e == null ? _autoController.LastStatus : e.Status);
         }
