@@ -21,6 +21,10 @@ namespace FACM.League
         private readonly FlowLayoutPanel _body;
         private readonly ComboBox _entries, _presets;
         private readonly TextBox _history, _message;
+        private readonly TextBox _archiveQuery, _archiveHistory;
+        private readonly Label _archiveCount;
+        private readonly Button _archiveSave, _archiveSearch, _archiveExport, _archiveClear;
+        private LeagueConversationArchive.View _archiveView;
         private readonly Label _active, _members, _status;
         private readonly Button _refresh, _view, _activate, _deactivate, _send, _usePreset;
         private LeagueConversationSnapshot _snapshot;
@@ -62,7 +66,25 @@ namespace FACM.League
             _body.Controls.Add(_active); _body.Controls.Add(_entries);
             _body.Controls.Add(Row(_view, _activate, _deactivate)); _body.Controls.Add(_members);
             _body.Controls.Add(_history); _body.Controls.Add(Row(_presets, _usePreset));
-            _body.Controls.Add(_message); _body.Controls.Add(_send); _body.Controls.Add(_status); Controls.Add(_body);
+            _body.Controls.Add(_message); _body.Controls.Add(_send); _body.Controls.Add(_status);
+            _archiveSave = MakeButton(UiTextKeys.LeagueArchiveSave);
+            _archiveSearch = MakeButton(UiTextKeys.LeagueArchiveSearch);
+            _archiveExport = MakeButton(UiTextKeys.LeagueArchiveExport);
+            _archiveClear = MakeButton(UiTextKeys.LeagueArchiveClear);
+            _archiveQuery = new TextBox { Width = 280, MaxLength = LeagueConversationArchive.QueryLimit,
+                AccessibleName = T(UiTextKeys.LeagueArchiveSearch) };
+            _archiveHistory = new TextBox { Width = 280, Height = 160, Multiline = true, ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical, AccessibleName = T(UiTextKeys.LeagueArchiveSearch), Visible = false,
+                BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
+            _archiveCount = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+            _archiveSave.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Save); };
+            _archiveSearch.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Search); };
+            _archiveExport.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Export); };
+            _archiveClear.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Clear); };
+            _archiveQuery.TextChanged += delegate { UpdateEnabled(); };
+            _body.Controls.Add(_archiveSave); _body.Controls.Add(_archiveQuery); _body.Controls.Add(Row(_archiveSearch, _archiveExport));
+            _body.Controls.Add(_archiveClear); _body.Controls.Add(_archiveCount); _body.Controls.Add(_archiveHistory);
+            Controls.Add(_body);
             _entries.SelectedIndexChanged += delegate
             {
                 if (_rendering) return;
@@ -97,6 +119,11 @@ namespace FACM.League
             _message.Enabled = _presets.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Send, row.Id);
             _usePreset.Enabled = _presets.Enabled && _presets.SelectedIndex >= 0;
             _send.Enabled = _message.Enabled && LeagueQuickMessagePresets.NormalizeMessage(_message.Text).Length > 0;
+            _archiveQuery.Enabled = idle && LeagueConversationArchive.Supports(LeagueQueueHistory.Platform(_snapshot?.Owner), _snapshot?.Self);
+            _archiveSearch.Enabled = _archiveQuery.Enabled && LeagueConversationArchive.ValidQuery(_archiveQuery.Text);
+            _archiveSave.Enabled = _archiveSearch.Enabled && row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0;
+            _archiveExport.Enabled = _archiveSearch.Enabled && _archiveView?.Matched > 0 && _archiveView.Query == _archiveQuery.Text.Trim();
+            _archiveClear.Enabled = _archiveQuery.Enabled;
         }
         private void RenderDetail()
         {
@@ -119,6 +146,7 @@ namespace FACM.League
             var previousId = previous?.At(Selected)?.Id;
             var preserveDraft = previous != null && previous.SameOwner(snapshot) &&
                 previousId != null && snapshot.SelectedId == previousId;
+            if (previous?.SameOwner(snapshot) != true) ResetArchive();
             _rendering = true;
             _snapshot = snapshot; _body.Visible = true;
             if (!preserveDraft) _message.Clear();
@@ -174,6 +202,59 @@ namespace FACM.League
         {
             return !IsDisposed && Visible && ReferenceEquals(_request, source) && !source.IsCancellationRequested;
         }
+        internal static string ChooseArchiveExport(IWin32Window owner)
+        {
+            using (var dialog = new SaveFileDialog { Title = T(UiTextKeys.LeagueArchiveExport),
+                FileName = "GGman-chat-history.json", DefaultExt = "json", AddExtension = true,
+                Filter = T(UiTextKeys.LeagueArchiveExportFilter), OverwritePrompt = true, RestoreDirectory = true })
+                return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
+        }
+        private async Task ArchiveAsync(LeagueConversationArchiveAction action)
+        {
+            if (IsDisposed || !Visible || _request != null || _snapshot == null) return;
+            var expected = _snapshot;
+            var query = _archiveQuery.Text;
+            var index = action == LeagueConversationArchiveAction.Save ? Selected : 0;
+            string file = null;
+            if (action == LeagueConversationArchiveAction.Export)
+            {
+                file = ChooseArchiveExport(FindForm());
+                if (file == null) return;
+            }
+            else if (action == LeagueConversationArchiveAction.Clear &&
+                MessageBox.Show(FindForm(), T(UiTextKeys.LeagueArchiveClearPrompt), T(UiTextKeys.LeagueArchiveClear),
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (IsDisposed || !Visible || !ReferenceEquals(expected, _snapshot) || _request != null) return;
+            var source = new CancellationTokenSource(); _request = source;
+            _status.Text = T(UiTextKeys.LeagueSocialLoading); UpdateEnabled();
+            try
+            {
+                var result = await _module.ArchiveConversationsAsync(expected, action, index, query, file, source.Token);
+                if (!Current(source)) return;
+                Render(result.Snapshot, LeagueConversationService.Status(result.State));
+                _archiveView = result.Archive;
+                _archiveHistory.Visible = _archiveView != null;
+                _archiveCount.Text = _archiveView == null ? "" : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
+                    _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
+                _archiveHistory.Text = _archiveView == null ? "" : string.Join(Environment.NewLine, _archiveView.Rows
+                    .Select(row => (row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " +
+                        LeagueConversationService.DisplayBody(row.Body)));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { if (Current(source)) Render(null, T(UiTextKeys.LeagueArchiveFailed)); }
+            finally
+            {
+                if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateEnabled(); }
+                source.Dispose();
+            }
+        }
+        private void ResetArchive()
+        {
+            _archiveView = null;
+            _archiveQuery.Clear();
+            _archiveCount.Text = "";
+            _archiveHistory.Clear(); _archiveHistory.Visible = false;
+        }
         internal void CancelConversation()
         {
             var prior = _request; _request = null; if (prior != null) prior.Cancel();
@@ -181,6 +262,7 @@ namespace FACM.League
             if (!IsDisposed)
             {
                 _entries.Items.Clear(); _presets.Items.Clear(); _history.Clear(); _message.Clear();
+                ResetArchive();
                 _active.Text = _members.Text = _status.Text = string.Empty; _body.Visible = false; UpdateEnabled();
             }
         }

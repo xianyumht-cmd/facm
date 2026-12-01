@@ -733,6 +733,16 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
         <div class="actions"><button data-chat-action="Send" disabled>发送</button></div>
         <div id="conversationStatus" class="muted" role="status" aria-live="polite"></div>
+        <details id="conversationArchive">
+          <summary>本地聊天历史</summary>
+          <button data-chat-action="ArchiveSave" disabled>保存会话到本地</button>
+          <label>搜索本地历史<input id="conversationArchiveQuery" maxlength="120" type="search" disabled></label>
+          <div class="actions"><button data-chat-action="ArchiveSearch" disabled>搜索</button><button data-chat-action="ArchiveExport" disabled>导出搜索结果</button></div>
+          <div id="conversationArchiveSummary" class="muted" role="status"></div>
+          <div id="conversationArchiveResults" role="log" aria-label="本地历史搜索结果" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
+          <label><input id="conversationArchiveConfirm" type="checkbox" disabled>确认删除本账号的本地聊天历史</label>
+          <button data-chat-action="ArchiveClear" disabled>删除本地历史</button>
+        </details>
       </div>
       <div id="quickInsightRows" class="dashboard-cards" role="status" aria-live="polite">
         <div class="dashboard-card"><span class="small">排队限制</span><strong id="insightPenalty">—</strong></div>
@@ -1520,10 +1530,12 @@ function resetConversation(){
   get("conversationTarget").replaceChildren();get("conversationPreset").replaceChildren();
   get("conversationHistory").replaceChildren();get("conversationMembers").textContent="";
   get("conversationText").value="";get("conversationStatus").textContent="";get("conversationActive").textContent="—";
+  get("conversationArchive").open=false;get("conversationArchiveQuery").value="";get("conversationArchiveConfirm").checked=false;
+  get("conversationArchiveSummary").textContent="";get("conversationArchiveResults").replaceChildren();
 }
 function conversationLoading(){
   get("conversationPanel").hidden=false;get("conversationStatus").textContent="读取中…";
-  get("conversationPanel").querySelectorAll("button,select,textarea").forEach(function(x){x.disabled=true;});
+  get("conversationPanel").querySelectorAll("button,select,textarea,input").forEach(function(x){x.disabled=true;});
 }
 function normalizedConversationText(text){
   var lines=String(text||"").replace(/\r\n?/g,"\n").split("\n").map(function(x){return x.trim();}).filter(Boolean);
@@ -1536,6 +1548,15 @@ function renderConversation(state){
   get("conversationActive").textContent=String(state.active||"—");
   get("conversationStatus").textContent=String(state.status||"");
   var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
+  var archive=state.archive,query=get("conversationArchiveQuery"),confirm=get("conversationArchiveConfirm");
+  var archiveRows=get("conversationArchiveResults");archiveRows.replaceChildren();
+  get("conversationArchiveSummary").textContent=archive?String(archive.summary||""):"";
+  query.value=archive?String(archive.query||""):"";confirm.checked=false;
+  if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
+    var row=document.createElement("div");
+    row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+String(x.body||"");
+    archiveRows.appendChild(row);
+  });
   target.replaceChildren();preset.replaceChildren();
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
   (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
@@ -1546,11 +1567,16 @@ function renderConversation(state){
     var row=selectedRow();
     target.disabled=!state.available||!target.options.length;
     input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
+    query.disabled=confirm.disabled=!state.archiveAvailable;
+    var validArchive=!query.disabled&&!/[\u0000-\u001f\u007f-\u009f]/.test(query.value);
     get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
       var a=b.dataset.chatAction;
       b.disabled=!(a==="read"||a==="View"&&row||a==="Activate"&&row&&row.canActivate||
         a==="Deactivate"&&row&&row.canDeactivate||a==="preset"&&!preset.disabled||
-        a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value));
+        a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value)||
+        a==="ArchiveSave"&&validArchive&&row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length||
+        a==="ArchiveSearch"&&validArchive||a==="ArchiveExport"&&validArchive&&archive&&archive.matched>0&&query.value.trim()===archive.query||
+        a==="ArchiveClear"&&!confirm.disabled&&confirm.checked);
     });
   }
   function renderDetail(){
@@ -1569,7 +1595,7 @@ function renderConversation(state){
     history.scrollTop=history.scrollHeight;
   }
   target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
-  input.oninput=update;preset.onchange=update;renderDetail();update();
+  input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
 }
 var rewardDetails=null;
 function renderRewardDetails(data){
@@ -2310,6 +2336,13 @@ document.addEventListener("click",function(event){
       var preset=conversationState&&conversationState.presets[Number(get("conversationPreset").value)];
       if(typeof preset==="string"){get("conversationText").value=preset;get("conversationText").oninput();}return;
     }
+    if(conversationRevision>0&&conversationState&&action.indexOf("Archive")===0){
+      var archiveAction=action.slice(7),archiveIndex=archiveAction==="Save"?Number(get("conversationTarget").value):0;
+      var command={Revision:conversationRevision,Index:archiveIndex,Action:archiveAction,
+        Query:archiveAction==="Clear"?"":get("conversationArchiveQuery").value,
+        Confirm:archiveAction==="Clear"&&get("conversationArchiveConfirm").checked};
+      conversationLoading();post("room:chat:archive:"+JSON.stringify(command));return;
+    }
     if(conversationRevision>0&&conversationState){
       var message=action==="Send"?normalizedConversationText(get("conversationText").value):"";
       var command={Revision:conversationRevision,Index:Number(get("conversationTarget").value),Action:action,Message:message};
@@ -2724,6 +2757,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="social-reset"){resetSocialPanel();return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-reset"){resetConversation();return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="conversation-archive-cancelled"){
+    if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&conversationState)renderConversation(conversationState);return;
+  }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="conversation-state"||e.data.type==="conversation-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
       if(e.data.type==="conversation-loading")conversationLoading();else renderConversation(e.data);

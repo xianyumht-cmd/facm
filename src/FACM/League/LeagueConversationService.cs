@@ -11,6 +11,7 @@ using FACM.Services;
 namespace FACM.League
 {
     internal enum LeagueConversationAction { View, Activate, Deactivate, Send }
+    internal enum LeagueConversationArchiveAction { Save, Search, Export, Clear }
 
     internal sealed class LeagueConversationEntry
     {
@@ -110,6 +111,7 @@ namespace FACM.League
     {
         internal string State;
         internal LeagueConversationSnapshot Snapshot;
+        internal LeagueConversationArchive.View Archive;
     }
 
     internal interface ILeagueConversationWriteApi
@@ -125,6 +127,7 @@ namespace FACM.League
         private readonly ILeagueClientApi _read;
         private readonly ILeagueConversationWriteApi _write;
         private readonly Func<LeagueClientSession> _session;
+        private readonly LeagueConversationArchive _archive;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueClientSession _pendingOwner;
         private string _pendingSelf;
@@ -134,11 +137,13 @@ namespace FACM.League
             internal string Fingerprint;
             internal HashSet<string> PriorIds;
         }
-        internal LeagueConversationService(ILeagueClientApi read, ILeagueConversationWriteApi write, Func<LeagueClientSession> session)
+        internal LeagueConversationService(ILeagueClientApi read, ILeagueConversationWriteApi write, Func<LeagueClientSession> session,
+            LeagueConversationArchive archive = null)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _write = write ?? throw new ArgumentNullException(nameof(write));
             _session = session ?? throw new ArgumentNullException(nameof(session));
+            _archive = archive ?? new LeagueConversationArchive();
         }
         internal static bool IsPostgame(string phase)
         {
@@ -420,6 +425,66 @@ namespace FACM.League
         }
         private static LeagueConversationResult Result(string state, LeagueConversationSnapshot snapshot)
         { return new LeagueConversationResult { State = state, Snapshot = snapshot }; }
+
+        private async Task<bool> VerifyArchiveOwnerAsync(LeagueConversationSnapshot expected, CancellationToken token)
+        {
+            if (!Current(expected.Owner)) return false;
+            var self = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath,
+                token).ConfigureAwait(false)) as Dictionary<string, object>;
+            var phase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath,
+                token).ConfigureAwait(false)) as string;
+            return Str(self, "puuid") == expected.Self && Long(self, "summonerId") == expected.SelfId &&
+                phase == expected.Phase && IsAvailablePhase(phase) && Current(expected.Owner);
+        }
+
+        internal async Task<LeagueConversationResult> ArchiveAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
+            int index, string query, string exportPath, CancellationToken token)
+        {
+            var platform = LeagueQueueHistory.Platform(expected?.Owner);
+            if (!LeagueConversationArchive.Supports(platform, expected?.Self) || !LeagueConversationArchive.ValidQuery(query) ||
+                !Enum.IsDefined(typeof(LeagueConversationArchiveAction), action) ||
+                (action == LeagueConversationArchiveAction.Export) != (exportPath != null) ||
+                exportPath != null && !string.Equals(System.IO.Path.GetExtension(exportPath), ".json", StringComparison.OrdinalIgnoreCase))
+                return Result("stale", null);
+            var save = action == LeagueConversationArchiveAction.Save;
+            var selected = save ? expected.At(index)?.Id : null;
+            if (save ? selected == null || expected.SelectedId != selected || (expected.Messages?.Count ?? 0) == 0 : index != 0)
+                return Result("stale", null);
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(10));
+                    LeagueConversationSnapshot fresh = null;
+                    if (save)
+                    {
+                        fresh = await ReadCoreAsync(expected.Owner, selected, budget.Token, expected).ConfigureAwait(false);
+                        if (!expected.SameOwner(fresh) || !Current(expected.Owner)) return Result("stale", null);
+                        if (fresh.SelectedId != selected || (fresh.Messages?.Count ?? 0) == 0) return Result("unavailable", fresh);
+                    }
+                    else if (!await VerifyArchiveOwnerAsync(expected, budget.Token).ConfigureAwait(false)) return Result("stale", null);
+                    var view = await Task.Run(() =>
+                    {
+                        if (!Current(expected.Owner)) return null;
+                        return _archive.Apply(platform, expected.Self, fresh, query,
+                            action == LeagueConversationArchiveAction.Clear, exportPath, budget.Token);
+                    }, budget.Token).ConfigureAwait(false);
+                    if (view == null || !await VerifyArchiveOwnerAsync(expected, budget.Token).ConfigureAwait(false))
+                        return Result("stale", null);
+                    var state = save ? (view.Saved > 0 ? "archive-saved" : "archive-expired") :
+                        action == LeagueConversationArchiveAction.Clear ? "archive-cleared" :
+                        action == LeagueConversationArchiveAction.Export && view.Matched > 0 ? "archive-exported" : "archive-loaded";
+                    return new LeagueConversationResult { State = state, Snapshot = fresh ?? expected, Archive = view };
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("archive-failed", null); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException ||
+                e is System.Security.Cryptography.CryptographicException || e is InvalidOperationException || e is ArgumentException)
+            { return Result("archive-failed", null); }
+            finally { _gate.Release(); }
+        }
+
         internal static string Status(string state)
         {
             switch (state)
@@ -432,6 +497,12 @@ namespace FACM.League
                 case "stale": return UiTextRuntime.Text(UiTextKeys.LeagueConversationStale);
                 case "pending": return UiTextRuntime.Text(UiTextKeys.LeagueConversationPending);
                 case "unavailable": return UiTextRuntime.Text(UiTextKeys.LeagueConversationHistoryUnknown);
+                case "archive-saved": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveSaved);
+                case "archive-expired": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExpired);
+                case "archive-cleared": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveCleared);
+                case "archive-exported": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExported);
+                case "archive-failed": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveFailed);
+                case "archive-loaded": return "";
                 default: return UiTextRuntime.Text(UiTextKeys.LeagueConversationUnverified);
             }
         }

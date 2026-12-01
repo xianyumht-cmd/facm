@@ -892,8 +892,24 @@ if(chatCommand.startsWith('room:chat:apply:')){
 }
 sendFixture({type:'conversation-state',revision:4,result:'observed',available:true,selected:2,detailIndex:2,historyKnown:true,rows:[{index:2,label:'Room',canSend:true}],history:[],presets:[]});
 chatPass=chatPass&&chatText.value===''&&chatSend.disabled;
+sendFixture({type:'conversation-state',revision:5,available:true,archiveAvailable:true,selected:1,detailIndex:1,historyKnown:true,
+ rows:[{index:1,label:'Friend'}],history:[{sender:'Friend',body:'message'}],presets:[]});
+var archiveSave=document.querySelector('[data-chat-action="ArchiveSave"]');
+chatPass=chatPass&&!archiveSave.disabled;
+archiveSave.click();
+chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":5,"Index":1,"Action":"Save","Query":"","Confirm":false}';
+sendFixture({type:'conversation-state',revision:6,available:true,archiveAvailable:true,rows:[],presets:[],
+ archive:{query:'',matched:1,summary:'1 条',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>'}]}});
+var archiveQuery=document.querySelector('#conversationArchiveQuery'),archiveResults=document.querySelector('#conversationArchiveResults');
+var archiveExport=document.querySelector('[data-chat-action="ArchiveExport"]'),archiveClear=document.querySelector('[data-chat-action="ArchiveClear"]');
+chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&!archiveExport.disabled&&archiveClear.disabled;
+archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
+chatPass=chatPass&&archiveExport.disabled;
+document.querySelector('[data-chat-action="ArchiveSearch"]').click();
+chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":6,"Index":0,"Action":"Search","Query":"Ally","Confirm":false}';
 sendFixture({type:'conversation-reset'});
-chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent;
+chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent&&
+ !archiveResults.textContent&&archiveQuery.value==='';
 document.querySelector('[data-social-action="read"]').click();
 sendFixture({type:'social-state',revision:5,available:true,canRequest:true,canCreate:true,
  rows:[{index:1,label:'Friend',kind:'friend',group:0,note:'old',canMove:true,canNote:true},

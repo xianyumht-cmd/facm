@@ -297,6 +297,13 @@ namespace FACM.AppHost.Modules
             return _conversations.ApplyAsync(expected, action, index, message, token);
         }
 
+        internal Task<LeagueConversationResult> ArchiveConversationsAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
+            int index, string query, string exportPath, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token);
+        }
+
         internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)
         {
             ThrowIfDisposed();

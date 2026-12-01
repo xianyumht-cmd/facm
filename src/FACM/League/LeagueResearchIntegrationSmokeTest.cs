@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateSocialManagement();
             ValidateSocialTransactions();
             ValidateConversationManagement();
+            ValidateConversationArchive();
             ValidateRewardDetails();
             ValidateLootActions();
             ValidateLootPaging();
@@ -540,6 +541,56 @@ namespace FACM.League
             api.Phase = "InProgress";
             Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
                 "Conversation panel must not load while the game is in progress.");
+        }
+
+        private static void ValidateConversationArchive()
+        {
+            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ggman-chat-test-" + Guid.NewGuid().ToString("N"));
+            var clock = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+            var archive = new LeagueConversationArchive(root, () => clock);
+            var api = new ConversationFixture();
+            var service = new LeagueConversationService(api, api, () => api.Owner, archive);
+            var token = CancellationToken.None;
+            var selected = service.ReadAsync(token).GetAwaiter().GetResult();
+            var viewed = service.ApplyAsync(selected, LeagueConversationAction.View, 1, "", token).GetAwaiter().GetResult().Snapshot;
+            var platform = LeagueQueueHistory.Platform(viewed.Owner);
+            try
+            {
+                Require(archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0,
+                    "A new profile must report an empty archive.");
+                var result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-saved" && result.Archive.Count == 1 && api.Writes == 0,
+                    "Explicit archive failed or wrote to the chat client.");
+                var encrypted = System.IO.Directory.GetFiles(root, "*.bin");
+                Require(encrypted.Length == 1 && !Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(encrypted[0])).Contains("previous"),
+                    "Archived chat was stored as plaintext.");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "PREVIOUS", null, token).GetAwaiter().GetResult();
+                Require(result.Archive.Count == 1 && result.Archive.Matched == 1, "Duplicate save changed count or keyword matching.");
+                var detailReads = api.DetailReads;
+                var export = System.IO.Path.Combine(root, "history.json");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "Ally", export, token).GetAwaiter().GetResult();
+                var json = System.IO.File.ReadAllText(export);
+                Require(result.State == "archive-exported" && api.DetailReads == detailReads && json.Contains("previous") &&
+                    !json.Contains("old-message") && !json.Contains("self-puuid"),
+                    "Export must include matching chat content without raw identifiers or extra history reads.");
+                api.Self = "other-puuid";
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "stale" && System.IO.File.Exists(encrypted[0]) &&
+                    archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0,
+                    "An account replacement accessed or cleared the earlier account's history.");
+                api.Self = "self-puuid";
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-cleared" && !System.IO.File.Exists(encrypted[0]) && System.IO.File.Exists(export),
+                    "Deleting one account's local history changed the export or left the archive.");
+                service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                clock = clock.AddDays(31);
+                Require(archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0 &&
+                    !System.IO.File.Exists(encrypted[0]), "Expired archive rows remained on disk after access.");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-expired" && !System.IO.File.Exists(encrypted[0]),
+                    "Reopening an old chat reintroduced expired messages.");
+            }
+            finally { if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true); }
         }
 
         private sealed class ConversationFixture : ILeagueClientApi, ILeagueConversationWriteApi
