@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace FACM.League
@@ -61,6 +62,7 @@ namespace FACM.League
                     Require(bitmap.RawFormat.Equals(ImageFormat.Png) && bitmap.Width == 960 && bitmap.Height == 316,
                         "Share image must be a readable, bounded PNG.");
             }
+            Task.Run(() => VerifyFilePublicationAsync(detail, json)).GetAwaiter().GetResult();
 
             other.IsTarget = true;
             Require(LeagueMatchHistoryExport.CanExport(detail) && !LeagueMatchHistoryExport.CanShare(detail),
@@ -68,6 +70,27 @@ namespace FACM.League
             other.ParticipantId = player.ParticipantId;
             Require(!LeagueMatchHistoryExport.CanExport(detail),
                 "Do not export ambiguous roster IDs.");
+        }
+
+        private static async Task VerifyFilePublicationAsync(LeagueEncounterMatchDetailResult detail, string json)
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ggman-match-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var path = Path.Combine(directory, "match.json");
+                var status = await LeagueMatchHistoryExport.WriteAsync(path, detail, false, () => true, key => key);
+                Require(status == "saved" && File.ReadAllText(path) == json, "Publish a complete export.");
+                File.WriteAllText(path, "prior");
+                var checks = 0;
+                status = await LeagueMatchHistoryExport.WriteAsync(path, detail, false, () => ++checks == 1, key => key);
+                Require(status == "unavailable" && File.ReadAllText(path) == "prior" &&
+                    Directory.GetFiles(directory).Length == 1, "A context change must retire the staged export.");
+                status = await LeagueMatchHistoryExport.WriteAsync(path, detail, false, () => true, key => key);
+                Require(status == "saved" && File.ReadAllText(path) == json &&
+                    Directory.GetFiles(directory).Length == 1, "Publish a complete replacement.");
+            }
+            finally { Directory.Delete(directory, true); }
         }
 
         private static void Require(bool condition, string message)

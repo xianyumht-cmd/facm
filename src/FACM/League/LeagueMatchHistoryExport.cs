@@ -170,8 +170,6 @@ namespace FACM.League
             bool png, Func<bool> isCurrent, Func<string, string> text)
         {
             var extension = png ? ".png" : ".json";
-            string stage = null;
-            var staged = false;
             try
             {
                 if (!isCurrent() || (png ? !CanShare(detail) : !CanExport(detail))) return "unavailable";
@@ -188,8 +186,24 @@ namespace FACM.League
                     if (dialog.ShowDialog(owner) != DialogResult.OK) return "canceled";
                     path = dialog.FileName;
                 }
+                return await WriteAsync(path, detail, png, isCurrent, text);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Match history save dialog failed: " + exception.GetType().Name);
+                return "failed";
+            }
+        }
+
+        internal static async Task<string> WriteAsync(string path, LeagueEncounterMatchDetailResult detail,
+            bool png, Func<bool> isCurrent, Func<string, string> text)
+        {
+            string stage = null;
+            var staged = false;
+            try
+            {
                 if (!isCurrent()) return "unavailable";
-                if (!string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(Path.GetExtension(path), png ? ".png" : ".json", StringComparison.OrdinalIgnoreCase))
                     return "failed";
                 var replace = File.Exists(path);
                 stage = Path.Combine(Path.GetDirectoryName(path), ".ggman-" + Guid.NewGuid().ToString("N") + ".tmp");

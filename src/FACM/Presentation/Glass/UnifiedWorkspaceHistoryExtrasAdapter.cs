@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using FACM.AppHost.Modules;
@@ -88,6 +89,8 @@ namespace FACM.Presentation.Glass
             try
             {
                 PostSaveStatus(requestedId, requestedRevision, "saving");
+                // The system file picker runs after the WebView2 message callback returns.
+                await Task.Yield();
                 var status = await LeagueMatchHistoryExport.SaveAsync(owner, detail, png, current, UiTextRuntime.Text);
                 if (_canPublish() && sameDetail()) PostSaveStatus(requestedId, requestedRevision, status);
             }
