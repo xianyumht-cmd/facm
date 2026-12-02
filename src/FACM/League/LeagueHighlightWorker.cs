@@ -185,7 +185,19 @@ namespace FACM.League
             {
                 if (worker == null) return false;
                 var frame = await worker.ReadFrameAsync(LeagueHighlightFrameRequest.Picture, CancellationToken.None).ConfigureAwait(false);
-                return frame == null && worker._process != null && worker._process.WaitForExit(2000) && worker._process.ExitCode == 0;
+                if (frame != null || worker._process == null || !worker._process.WaitForExit(2000) || worker._process.ExitCode != 0) return false;
+            }
+            using (var worker = await StartAsync("1 1 1", CancellationToken.None).ConfigureAwait(false))
+            {
+                if (worker == null) return false;
+                using (var observer = Process.GetProcessById(worker._process.Id))
+                {
+                    // Open a separate handle before the owner's timeout closes its own.
+                    if (observer.Handle == IntPtr.Zero) return false;
+                    var missing = await worker.AwaitAsync(ReadPacketAsync(worker._packets, LeagueHighlightFrameRequest.Picture),
+                        30, CancellationToken.None).ConfigureAwait(false);
+                    return missing == null && worker._process == null && observer.WaitForExit(2000);
+                }
             }
         }
 

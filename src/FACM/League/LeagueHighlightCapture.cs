@@ -182,13 +182,8 @@ namespace FACM.League
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
                 { Increment(false); return; }
-                lock (_sync)
-                {
-                    if (_status == "stopping" || !_inGame()) return;
-                    if (picture) CountResult(pendingPicture != null && _store.Commit(pendingPicture, match.Game, eventId, ".png", token));
-                    if (clip) CountResult(pendingClip != null && _store.Commit(pendingClip, match.Game, eventId, ".avi", token));
-                }
-                NotifyStateChanged();
+                if (picture) Increment(pendingPicture != null && _store.Commit(pendingPicture, match.Game, eventId, ".png", token, PublishFile));
+                if (clip) Increment(pendingClip != null && _store.Commit(pendingClip, match.Game, eventId, ".avi", token, PublishFile));
             }
             catch (IOException) { Increment(false); }
             catch (UnauthorizedAccessException) { Increment(false); }
@@ -196,6 +191,16 @@ namespace FACM.League
         }
 
         private static FileStream OpenPending(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        private bool PublishFile(Action move)
+        {
+            lock (_sync)
+            {
+                if (_status == "stopping" || _disposed || !_inGame()) return false;
+                move();
+                return true;
+            }
+        }
 
         private static void DeletePending(string path)
         {
@@ -227,11 +232,9 @@ namespace FACM.League
             }
         }
 
-        private void CountResult(bool saved) { if (saved) _saved++; else _skipped++; }
-
         private void Increment(bool saved)
         {
-            lock (_sync) CountResult(saved);
+            lock (_sync) { if (saved) _saved++; else _skipped++; }
             NotifyStateChanged();
         }
 

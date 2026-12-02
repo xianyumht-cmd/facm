@@ -160,6 +160,9 @@ namespace FACM.League
                     try { store.Commit(temporary, 9007199254740993L, 3, ".avi", canceled.Token); throw new InvalidOperationException("Canceled media was committed."); }
                     catch (OperationCanceledException) { }
                 }
+                Require(!store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None, _ => false) &&
+                    File.Exists(temporary) && Directory.GetFiles(directory, "*.avi").Length == 0,
+                    "An inactive capture must block atomic publication even after retention is prepared.");
                 Require(store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None) && !File.Exists(temporary) &&
                     !File.Exists(expired) && File.Exists(unrelated) && Directory.GetFiles(directory, "*.avi").Single().Contains("9007199254740993"),
                     "Capture retention must commit the exact match's file and exclude unrelated user files from cleanup.");

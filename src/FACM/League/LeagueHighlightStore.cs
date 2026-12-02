@@ -44,7 +44,8 @@ namespace FACM.League
             return Path.Combine(directory, ".pending-" + Guid.NewGuid().ToString("N"));
         }
 
-        internal bool Commit(string temporary, long game, int eventId, string extension, CancellationToken token)
+        internal bool Commit(string temporary, long game, int eventId, string extension, CancellationToken token,
+            Func<Action, bool> publish = null)
         {
             token.ThrowIfCancellationRequested();
             if (ExistingDirectory == null || (extension != ".png" && extension != ".avi")) return false;
@@ -63,10 +64,15 @@ namespace FACM.League
                 bytes -= files[index].Length;
                 files[index].Delete();
             }
-            token.ThrowIfCancellationRequested();
             var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
             var name = string.Format(CultureInfo.InvariantCulture, "capture-{0}-{1}-{2}-{3}{4}", stamp, game, eventId, Guid.NewGuid().ToString("N"), extension);
-            File.Move(temporary, Path.Combine(_directory, name));
+            void Move()
+            {
+                token.ThrowIfCancellationRequested();
+                File.Move(temporary, Path.Combine(_directory, name));
+            }
+            if (publish != null) return publish(Move);
+            Move();
             return true;
         }
 
