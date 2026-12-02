@@ -725,6 +725,12 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
         <div class="actions"><button data-social-action="Request" disabled>添加好友</button><button data-social-action="Accept" disabled>接受请求</button><button data-social-action="Reject" disabled>拒绝请求</button><button data-social-action="Cancel" disabled>取消请求</button></div>
         <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
         <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
+        <div class="actions"><button id="socialBatchAdd" disabled>加入待删除</button></div>
+        <div id="socialBatchPanel" hidden>
+          <label>待删除好友<select id="socialBatchList" size="3" disabled></select></label>
+          <div class="actions"><button id="socialBatchUnmark" disabled>从名单移出</button>
+            <button id="socialBatchDelete" disabled>删除名单中的好友</button></div>
+        </div>
         <div class="actions"><button data-social-action="FriendPresenceOn" disabled>开启上下线提醒</button><button data-social-action="FriendPresenceOff" disabled>关闭上下线提醒</button></div>
         <div class="actions"><button data-social-action="OpenFriendChat" disabled>打开所选好友私聊</button></div>
         <div class="actions"><button data-social-action="Block" disabled>屏蔽玩家</button><button data-social-action="Unblock" disabled>解除屏蔽</button></div>
@@ -1535,6 +1541,9 @@ function renderSocial(state){
   get("socialPanel").hidden=false;
   var target=get("socialTarget"),group=get("socialGroup"),filter=get("socialFilter"),text=get("socialText");
   var search=get("socialSearch"),sort=get("socialSort"),activity=get("socialActivity");
+  var batchAdd=get("socialBatchAdd"),batchUnmark=get("socialBatchUnmark"),batchDelete=get("socialBatchDelete");
+  var batchList=get("socialBatchList"),batchPanel=get("socialBatchPanel"),batch=[];
+  var maxRemoval=Number.isInteger(state.maxRemoval)&&state.maxRemoval>0?state.maxRemoval:0;
   var rows=state.rows||[],byIndex=new Map(rows.map(function(row){return [row.index,row];}));
   var otherRows=rows.filter(function(row){return row.kind!=="friend";});
   if(state.sameOwner!==true){search.value="";sort.value="0";}
@@ -1552,6 +1561,7 @@ function renderSocial(state){
   get("socialStatus").textContent=String(state.status||"");
   function update(){
     var row=byIndex.get(Number(target.value));
+    batchAdd.disabled=!row||!row.canQueueRemoval||batch.includes(row.index)||batch.length>=maxRemoval;
     var value=text.value.trim(),kind=row?row.kind:"";
     get("socialPanel").querySelectorAll("button[data-social-action]").forEach(function(button){
       var action=button.dataset.socialAction;
@@ -1573,6 +1583,29 @@ function renderSocial(state){
       button.disabled=!allowed;
     });
   }
+  function showBatch(){
+    batchList.replaceChildren();
+    batch.forEach(function(index){option(batchList,index,byIndex.get(index).label);});
+    batchList.selectedIndex=batch.length-1;
+    batchPanel.hidden=!batch.length;
+    batchList.disabled=batchUnmark.disabled=batchDelete.disabled=!batch.length;
+    update();
+  }
+  batchAdd.onclick=function(){
+    var index=Number(target.value);
+    if(!batchAdd.disabled&&!batch.includes(index)&&byIndex.get(index)?.canQueueRemoval){
+      batch.push(index);showBatch();
+    }
+  };
+  batchList.onchange=function(){batchUnmark.disabled=batchList.selectedIndex<0;};
+  batchUnmark.onclick=function(){
+    if(!batchUnmark.disabled&&batchList.selectedIndex>=0){batch.splice(batchList.selectedIndex,1);showBatch();}
+  };
+  batchDelete.onclick=function(){
+    if(batchDelete.disabled||!batch.length||socialState!==state||socialRevision!==state.revision)return;
+    socialLoading();
+    post("room:social:remove:"+JSON.stringify({Revision:socialRevision,Indices:batch}));
+  };
   function selectSocialRow(){
     var row=byIndex.get(Number(target.value));
     text.value=row&&row.kind==="friend"?String(row.note||""):"";
@@ -1601,12 +1634,14 @@ function renderSocial(state){
   target.onchange=selectSocialRow;group.onchange=text.oninput=update;
   filter.onchange=function(){populateTargets(0,true);};
   search.oninput=sort.onchange=function(){populateTargets(Number(target.value),false,true);};
+  showBatch();
   populateTargets(state.selected,!search.value.trim()&&Number(filter.value)<0&&sort.value==="0");
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;
   get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialFilter").replaceChildren();get("socialText").value="";
   get("socialSearch").value="";get("socialSort").value="0";get("socialActivity").textContent="";get("socialActivity").hidden=true;
+  get("socialBatchPanel").hidden=true;get("socialBatchList").replaceChildren();
 }
 var conversationRevision=0,conversationState=null;
 function resetConversation(){

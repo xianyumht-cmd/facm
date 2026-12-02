@@ -1056,10 +1056,10 @@ sendFixture({type:'conversation-state',revision:9,result:'friend-chat-open',frie
 socialPass=socialPass&&chatText.value===''&&chatSend.disabled&&chatTarget.options.length===1&&chatTarget.options[0].textContent==='Chosen friend';
 var socialSearch=document.querySelector('#socialSearch'),socialSort=document.querySelector('#socialSort');
 var socialActivity=document.querySelector('#socialActivity');
-var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,selected:1,
+var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,maxRemoval:8,selected:1,
  friendOrders:[[2,1],[1,2],[2,1]],rows:[
- {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22'},
- {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线'},
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
+ {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线',canQueueRemoval:true},
  {index:3,label:'分组 · Team',kind:'group'}]};
 sendFixture(rosterFixture);
 socialText.value='draft note';
@@ -1072,12 +1072,25 @@ socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].
  socialTarget.value===''&&removeFriend.disabled&&socialActivity.hidden;
 socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
 socialPass=socialPass&&socialActivity.textContent==='离线';
+var batchAdd=document.querySelector('#socialBatchAdd'),batchList=document.querySelector('#socialBatchList');
+var batchUnmark=document.querySelector('#socialBatchUnmark'),batchDelete=document.querySelector('#socialBatchDelete');
+batchAdd.click();
+socialPass=socialPass&&batchAdd.disabled&&batchList.options.length===1&&batchList.options[0].value==='2';
+socialSearch.value='';socialSearch.dispatchEvent(new Event('input'));
+socialTarget.value='1';socialTarget.dispatchEvent(new Event('change'));batchAdd.click();
+socialPass=socialPass&&batchList.options.length===2&&batchList.options[1].value==='1';
+batchUnmark.click();
+socialPass=socialPass&&batchList.options.length===1&&batchList.options[0].value==='2';
+batchAdd.click();batchDelete.click();
+socialPass=socialPass&&batchDelete.disabled&&window.__sceneCommands.at(-1)==='room:social:remove:{"Revision":9,"Indices":[2,1]}';
+sendFixture(Object.assign({},rosterFixture,{revision:10,sameOwner:true}));
+socialPass=socialPass&&batchList.options.length===0;
 socialSearch.value='absent';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
-sendFixture({type:'social-state',revision:10,available:true,hasFriends:false,sameOwner:false,filter:-1,
+sendFixture({type:'social-state',revision:11,available:true,hasFriends:false,sameOwner:false,filter:-1,
  rows:[{index:1,label:'Incoming',kind:'request',direction:'in',canRequestAction:true}]});
 socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
-sendFixture(Object.assign({},rosterFixture,{revision:11,sameOwner:false,selected:0}));
+sendFixture(Object.assign({},rosterFixture,{revision:12,sameOwner:false,selected:0}));
 socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3;
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;

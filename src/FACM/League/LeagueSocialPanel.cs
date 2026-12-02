@@ -25,6 +25,9 @@ namespace FACM.League
         private readonly TextBox _text, _search;
         private readonly Label _status, _activity;
         private readonly Button _refresh;
+        private readonly Button _batchAdd, _batchUnmark, _batchDelete;
+        private readonly ListBox _batch;
+        private readonly FlowLayoutPanel _batchPanel;
         private readonly System.Collections.Generic.Dictionary<LeagueSocialAction, Button> _actions =
             new System.Collections.Generic.Dictionary<LeagueSocialAction, Button>();
         private CancellationTokenSource _request;
@@ -63,6 +66,33 @@ namespace FACM.League
             AddRow(new[] { LeagueSocialAction.CreateGroup, LeagueSocialAction.RenameGroup, LeagueSocialAction.RemoveGroup });
             AddRow(new[] { LeagueSocialAction.ToggleGroup });
             AddRow(new[] { LeagueSocialAction.MoveFriend, LeagueSocialAction.SetNote, LeagueSocialAction.RemoveFriend });
+            _batchAdd = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchAdd));
+            _batchUnmark = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchRemoveChoice));
+            _batchDelete = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchDelete));
+            _batch = new ListBox { Width = 260, Height = 78, IntegralHeight = false, DisplayMember = "Label",
+                AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchTitle) };
+            _batchPanel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+                WrapContents = false, Visible = false };
+            var batchActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+            batchActions.Controls.Add(_batchUnmark); batchActions.Controls.Add(_batchDelete);
+            _batchPanel.Controls.Add(_batch); _batchPanel.Controls.Add(batchActions);
+            _body.Controls.Add(_batchAdd); _body.Controls.Add(_batchPanel);
+            _batchAdd.Click += delegate
+            {
+                var choice = _target.SelectedItem as Choice;
+                if (!_batchAdd.Enabled || choice == null) return;
+                _batch.Items.Add(choice);
+                _batch.SelectedIndex = _batch.Items.Count - 1;
+                UpdateEnabled();
+            };
+            _batchUnmark.Click += delegate
+            {
+                if (!_batchUnmark.Enabled) return;
+                _batch.Items.RemoveAt(_batch.SelectedIndex);
+                UpdateEnabled();
+            };
+            _batchDelete.Click += async delegate { if (_batchDelete.Enabled) await ExecuteAsync(null, true); };
+            _batch.SelectedIndexChanged += delegate { UpdateEnabled(); };
             AddRow(new[] { LeagueSocialAction.FriendPresenceOn, LeagueSocialAction.FriendPresenceOff });
             AddRow(new[] { LeagueSocialAction.OpenFriendChat });
             AddRow(new[] { LeagueSocialAction.Block, LeagueSocialAction.Unblock });
@@ -140,10 +170,18 @@ namespace FACM.League
             _group.Enabled = _text.Enabled = idle && _snapshot != null;
             _search.Enabled = _sort.Enabled = idle && _snapshot?.Friends != null;
             _filter.Enabled = idle && _snapshot?.Friends != null && _filter.Items.Count > 1;
+            var choiceIndex = Selected(_target, 0);
+            _batchAdd.Enabled = idle && _batch.Items.Count < LeagueSocialManagementService.MaximumBatchRemoval &&
+                LeagueSocialManagementService.CanQueueRemoval(_snapshot, _snapshot?.At(choiceIndex)) &&
+                !_batch.Items.Cast<Choice>().Any(choice => choice.Index == choiceIndex);
+            _batchPanel.Visible = _batch.Items.Count > 0;
+            _batch.Enabled = idle;
+            _batchDelete.Enabled = idle && _batch.Items.Count > 0;
+            _batchUnmark.Enabled = idle && _batch.SelectedIndex >= 0;
             foreach (var action in _actions)
             {
                 string method, path, body;
-                var index = Selected(_target, 0);
+                var index = choiceIndex;
                 if (action.Key == LeagueSocialAction.OpenFriendChat)
                     action.Value.Enabled = idle && LeagueFriendConversation.From(_snapshot, index, Selected(_filter, -1)) != null;
                 else
@@ -162,7 +200,7 @@ namespace FACM.League
             try
             {
                 if (!sameOwner) { _search.Clear(); _sort.SelectedIndex = 0; }
-                _filter.Items.Clear(); _group.Items.Clear();
+                _filter.Items.Clear(); _group.Items.Clear(); _batch.Items.Clear();
                 if (snapshot != null)
                 {
                     _filter.Items.Add(new Choice { Index = -1, Label = UiTextRuntime.Text(UiTextKeys.LeagueFriendChatAll) });
@@ -223,7 +261,7 @@ namespace FACM.League
             finally { _populating = false; }
             UpdateEnabled();
         }
-        private async Task ExecuteAsync(LeagueSocialAction? action)
+        private async Task ExecuteAsync(LeagueSocialAction? action, bool removeBatch = false)
         {
             if (IsDisposed || !Visible || _request != null) return;
             if (action == LeagueSocialAction.OpenFriendChat && !_canOpenChat())
@@ -235,7 +273,13 @@ namespace FACM.League
             _body.Visible = true; _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueSocialLoading); UpdateEnabled();
             try
             {
-                if (action.HasValue)
+                if (removeBatch)
+                {
+                    var indices = _batch.Items.Cast<Choice>().Select(choice => choice.Index).ToArray();
+                    var result = await _module.RemoveFriendsAsync(_snapshot, indices, source.Token);
+                    if (Current(source)) Render(result.Snapshot, result.Status());
+                }
+                else if (action.HasValue)
                 {
                     var index = Selected(_target, 0);
                     var presenceAction = LeagueSocialManagementService.IsPresenceAction(action.Value);
@@ -281,7 +325,7 @@ namespace FACM.League
             try
             {
                 _text.Clear(); _search.Clear(); _sort.SelectedIndex = 0; _activity.Text = string.Empty;
-                _target.Items.Clear(); _group.Items.Clear(); _filter.Items.Clear();
+                _target.Items.Clear(); _group.Items.Clear(); _filter.Items.Clear(); _batch.Items.Clear();
             }
             finally { _populating = false; }
             UpdateEnabled();

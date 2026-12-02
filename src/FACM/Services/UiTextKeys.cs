@@ -13,6 +13,11 @@ namespace FACM.Services
         public const string AppName = "AppName";
         public const string LeagueSocialManage = "LeagueSocialManage";
         public const string LeagueSocialTarget = "LeagueSocialTarget";
+        public const string LeagueSocialBatchAdd = "LeagueSocialBatchAdd";
+        public const string LeagueSocialBatchRemoveChoice = "LeagueSocialBatchRemoveChoice";
+        public const string LeagueSocialBatchDelete = "LeagueSocialBatchDelete";
+        public const string LeagueSocialBatchTitle = "LeagueSocialBatchTitle";
+        public const string LeagueSocialBatchProgress = "LeagueSocialBatchProgress";
         public const string LeagueSocialSearch = "LeagueSocialSearch";
         public const string LeagueSocialSort = "LeagueSocialSort";
         public const string LeagueSocialSortDefault = "LeagueSocialSortDefault";

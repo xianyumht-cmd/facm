@@ -343,6 +343,13 @@ namespace FACM.AppHost.Modules
             return _social.ReadAsync(token);
         }
 
+        internal Task<LeagueFriendRemovalResult> RemoveFriendsAsync(LeagueSocialSnapshot expected, int[] indices,
+            CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.RemoveFriendsAsync(expected, indices, token);
+        }
+
         internal async Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
             int index, int group, string text, CancellationToken token)
         {

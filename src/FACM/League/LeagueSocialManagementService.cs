@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -82,6 +83,19 @@ namespace FACM.League
         internal LeagueConversationSnapshot Conversation;
     }
 
+    internal sealed class LeagueFriendRemovalResult
+    {
+        internal int Requested, Removed;
+        internal string State;
+        internal LeagueSocialSnapshot Snapshot;
+
+        internal string Status()
+        {
+            return LeagueQueueText.Format(UiTextKeys.LeagueSocialBatchProgress, Removed, Requested) + " · " +
+                LeagueSocialManagementService.Status(State);
+        }
+    }
+
     internal interface ILeagueSocialWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplySocialAsync(LeagueSocialSnapshot expected,
@@ -90,6 +104,7 @@ namespace FACM.League
 
     internal sealed class LeagueSocialManagementService
     {
+        internal const int MaximumBatchRemoval = 8;
         internal const string FriendsPath = "/lol-chat/v1/friends";
         internal const string RequestsPath = "/lol-chat/v2/friend-requests";
         internal const string GroupsPath = "/lol-chat/v1/friend-groups";
@@ -388,47 +403,113 @@ namespace FACM.League
             int index, int group, string text, CancellationToken token)
         {
             await _gate.WaitAsync(token).ConfigureAwait(false);
+            try { return await ApplyUnderGateAsync(expected, action, index, group, text, token).ConfigureAwait(false); }
+            finally { _gate.Release(); }
+        }
+
+        internal static bool HasRemovalIdentity(LeagueSocialSnapshot snapshot, LeagueSocialRow row)
+        {
+            return snapshot != null && row?.Kind == "friend" && SafeId(row.Id) && SafeId(row.Puuid) &&
+                row.Puuid != snapshot.Self && row.Id != snapshot.Self && !string.IsNullOrWhiteSpace(row.Name);
+        }
+
+        internal static bool CanQueueRemoval(LeagueSocialSnapshot snapshot, LeagueSocialRow row)
+        {
+            return HasRemovalIdentity(snapshot, row) && snapshot.Friends?.Count(friend => friend.Puuid == row.Puuid) == 1;
+        }
+
+        internal async Task<LeagueFriendRemovalResult> RemoveFriendsAsync(LeagueSocialSnapshot expected,
+            int[] indices, CancellationToken token)
+        {
+            var result = new LeagueFriendRemovalResult { Requested = indices?.Length ?? 0, State = "stale" };
+            if (expected?.Friends == null || indices == null || indices.Length == 0 ||
+                indices.Length > MaximumBatchRemoval || indices.Distinct().Count() != indices.Length)
+                return result;
+            var targets = indices.Select(expected.At).ToArray();
+            if (targets.Any(row => !CanQueueRemoval(expected, row))) return result;
+
+            await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (IsPresenceAction(action))
-                    return group == -1 && text == string.Empty
-                        ? await SetPresenceAsync(expected, action, index, token).ConfigureAwait(false) : Result("stale", null);
-                string method, path, body;
-                if (!TryBuild(expected, action, index, group, text, out method, out path, out body) || !Current(expected.Owner))
-                    return Result("stale", null);
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    budget.CancelAfter(TimeSpan.FromSeconds(12));
-                    var ct = budget.Token;
-                    try
+                    budget.CancelAfter(TimeSpan.FromSeconds(25));
+                    var current = expected;
+                    foreach (var target in targets)
                     {
-                        var fresh = await ReadCoreAsync(expected.Owner, ct, expected).ConfigureAwait(false);
-                        if (!expected.SameOwner(fresh)) return Result("stale", null);
-                        if (expected.Fingerprint() != fresh.Fingerprint() ||
-                            !TryBuild(fresh, action, index, group, text, out method, out path, out body))
-                            return Result("stale", fresh);
-                        if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint())
-                            return Result("unverified", fresh);
-                        ct.ThrowIfCancellationRequested();
-                        _uncertain = fresh;
-                        var response = await _write.TryApplySocialAsync(fresh, action, index, group, text, ct).ConfigureAwait(false);
-                        if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
-                        { _uncertain = null; return Result("rejected", fresh); }
-                        LeagueSocialSnapshot observed = null;
-                        for (var i = 0; i < 3; i++)
+                        budget.Token.ThrowIfCancellationRequested();
+                        var index = current.Friends?.FindIndex(row => row.Id == target.Id && row.Puuid == target.Puuid) ?? -1;
+                        if (index < 0 || !CanQueueRemoval(current, current.Friends[index]))
                         {
-                            if (i > 0) await Task.Delay(350, ct).ConfigureAwait(false);
-                            observed = await ReadCoreAsync(fresh.Owner, ct, fresh).ConfigureAwait(false);
-                            if (!fresh.SameOwner(observed)) { observed = null; break; }
-                            if (Confirms(fresh, observed, action, index, group, text))
-                            { _uncertain = null; return Result("confirmed", observed); }
+                            result.State = "stale";
+                            break;
                         }
-                        return Result("unverified", observed);
+                        // Each step uses the ordinary fresh-state and readback checks.
+                        var removed = await ApplyUnderGateAsync(current, LeagueSocialAction.RemoveFriend,
+                            index + 1, -1, string.Empty, budget.Token).ConfigureAwait(false);
+                        result.State = removed.State;
+                        result.Snapshot = removed.Snapshot;
+                        if (removed.State != "confirmed") break;
+                        result.Removed++;
+                        current = removed.Snapshot;
                     }
-                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified", null); }
                 }
             }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                result.State = "unverified";
+                result.Snapshot = null;
+            }
+            catch (Exception exception) when (!token.IsCancellationRequested)
+            {
+                AppLog.Info("Friend batch removal stopped: " + exception.GetType().Name);
+                result.State = "unverified";
+                result.Snapshot = null;
+            }
             finally { _gate.Release(); }
+            return result;
+        }
+
+        private async Task<LeagueSocialResult> ApplyUnderGateAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+            int index, int group, string text, CancellationToken token)
+        {
+            if (IsPresenceAction(action))
+                return group == -1 && text == string.Empty
+                    ? await SetPresenceAsync(expected, action, index, token).ConfigureAwait(false) : Result("stale", null);
+            string method, path, body;
+            if (!TryBuild(expected, action, index, group, text, out method, out path, out body) || !Current(expected.Owner))
+                return Result("stale", null);
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(12));
+                var ct = budget.Token;
+                try
+                {
+                    var fresh = await ReadCoreAsync(expected.Owner, ct, expected).ConfigureAwait(false);
+                    if (!expected.SameOwner(fresh)) return Result("stale", null);
+                    if (expected.Fingerprint() != fresh.Fingerprint() ||
+                        !TryBuild(fresh, action, index, group, text, out method, out path, out body))
+                        return Result("stale", fresh);
+                    if (_uncertain != null && _uncertain.SameOwner(fresh) && _uncertain.Fingerprint() == fresh.Fingerprint())
+                        return Result("unverified", fresh);
+                    ct.ThrowIfCancellationRequested();
+                    _uncertain = fresh;
+                    var response = await _write.TryApplySocialAsync(fresh, action, index, group, text, ct).ConfigureAwait(false);
+                    if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
+                    { _uncertain = null; return Result("rejected", fresh); }
+                    LeagueSocialSnapshot observed = null;
+                    for (var i = 0; i < 3; i++)
+                    {
+                        if (i > 0) await Task.Delay(350, ct).ConfigureAwait(false);
+                        observed = await ReadCoreAsync(fresh.Owner, ct, fresh).ConfigureAwait(false);
+                        if (!fresh.SameOwner(observed)) { observed = null; break; }
+                        if (Confirms(fresh, observed, action, index, group, text))
+                        { _uncertain = null; return Result("confirmed", observed); }
+                    }
+                    return Result("unverified", observed);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("unverified", null); }
+            }
         }
 
         private async Task<LeagueSocialResult> SetPresenceAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,

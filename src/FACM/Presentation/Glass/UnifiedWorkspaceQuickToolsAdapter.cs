@@ -792,7 +792,31 @@ namespace FACM.Presentation.Glass
             var request = message.Substring(prefix.Length);
             SocialCommand command;
             LeagueSocialAction action;
-            return request == "read" || TryParseSocialCommand(request, out command, out action);
+            return request == "read" || TryParseSocialCommand(request, out command, out action) ||
+                TryParseFriendRemoval(request, out _, out _);
+        }
+
+        private static bool TryParseFriendRemoval(string request, out int revision, out int[] indices)
+        {
+            revision = 0;
+            indices = null;
+            const string prefix = "remove:";
+            if (request == null || request.Length > 512 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            try
+            {
+                var body = new JavaScriptSerializer { MaxJsonLength = 512 }
+                    .DeserializeObject(request.Substring(prefix.Length)) as Dictionary<string, object>;
+                if (body == null || body.Count != 2 || !body.TryGetValue("Revision", out var version) ||
+                    !(version is int current) || current <= 0 || !body.TryGetValue("Indices", out var raw) ||
+                    !(raw is object[] items) || items.Length == 0 || items.Length > LeagueSocialManagementService.MaximumBatchRemoval ||
+                    !items.All(item => item is int index && index > 0 && index <= 3000))
+                    return false;
+                revision = current;
+                indices = items.Cast<int>().ToArray();
+                return indices.Distinct().Count() == indices.Length;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
         }
 
         private static bool TryParseSocialCommand(string request, out SocialCommand command, out LeagueSocialAction action)
@@ -816,9 +840,15 @@ namespace FACM.Presentation.Glass
             var module = _owner();
             if (module == null) { PublishSocial(null, "社交状态不可用"); return; }
             var read = request == "read";
+            var batch = TryParseFriendRemoval(request, out var batchRevision, out var batchIndices);
             SocialCommand command = null;
             LeagueSocialAction action = LeagueSocialAction.Request;
-            if (!read)
+            if (batch && batchRevision != _socialRevision)
+            {
+                PublishSocial(null, LeagueSocialManagementService.Status("stale"));
+                return;
+            }
+            if (!read && !batch)
             {
                 if (!TryParseSocialCommand(request, out command, out action)) return;
                 string method, path, body;
@@ -846,6 +876,11 @@ namespace FACM.Presentation.Glass
                 {
                     var snapshot = await module.ReadSocialAsync(source.Token);
                     if (SocialCurrent(module, source)) PublishSocial(snapshot, null);
+                }
+                else if (batch)
+                {
+                    var result = await module.RemoveFriendsAsync(expected, batchIndices, source.Token);
+                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, result.Status());
                 }
                 else
                 {
@@ -893,6 +928,7 @@ namespace FACM.Presentation.Glass
             {
                 type = "social-state", revision = _socialRevision, available = snapshot != null, selected, filter,
                 sameOwner, hasFriends = snapshot?.Friends != null,
+                maxRemoval = LeagueSocialManagementService.MaximumBatchRemoval,
                 friendOrders = new[] { roster.Order(LeagueFriendRosterSort.Name).Take(friendCount).ToArray(),
                     roster.Order(LeagueFriendRosterSort.Presence).Take(friendCount).ToArray(),
                     roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray() },
@@ -903,6 +939,8 @@ namespace FACM.Presentation.Glass
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
                     activity = x.Activity?.Describe(x.Availability),
+                    canQueueRemoval = LeagueSocialManagementService.HasRemovalIdentity(snapshot, x) &&
+                        friendKeys.Contains(x.Puuid),
                     canOpenChat = x.Kind == "friend" && x.Id != snapshot.Self && x.Puuid != snapshot.Self &&
                         LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
                         friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&
@@ -1188,7 +1226,11 @@ namespace FACM.Presentation.Glass
                 RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||
                 RecognizesSocialCommand(social.Replace("\"Revision\":3", "\"Revision\":0")) ||
                 RecognizesSocialCommand(social.Replace("\"Index\":1", "\"Index\":-1")) ||
-                RecognizesSocialCommand("room:social:apply:{broken"))
+                RecognizesSocialCommand("room:social:apply:{broken") ||
+                !RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[2,1]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[1,1]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[\"1\"]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[1,2,3,4,5,6,7,8,9]}"))
                 throw new InvalidOperationException("Social commands escaped their revision or action contract.");
             string key;
             bool enabled;

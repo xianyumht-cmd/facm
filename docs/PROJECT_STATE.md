@@ -1,6 +1,8 @@
 ## 2026-12-02 — Friend roster search, sorting and activity (B5/B6, PR #371)
 
-Native and Glass social management combine friend group and text filters with name, availability and reported rank ordering. They use one management snapshot and keep native command indices stable when showing a different order. A text filter never selects a different friend for an edit, chat or removal. Both views show the selected friend's observed presence, known game context, level, rank and party visibility. Offline and unknown entries suppress game context. UI state clears on owner changes and unmount. The account-scoped management read supplies these fields without additional requests. Observed online duration, batch deletion, actual lobby-row placement and Tencent field acceptance remain open.
+Native and Glass social management combine friend group and text filters with name, availability and reported rank ordering. They use one management snapshot and keep native command indices stable when showing a different order. A text filter never selects a different friend for an edit, chat or removal. Both views show the selected friend's observed presence, known game context, level, rank and party visibility. Offline and unknown entries suppress game context. UI state clears on owner changes and unmount. The account-scoped management read supplies these fields without additional requests.
+
+Both views also let the user build and revise an explicit list of up to eight named friends and submit that list once. The service captures original identities, serializes the batch with ordinary social writes and reuses verified per-friend delete and readback. It stops on a rejected, stale or unverified step, reports the confirmed count and clears the draft on snapshot replacement. Observed online duration, actual lobby-row placement and Tencent field acceptance remain open.
 
 ## 2026-12-02 — Match data export and share image (L1, PR #371)
 

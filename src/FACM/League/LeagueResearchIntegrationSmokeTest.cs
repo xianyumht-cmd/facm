@@ -24,6 +24,7 @@ namespace FACM.League
             ValidateLobbyRoom();
             ValidateSocialManagement();
             ValidateFriendRosterPresentation();
+            ValidateFriendBatchRemoval();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateSocialTransactions();
             ValidateConversationManagement();
@@ -502,12 +503,79 @@ namespace FACM.League
                 "Changed account must not receive a stale social catalog read or write.");
         }
 
+        private static void ValidateFriendBatchRemoval()
+        {
+            var api = new SocialFixture();
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            var service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var invalid = service.RemoveFriendsAsync(snapshot, new[] { 1, 1 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(invalid.State == "stale" && api.Writes == 0, "Duplicate selected friends must be rejected before any write.");
+            var result = service.RemoveFriendsAsync(snapshot, new[] { 1, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Removed == 2 && result.Requested == 2 &&
+                api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-3" }) &&
+                result.Snapshot.Friends.Select(row => row.Id).SequenceEqual(new[] { "friend-2" }),
+                "Removing an earlier friend must not retarget the next selected index.");
+
+            api = new SocialFixture { RejectRemoval = "friend-2" };
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Removed == 1 && result.Requested == 3 &&
+                api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-2" }),
+                "A confirmed partial batch must stop on rejection and preserve exact progress.");
+            api.Self = "next-account";
+            result = service.RemoveFriendsAsync(result.Snapshot, new[] { 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Removed == 0 && api.RemovalAttempts.Count == 2,
+                "A changed account must receive none of the pending writes.");
+
+            api = new SocialFixture { Apply = false };
+            api.FriendIds.Add("friend-2");
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && result.Removed == 0 && api.RemovalAttempts.Count == 1,
+                "An unobserved receipt must stop subsequent deletes.");
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.RemovalAttempts.Count == 1,
+                "Retrying an unchanged unverified batch must not duplicate a delete.");
+
+            api = new SocialFixture();
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            api.AfterRemoval = () => api.FriendIds.Remove("friend-2");
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Removed == 1 && api.RemovalAttempts.Count == 1 &&
+                result.Snapshot.Friends.Single().Id == "friend-3",
+                "A disappearance outside the batch must not count as a deletion or retarget later work.");
+
+            using (var cancellation = new CancellationTokenSource())
+            {
+                api = new SocialFixture { AfterRemoval = cancellation.Cancel };
+                api.FriendIds.Add("friend-2");
+                service = new LeagueSocialManagementService(api, api, () => api.Owner);
+                snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+                var canceled = false;
+                try { service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, cancellation.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { canceled = true; }
+                Require(canceled && api.RemovalAttempts.SequenceEqual(new[] { "friend-1" }) &&
+                    api.FriendIds.SequenceEqual(new[] { "friend-2" }),
+                    "Closing the social surface must not let the batch dispatch another removal.");
+            }
+        }
+
         private sealed class SocialFixture : ILeagueClientApi, ILeagueSocialWriteApi
         {
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Note = "old";
             internal bool Apply = true, Collapsed;
             internal int Writes, CatalogReads, StatusCode = 204;
+            internal readonly List<string> FriendIds = new List<string> { "friend-1" };
+            internal readonly List<string> RemovalAttempts = new List<string>();
+            internal string RejectRemoval;
+            internal Action AfterRemoval;
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
@@ -517,7 +585,8 @@ namespace FACM.League
                     return Task.FromResult(Bytes(json.Serialize(new { puuid = Self })));
                 CatalogReads++;
                 if (path == LeagueSocialManagementService.FriendsPath)
-                    return Task.FromResult(Bytes(json.Serialize(new[] { new { id = "friend-1", puuid = "friend-puuid", gameName = "Ally", groupId = 0, note = Note } })));
+                    return Task.FromResult(Bytes(json.Serialize(FriendIds.Select(id => new
+                    { id, puuid = id == "friend-1" ? "friend-puuid" : "peer-" + id, gameName = "Ally", groupId = 0, note = Note }))));
                 if (path == LeagueSocialManagementService.GroupsPath)
                     return Task.FromResult(Bytes(json.Serialize(new[] {
                         new { id = 0, name = "Default", isMetaGroup = false, isLocalized = true, collapsed = false, priority = 0 },
@@ -533,6 +602,17 @@ namespace FACM.League
                 Require(expected.Self == Self && LeagueEncounterReplayService.SessionMatches(expected.Owner, Owner),
                     "Social writer received a changed owner.");
                 Writes++;
+                if (action == LeagueSocialAction.RemoveFriend)
+                {
+                    var id = expected.At(index).Id;
+                    RemovalAttempts.Add(id);
+                    if (id == RejectRemoval) return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 403 });
+                    if (Apply && StatusCode == 204)
+                    {
+                        FriendIds.Remove(id);
+                        AfterRemoval?.Invoke();
+                    }
+                }
                 if (Apply && StatusCode == 204)
                 {
                     if (action == LeagueSocialAction.ToggleGroup) Collapsed = !Collapsed;
