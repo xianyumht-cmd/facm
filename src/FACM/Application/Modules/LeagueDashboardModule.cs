@@ -69,6 +69,11 @@ namespace FACM.AppHost.Modules
             LeagueGameflowEventDispatcher.DispatchSafely(GameflowStateChanged, state, "dashboard-module");
         }
 
+        internal Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            return _leagueClient.ReadStartupDiagnosticAsync(token);
+        }
+
         internal async Task<LeagueDashboardSnapshot> ReadUnifiedDashboardAsync(CancellationToken cancellationToken)
         {
             var state = CurrentGameflowState;
@@ -119,7 +124,7 @@ namespace FACM.AppHost.Modules
 
         public Form CreateDashboardForm(UiTextCatalog ui)
         {
-            return new LeagueDashboardForm(_leagueClient, _performance.Budgets, ui);
+            return new LeagueDashboardForm(_leagueClient, _performance.Budgets, ui, ReadStartupDiagnosticAsync);
         }
 
         internal LeagueClientSession UnifiedPresenceSession { get { return _leagueClient.CurrentSession; } }

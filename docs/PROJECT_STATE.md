@@ -1,3 +1,7 @@
+## 2026-12-02 — Startup readiness checks in Native and Glass (A2/L1, PR #371)
+
+The Native dashboard and Glass client-status page now offer an explicit startup check. They share the diagnostics ZIP's four Tencent 16.23 readiness requests and show the first gate whose readiness could not be confirmed, per-gate results, and separate messages for connection absence, discovery timeout and local API rejection. Both views show only recognized readiness states and bounded request outcomes. The views discard results if shared session ownership changes during the probe, cancel on dismissal or route change, and share one manual probe slot. The discovery wait and endpoint probe have separate deadlines. Tencent launcher log collection, confirmed failure causes, actual lobby placement and real-client field acceptance remain open.
+
 ## 2026-12-02 — Minidump fault context in diagnostics export (I9, PR #371)
 
 The opt-in diagnostics ZIP now projects minidump system architecture, documented memory fault direction, whether a unique fault thread and valid context/stack descriptors exist, and the PE timestamp/size of an allowlisted fault module. It validates declared stream and payload ranges, reports ambiguous or incomplete evidence, and reads eligible files with shared read access only. The exported entry contains fixed labels, bounded counts, and relative module offsets. Thread IDs, virtual addresses, source paths, raw memory and context bytes stay private. Symbol resolution, stack unwinding, custom non-WER client sources and real Tencent dump acceptance remain open.

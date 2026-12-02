@@ -524,7 +524,8 @@ namespace FACM.League
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool(TimeSpan.FromMilliseconds(2500));
         private readonly object _phaseLogSync = new object();
         private string _lastPhaseOutcome;
-        private bool _disposed;
+        private volatile bool _disposed;
+        private int _startupProbeActive;
 
         LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => _disposed ? null : _sessions.GetSession();
 
@@ -536,6 +537,62 @@ namespace FACM.League
         public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
         {
             return SendReadAsync(path, null, null, cancellationToken);
+        }
+
+        internal async Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable);
+            if (Interlocked.CompareExchange(ref _startupProbeActive, 1, 0) != 0)
+                return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Busy);
+
+            var discoveryFinishesAfterRequest = false;
+            try
+            {
+                var discovery = Task.Run(() => _sessions.GetSession(), token);
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    var limit = Task.Delay(TimeSpan.FromSeconds(3), wait.Token);
+                    if (await Task.WhenAny(discovery, limit).ConfigureAwait(false) != discovery)
+                    {
+                        // The shared discovery can be blocked in Windows WMI. Keep its slot
+                        // occupied until it exits so retries cannot queue more discovery work.
+                        discoveryFinishesAfterRequest = true;
+                        _ = discovery.ContinueWith(task =>
+                        {
+                            var ignored = task.Exception;
+                            Volatile.Write(ref _startupProbeActive, 0);
+                        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                        token.ThrowIfCancellationRequested();
+                        return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.DiscoveryTimeout);
+                    }
+                    wait.Cancel();
+                }
+                var session = await discovery.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (session == null) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.NoConnection);
+
+                bool IsCurrent() => !_disposed && LeagueEncounterReplayService.SessionMatches(
+                    session, _sessions.TryGetCachedSession());
+                if (!IsCurrent()) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
+                using (var lease = _clients.Acquire(session))
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(4));
+                    var result = await LeagueStartupDiagnostic.ObserveAsync(lease.Client, deadline.Token, IsCurrent)
+                        .ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return result;
+                }
+            }
+            catch (ObjectDisposedException) when (_disposed)
+            {
+                return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable);
+            }
+            finally
+            {
+                if (!discoveryFinishesAfterRequest) Volatile.Write(ref _startupProbeActive, 0);
+            }
         }
 
         public Task<byte[]> TryGetMasteryTopAsync(LeagueClientSession expected, string targetPuuid, CancellationToken token)

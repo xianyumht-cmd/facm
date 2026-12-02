@@ -1209,7 +1209,29 @@ recommendationPass=recommendationPass&&!apply.disabled;
 sendFixture({type:'status',connected:false,observed:true});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass];
+sendFixture('detail:client-status');
+var startupButton=document.querySelector('#startupDiagnosticCheck');
+var startupSummary=document.querySelector('#startupDiagnosticResult');
+var startupRows=document.querySelector('#startupDiagnosticRows');
+var startupPass=startupButton.disabled&&startupSummary.hidden&&startupRows.hidden;
+sendFixture({type:'startup-diagnostic',action:'Startup check fixture',busy:false});
+var startupCommands=window.__sceneCommands.length;
+startupButton.click();startupButton.click();
+startupPass=startupPass&&startupButton.disabled&&startupButton.textContent==='Startup check fixture'&&
+ window.__sceneCommands.slice(startupCommands).join(',')==='startup-diagnostics';
+sendFixture({type:'startup-diagnostic',busy:true,summary:'Reading fixture'});
+startupPass=startupPass&&startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent==='Reading fixture'&&startupRows.hidden;
+sendFixture({type:'startup-diagnostic',busy:false,summary:'Readiness fixture',rows:['Login ready','<b>Config pending</b>','Settings ready','Summoner ready']});
+startupPass=startupPass&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
+ startupRows.children[1].textContent==='<b>Config pending</b>'&&!startupRows.querySelector('b');
+sendFixture('home');
+sendFixture({type:'startup-diagnostic',busy:false,summary:'Stale fixture',rows:['stale']});
+sendFixture('detail:client-status');
+startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
+sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
+startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1249,7 +1271,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

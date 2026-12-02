@@ -70,6 +70,13 @@ namespace FACM.AppHost.Modules
             AppLog.Info("LeagueClient module initialized; local LCU session discovery is on-demand.");
         }
 
+        internal Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            var api = _api;
+            return api == null ? Task.FromResult(new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable)) :
+                api.ReadStartupDiagnosticAsync(token);
+        }
+
         internal async Task<LeagueInsightSnapshot> ReadInsightsAsync(string phase, CancellationToken token)
         {
             var owner = _insights;

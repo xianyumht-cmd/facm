@@ -667,6 +667,9 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <h2>LOL 客户端状态</h2>
     
     <div class="status"><b id="statusConnection">检测中</b><span id="statusPhase"></span><span id="statusHint"></span></div>
+    <div class="actions"><button id="startupDiagnosticCheck" data-action="startup-diagnostics" aria-controls="startupDiagnosticResult startupDiagnosticRows" disabled>检查启动就绪状态</button></div>
+    <p id="startupDiagnosticResult" role="status" aria-live="polite" hidden></p>
+    <ul id="startupDiagnosticRows" hidden></ul>
     <div class="actions"><button data-route="dashboard">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
   </section>
   <section id="quicktools">
@@ -2254,6 +2257,18 @@ function resetQuickInsights(open){
   document.querySelector("[data-action=insight-close]").setAttribute("aria-pressed",String(!open));
   ["Penalty","Queue","Server","Friends","Rewards","Ranked","Postgame"].forEach(function(key){get("insight"+key).textContent=open?"读取中…":"—";});
 }
+function renderStartupDiagnostic(data){
+  var button=get("startupDiagnosticCheck"),summary=get("startupDiagnosticResult"),rows=get("startupDiagnosticRows");
+  if(data.action)button.textContent=data.action;
+  button.disabled=data.busy===true;
+  summary.textContent=data.summary||"";
+  summary.hidden=!summary.textContent;
+  rows.textContent="";
+  (data.rows||[]).forEach(function(text){
+    var row=document.createElement("li");row.textContent=text;rows.appendChild(row);
+  });
+  rows.hidden=rows.childElementCount===0;
+}
 function setMode(next,title){
   var previous=mode;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
@@ -2266,6 +2281,7 @@ function setMode(next,title){
       recommendationCanApply=false;updateRecommendationControls();
     }
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
+    if(previous==="client-status"||mode==="client-status")renderStartupDiagnostic({busy:true});
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
     else if(mode==="home")requestAnimationFrame(function(){get("clientConnection").closest("button").focus();});
@@ -2276,6 +2292,10 @@ document.addEventListener("click",function(event){
   var target=event.target.closest("button");
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
+  if(target.dataset.action==="startup-diagnostics"){
+    if(mode==="client-status"&&!target.disabled){target.disabled=true;post("startup-diagnostics");}
+    return;
+  }
   if(target.dataset.action==="history-region-catalog"){
     get("advancedRegionalStatus").textContent="正在刷新可授权访问的区域目录";
     post("history-region-catalog");return;
@@ -3080,6 +3100,10 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-action-result"){
     get("toolResult").textContent=e.data.message||(e.data.status==="unavailable"?"功能暂不可用":"未能确认大厅已关闭");
+    return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="startup-diagnostic"){
+    if(mode==="client-status")renderStartupDiagnostic(e.data);
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){

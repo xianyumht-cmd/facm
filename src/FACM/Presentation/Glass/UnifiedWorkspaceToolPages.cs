@@ -1,6 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using FACM.League;
+using FACM.Services;
 
 namespace FACM.Presentation.Glass
 {
@@ -8,6 +13,7 @@ namespace FACM.Presentation.Glass
     {
         private UnifiedWorkspaceQuickToolsAdapter _quickToolsAdapter;
         private UnifiedWorkspaceSkinAdapter _skinAdapter;
+        private CancellationTokenSource _startupDiagnosticRequest;
 
         private UnifiedWorkspaceQuickToolsAdapter QuickToolsAdapter
         {
@@ -63,6 +69,69 @@ namespace FACM.Presentation.Glass
             ResizeForRoute(true);
             SyncWebNavigation();
             SyncGameflowState();
+            SyncStartupDiagnostic();
+        }
+
+        internal void SyncStartupDiagnostic()
+        {
+            if (CanPublishOnRoute("client-status") && _startupDiagnosticRequest == null)
+                PostStartupDiagnostic(false, string.Empty);
+        }
+
+        internal async void CheckStartupDiagnostic()
+        {
+            if (!CanPublishOnRoute("client-status") || _startupDiagnosticRequest != null) return;
+            using (var request = new CancellationTokenSource())
+            {
+                _startupDiagnosticRequest = request;
+                try
+                {
+                    PostStartupDiagnostic(true, _ui.Get(UiTextKeys.LeagueStartupReading));
+                    var module = LeagueHubUiBridge.UnifiedDashboard;
+                    var snapshot = module == null ? new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable) :
+                        await module.ReadStartupDiagnosticAsync(request.Token);
+                    if (_startupDiagnosticRequest != request || !CanPublishOnRoute("client-status")) return;
+                    var result = new LeagueStartupDiagnosticUi(_ui, snapshot);
+                    PostStartupDiagnostic(false, result.Summary, result.Rows);
+                }
+                catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+                catch (Exception exception)
+                {
+                    AppLog.Info("Unified workspace startup diagnosis skipped: " + exception.GetType().Name);
+                    if (_startupDiagnosticRequest == request && CanPublishOnRoute("client-status"))
+                        PostStartupDiagnostic(false, _ui.Get(UiTextKeys.LeagueStartupUnavailable));
+                }
+                finally
+                {
+                    if (_startupDiagnosticRequest == request) _startupDiagnosticRequest = null;
+                }
+            }
+        }
+
+        internal void CancelStartupDiagnostic()
+        {
+            var request = _startupDiagnosticRequest;
+            _startupDiagnosticRequest = null;
+            request?.Cancel();
+        }
+
+        private void PostStartupDiagnostic(bool busy, string summary, IReadOnlyList<string> rows = null)
+        {
+            try
+            {
+                _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new
+                {
+                    type = "startup-diagnostic",
+                    action = _ui.Get(UiTextKeys.LeagueStartupRun),
+                    busy,
+                    summary,
+                    rows = rows ?? Array.Empty<string>()
+                }));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is COMException)
+            {
+                AppLog.Info("Unified workspace startup diagnosis publication skipped: " + exception.GetType().Name);
+            }
         }
 
         internal void OpenAppearance(bool pushHistory)

@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using FACM.AppHost.Modules;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -24,6 +25,7 @@ namespace FACM.League
             ValidateLateStartRediscoveryBoundary();
             ValidateSessionHttpClientRetirementBoundary();
             ValidateDisconnectedModuleIsNonFatal();
+            ValidateStartupDiagnosticCancellation();
         }
 
         private static void ValidateLockfileParser()
@@ -260,6 +262,37 @@ namespace FACM.League
                     "/lol-game-data/assets/v1/champion-summary.json",
                     CancellationToken.None).GetAwaiter().GetResult();
                 Require(bytes == null, "LeagueClient module should return null when League is not running.");
+                var diagnostic = module.ReadStartupDiagnosticAsync(CancellationToken.None).GetAwaiter().GetResult();
+                Require(diagnostic.Outcome == LeagueStartupProbeOutcome.NoConnection && diagnostic.Stages.Count == 0,
+                    "League startup diagnostic must distinguish absent local connections from failed readiness gates.");
+            }
+        }
+
+        private static void ValidateStartupDiagnosticCancellation()
+        {
+            using (var release = new ManualResetEventSlim())
+            using (var entered = new ManualResetEventSlim())
+            using (var exited = new ManualResetEventSlim())
+            using (var owner = new LeagueClientApiClient(new LeagueClientSessionProvider(
+                new BlockingDiscovery(entered, release, exited))))
+            using (var cancel = new CancellationTokenSource())
+            {
+                var request = owner.ReadStartupDiagnosticAsync(cancel.Token);
+                try
+                {
+                    Require(entered.Wait(2000), "Startup diagnostic did not dispatch shared discovery.");
+                    cancel.Cancel();
+                    Require(SpinWait.SpinUntil(() => request.IsCompleted, 2000) && request.IsCanceled,
+                        "Canceling startup diagnostics must release the UI while discovery is pending.");
+                    var second = owner.ReadStartupDiagnosticAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    Require(second.Outcome == LeagueStartupProbeOutcome.Busy && second.Stages.Count == 0,
+                        "A canceled diagnostic must not queue duplicate discovery while the first worker remains blocked.");
+                }
+                finally
+                {
+                    release.Set();
+                    Require(exited.Wait(3000), "Startup diagnostic discovery fixture did not exit.");
+                }
             }
         }
 
@@ -283,6 +316,27 @@ namespace FACM.League
             {
                 Calls++;
                 return _sessions.Count == 0 ? null : _sessions.Dequeue();
+            }
+        }
+
+        private sealed class BlockingDiscovery : ILeagueClientSessionDiscovery
+        {
+            private readonly ManualResetEventSlim _entered;
+            private readonly ManualResetEventSlim _release;
+            private readonly ManualResetEventSlim _exited;
+
+            internal BlockingDiscovery(ManualResetEventSlim entered, ManualResetEventSlim release, ManualResetEventSlim exited)
+            {
+                _entered = entered;
+                _release = release;
+                _exited = exited;
+            }
+
+            public LeagueClientSession TryDiscover()
+            {
+                _entered.Set();
+                try { _release.Wait(); return null; }
+                finally { _exited.Set(); }
             }
         }
     }

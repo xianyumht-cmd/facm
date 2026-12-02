@@ -12,6 +12,30 @@ using FACM.Mayhem;
 
 namespace FACM.Services
 {
+    internal enum LeagueStartupProbeOutcome
+    {
+        Observed,
+        NoConnection,
+        DiscoveryTimeout,
+        ConnectionChanged,
+        Busy,
+        Unavailable
+    }
+
+    internal sealed class LeagueStartupProbeResult
+    {
+        internal LeagueStartupProbeOutcome Outcome { get; }
+        internal IReadOnlyList<string> Stages { get; }
+        internal string Assessment { get; }
+
+        internal LeagueStartupProbeResult(LeagueStartupProbeOutcome outcome, string[] stages = null)
+        {
+            Outcome = outcome;
+            Stages = stages == null ? Array.Empty<string>() : Array.AsReadOnly(stages);
+            Assessment = stages == null ? null : LeagueStartupDiagnostic.Assess(stages);
+        }
+    }
+
     internal static class LeagueStartupDiagnostic
     {
         private const string Login = "/lol-login/v1/session";
@@ -89,12 +113,20 @@ namespace FACM.Services
 
         internal static async Task CaptureAsync(HttpClient client, StringBuilder builder, CancellationToken token)
         {
+            await ObserveAsync(client, token, report: builder).ConfigureAwait(false);
+        }
+
+        internal static async Task<LeagueStartupProbeResult> ObserveAsync(HttpClient client,
+            CancellationToken token, Func<bool> isCurrent = null, StringBuilder report = null)
+        {
             var results = new string[Paths.Length];
             var blocked = false;
             var observed = 0;
             var watch = Stopwatch.StartNew();
             for (var index = 0; index < Paths.Length; index++)
             {
+                if (isCurrent != null && !isCurrent())
+                    return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
                 var attempted = !blocked && !token.IsCancellationRequested;
                 var started = watch.ElapsedMilliseconds;
                 var result = blocked ? "not_run_authorization_rejected" : !attempted ? "not_run_deadline" :
@@ -102,14 +134,22 @@ namespace FACM.Services
                 if (result == "authorization_rejected") blocked = true;
                 if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
-                builder.Append(Labels[index]).Append('=').AppendLine(result);
-                builder.Append(Labels[index]).Append("ElapsedMs=").AppendLine(attempted ?
+                if (report == null) continue;
+                report.Append(Labels[index]).Append('=').AppendLine(result);
+                report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(attempted ?
                     (watch.ElapsedMilliseconds - started).ToString(CultureInfo.InvariantCulture) : "unknown");
             }
-            builder.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
-                observed == Paths.Length ? "complete" : "partial");
-            builder.Append("StartupAssessment=").AppendLine(Assess(results));
-            builder.Append("StartupProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+            if (isCurrent != null && !isCurrent())
+                return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
+            var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results);
+            if (report != null)
+            {
+                report.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
+                    observed == Paths.Length ? "complete" : "partial");
+                report.Append("StartupAssessment=").AppendLine(snapshot.Assessment);
+                report.Append("StartupProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+            }
+            return snapshot;
         }
 
         internal static string Assess(string[] results)
@@ -132,16 +172,17 @@ namespace FACM.Services
         {
             internal readonly List<string> Seen = new List<string>();
             internal bool Reject;
-            internal bool MissingConfig, OversizedLogin;
+            internal bool MissingConfig, OversizedLogin, AllReady;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Require(request.Method == HttpMethod.Get && request.Content == null);
                 Seen.Add(request.RequestUri.AbsolutePath);
                 var response = new HttpResponseMessage(Reject ? HttpStatusCode.Unauthorized :
                     MissingConfig && request.RequestUri.AbsolutePath == Config ? HttpStatusCode.NotFound : HttpStatusCode.OK);
                 response.Content = new StringContent(OversizedLogin && Seen.Count == 1 ? new string('x', 32769) : Seen.Count == 1 ?
                     "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
-                    Seen.Count == 2 ? "false" : "true");
+                    Seen.Count == 2 && !AllReady ? "false" : "true");
                 return Task.FromResult(response);
             }
         }
@@ -181,6 +222,23 @@ namespace FACM.Services
                 CaptureAsync(client, output, new CancellationToken(true)).GetAwaiter().GetResult();
                 Require(handler.Seen.Count == 0 && output.ToString().Contains("not_run_deadline") &&
                     output.ToString().Contains("StartupLoginElapsedMs=unknown"));
+
+                handler.Reject = false;
+                var changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count == 0)
+                    .GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 1 && changed.Outcome == LeagueStartupProbeOutcome.ConnectionChanged &&
+                    changed.Stages.Count == 0);
+
+                handler.Seen.Clear();
+                changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count < 4)
+                    .GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && changed.Outcome == LeagueStartupProbeOutcome.ConnectionChanged &&
+                    changed.Stages.Count == 0);
+
+                handler.Seen.Clear(); handler.AllReady = true;
+                var ready = ObserveAsync(client, CancellationToken.None, () => true).GetAwaiter().GetResult();
+                Require(ready.Outcome == LeagueStartupProbeOutcome.Observed && ready.Assessment == "readiness_observed" &&
+                    ready.Stages.Count == 4 && ready.Stages[0] == "succeeded" && ready.Stages[3] == "ready");
             }
         }
 
