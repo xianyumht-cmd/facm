@@ -440,6 +440,11 @@ namespace FACM.Services
         public const string LeagueStartupLoginExpired = "LeagueStartupLoginExpired";
         public const string LeagueStartupLoginAccountBanned = "LeagueStartupLoginAccountBanned";
         public const string LeagueStartupLoginUnknownError = "LeagueStartupLoginUnknownError";
+        public const string LeagueStartupLoginQueued = "LeagueStartupLoginQueued";
+        public const string LeagueStartupLoginQueuePosition = "LeagueStartupLoginQueuePosition";
+        public const string LeagueStartupLoginQueuePositionCapped = "LeagueStartupLoginQueuePositionCapped";
+        public const string LeagueStartupLoginQueueWait = "LeagueStartupLoginQueueWait";
+        public const string LeagueStartupLoginQueueWaitCapped = "LeagueStartupLoginQueueWaitCapped";
         public const string LeagueDashboardWaitingClient = "LeagueDashboardWaitingClient";
         public const string LeagueDashboardUnknown = "LeagueDashboardUnknown";
         public const string LeagueDashboardLastUpdated = "LeagueDashboardLastUpdated";
@@ -1102,6 +1107,8 @@ namespace FACM.Services
         public const string LeagueServiceNoticeNone = "LeagueServiceNoticeNone";
         public const string LeagueServiceNoticeCounts = "LeagueServiceNoticeCounts";
         public const string LeagueServiceNoticePartial = "LeagueServiceNoticePartial";
+        public const string LeagueServiceMaintenanceUpcoming = "LeagueServiceMaintenanceUpcoming";
+        public const string LeagueServiceMaintenanceDue = "LeagueServiceMaintenanceDue";
         public const string LeagueQueueRestrictionUnknown = "LeagueQueueRestrictionUnknown";
         public const string LeagueQueueRestrictionUnscoped = "LeagueQueueRestrictionUnscoped";
         public const string LeagueQueueRestrictionClear = "LeagueQueueRestrictionClear";

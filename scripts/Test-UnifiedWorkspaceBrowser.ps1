@@ -516,8 +516,9 @@ scenePass=scenePass&&postgameReport.disabled&&window.__sceneCommands[window.__sc
  'room:postgame:apply:{"revision":7,"index":2,"action":"Report","categories":["LEAVING_AFK"],"comment":"explicit details"}';
 sendFixture({type:'postgame-social-availability',available:false});
 scenePass=scenePass&&postgameSocialPanel.hidden&&postgameComment.value==='';
-sendFixture({type:'quick-insights',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）\n对英雄伤害 · 己方 100 / 对方 120'});
+sendFixture({type:'quick-insights',server:'客户端报告平台即将维护 · 观测 12-02 15:00:00 · 客户端服务公告未知',postgame:'单双排本局胜点 +24 LP · 评级趋势样本不足（1 胜 / 0 负，各需 3 场）\n对英雄伤害 · 己方 100 / 对方 120'});
 scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.includes('+24 LP')&&
+ document.querySelector('#insightServer').textContent.includes('客户端报告平台即将维护')&&
  document.querySelector('#insightPostgame').textContent.includes('样本不足')&&
  document.querySelector('#insightPostgame').textContent.includes('\n对英雄伤害 · 己方 100 / 对方 120')&&
  getComputedStyle(document.querySelector('#insightPostgame')).whiteSpace==='pre-line';
@@ -1224,6 +1225,10 @@ startupPass=startupPass&&startupButton.disabled&&!startupSummary.hidden&&startup
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Readiness fixture',rows:['Login ready','<b>Config pending</b>','Settings ready','Summoner ready']});
 startupPass=startupPass&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
  startupRows.children[1].textContent==='<b>Config pending</b>'&&!startupRows.querySelector('b');
+sendFixture({type:'startup-diagnostic',busy:false,summary:'客户端报告正在排队登录，请等待。',rows:[
+ '登录会话 · 尚未就绪 · 预计位置超过 1000 · 预计等待约 73 秒','Fixture config','Fixture settings','Fixture summoner']});
+startupPass=startupPass&&startupSummary.textContent.includes('正在排队登录')&&
+ startupRows.children.length===4&&startupRows.children[0].textContent.includes('预计位置超过 1000');
 sendFixture('home');
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Stale fixture',rows:['stale']});
 sendFixture('detail:client-status');

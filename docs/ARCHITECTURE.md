@@ -1,3 +1,7 @@
+## 2026-12-02 — Client status observations
+
+The startup probe projects four readiness gates and an optional login queue under one loopback lease and one HTTP deadline. The shared insight owner reads the local incident ticker and shutdown notification independently during supported lobby and queue phases. Their requests use the ordinary client pool, per-resource response bounds and isolated failure handling. Native and Glass render the shared projections after the existing session/account and view checks.
+
 ## 2026-12-02 — Sanitized minidump fault projection (I9)
 
 Schema 4 of the same diagnostics entry validates each interpreted minidump stream against physical file and directory boundaries. It uses the documented access operation, joins the exception thread to a unique thread-list entry and checks file ranges for the declared context and stack. A known fault module gains a PE timestamp and image size as build evidence. The collector keeps absolute addresses, paths, arbitrary labels and payload bytes out of the archive. It continues to read on demand with the existing scan and output budgets.

@@ -14,6 +14,7 @@ namespace FACM.League
         public LeagueLeaverBusterStatus Leaver { get; set; }
         public LeagueQueueStatus Queue { get; set; }
         public LeagueServiceStatus ServiceStatus { get; set; }
+        public LeagueClientMaintenanceNotice MaintenanceNotice { get; set; }
         public LeagueFriendActivitySnapshot Friends { get; set; }
         public int? BlockedPlayerCount { get; set; }
         public LeagueRewardsOverview Rewards { get; set; }
@@ -72,11 +73,17 @@ namespace FACM.League
                     if (comparison.Count > 0) gameText += "\n" + string.Join("\n", comparison);
                 }
             }
+            var server = other;
+            if (lobby || queue)
+            {
+                server = data?.ServiceStatus?.Summary ?? UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown);
+                if (data?.MaintenanceNotice != null) server = data.MaintenanceNotice.Summary + " · " + server;
+            }
             return new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 { "penalty", lobby || queue ? (data?.Leaver?.Summary ?? "排队限制状态未知") : other },
                 { "queue", lobby || queue ? (data?.Queue?.Summary ?? "队列状态未知") : other },
-                { "server", lobby || queue ? (data?.ServiceStatus?.Summary ?? UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown)) : other },
+                { "server", server },
                 { "friends", lobby ? (data?.Friends?.Summary ?? "好友状态未知") +
                     (data?.BlockedPlayerCount.HasValue == true ? " · 屏蔽 " + data.BlockedPlayerCount.Value + " 人" : " · 屏蔽名单未知") : other },
                 { "rewards", lobby ? (data?.Rewards?.Summary ?? "奖励数据未知") : other },
@@ -135,12 +142,14 @@ namespace FACM.League
                     var roomTask = phase == "None" ? Task.FromResult<LeagueMatchmakingRoomEvidence>(null) :
                         _restrictions.ReadRoomEvidenceAsync(cancellationToken);
                     var serviceTask = ReadGroupAsync(_serviceStatus.ReadAsync, cancellationToken);
-                    await Task.WhenAll(searchTask, roomTask, serviceTask).ConfigureAwait(false);
+                    var maintenanceTask = ReadGroupAsync(_serviceStatus.ReadMaintenanceAsync, cancellationToken);
+                    await Task.WhenAll(searchTask, roomTask, serviceTask, maintenanceTask).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     var currentOwner = ReadQueueOwner(sessionSource);
                     if (KnownReplacement(queueOwner, currentOwner)) return result;
                     var room = roomTask.Result;
                     result.ServiceStatus = serviceTask.Result;
+                    result.MaintenanceNotice = maintenanceTask.Result;
                     var search = searchTask.Result;
                     result.Queue = LeagueQueueStatusService.ParseSearch(search?.Item1, search?.Item2, search?.Item3);
                     result.Leaver = room?.Restriction?.Available == true ? room.Restriction :

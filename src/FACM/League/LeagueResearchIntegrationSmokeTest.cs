@@ -199,7 +199,7 @@ namespace FACM.League
             var overview = insights.ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
             Require(reads.SearchReads == 1 && reads.PartySearchReads == 1 && reads.LobbyReads == 2 &&
                     overview.Leaver.HasPenalty && overview.Leaver.ScopeVerified && overview.Queue.Available &&
-                    reads.ServiceNoticeReads == 1 && overview.ServiceStatus?.WarningCount == 1 &&
+                    reads.ServiceNoticeReads == 1 && reads.ShutdownReads == 1 && overview.ServiceStatus?.WarningCount == 1 &&
                     overview.Friends == null && overview.BlockedPlayerCount == 0 && overview.Rewards != null && overview.Rewards.LootAvailable,
                 "Insight aggregation repeated search or lost a healthy group after another failed.");
             var rendered = LeagueInsightPresentation.Project(overview, "Lobby");
@@ -279,6 +279,29 @@ namespace FACM.League
                 result.Leaver.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"] ==
                     UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown),
                 "Optional service notice failure suppressed independent matchmaking evidence.");
+
+            var upcoming = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"platformmaintenance\",\"countdown\":0.25}"), now);
+            var due = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":0}"), now);
+            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && due?.Upcoming == false &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":null,\"countdown\":-1}"), now)?.Upcoming == false &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"LcuAlphaDisabled\",\"countdown\":0}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":true,\"countdown\":0}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":\"0\"}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"PlatformMaintenance\"}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("null"), now) == null,
+                "Client-maintenance parsing treated a missing, malformed or unrelated notification as platform maintenance.");
+
+            var independent = new FakeClient { ServiceNoticeFailure = true, ShutdownBody = "{\"countdown\":20}" };
+            result = new LeagueInsightService(independent).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.Upcoming == true && result.ServiceStatus == null &&
+                result.Queue.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"].StartsWith(result.MaintenanceNotice.Summary, StringComparison.Ordinal) &&
+                !LeagueInsightPresentation.Project(result, "EndOfGame")["server"].Contains(result.MaintenanceNotice.Summary),
+                "A failed ticker suppressed an independent maintenance notice or leaked it to the postgame surface.");
+
+            var replacement = new LeagueInsightService(new QueueOwnerReplacementFixture { ReplaceOnPath = LeagueServiceStatusService.ShutdownPath })
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replacement.MaintenanceNotice == null && replacement.Queue == null,
+                "Maintenance evidence survived a client-owner replacement.");
         }
 
         private static void ValidatePartyRestrictionEvidence()
@@ -343,7 +366,8 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (path == ReplaceOnPath) _session = _replacement;
                 return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
-                    Bytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":12,\"errors\":[]}") : null);
+                    Bytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":12,\"errors\":[]}") :
+                    path == LeagueServiceStatusService.ShutdownPath ? Bytes("{\"countdown\":20}") : null);
             }
         }
 
@@ -4936,8 +4960,8 @@ namespace FACM.League
             public string BlockedBody;
             public string EogBody, ArenaBody, ArenaFlow, ArenaAfter;
             public int SearchReads;
-            public int PartySearchReads, LobbyReads, ServiceNoticeReads;
-            public string ServiceNoticeBody;
+            public int PartySearchReads, LobbyReads, ServiceNoticeReads, ShutdownReads;
+            public string ServiceNoticeBody, ShutdownBody;
             public bool ServiceNoticeFailure;
             public bool ChangeParty;
             public string PartyRoomBody = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450},\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1}]}";
@@ -4965,6 +4989,8 @@ namespace FACM.League
                     if (ServiceNoticeFailure) throw new InvalidOperationException("Fixture notice feed failure");
                     body = ServiceNoticeBody;
                 }
+                if (path == LeagueServiceStatusService.ShutdownPath)
+                { ShutdownReads++; body = ShutdownBody; }
                 if (path == LeagueMatchmakingAutomationController.LobbyPath)
                 {
                     LobbyReads++;

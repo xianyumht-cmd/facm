@@ -10,6 +10,22 @@ using FACM.Services;
 
 namespace FACM.League
 {
+    internal sealed class LeagueClientMaintenanceNotice
+    {
+        internal bool Upcoming { get; }
+        internal DateTime ObservedAtUtc { get; }
+
+        internal LeagueClientMaintenanceNotice(bool upcoming, DateTime observedAtUtc)
+        {
+            Upcoming = upcoming;
+            ObservedAtUtc = observedAtUtc;
+        }
+
+        internal string Summary => UiTextRuntime.Text(Upcoming ? UiTextKeys.LeagueServiceMaintenanceUpcoming :
+            UiTextKeys.LeagueServiceMaintenanceDue) + " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                ObservedAtUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+    }
+
     internal sealed class LeagueServiceStatus
     {
         internal bool Available;
@@ -40,6 +56,9 @@ namespace FACM.League
     internal sealed class LeagueServiceStatusService
     {
         internal const string TickerPath = "/lol-service-status/v1/ticker-messages";
+        internal const string ShutdownPath = "/lol-shutdown/v1/notification";
+        private const int TickerLimit = 256 * 1024;
+        private const int ShutdownLimit = 4096;
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private readonly ILeagueClientApi _reader;
 
@@ -50,19 +69,53 @@ namespace FACM.League
 
         internal async Task<LeagueServiceStatus> ReadAsync(CancellationToken token)
         {
-            var bytes = await _reader.TryGetBytesAsync(TickerPath, token).ConfigureAwait(false);
+            var bytes = await ReadNoticeBytesAsync(TickerPath, TickerLimit, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return Parse(bytes, DateTime.UtcNow);
+        }
+
+        internal async Task<LeagueClientMaintenanceNotice> ReadMaintenanceAsync(CancellationToken token)
+        {
+            var bytes = await ReadNoticeBytesAsync(ShutdownPath, ShutdownLimit, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return ParseMaintenance(bytes, DateTime.UtcNow);
+        }
+
+        private Task<byte[]> ReadNoticeBytesAsync(string path, int limit, CancellationToken token)
+        {
+            // An unavailable notice feed is independent of an otherwise usable LCU session.
+            return _reader is LeagueClientApiClient client ? client.TryGetServiceObservationAsync(path, limit, token) :
+                _reader.TryGetBytesAsync(path, token);
+        }
+
+        internal static LeagueClientMaintenanceNotice ParseMaintenance(byte[] bytes, DateTime observedAtUtc)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > ShutdownLimit) return null;
+            try
+            {
+                var row = new JavaScriptSerializer { MaxJsonLength = ShutdownLimit, RecursionLimit = 8 }
+                    .DeserializeObject(StrictUtf8.GetString(bytes)) as Dictionary<string, object>;
+                if (row == null || !row.TryGetValue("countdown", out var raw) ||
+                    !(raw is int || raw is long || raw is decimal || raw is double)) return null;
+                if (row.TryGetValue("reason", out var reason) && reason != null &&
+                    (!(reason is string name) || (name.Length != 0 &&
+                        !string.Equals(name, "PlatformMaintenance", StringComparison.OrdinalIgnoreCase)))) return null;
+                var countdown = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
+                if (double.IsNaN(countdown) || double.IsInfinity(countdown)) return null;
+                return new LeagueClientMaintenanceNotice(countdown > 0, observedAtUtc);
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
 
         internal static LeagueServiceStatus Parse(byte[] bytes, DateTime observedAtUtc)
         {
             var result = new LeagueServiceStatus();
-            if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return result;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > TickerLimit) return result;
             object[] rows;
             try
             {
-                rows = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }
+                rows = new JavaScriptSerializer { MaxJsonLength = TickerLimit, RecursionLimit = 32 }
                     .DeserializeObject(StrictUtf8.GetString(bytes)) as object[];
             }
             catch (ArgumentException) { return result; }
