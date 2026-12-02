@@ -1,3 +1,7 @@
+## 2026-12-02 — Minidump fault context in diagnostics export (I9, PR #371)
+
+The opt-in diagnostics ZIP now projects minidump system architecture, documented memory fault direction, whether a unique fault thread and valid context/stack descriptors exist, and the PE timestamp/size of an allowlisted fault module. It validates declared stream and payload ranges, reports ambiguous or incomplete evidence, and reads eligible files with shared read access only. The exported entry contains fixed labels, bounded counts, and relative module offsets. Thread IDs, virtual addresses, source paths, raw memory and context bytes stay private. Symbol resolution, stack unwinding, custom non-WER client sources and real Tencent dump acceptance remain open.
+
 ## 2026-12-02 — Verified lobby close (B11, PR #371)
 
 The Native button, Glass action and configured shortcut share one close operation. With a scoped desktop session and no observed game process, GGman sends the source-backed bodyless quit command once. It verifies stable absence of the three League lobby process families using PID, executable name and creation time. Rejection, unconfirmed or partial closure, and replacement processes have distinct outcomes.

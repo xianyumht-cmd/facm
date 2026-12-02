@@ -501,11 +501,12 @@ namespace FACM.Services
                     aggregates.ToString() + "HealthSchema=3\r\nLCUProbe=timeout\r\nToolBundleIntegrity=hash_match\r\n" +
                     "StartupLogin=succeeded\r\nStartupPlatformConfig=not_ready\r\nStartupPlatformConfigElapsedMs=35\r\n" +
                     "StartupProbe=complete\r\nStartupAssessment=platform_config_not_ready\r\n",
-                    "LeagueClientEvidenceSchema=2\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
+                    "LeagueClientEvidenceSchema=4\r\nEvent=crash;App=LeagueClient.exe;Exception=0xC0000005\r\n" +
                     "CpuGroup=LeagueClient;State=complete;MachineCpuPercent=12.50\r\n" +
                     "CpuGroup=GGmanHost;State=complete;MachineCpuPercent=1.00\r\n" +
                     "CpuGroup=GGmanWebView;State=complete;MachineCpuPercent=2.00\r\n" +
-                    "Dump=LeagueClient.exe;FaultModule=libcef.dll;ModuleOffset=0x10\r\n" +
+                    "Dump=LeagueClient.exe;FaultAccess=write;FaultThread=present;FaultStackBytes=128;" +
+                    "FaultModule=libcef.dll;ModuleOffset=0x10;ModuleTimestamp=0x56123456;ModuleImageBytes=4096\r\n" +
                     "Event=crash;App=RiotClientServices.exe;Scope=riot_launcher\r\n");
                 if (!File.Exists(receipt.BundlePath) || receipt.LogFilesIncluded != 4 || receipt.LogFilesSkipped != 0)
                     throw new InvalidOperationException("Diagnostics export smoke receipt is invalid.");
@@ -547,11 +548,13 @@ namespace FACM.Services
                         !exported.Contains("StartupPlatformConfigElapsedMs=35") || !exported.Contains("StartupProbe=complete") ||
                         !exported.Contains("App=RiotClientServices.exe;Scope=riot_launcher") ||
                         !exported.Contains("ToolBundleIntegrity=hash_match") ||
-                        !exported.Contains("LeagueClientEvidenceSchema=2") ||
+                        !exported.Contains("LeagueClientEvidenceSchema=4") ||
                         !exported.Contains("MachineCpuPercent=12.50") ||
                         !exported.Contains("CpuGroup=GGmanHost;State=complete;MachineCpuPercent=1.00") ||
                         !exported.Contains("CpuGroup=GGmanWebView;State=complete;MachineCpuPercent=2.00") ||
                         !exported.Contains("FaultModule=libcef.dll;ModuleOffset=0x10") ||
+                        !exported.Contains("FaultAccess=write;FaultThread=present;FaultStackBytes=128") ||
+                        !exported.Contains("ModuleTimestamp=0x56123456;ModuleImageBytes=4096") ||
                         !exported.Contains("Event=crash;App=LeagueClient.exe;Exception=0xC0000005"))
                         throw new InvalidOperationException("Diagnostics export lost the health snapshot.");
                     if (exported.IndexOf("abc.def.123", StringComparison.OrdinalIgnoreCase) >= 0 ||
