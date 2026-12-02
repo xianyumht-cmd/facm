@@ -110,10 +110,8 @@ namespace FACM.League
 
         private Snapshot Observe()
         {
-            var rows = _platform.GetProcesses(Names);
-            if (rows == null || rows.Count > 64 || rows.Any(row => row == null || row.Id <= 0 ||
-                row.StartedUtcTicks <= 0 || !Names.Contains(row.Name, StringComparer.OrdinalIgnoreCase)) ||
-                rows.Select(row => row.Id).Distinct().Count() != rows.Count) return null;
+            var rows = LeagueProcessSnapshot.ValidateInventory(_platform.GetProcesses(Names), Names);
+            if (rows == null) return null;
             var backend = rows.Where(row => string.Equals(row.Name, Backend, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
             var ux = rows.Where(row => string.Equals(row.Name, Ux, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
             var game = rows.Any(row =>

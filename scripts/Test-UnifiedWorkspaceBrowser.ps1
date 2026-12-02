@@ -430,9 +430,10 @@ scenePass=scenePass&&document.querySelector('#repairResult').textContent.include
 var clientIncidents=document.querySelector('#repairPage [data-repair-action="client-incidents"]');
 clientIncidents.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:client-incidents';
-sendFixture({type:'repair-result',status:'success',message:'本机 Windows 最近 15 分钟的客户端记录\n界面渲染进程 · 未响应 · 12-02 18:30:00'});
+sendFixture({type:'repair-result',status:'success',message:'当前桌面进程数 · 后台 1 · 界面 0 · 渲染 0\n本机 Windows 最近 15 分钟的客户端记录\n界面渲染进程 · 未响应 · 12-02 18:30:00'});
 var incidentResult=document.querySelector('#repairResult');
 scenePass=scenePass&&incidentResult.textContent.includes('\n界面渲染进程 · 未响应')&&
+ incidentResult.textContent.includes('后台 1 · 界面 0')&&
  getComputedStyle(incidentResult).whiteSpace==='pre-line';
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;

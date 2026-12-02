@@ -19,6 +19,16 @@ namespace FACM.League
             return other != null && Id == other.Id && StartedUtcTicks > 0 && StartedUtcTicks == other.StartedUtcTicks &&
                 string.Equals(Name, other.Name, StringComparison.OrdinalIgnoreCase);
         }
+
+        internal static LeagueProcessSnapshot[] ValidateInventory(IReadOnlyList<LeagueProcessSnapshot> rows,
+            IReadOnlyCollection<string> names)
+        {
+            if (rows == null || rows.Count > 64 || rows.Any(row => row == null || row.Id <= 0 ||
+                row.StartedUtcTicks <= 0 || !names.Contains(row.Name, StringComparer.OrdinalIgnoreCase)) ||
+                rows.Select(row => row.Id).Distinct().Count() != rows.Count)
+                return null;
+            return rows.ToArray();
+        }
     }
 
     internal interface ILeagueDesktopPlatform
@@ -264,15 +274,8 @@ namespace FACM.League
         private static bool IsLobbyProcess(LeagueProcessSnapshot process) =>
             LobbyProcessNames.Contains(process.Name, StringComparer.OrdinalIgnoreCase);
 
-        private LeagueProcessSnapshot[] ReadProcesses(IReadOnlyCollection<string> names)
-        {
-            var rows = _platform.GetProcesses(names);
-            if (rows == null || rows.Count > 64 || rows.Any(row => row == null || row.Id <= 0 ||
-                row.StartedUtcTicks <= 0 || !names.Contains(row.Name, StringComparer.OrdinalIgnoreCase)) ||
-                rows.Select(row => row.Id).Distinct().Count() != rows.Count)
-                return null;
-            return rows.ToArray();
-        }
+        private LeagueProcessSnapshot[] ReadProcesses(IReadOnlyCollection<string> names) =>
+            LeagueProcessSnapshot.ValidateInventory(_platform.GetProcesses(names), names);
 
         private static bool SameProcesses(LeagueProcessSnapshot[] first, LeagueProcessSnapshot[] next)
         {

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -190,6 +191,7 @@ namespace FACM.League
         private readonly ThreadingTimer _queueFollowup;
         private int _queueFollowupArmed;
         private const int QueueFollowupMs = 750;
+        private static readonly string[] ClientIncidentProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
         private readonly ILeagueClientApi _read;
         private readonly ILeaguePostGameWriteApi _postGameWrite;
         private readonly ILeagueClientUxRepairWriteApi _uxRepairWrite;
@@ -742,26 +744,39 @@ namespace FACM.League
                 return Result(false, false, "busy", UiTextRuntime.Text(UiTextKeys.LeagueIncidentBusy), "incident=busy");
             try
             {
-                var scan = await Task.Run(() => LeagueClientDiagnosticEvidence.ReadRecentIncidents(DateTime.UtcNow, token), token)
-                    .ConfigureAwait(false);
+                var (scan, processes) = await Task.Run(() =>
+                {
+                    var incidents = LeagueClientDiagnosticEvidence.ReadRecentIncidents(DateTime.UtcNow, token);
+                    token.ThrowIfCancellationRequested();
+                    return (incidents, ReadIncidentDesktopProcesses());
+                }, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                return ProjectIncidentScan(scan);
+                return ProjectIncidentScan(scan, processes);
             }
             finally { Volatile.Write(ref _incidentScanActive, 0); }
         }
 
-        internal static LeagueGameRepairResult ProjectIncidentScan(LeagueClientIncidentScan scan)
+        private static IReadOnlyList<LeagueProcessSnapshot> ReadIncidentDesktopProcesses()
+        {
+            try { return new WindowsLeagueDesktopPlatform().GetProcesses(ClientIncidentProcessNames); }
+            catch (Exception error) when (error is NotSupportedException || error is System.Security.SecurityException)
+            { return null; }
+        }
+
+        internal static LeagueGameRepairResult ProjectIncidentScan(LeagueClientIncidentScan scan,
+            IReadOnlyList<LeagueProcessSnapshot> processes = null)
         {
             var latest = scan.Incidents.Where(item => !item.Launcher && (item.Kind == "crash" || item.Kind == "hang") &&
                     IncidentAppLabel(item.App) != null)
                 .OrderByDescending(item => item.ObservedUtc).GroupBy(item => item.App, StringComparer.Ordinal)
                 .Select(group => group.First()).ToArray();
+            var lines = new List<string> { DescribeDesktopProcesses(processes) };
             if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
-                return Result(false, false, "unavailable", UiTextRuntime.Text(UiTextKeys.LeagueIncidentUnavailable), "incident=unavailable");
-
-            var lines = new System.Collections.Generic.List<string> {
-                LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes)
-            };
+            {
+                lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUnavailable));
+                return Result(false, false, "unavailable", string.Join(Environment.NewLine, lines), "incident=unavailable");
+            }
+            lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes));
             foreach (var item in latest)
                 lines.Add(UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
                     UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash : UiTextKeys.LeagueIncidentHang) +
@@ -771,6 +786,16 @@ namespace FACM.League
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
             var state = complete ? (latest.Length == 0 ? "none" : "observed") : "limited";
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
+        }
+
+        private static string DescribeDesktopProcesses(IReadOnlyList<LeagueProcessSnapshot> processes)
+        {
+            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
+            if (inventory == null)
+                return UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown);
+            var counts = ClientIncidentProcessNames.Select(name =>
+                inventory.Count(row => string.Equals(name, row.Name, StringComparison.OrdinalIgnoreCase))).ToArray();
+            return LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, counts[0], counts[1], counts[2]);
         }
 
         private static string IncidentAppLabel(string app)

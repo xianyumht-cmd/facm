@@ -425,6 +425,8 @@ namespace FACM.Services
         public const string LeagueIncidentRead = "LeagueIncidentRead";
         public const string LeagueIncidentHint = "LeagueIncidentHint";
         public const string LeagueIncidentRecent = "LeagueIncidentRecent";
+        public const string LeagueIncidentDesktopCounts = "LeagueIncidentDesktopCounts";
+        public const string LeagueIncidentDesktopUnknown = "LeagueIncidentDesktopUnknown";
         public const string LeagueIncidentNone = "LeagueIncidentNone";
         public const string LeagueIncidentLimited = "LeagueIncidentLimited";
         public const string LeagueIncidentUnavailable = "LeagueIncidentUnavailable";

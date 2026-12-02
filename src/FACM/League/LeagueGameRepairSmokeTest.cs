@@ -228,12 +228,16 @@ namespace FACM.League
             var scan = new LeagueClientIncidentScan { State = "complete" };
             var empty = LeagueGameRepairService.ProjectIncidentScan(scan);
             Require(empty.State == "none" && empty.Success && !empty.Changed &&
-                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone)),
+                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone)) &&
+                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown)),
                 "A complete scan without matching Windows records did not produce an explicit empty result.");
             scan.State = "limited";
             Require(LeagueGameRepairService.ProjectIncidentScan(scan).State == "limited", "A limited empty scan was presented as complete.");
             scan.State = "unavailable_EventLogException";
-            Require(LeagueGameRepairService.ProjectIncidentScan(scan).State == "unavailable", "A failed scan was presented as complete.");
+            var unavailableLog = LeagueGameRepairService.ProjectIncidentScan(scan, Array.Empty<LeagueProcessSnapshot>());
+            Require(unavailableLog.State == "unavailable" && unavailableLog.Message.Contains(
+                LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 0, 0, 0)),
+                "A failed log scan hid valid desktop absence evidence or appeared complete.");
 
             scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
                 "<Data Name='AppName'>LeagueClientUxRender.exe</Data><Data Name='AppPath'>fixture-private</Data>" + end, now.AddMinutes(-5)));
@@ -245,14 +249,20 @@ namespace FACM.League
                 "<Data Name='AppName'>RiotClientServices.exe</Data>" + end, now.AddMinutes(-1)));
             scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
                 "<Data Name='P1'>LeagueClientUx.exe</Data><Data Name='EventName'>APPCRASH</Data>" + end, now));
-            var observed = LeagueGameRepairService.ProjectIncidentScan(scan);
+            var backend = new LeagueProcessSnapshot { Id = 12, StartedUtcTicks = 1, Name = "leagueclient" };
+            var renderer = new LeagueProcessSnapshot { Id = 13, StartedUtcTicks = 2, Name = "LeagueClientUxRender" };
+            var observed = LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, renderer });
             var lines = observed.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 4 &&
-                lines[1].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[1].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
-                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
-                lines[3] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
+            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 5 &&
+                lines[0] == LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 1, 0, 1) &&
+                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
+                lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
+                lines[4] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
                 !observed.Message.Contains("0xC0000005") && !observed.Message.Contains("EventLogException"),
                 "Incident projection lost recency, component, scan completeness or privacy.");
+            Require(LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, backend }).Message.StartsWith(
+                UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown), StringComparison.Ordinal),
+                "Ambiguous process inventory produced confident counts.");
 
             try
             {
