@@ -1,3 +1,7 @@
+## 2026-12-02 — Match history export and share image (L1)
+
+Native scoreboard and Glass advanced history reuse the current verified match breakdown. The shared exporter builds a bounded allowlisted JSON projection and renders the confirmed history subject's standalone PNG through Windows GDI+. It has no client transport, background observer or upload path. The PNG contains only champion and match statistics. The JSON uses per-match participant slots and a decimal string game ID. Existing session and route owners validate the operation before opening the system save dialog and before publishing. Glass checks a revision of the displayed detail even when two sources return the same numeric match ID. A same-directory staged file keeps an interrupted render from replacing a previous export.
+
 ## 2026-12-02 — Verified Arena rating and timeline attribution (G1)
 
 The same scoreboard topology supplies both Arena comparisons and the native-only review context. Duo and trio sizing is selected by verified queue identity. The review cross-checks the history roster and explicit subteam outcomes before using the existing Akari scorer. Participant-level and nested history subteam fields converge on one validated group and placement. The review uses matched participant identity to attribute events when source fields permit, keeping player identifiers and proof data native.

@@ -810,20 +810,57 @@ namespace FACM.League
                 }
             }
 
-            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5 };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
             var replayStatus = new Label { Dock = DockStyle.Fill, AutoEllipsis = true,
                 TextAlign = ContentAlignment.MiddleLeft,
                 AccessibleName = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplay) };
             footer.Controls.Add(replayStatus, 0, 0);
+            var exportButton = new Button { Dock = DockStyle.Top, Height = 30,
+                Text = ui.Get(UiTextKeys.LeagueMatchExport), Enabled = LeagueMatchHistoryExport.CanExport(detail) };
+            var shareButton = new Button { Dock = DockStyle.Top, Height = 30,
+                Text = ui.Get(UiTextKeys.LeagueMatchShareImage), Enabled = LeagueMatchHistoryExport.CanShare(detail) };
+            Func<bool> exportCurrent = () => !IsDisposed && !_lifetime.IsCancellationRequested &&
+                detail.IsCurrentSession != null && detail.IsCurrentSession();
             var replayButton = new Button { Dock = DockStyle.Top, Height = 30,
                 Text = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplay), Enabled = replay != null };
+            var footerBusy = false;
+            Action<bool> setFooterBusy = busy =>
+            {
+                footerBusy = busy;
+                exportButton.Enabled = !busy && LeagueMatchHistoryExport.CanExport(detail);
+                shareButton.Enabled = !busy && LeagueMatchHistoryExport.CanShare(detail);
+                replayButton.Enabled = !busy && replay != null;
+            };
+            Func<bool, Task> saveMatch = async png =>
+            {
+                if (footerBusy) return;
+                setFooterBusy(true);
+                try
+                {
+                    var result = await LeagueMatchHistoryExport.SaveAsync(this, detail, png, exportCurrent,
+                        key => LeagueEfficiencyText.Get(ui, key));
+                    if (IsDisposed || _lifetime.IsCancellationRequested || result == "canceled") return;
+                    replayStatus.Text = ui.Get(result == "saved" ? UiTextKeys.LeagueMatchExportSaved :
+                        result == "unavailable" ? UiTextKeys.LeagueMatchExportUnavailable : UiTextKeys.LeagueMatchExportFailed);
+                }
+                finally
+                {
+                    if (!IsDisposed && !_lifetime.IsCancellationRequested) setFooterBusy(false);
+                }
+            };
+            exportButton.Click += async (sender, e) => await saveMatch(false);
+            shareButton.Click += async (sender, e) => await saveMatch(true);
+            footer.Controls.Add(exportButton, 1, 0);
+            footer.Controls.Add(shareButton, 2, 0);
             replayButton.Click += async (sender, e) =>
             {
-                if (replay == null || _lifetime.IsCancellationRequested) return;
-                replayButton.Enabled = false;
+                if (footerBusy || replay == null || _lifetime.IsCancellationRequested) return;
+                setFooterBusy(true);
                 replayStatus.Text = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplayChecking);
                 try
                 {
@@ -839,14 +876,14 @@ namespace FACM.League
                 }
                 finally
                 {
-                    if (!IsDisposed && !_lifetime.IsCancellationRequested) replayButton.Enabled = true;
+                    if (!IsDisposed && !_lifetime.IsCancellationRequested) setFooterBusy(false);
                 }
             };
-            footer.Controls.Add(replayButton, 1, 0);
+            footer.Controls.Add(replayButton, 3, 0);
             var close = new Button { Width = 90, Height = 30,
                 Text = t(LeagueEfficiencyUiTextKeys.DynamicTagCancel) };
             close.Click += (sender, e) => Close();
-            footer.Controls.Add(close, 2, 0);
+            footer.Controls.Add(close, 4, 0);
             layout.Controls.Add(footer, 0, 5);
             Controls.Add(layout);
             CancelButton = close;

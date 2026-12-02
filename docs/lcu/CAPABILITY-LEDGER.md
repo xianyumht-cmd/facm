@@ -128,9 +128,9 @@ This is a complete ID-level source-location inventory, not an exhaustive owner/b
 |---|---|---|
 | Asset overview and reward collection | LeagueRewardsOverviewService | Inventory, currencies, eligible claims and actual lobby entry. |
 | Full friend management | LeagueFriendActivityService, LeagueSocialService | Groups, requests, notes, explicit actions and lobby placement. |
-| Match-data export | Existing history services | Audit actual export, schema, redaction and selection. |
+| Match-data export | LeagueEncounterMatchDetailService; LeagueMatchHistoryExport | Candidate — Native and Glass export the selected ready match as versioned JSON with precise game ID, verified sources, anonymous participant rows and explicit unknown values. Tencent data and interactive Windows save acceptance remain open. |
 | Server and queue information | LeagueQueueStatusService, LeagueLeaverBusterService | Health provenance, available fields and actual lobby placement. |
-| Match-history sharing image | Existing match-history UI | Local rendering, user-selected content, privacy and export. |
+| Match-history sharing image | LeagueMatchHistoryExport; Native scoreboard and Glass advanced history | Candidate — explicit local 960×316 PNG for the verified history subject in the selected match. Player and match identifiers are omitted. Actual client detail and interactive Windows save acceptance remain open. |
 | Account/login diagnostics | Existing discovery and diagnostics | Actual login failure evidence and user-accessible reports. |
 
 J limitations remain in the master plan. Supplemental research obligations remain in §1.1. Exact-head CI and actual client evidence are separate. Continue operation-level audit and add exact route/method/body/event/tests and UI placement evidence; no arbitrary closure.

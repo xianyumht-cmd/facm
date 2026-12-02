@@ -211,6 +211,7 @@ namespace FACM
                             FACM.League.LeaguePlayerSmokeTest.ValidateCardCollectionSubjectFilters();
                             FACM.League.LeaguePlayerSmokeTest.ValidateModeCollectionPipeline();
                             FACM.League.LeaguePlayerHistoryHydrationSmokeTest.Validate();
+                            FACM.League.LeagueMatchHistoryExportSmokeTest.Validate();
                             FACM.League.LeagueRespawnTimerSmokeTest.Validate();
                             FACM.League.LeagueSgpSmokeTest.ValidateRefreshCancellation();
                             FACM.League.LeagueSgpSmokeTest.ValidateSupportedQueueRefreshCancellation();

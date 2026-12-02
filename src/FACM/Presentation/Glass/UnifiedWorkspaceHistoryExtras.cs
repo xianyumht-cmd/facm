@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using FACM.AppHost.Modules;
 using FACM.League;
 
@@ -20,9 +22,9 @@ namespace FACM.Presentation.Glass
         }
 
         private void RememberAdvancedMatchDetail(string id,
-            LeagueEncounterMatchDetailResult detail, LeagueClientSession session)
+            LeagueEncounterMatchDetailResult detail, LeagueClientSession session, string saveRevision)
         {
-            HistoryExtrasAdapter.Remember(id, detail, session);
+            HistoryExtrasAdapter.Remember(id, detail, session, saveRevision);
         }
 
         private void ClearAdvancedMatchDetail()
@@ -50,6 +52,20 @@ namespace FACM.Presentation.Glass
         {
             HistoryExtrasAdapter.ReadReplayFolder(LeagueHubUiBridge.UnifiedPlayer,
                 HistoryAdapter.Snapshot);
+        }
+
+        internal void SaveAdvancedMatch(string command, bool png)
+        {
+            if (string.IsNullOrEmpty(command) || command.Length > 52) return;
+            var fields = command.Split(':');
+            long gameId;
+            Guid revision;
+            if (fields.Length != 2 || fields[0].Length > 19 ||
+                !long.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out gameId) || gameId <= 0 ||
+                !Guid.TryParseExact(fields[1], "N", out revision))
+                return;
+            HistoryExtrasAdapter.SaveMatch(this, LeagueHubUiBridge.UnifiedPlayer, fields[0], revision.ToString("N"), png,
+                () => CanPublishOnRoute("player-advanced") && !RequiresForcedOnlineUpdate && !HasActiveCleanup);
         }
     }
 }

@@ -720,6 +720,11 @@ namespace FACM.Services
         public const string LeagueTimelineSkill = "LeagueTimelineSkill";
         public const string LeaguePlayerMatchDetail = "LeaguePlayerMatchDetail";
         public const string LeaguePlayerMatchDetailLoading = "LeaguePlayerMatchDetailLoading";
+        public const string LeagueMatchExport = "LeagueMatchExport";
+        public const string LeagueMatchShareImage = "LeagueMatchShareImage";
+        public const string LeagueMatchExportSaved = "LeagueMatchExportSaved";
+        public const string LeagueMatchExportUnavailable = "LeagueMatchExportUnavailable";
+        public const string LeagueMatchExportFailed = "LeagueMatchExportFailed";
         public const string LeaguePlayerMatchDetailUnavailable = "LeaguePlayerMatchDetailUnavailable";
         public const string LeaguePlayerMatchDetailReady = "LeaguePlayerMatchDetailReady";
         public const string LeaguePlayerHistoryBrowse = "LeaguePlayerHistoryBrowse";

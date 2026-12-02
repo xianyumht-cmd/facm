@@ -932,6 +932,13 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
           </div>
           <details><summary>原始事件</summary><div id="advancedTimelineEvents"></div></details>
         </div>
+        <div class="history-extra" id="historyMatchSave" hidden>
+          <div class="actions">
+            <button id="historyMatchExport" data-action="history-match-export" hidden>导出对局数据</button>
+            <button id="historyMatchShare" data-action="history-match-share" hidden>保存战绩分享图</button>
+          </div>
+          <p id="historyMatchSaveStatus" role="status" hidden></p>
+        </div>
         <div class="history-extra">
           <h3>本地回放</h3>
           
@@ -2237,6 +2244,7 @@ document.addEventListener("click",function(event){
     selectedAdvancedMatch=remoteId;
     get("advancedHistoryDetail").hidden=false;
     get("advancedHistoryExtras").hidden=true;
+    get("historyMatchSave").hidden=true;
     get("advancedHistoryDetailTitle").textContent="跨区对局 #"+remoteId;
     get("advancedHistoryDetailStatus").textContent="通过当前账号权限读取目标区域比赛明细";
     get("advancedHistoryTeams").replaceChildren();
@@ -2253,6 +2261,11 @@ document.addEventListener("click",function(event){
     }return;
   }
   if(target.dataset.action==="history-replay-folder"){post("history-advanced-replay-folder");return;}
+  if(target.dataset.action==="history-match-export"||target.dataset.action==="history-match-share"){
+    if(selectedAdvancedMatch&&historyMatchSaveRevision&&!get("historyMatchSave").hidden&&!target.disabled&&!target.hidden)
+      post(target.dataset.action+":"+selectedAdvancedMatch+":"+historyMatchSaveRevision);
+    return;
+  }
   if(target.dataset.action==="history-replay"){
     if(selectedAdvancedMatch&&advancedHistoryIds.has(selectedAdvancedMatch)){
       get("advancedReplayStatus").textContent="正在检查当前客户端回放能力";
@@ -2818,6 +2831,16 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-advanced-replay-result"){
     renderAdvancedReplayResult(e.data);return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="history-match-save"){
+    if(String(e.data.id)===selectedAdvancedMatch&&e.data.revision===historyMatchSaveRevision&&!get("historyMatchSave").hidden){
+      var status=get("historyMatchSaveStatus"),saving=e.data.status==="saving";
+      get("historyMatchExport").disabled=get("historyMatchShare").disabled=saving;
+      var labels={saving:"正在保存",saved:"文件已保存",unavailable:"对局明细已变化或不可用，请重新读取",
+        failed:"保存失败，请检查文件名和目标目录",busy:"上一份文件仍在保存，请稍后重试"};
+      status.textContent=labels[e.data.status]||"";status.hidden=!status.textContent;
+    }
+    return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-advanced-detail"){
     renderAdvancedMatchDetail(e.data);return;
@@ -3745,6 +3768,7 @@ function renderAdvancedReplayResult(data){
     (data.status==="Downloading"?"（"+Math.max(0,Math.min(100,Number(data.progress)||0))+"%）":"");
 }
 var advancedHistoryRows=[],advancedHistoryIds=new Set(),selectedAdvancedMatch="";
+var historyMatchSaveRevision="";
 ["advancedHistorySearch","advancedHistoryOutcome","advancedHistoryQueue","advancedHistorySort"].forEach(function(id){
   get(id).addEventListener(id==="advancedHistorySearch"?"input":"change",drawAdvancedHistoryRows);
 });
@@ -3832,6 +3856,7 @@ function selectLocalMatch(gameId){
     get("advancedHistoryParticipants").replaceChildren();
     renderAdvancedReview(null);renderTimelineReview(null);
     get("advancedHistoryExtras").hidden=true;
+    get("historyMatchSave").hidden=true;
     get("advancedHistoryRadar").replaceChildren();
     get("advancedHistoryTimeline").replaceChildren();
     get("advancedTimelineEvents").replaceChildren();
@@ -3885,9 +3910,17 @@ function renderAdvancedMatchDetail(data){
   renderTimelineReview(null);
   if(data.status!=="Ready"){
     get("advancedHistoryExtras").hidden=true;
+    get("historyMatchSave").hidden=true;
     return;
   }
   get("advancedHistoryExtras").hidden=false;
+  historyMatchSaveRevision=typeof data.saveRevision==="string"&&/^[a-f0-9]{32}$/.test(data.saveRevision)
+    ?data.saveRevision:"";
+  get("historyMatchSave").hidden=!historyMatchSaveRevision||(data.canExport!==true&&data.canShare!==true);
+  get("historyMatchExport").hidden=data.canExport!==true;
+  get("historyMatchShare").hidden=data.canShare!==true;
+  get("historyMatchExport").disabled=get("historyMatchShare").disabled=false;
+  get("historyMatchSaveStatus").hidden=true;
   get("advancedTimelineStatus").textContent="尚未读取时间线";
   get("advancedRadarStatus").textContent="正在读取雷达指标";
   get("advancedReplayStatus").textContent="等待操作";

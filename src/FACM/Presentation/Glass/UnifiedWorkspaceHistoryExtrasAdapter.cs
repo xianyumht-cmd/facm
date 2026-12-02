@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 using FACM.AppHost.Modules;
 using FACM.League;
 using FACM.Services;
@@ -17,8 +18,10 @@ namespace FACM.Presentation.Glass
         private LeagueEncounterMatchDetailResult _detail;
         private LeagueClientSession _session;
         private string _gameId;
+        private string _saveRevision;
         private CancellationTokenSource _cancellation;
         private int _generation;
+        private string _savingRevision;
 
         internal UnifiedWorkspaceHistoryExtrasAdapter(Func<bool> canPublish, Action<string> publish)
         {
@@ -26,12 +29,14 @@ namespace FACM.Presentation.Glass
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
         }
 
-        internal void Remember(string id, LeagueEncounterMatchDetailResult detail, LeagueClientSession session)
+        internal void Remember(string id, LeagueEncounterMatchDetailResult detail, LeagueClientSession session,
+            string saveRevision)
         {
             CancelRead();
             _detail = detail;
             _session = session;
             _gameId = id;
+            _saveRevision = saveRevision;
         }
 
         internal void Clear()
@@ -40,6 +45,7 @@ namespace FACM.Presentation.Glass
             _detail = null;
             _session = null;
             _gameId = null;
+            _saveRevision = null;
         }
 
         private void CancelRead()
@@ -56,6 +62,41 @@ namespace FACM.Presentation.Glass
                 !string.IsNullOrWhiteSpace(_gameId) &&
                 LeagueEncounterReplayService.SessionMatches(_session, module.UnifiedHistorySession) &&
                 (_detail.IsCurrentSession == null || _detail.IsCurrentSession());
+        }
+
+        internal async void SaveMatch(IWin32Window owner, LeaguePlayerModule module, string requestedId,
+            string requestedRevision, bool png, Func<bool> available)
+        {
+            if (!available()) return;
+            var detail = _detail;
+            Func<bool> sameDetail = () => detail != null && ReferenceEquals(detail, _detail) &&
+                requestedId == _gameId && requestedRevision == _saveRevision;
+            if (!sameDetail()) return;
+            if (_savingRevision != null)
+            {
+                if (_savingRevision != requestedRevision) PostSaveStatus(requestedId, requestedRevision, "busy");
+                return;
+            }
+            Func<bool> current = () => sameDetail() && available() &&
+                detail.IsCurrentSession != null && SelectedCurrent(module);
+            if (!current())
+            {
+                PostSaveStatus(requestedId, requestedRevision, "unavailable");
+                return;
+            }
+            _savingRevision = requestedRevision;
+            try
+            {
+                PostSaveStatus(requestedId, requestedRevision, "saving");
+                var status = await LeagueMatchHistoryExport.SaveAsync(owner, detail, png, current, UiTextRuntime.Text);
+                if (_canPublish() && sameDetail()) PostSaveStatus(requestedId, requestedRevision, status);
+            }
+            finally { _savingRevision = null; }
+        }
+
+        private void PostSaveStatus(string id, string revision, string status)
+        {
+            _publish(new JavaScriptSerializer().Serialize(new { type = "history-match-save", id, revision, status }));
         }
 
         private bool Current(LeaguePlayerModule module, CancellationTokenSource source,

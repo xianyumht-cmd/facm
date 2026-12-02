@@ -53,6 +53,8 @@ namespace FACM.Presentation.Glass
                     message.StartsWith("history-advanced-timeline:", StringComparison.Ordinal) ||
                     message.StartsWith("history-advanced-radar:", StringComparison.Ordinal) ||
                     message.StartsWith("history-advanced-replay:", StringComparison.Ordinal) ||
+                    message.StartsWith("history-match-export:", StringComparison.Ordinal) ||
+                    message.StartsWith("history-match-share:", StringComparison.Ordinal) ||
                     message.StartsWith("history-region-search:", StringComparison.Ordinal) ||
                     message.StartsWith("history-region-detail:", StringComparison.Ordinal) ||
                     message.StartsWith("history-advanced-detail:", StringComparison.Ordinal)));
@@ -82,6 +84,10 @@ namespace FACM.Presentation.Glass
                 workspace.ReadAdvancedRadar(message.Substring("history-advanced-radar:".Length));
             else if (message.StartsWith("history-advanced-replay:", StringComparison.Ordinal))
                 workspace.StartAdvancedReplay(message.Substring("history-advanced-replay:".Length));
+            else if (message.StartsWith("history-match-export:", StringComparison.Ordinal))
+                workspace.SaveAdvancedMatch(message.Substring("history-match-export:".Length), false);
+            else if (message.StartsWith("history-match-share:", StringComparison.Ordinal))
+                workspace.SaveAdvancedMatch(message.Substring("history-match-share:".Length), true);
             else if (message.StartsWith("history-region-search:", StringComparison.Ordinal))
                 workspace.SearchRegionalRiotId(message.Substring("history-region-search:".Length));
             else if (message.StartsWith("history-region-detail:", StringComparison.Ordinal))
