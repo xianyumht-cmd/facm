@@ -4102,7 +4102,6 @@ function drawLiveRows(){
     "当前阶段没有可确认的阵容";
 }
 function renderLive(data){
-  renderHighlightStatus(data.capture);
   liveDisplayPhase=data.connected?data.phase:null;
   var bans=get("liveBans");bans.replaceChildren();bans.hidden=true;
   if(data.connected){

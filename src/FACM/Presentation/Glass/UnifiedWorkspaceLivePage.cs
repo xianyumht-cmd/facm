@@ -9,6 +9,7 @@ namespace FACM.Presentation.Glass
     internal sealed partial class UnifiedWorkspaceForm
     {
         private UnifiedWorkspaceLiveAdapter _liveAdapter;
+        private LeagueHighlightCapture _observedHighlights;
 
         private UnifiedWorkspaceLiveAdapter LiveAdapter
         {
@@ -35,7 +36,8 @@ namespace FACM.Presentation.Glass
         {
             var module = LeagueHubUiBridge.UnifiedLive;
             LiveAdapter.Start(module, includeSgp);
-            if (module?.Highlights != null && CanPublishOnRoute(LeagueHubNavigation.Live)) PublishHighlightStatus(module.Highlights);
+            WatchHighlights(CanPublishOnRoute(LeagueHubNavigation.Live) ? module?.Highlights : null);
+            PublishHighlightStatus();
         }
 
         internal static bool RecognizesHighlightCommand(string message) => message == "live-highlight-stop" || message == "live-highlight-folder" ||
@@ -58,18 +60,30 @@ namespace FACM.Presentation.Glass
             if (message == "live-highlight-stop") capture.Stop();
             else if (message == "live-highlight-folder") capture.OpenDirectory();
             else if (TryHighlightOptions(message, out var options)) capture.Arm(options);
-            PublishHighlightStatus(capture);
+            PublishHighlightStatus();
         }
 
-        private void PublishHighlightStatus(LeagueHighlightCapture capture)
+        private void WatchHighlights(LeagueHighlightCapture capture)
         {
-            var current = capture.Current;
+            if (ReferenceEquals(_observedHighlights, capture)) return;
+            if (_observedHighlights != null) _observedHighlights.StateChanged -= HighlightStateChanged;
+            _observedHighlights = capture;
+            if (capture != null) capture.StateChanged += HighlightStateChanged;
+        }
+
+        private void HighlightStateChanged() { DispatchObservationOnUi(PublishHighlightStatus); }
+
+        private void PublishHighlightStatus()
+        {
+            if (_observedHighlights == null || !CanPublishOnRoute(LeagueHubNavigation.Live)) return;
+            var current = _observedHighlights.Current;
             _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {
                 type = "highlight-status", current.Status, current.Running, current.Saved, current.Skipped }));
         }
 
         internal void CancelLiveRead()
         {
+            WatchHighlights(null);
             if (_liveAdapter != null) _liveAdapter.Cancel();
         }
     }

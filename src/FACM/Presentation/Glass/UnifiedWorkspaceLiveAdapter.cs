@@ -52,7 +52,7 @@ namespace FACM.Presentation.Glass
                         if (ReadCurrent(module, null, source, generation, false)) PublishError();
                         return;
                     }
-                    var payload = snapshot == null ? Unavailable : SerializeLive(snapshot, module.Highlights?.Current);
+                    var payload = snapshot == null ? Unavailable : SerializeLive(snapshot);
                     if (!string.Equals(payload, previous, StringComparison.Ordinal))
                     {
                         _publish(payload);
@@ -94,7 +94,7 @@ namespace FACM.Presentation.Glass
                     LeagueEncounterReplayService.SessionMatches(session, module.UnifiedLiveSession)));
         }
 
-        private static string SerializeLive(LeagueLiveSnapshot snapshot, LeagueHighlightCapture.State capture = null)
+        private static string SerializeLive(LeagueLiveSnapshot snapshot)
         {
             return new JavaScriptSerializer().Serialize(new
             {
@@ -105,7 +105,6 @@ namespace FACM.Presentation.Glass
                 mode = snapshot.GameMode,
                 map = snapshot.MapName,
                 gameId = snapshot.GameId.ToString(CultureInfo.InvariantCulture),
-                capture = capture == null ? null : new { capture.Status, capture.Running, capture.Saved, capture.Skipped },
                 timer = snapshot.TimerMillisecondsLeft,
                 sgp = snapshot.SgpEnriched,
                 allyBans = snapshot.AllyBans.ToArray(),

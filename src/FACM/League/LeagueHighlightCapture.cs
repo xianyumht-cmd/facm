@@ -1,7 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,9 +32,11 @@ namespace FACM.League
         private readonly Func<CancellationToken, Task<byte[]>> _readEvents;
         private readonly LeagueHighlightStore _store = new LeagueHighlightStore();
         private CancellationTokenSource _run;
+        private Task _stopSignal;
         private bool _disposed;
         private string _status = "off";
         private int _saved, _skipped;
+        internal event Action StateChanged;
 
         internal LeagueHighlightCapture(Func<bool> inGame, Func<CancellationToken, Task<LeagueHighlightMatch>> readMatch,
             Func<CancellationToken, Task<byte[]>> readEvents)
@@ -51,21 +51,28 @@ namespace FACM.League
             lock (_sync)
             {
                 if (_disposed || _run != null || !LeagueHighlightEvents.Valid(options)) return;
-                if (!_inGame()) { _status = "unavailable"; return; }
-                var source = new CancellationTokenSource();
-                _run = source; _status = "starting"; _saved = _skipped = 0;
-                _ = Task.Run(() => RunAsync(options, source));
+                if (!_inGame()) _status = "unavailable";
+                else
+                {
+                    var source = new CancellationTokenSource();
+                    _run = source; _status = "starting"; _saved = _skipped = 0;
+                    _ = Task.Run(() => RunAsync(options, source));
+                }
             }
+            NotifyStateChanged();
         }
 
         internal void Stop()
         {
             lock (_sync)
             {
-                if (_run == null) return;
+                if (_run == null || _status == "stopping") return;
                 _status = "stopping";
-                _run.Cancel();
+                var source = _run;
+                // A cancellation continuation can close a native process and pipes.
+                _stopSignal = Task.Run(() => source.Cancel());
             }
+            NotifyStateChanged();
         }
 
         internal void OpenDirectory()
@@ -88,7 +95,8 @@ namespace FACM.League
                 var match = await _readMatch(token).ConfigureAwait(false);
                 var window = LeagueHighlightWindow.FindUnique();
                 if (match == null || window == null) { ending = "unavailable"; return; }
-                lock (_sync) { if (!token.IsCancellationRequested) _status = "armed"; }
+                lock (_sync) { if (_status != "stopping" && !token.IsCancellationRequested) _status = "armed"; }
+                NotifyStateChanged();
                 var events = new LeagueHighlightEvents();
                 var since = Stopwatch.StartNew();
                 var unavailable = 0;
@@ -124,12 +132,17 @@ namespace FACM.League
             }
             finally
             {
+                Task stopping;
                 lock (_sync)
                 {
-                    _status = token.IsCancellationRequested ? "off" : ending;
+                    _status = _status == "stopping" || token.IsCancellationRequested ? "off" : ending;
                     _run = null;
-                    source.Dispose();
+                    stopping = _stopSignal;
+                    _stopSignal = null;
                 }
+                NotifyStateChanged();
+                try { if (stopping != null) await stopping.ConfigureAwait(false); }
+                finally { source.Dispose(); }
             }
         }
 
@@ -142,16 +155,12 @@ namespace FACM.League
             try
             {
                 token.ThrowIfCancellationRequested();
-                using (var frame = window.ReadFrame(clip ? 960 : 1920, clip ? 540 : 1080))
+                using (var worker = await LeagueHighlightWorker.StartAsync(window, token).ConfigureAwait(false))
                 {
+                    var request = !clip ? LeagueHighlightFrameRequest.Picture : picture ? LeagueHighlightFrameRequest.Both : LeagueHighlightFrameRequest.Clip;
+                    var frame = worker == null ? null : await worker.ReadFrameAsync(request, token).ConfigureAwait(false);
                     if (frame == null || !_inGame()) { Increment(false); return; }
                     var elapsed = Stopwatch.StartNew();
-                    if (picture)
-                    {
-                        pendingPicture = _store.Begin();
-                        if (pendingPicture != null)
-                            using (var output = OpenPending(pendingPicture)) frame.Save(output, ImageFormat.Png);
-                    }
                     if (clip)
                     {
                         pendingClip = _store.Begin();
@@ -159,23 +168,30 @@ namespace FACM.League
                         {
                             bool complete;
                             using (var output = OpenPending(pendingClip))
-                                complete = await WriteClipAsync(window, frame, output, elapsed, token).ConfigureAwait(false);
+                                complete = await WriteClipAsync(worker, frame, output, elapsed, token).ConfigureAwait(false);
                             if (!complete) { DeletePending(pendingClip); pendingClip = null; }
                         }
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (picture)
+                    {
+                        pendingPicture = _store.Begin();
+                        if (pendingPicture != null)
+                            using (var output = OpenPending(pendingPicture)) output.Write(frame.Png, 0, frame.Png.Length);
                     }
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
                 { Increment(false); return; }
                 lock (_sync)
                 {
-                    if (!_inGame()) return;
-                    if (picture) Increment(pendingPicture != null && _store.Commit(pendingPicture, match.Game, eventId, ".png", token));
-                    if (clip) Increment(pendingClip != null && _store.Commit(pendingClip, match.Game, eventId, ".avi", token));
+                    if (_status == "stopping" || !_inGame()) return;
+                    if (picture) CountResult(pendingPicture != null && _store.Commit(pendingPicture, match.Game, eventId, ".png", token));
+                    if (clip) CountResult(pendingClip != null && _store.Commit(pendingClip, match.Game, eventId, ".avi", token));
                 }
+                NotifyStateChanged();
             }
             catch (IOException) { Increment(false); }
             catch (UnauthorizedAccessException) { Increment(false); }
-            catch (System.Runtime.InteropServices.ExternalException) { Increment(false); }
             finally { DeletePending(pendingPicture); DeletePending(pendingClip); }
         }
 
@@ -189,23 +205,21 @@ namespace FACM.League
             catch (UnauthorizedAccessException) { }
         }
 
-        private async Task<bool> WriteClipAsync(LeagueHighlightWindow window, Bitmap first, Stream output, Stopwatch elapsed, CancellationToken token)
+        private async Task<bool> WriteClipAsync(LeagueHighlightWorker worker, LeagueHighlightFrame first, Stream output, Stopwatch elapsed, CancellationToken token)
         {
             const int fps = 6;
             using (var writer = new LeagueHighlightAviWriter(output, first.Width, first.Height, fps))
             {
-                AddJpeg(writer, first);
+                writer.AddFrame(first.Jpeg);
                 for (var i = 1; i < 18; i++)
                 {
                     var delay = TimeSpan.FromSeconds((double)i / fps) - elapsed.Elapsed;
                     if (delay > TimeSpan.Zero) await Task.Delay(delay, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     if (!_inGame() || elapsed.Elapsed > TimeSpan.FromSeconds(4)) return false;
-                    using (var next = window.ReadFrame(960, 540))
-                    {
-                        if (next == null || next.Size != first.Size) return false;
-                        AddJpeg(writer, next);
-                    }
+                    var next = await worker.ReadFrameAsync(LeagueHighlightFrameRequest.Clip, token).ConfigureAwait(false);
+                    if (next == null || next.Width != first.Width || next.Height != first.Height) return false;
+                    writer.AddFrame(next.Jpeg);
                 }
                 if (elapsed.Elapsed > TimeSpan.FromSeconds(4)) return false;
                 writer.Complete();
@@ -213,20 +227,29 @@ namespace FACM.League
             }
         }
 
-        private static void AddJpeg(LeagueHighlightAviWriter writer, Bitmap frame)
+        private void CountResult(bool saved) { if (saved) _saved++; else _skipped++; }
+
+        private void Increment(bool saved)
         {
-            using (var encoded = new MemoryStream())
+            lock (_sync) CountResult(saved);
+            NotifyStateChanged();
+        }
+
+        private void NotifyStateChanged()
+        {
+            var listeners = StateChanged;
+            if (listeners == null) return;
+            foreach (Action listener in listeners.GetInvocationList())
             {
-                frame.Save(encoded, ImageFormat.Jpeg);
-                writer.AddFrame(encoded.ToArray());
+                try { listener(); }
+                catch (Exception error) { AppLog.Info("Highlight state observer skipped: " + error.GetType().Name); }
             }
         }
 
-        private void Increment(bool saved) { lock (_sync) { if (saved) _saved++; else _skipped++; } }
-
         public void Dispose()
         {
-            lock (_sync) { _disposed = true; Stop(); }
+            lock (_sync) _disposed = true;
+            Stop();
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -26,6 +27,18 @@ namespace FACM.League
         private readonly DateTime _start;
 
         private LeagueHighlightWindow(IntPtr window, int pid, DateTime start) { _window = window; _pid = pid; _start = start; }
+
+        internal string WorkerScope => string.Format(CultureInfo.InvariantCulture, "{0} {1} {2}", _window.ToInt64(), _pid, _start.Ticks);
+
+        internal static LeagueHighlightWindow ParseWorkerScope(string[] args)
+        {
+            if (args.Length != 4 || !long.TryParse(args[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var handle) ||
+                handle == 0 || IntPtr.Size == 4 && (handle < int.MinValue || handle > int.MaxValue) ||
+                !int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid <= 0 ||
+                !long.TryParse(args[3], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) || ticks <= 0 || ticks > DateTime.MaxValue.Ticks)
+                return null;
+            return new LeagueHighlightWindow(new IntPtr(handle), pid, new DateTime(ticks, DateTimeKind.Utc));
+        }
 
         internal static LeagueHighlightWindow FindUnique()
         {

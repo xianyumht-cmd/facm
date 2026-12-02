@@ -1,6 +1,10 @@
 ## 2026-12-02 — Opt-in per-match highlights (F2, PR #371)
 
+The Windows frame call now runs inside an owned helper of the existing executable. A two-second startup and 750-millisecond frame deadline can retire it, including when the native call is stuck. Native and Glass receive capture state without depending on the live roster refresh. Packet bounds, cancellation and Windows subprocess handshake are covered by the highlight smoke suite. Actual Tencent gameplay and per-device resource measurements remain field-acceptance items.
+
 Native and Glass can explicitly arm first blood, ace and major objective capture during one authenticated in-progress match. The user chooses PNG screenshots, three-second silent MJPEG AVI clips, or both. The shared Gameflow owner stops capture on phase exit. The cumulative event reader baselines existing events, drops gaps and changed feeds, and never consumes a GameEnd response as a highlight. Foreground game HWND, process creation, current account and exact game ID are rechecked around capture. Media stays under `%LOCALAPPDATA%\GGman\Highlights`. New saves prune application-owned media older than seven days and enforce combined file and byte limits. The Windows client-window capture path and actual Tencent event latency still require field verification, including measurements on low-end systems.
+
+The preceding capture candidate `09586a61` passed [Windows Build](https://github.com/xianyumht-cmd/facm/actions/runs/46777355550), [Glass Candidate](https://github.com/xianyumht-cmd/facm/actions/runs/46777355895), [UI Text](https://github.com/xianyumht-cmd/facm/actions/runs/46777355601), and [Mayhem Source](https://github.com/xianyumht-cmd/facm/actions/runs/46777355623).
 
 The preceding F1 candidate `c6d840cb` passed [Windows Build](https://github.com/xianyumht-cmd/facm/actions/runs/46773528737), [Glass Candidate](https://github.com/xianyumht-cmd/facm/actions/runs/46773528725), [UI Text](https://github.com/xianyumht-cmd/facm/actions/runs/46773528783), and [Mayhem Source](https://github.com/xianyumht-cmd/facm/actions/runs/46773528722).
 

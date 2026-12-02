@@ -1,3 +1,7 @@
+## Synchronous window capture can outlive a preflight (2026-12-02)
+
+`PrintWindow` is a blocking Win32 call. A responsive-window check before it does not bound the call itself. F2 puts frame capture in the app-owned child-process job, limits the parent's packet wait and retires the helper when cancellation or timeout wins. Keep capture state independent of roster availability and verify the actual Windows subprocess handshake alongside the stalled-packet regression.
+
 ## Preserve the build advisor cache when tightening live roster identity (2026-12-02)
 
 The in-game read-only build advisor uses the local draft row to find a cached recommendation without making a new OP.GG request. Removing the hint from the shared raw refresh broke `ValidateUnresolvedRankedPosition` in `19367d2b`. Keep the raw hint available to cache consumers and disable it for the visible live roster, which rechecks the authenticated account before showing relative sides or scores. Run the build advisor and League Live smoke paths together when changing this owner.

@@ -59,11 +59,15 @@ namespace FACM.League
             stop.Click += delegate { capture.Stop(); RefreshStatus(); };
             folder.Click += delegate { capture.OpenDirectory(); };
             foreach (var choice in choices) choice.CheckedChanged += delegate { RefreshStatus(); };
-            var timer = new Timer { Interval = 500 };
-            timer.Tick += delegate { RefreshStatus(); };
-            FormClosed += delegate { timer.Dispose(); };
-            Disposed += delegate { timer.Dispose(); };
-            Shown += delegate { timer.Start(); };
+            void QueueRefresh()
+            {
+                if (!IsHandleCreated || IsDisposed) return;
+                try { BeginInvoke(new Action(() => { if (!IsDisposed && !Disposing) RefreshStatus(); })); }
+                catch (InvalidOperationException) { }
+            }
+            Shown += delegate { capture.StateChanged += QueueRefresh; RefreshStatus(); };
+            FormClosed += delegate { capture.StateChanged -= QueueRefresh; };
+            Disposed += delegate { capture.StateChanged -= QueueRefresh; };
             RefreshStatus();
         }
 

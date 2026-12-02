@@ -22,6 +22,11 @@ namespace FACM
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args != null && args.Length > 0 && args[0] == FACM.League.LeagueHighlightWorker.Argument)
+            {
+                Environment.ExitCode = FACM.League.LeagueHighlightWorker.Run(args);
+                return;
+            }
 #if UNIFIED_RELEASE_CANDIDATE
             UnifiedWebView2Bundle.Register();
             if (HasArgument(args, "--unified-runtime-fallback-smoke"))

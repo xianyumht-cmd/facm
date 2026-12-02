@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace FACM.League
 {
@@ -45,6 +46,82 @@ namespace FACM.League
             Require(feed.Observe(Bytes(start, blood, baron), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out result) == LeagueHighlightObservation.Live && result == null,
                 "An unselected objective must never be captured.");
             ValidateStoreAndAvi();
+            ValidateWorkerAsync().GetAwaiter().GetResult();
+            ValidateCaptureLifecycleAsync().GetAwaiter().GetResult();
+        }
+
+        private static async Task ValidateCaptureLifecycleAsync()
+        {
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var networkUsed = false;
+            using (var capture = new LeagueHighlightCapture(() => true, async token =>
+            {
+                entered.TrySetResult(true);
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                return null;
+            }, _ => { networkUsed = true; return Task.FromResult(Array.Empty<byte>()); }))
+            {
+                capture.StateChanged += () => { if (capture.Current.Status == "off") stopped.TrySetResult(true); };
+                capture.Arm(Enabled);
+                Require(await Task.WhenAny(entered.Task, Task.Delay(3000)).ConfigureAwait(false) == entered.Task,
+                    "Opt-in capture must resolve the match before reading events.");
+                capture.Stop();
+                Require(await Task.WhenAny(stopped.Task, Task.Delay(3000)).ConfigureAwait(false) == stopped.Task &&
+                    !capture.Current.Running && !networkUsed,
+                    "Stopping during authorization must publish the retired capture state independently of any roster read.");
+            }
+        }
+
+        private static async Task ValidateWorkerAsync()
+        {
+            var png = new byte[] { 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10 };
+            var jpeg = new byte[] { 0xff, 0xd8, 0xff, 0xd9 };
+            using (var stream = Packet(960, 540, png.Length, jpeg.Length, png, jpeg))
+            {
+                var frame = await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false);
+                Require(frame != null && frame.Width == 960 && frame.Height == 540 && frame.Png.SequenceEqual(png) && frame.Jpeg.SequenceEqual(jpeg),
+                    "The frame worker must relay both encodings of the same sized capture.");
+            }
+            using (var stream = Packet(960, 540, png.Length, jpeg.Length, png, Array.Empty<byte>()))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false) == null,
+                    "Truncated worker packets must not publish a partial capture.");
+            using (var stream = Packet(960, 540, int.MaxValue, 0, Array.Empty<byte>(), Array.Empty<byte>()))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Picture).ConfigureAwait(false) == null && stream.Position == 16,
+                    "The worker packet length must be checked before allocating its payload.");
+            using (var stream = Packet(1920, 1080, 0, jpeg.Length, Array.Empty<byte>(), jpeg))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Clip).ConfigureAwait(false) == null,
+                    "A picture-sized packet must not escape the smaller clip bounds.");
+
+            var retired = 0;
+            var unresponsive = new TaskCompletionSource<int>();
+            var timeout = await LeagueHighlightWorker.AwaitDeadlineAsync(unresponsive.Task, 30, CancellationToken.None, () => retired++).ConfigureAwait(false);
+            Require(timeout == 0 && retired == 1 && !unresponsive.Task.IsCompleted, "An unresponsive frame must retire its owner at the deadline.");
+            using (var cancel = new CancellationTokenSource())
+            {
+                var pending = LeagueHighlightWorker.AwaitDeadlineAsync(unresponsive.Task, 30000, cancel.Token, () => retired++);
+                cancel.Cancel();
+                try { await pending.ConfigureAwait(false); throw new InvalidOperationException("The frame must be canceled."); }
+                catch (OperationCanceledException) { }
+            }
+            Require(retired == 2 && await LeagueHighlightWorker.AwaitDeadlineAsync(Task.FromResult(7), 1000, CancellationToken.None,
+                () => retired++).ConfigureAwait(false) == 7 && retired == 2, "Cancellation retires the worker while a completed frame keeps it alive.");
+
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                Require(await LeagueHighlightWorker.VerifyTransportOnWindowsAsync().ConfigureAwait(false),
+                    "The Windows executable must start an owned capture worker, relay one request and exit cleanly without a game.");
+        }
+
+        private static MemoryStream Packet(int width, int height, int pictureLength, int clipLength, byte[] picture, byte[] clip)
+        {
+            var data = new MemoryStream();
+            using (var writer = new BinaryWriter(data, Encoding.ASCII, true))
+            {
+                writer.Write(width); writer.Write(height); writer.Write(pictureLength); writer.Write(clipLength);
+                writer.Write(picture); writer.Write(clip);
+            }
+            data.Position = 0;
+            return data;
         }
 
         private static byte[] Bytes(params string[] rows) => Encoding.UTF8.GetBytes("{\"Events\":[" + string.Join(",", rows) + "]}");

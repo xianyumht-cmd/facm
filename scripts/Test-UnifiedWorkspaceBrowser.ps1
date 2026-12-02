@@ -378,6 +378,7 @@ scenePass=scenePass&&captureArm.disabled&&!captureStop.disabled&&captureClip.dis
  document.querySelector('#highlightStatus').textContent.includes('已保存 1');
 captureStop.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-stop';
+sendFixture({type:'live-failed'});
 sendFixture({type:'highlight-status',Status:'off',Running:false});
 scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled;
 sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[
