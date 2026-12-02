@@ -208,8 +208,8 @@ namespace FACM.League
 
             Require(LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.RestartPath) &&
                 LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.LaunchPath) &&
-                !LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", "/riotclient/kill-ux"),
-                "Client UX recovery must authorize exactly the bounded launch and combined restart routes.");
+                LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.StopPath),
+                "Client UX recovery must authorize the bounded stop, launch and combined restart routes.");
             Require(!LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("GET", "/riotclient/kill-and-restart-ux"),
                 "Client UX repair writer accepted an unexpected method.");
             Require(!LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", "/lol-champ-select/v1/session/actions/1"),
@@ -224,24 +224,25 @@ namespace FACM.League
             var ux = new LeagueProcessSnapshot { Id = 12, Name = "LeagueClientUx", StartedUtcTicks = 12 };
             var next = new LeagueProcessSnapshot { Id = ux.Id, Name = ux.Name, StartedUtcTicks = 16 };
             var game = new LeagueProcessSnapshot { Id = 13, Name = "League of Legends(TM)", StartedUtcTicks = 17 };
-            var session = new LeagueClientSession("LeagueClient", backend.Id, 45000, "fixture", "https", "test");
+            var session = new LeagueClientSession(ux.Name, ux.Id, 45000, "fixture", "https", "test");
+            var backendSession = new LeagueClientSession(backend.Name, backend.Id, 45000, "fixture", "https", "test");
             var desktop = new UxDesktop { Processes = new[] { backend, ux } };
             var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask);
             string path = null;
             var sends = 0;
             LeagueGameRepairResult Run(Func<LeagueProcessSnapshot[]> after = null, int? reply = 200, string phase = "\"Lobby\"",
-                Func<bool> current = null)
+                Func<bool> current = null, LeagueClientSession owner = null)
             {
                 desktop.Observe = null;
                 path = null;
                 sends = 0;
-                return recovery.RunAsync(session, current ?? (() => true), token => Task.FromResult(phase), (target, token) =>
+                return recovery.RunAsync(owner ?? session, current ?? (() => true), token => Task.FromResult(phase), (target, token) =>
                 {
                     sends++;
                     path = target;
                     if (after != null) desktop.Observe = after;
                     return Task.FromResult(reply);
-                }, CancellationToken.None).GetAwaiter().GetResult();
+                }, CancellationToken.None, CancellationToken.None).GetAwaiter().GetResult();
             }
 
             Require(Run().State == "unconfirmed" && sends == 1 && path == LeagueClientUxRecovery.RestartPath,
@@ -250,6 +251,9 @@ namespace FACM.League
             Require(Run(() => { observations++; return new[] { backend, next }; }, reply: null).State == "restarted" &&
                 sends == 1 && observations == 2,
                 "Restart readback must use two matching observations and distinguish PID reuse from the original process.");
+            var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
+            Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
+                "Another pre-existing UX was counted as a replacement.");
             Require(Run(reply: 403).State == "rejected" && sends == 1,
                 "An explicitly rejected restart was not surfaced.");
             Require(Run(reply: LeagueClientUxRecovery.NotSubmitted).State == "changed" && sends == 1,
@@ -265,13 +269,50 @@ namespace FACM.League
             desktop.Processes = new[] { backend, ux, game };
             Require(Run().State == "protected" && sends == 0, "UX recovery dispatched while the game process was active.");
             desktop.Processes = new[] { backend };
-            Require(Run(() => new[] { backend, next }).State == "started" && sends == 1 && path == LeagueClientUxRecovery.LaunchPath,
+            Require(Run(() => new[] { backend, next }, owner: backendSession).State == "started" && sends == 1 && path == LeagueClientUxRecovery.LaunchPath,
                 "A verified missing UX did not use the launch-only route.");
             var replacedBackend = new LeagueProcessSnapshot { Id = backend.Id, Name = backend.Name, StartedUtcTicks = 22 };
-            Require(Run(() => new[] { replacedBackend, next }).State == "changed" && sends == 1,
+            Require(Run(() => new[] { replacedBackend, next }, owner: backendSession).State == "changed" && sends == 1,
                 "Recovery was confirmed against a replacement backend.");
             desktop.Processes = new[] { backend, ux, next };
             Require(Run().State == "unavailable" && sends == 0, "Ambiguous process inventory authorized recovery.");
+
+            LeagueGameRepairResult Staged(string afterStopPhase, int? stopReply, int launchReply, bool cancelView, bool automaticRestart = false)
+            {
+                desktop.Observe = null;
+                desktop.Processes = new[] { backend, ux };
+                var phaseReads = 0;
+                sends = 0;
+                using (var view = new CancellationTokenSource())
+                {
+                    return recovery.RunAsync(backendSession, () => true,
+                        token => Task.FromResult(++phaseReads == 1 ? "\"Lobby\"" : afterStopPhase), (target, token) =>
+                        {
+                            sends++;
+                            if (sends == 1)
+                            {
+                                Require(target == LeagueClientUxRecovery.StopPath, "Owned staged recovery sent a wrong first command.");
+                                desktop.Processes = automaticRestart ? new[] { backend, next } : new[] { backend };
+                                if (cancelView) view.Cancel();
+                                return Task.FromResult(stopReply);
+                            }
+                            Require(target == LeagueClientUxRecovery.LaunchPath && !token.IsCancellationRequested,
+                                "Owned staged recovery lost its independent completion scope.");
+                            if (launchReply == 200) desktop.Processes = new[] { backend, next };
+                            return Task.FromResult<int?>(launchReply);
+                        }, view.Token, CancellationToken.None).GetAwaiter().GetResult();
+                }
+            }
+            Require(Staged("\"Lobby\"", null, 200, true).State == "restarted" && sends == 2,
+                "Closing the view blocked completion after the first staged command.");
+            Require(Staged("\"Matchmaking\"", 200, 200, false).State == "incomplete" && sends == 1,
+                "Staged recovery launched after the client entered matchmaking.");
+            Require(Staged("\"None\"", 200, 403, false).State == "incomplete" && sends == 2,
+                "Rejected launch failed to report a previously verified stop.");
+            Require(Staged("\"None\"", 200, 200, false, automaticRestart: true).State == "restarted" && sends == 1,
+                "Staged recovery duplicated launch after the backend had already replaced the interface.");
+            Require(Staged("\"Lobby\"", 403, 200, false).State == "rejected" && sends == 1,
+                "Staged recovery launched after an explicitly rejected stop.");
         }
 
         private sealed class UxDesktop : ILeagueDesktopPlatform

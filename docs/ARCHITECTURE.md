@@ -1,6 +1,6 @@
 ## 2026-12-02 — Client UX recovery (B10)
 
-The repair writer shares its one operation gate with existing UX settings and owns the explicit recovery transaction. It uses the existing cached LCU owner and pooled HTTP lease, plus the ordinary current-desktop process inventory. Recovery projects a new stable UX process on the original backend, separate from login readiness and any visible frame. The existing Gameflow monitor owns normal rediscovery. Each action sends at most one request; process readback has a finite budget.
+The repair writer shares its one operation gate with existing UX settings and owns the explicit recovery transaction. It uses the cached LCU owner and pooled HTTP lease, plus the current-desktop process inventory. A backend-owned stop/launch transaction has one bounded completion budget independent of view lifetime after dispatch. It authorizes the second command only after stable absence and fresh backend and phase verification. Recovery projects a stable new UX process on the original backend. Login readiness has its own diagnostic path, and the existing Gameflow monitor owns normal rediscovery.
 
 ## 2026-12-02 — Client status observations
 

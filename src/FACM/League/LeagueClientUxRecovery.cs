@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using FACM.Services;
@@ -9,6 +11,7 @@ namespace FACM.League
     internal sealed class LeagueClientUxRecovery
     {
         internal const string RestartPath = "/riotclient/kill-and-restart-ux";
+        internal const string StopPath = "/riotclient/kill-ux";
         internal const string LaunchPath = "/riotclient/launch-ux";
         internal const int NotSubmitted = 0;
         private const string Backend = "LeagueClient";
@@ -25,49 +28,83 @@ namespace FACM.League
 
         internal async Task<LeagueGameRepairResult> RunAsync(LeagueClientSession session,
             Func<bool> current, Func<CancellationToken, Task<string>> readPhase,
-            Func<string, CancellationToken, Task<int?>> send, CancellationToken token)
+            Func<string, CancellationToken, Task<int?>> send, CancellationToken beforeDispatch,
+            CancellationToken operation)
         {
-            token.ThrowIfCancellationRequested();
+            beforeDispatch.ThrowIfCancellationRequested();
             var before = Observe();
             if (before?.GameActive == true) return Result("protected");
             if (session == null || before?.Backend == null ||
                 (session.ProcessId != before.Backend.Id && session.ProcessId != before.Ux?.Id) || !current())
                 return Result("unavailable");
 
-            var phase = (await readPhase(token).ConfigureAwait(false))?.Trim();
+            var phase = (await readPhase(beforeDispatch).ConfigureAwait(false))?.Trim();
             if (phase == null) return Result("unavailable");
-            if (phase != "\"None\"" && phase != "\"Lobby\"") return Result("protected");
-            token.ThrowIfCancellationRequested();
+            if (!IsIdle(phase)) return Result("protected");
+            beforeDispatch.ThrowIfCancellationRequested();
             var latest = Observe();
             if (latest?.GameActive == true) return Result("protected");
             if (!before.Backend.Matches(latest?.Backend) || !SameUx(before.Ux, latest?.Ux) || !current())
                 return Result("changed");
 
             var launch = before.Ux == null;
-            var code = await send(launch ? LaunchPath : RestartPath, token).ConfigureAwait(false);
+            var staged = !launch && session.ProcessId == before.Backend.Id;
+            beforeDispatch.ThrowIfCancellationRequested();
+            var code = await send(launch ? LaunchPath : staged ? StopPath : RestartPath, operation).ConfigureAwait(false);
             if (code == NotSubmitted) return Result("changed");
             if (code >= 400 && code < 500) return Result("rejected", code);
+            var transition = await WaitForTransitionAsync(before, staged, operation).ConfigureAwait(false);
+            if (transition != "absent")
+                return Result(transition == "new" ? (launch ? "started" : "restarted") : transition, code);
 
+            // Finish an explicit restart after its first command even if the view has closed.
+            // The second command still requires fresh evidence from the original backend.
+            try
+            {
+                if (!current() || !IsIdle(await readPhase(operation).ConfigureAwait(false))) return Result("incomplete", code);
+                var stopped = Observe();
+                if (!before.Backend.Matches(stopped?.Backend) || stopped.GameActive || !current())
+                    return Result("incomplete", code);
+                if (stopped.Ux == null)
+                {
+                    code = await send(LaunchPath, operation).ConfigureAwait(false);
+                    if (code == NotSubmitted || code >= 400 && code < 500) return Result("incomplete", code);
+                }
+                return Result(await WaitForTransitionAsync(before, false, operation).ConfigureAwait(false) == "new"
+                    ? "restarted" : "incomplete", code);
+            }
+            catch (Exception error) when (error is OperationCanceledException || error is HttpRequestException ||
+                error is IOException || error is InvalidDataException || error is InvalidOperationException)
+            { return Result("incomplete", code); }
+        }
+
+        private async Task<string> WaitForTransitionAsync(Snapshot before, bool observeAbsence, CancellationToken token)
+        {
             LeagueProcessSnapshot replacement = null;
+            var absent = false;
             for (var attempt = 0; attempt < 8; attempt++)
             {
                 await _wait(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 var after = Observe();
                 if (after != null && (!before.Backend.Matches(after.Backend) || after.GameActive))
-                    return Result("changed", code);
+                    return "changed";
                 var candidate = after?.Ux;
-                if (candidate == null || before.Ux?.Matches(candidate) == true)
+                var missing = after != null && candidate == null;
+                if (observeAbsence && missing && absent) return "absent";
+                absent = missing;
+                if (candidate == null || candidate.StartedUtcTicks <= (before.Ux ?? before.Backend).StartedUtcTicks)
                 {
                     replacement = null;
                     continue;
                 }
-                if (candidate.Matches(replacement)) return Result(launch ? "started" : "restarted", code);
+                if (candidate.Matches(replacement)) return "new";
                 replacement = candidate;
             }
-            return Result("unconfirmed", code);
+            return "unconfirmed";
         }
 
+        private static bool IsIdle(string phase) => phase?.Trim() == "\"None\"" || phase?.Trim() == "\"Lobby\"";
         private static bool SameUx(LeagueProcessSnapshot before, LeagueProcessSnapshot after) =>
             before == null ? after == null : before.Matches(after);
 
@@ -105,12 +142,13 @@ namespace FACM.League
                 case "changed": key = UiTextKeys.LeagueUxRecoveryChanged; break;
                 case "rejected": key = UiTextKeys.LeagueUxRecoveryRejected; break;
                 case "unconfirmed": key = UiTextKeys.LeagueUxRecoveryUnconfirmed; break;
+                case "incomplete": key = UiTextKeys.LeagueUxRecoveryIncomplete; break;
                 case "busy": key = UiTextKeys.LeagueUxRecoveryBusy; break;
                 default: key = UiTextKeys.LeagueUxRecoveryUnavailable; break;
             }
             return new LeagueGameRepairResult
             {
-                State = state, Success = success, Changed = success, Message = UiTextRuntime.Text(key),
+                State = state, Success = success, Changed = success || state == "incomplete", Message = UiTextRuntime.Text(key),
                 Diagnostic = "ux-recovery=" + state + ";http=" + (code ?? 0)
             };
         }

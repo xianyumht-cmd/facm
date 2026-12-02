@@ -49,10 +49,10 @@ namespace FACM.League
                 if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
                 var session = _sessions.TryGetCachedSession();
                 if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
-                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+                using (var preflight = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token))
                 using (var lease = _clients.Acquire(session))
                 {
-                    deadline.CancelAfter(TimeSpan.FromSeconds(8));
                     var client = lease.Client;
                     return await Task.Run(() => _recovery.RunAsync(session,
                         () => SameRecoverySession(session),
@@ -61,7 +61,7 @@ namespace FACM.League
                             token.ThrowIfCancellationRequested();
                             submitted = true;
                             return await PostRecoveryAsync(client, session, path, token).ConfigureAwait(false);
-                        }, deadline.Token), deadline.Token).ConfigureAwait(false);
+                        }, preflight.Token, deadline.Token), preflight.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -568,6 +568,7 @@ namespace FACM.League
         {
             return string.Equals((method ?? string.Empty).Trim(), "POST", StringComparison.OrdinalIgnoreCase) &&
                    (string.Equals(NormalizePath(path), LeagueClientUxRecovery.RestartPath, StringComparison.Ordinal) ||
+                    string.Equals(NormalizePath(path), LeagueClientUxRecovery.StopPath, StringComparison.Ordinal) ||
                     string.Equals(NormalizePath(path), LeagueClientUxRecovery.LaunchPath, StringComparison.Ordinal));
         }
 

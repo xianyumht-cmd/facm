@@ -418,6 +418,7 @@ namespace FACM.Services
         public const string LeagueUxRecoveryChanged = "LeagueUxRecoveryChanged";
         public const string LeagueUxRecoveryRejected = "LeagueUxRecoveryRejected";
         public const string LeagueUxRecoveryUnconfirmed = "LeagueUxRecoveryUnconfirmed";
+        public const string LeagueUxRecoveryIncomplete = "LeagueUxRecoveryIncomplete";
         public const string LeagueUxRecoveryUnavailable = "LeagueUxRecoveryUnavailable";
         public const string LeagueUxRecoveryBusy = "LeagueUxRecoveryBusy";
         public const string LeagueStartupReading = "LeagueStartupReading";

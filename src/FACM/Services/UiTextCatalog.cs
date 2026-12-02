@@ -424,6 +424,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueUxRecoveryChanged, "恢复期间客户端或游戏进程状态发生变化，请先查看大厅"),
             Pair(UiTextKeys.LeagueUxRecoveryRejected, "客户端拒绝了界面恢复请求"),
             Pair(UiTextKeys.LeagueUxRecoveryUnconfirmed, "已尝试恢复，尚未确认新的客户端界面进程"),
+            Pair(UiTextKeys.LeagueUxRecoveryIncomplete, "已观察到原界面退出，尚未确认恢复。请查看游戏大厅。"),
             Pair(UiTextKeys.LeagueUxRecoveryUnavailable, "无法验证客户端连接、进程或对局状态，请检查游戏大厅"),
             Pair(UiTextKeys.LeagueUxRecoveryBusy, "客户端界面或设置操作正在进行"),
             Pair(UiTextKeys.LeagueStartupReading, "正在检查本机客户端…"),
