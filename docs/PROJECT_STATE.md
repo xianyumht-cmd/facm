@@ -1,3 +1,9 @@
+## 2026-12-02 — Verified lobby close (B11, PR #371)
+
+The Native button, Glass action and configured shortcut share one close operation. With a scoped desktop session and no observed game process, GGman sends the source-backed bodyless quit command once. It verifies stable absence of the three League lobby process families using PID, executable name and creation time. Rejection, unconfirmed or partial closure, and replacement processes have distinct outcomes.
+
+The existing explicit lobby-only process close remains available when the game is running or the LCU session is absent. Method-not-supported and a positively accepted quit with verified surviving originals can use the same pinned-process close. Every target is checked again against the retained Windows handle. Ambiguous receipts receive readback only. Detection is bounded to the current action and leaves later launcher recovery, actual Tencent route behavior and Windows field acceptance open.
+
 ## 2026-12-02 — Friend roster search, sorting and activity (B5/B6, PR #371)
 
 Native and Glass social management combine friend group and text filters with name, availability and reported rank ordering. They use one management snapshot and keep native command indices stable when showing a different order. A text filter never selects a different friend for an edit, chat or removal. Both views show the selected friend's observed presence, known game context, level, rank and party visibility. Offline and unknown entries suppress game context. UI state clears on owner changes and unmount. The account-scoped management read supplies these fields without additional requests.

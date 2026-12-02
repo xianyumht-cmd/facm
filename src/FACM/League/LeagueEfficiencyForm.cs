@@ -222,11 +222,12 @@ namespace FACM.League
             var hotkeyFooter = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 2,
+                ColumnCount = 3,
                 RowCount = 1,
                 BackColor = FacmDesignSystem.Canvas
             };
             hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
             hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             _status = new Label
             {
@@ -238,8 +239,26 @@ namespace FACM.League
             };
             var save = CreateButton(T(LeagueEfficiencyUiTextKeys.Save), 140, FacmButtonTone.Primary);
             save.Click += delegate { SaveBindings(); };
+            var closeLobby = CreateButton(UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseRun), 112, FacmButtonTone.Secondary);
+            closeLobby.Click += async delegate
+            {
+                closeLobby.Enabled = false;
+                _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueLobbyClosePending);
+                try
+                {
+                    var result = await _module.RunCloseLobbyAsync();
+                    if (!IsDisposed && Visible) _status.Text = result.LobbyMessage;
+                }
+                catch (Exception error)
+                {
+                    AppLog.Info("Native close-lobby failed: " + error.GetType().Name);
+                    if (!IsDisposed && Visible) _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseUnconfirmed);
+                }
+                finally { if (!IsDisposed) closeLobby.Enabled = true; }
+            };
             hotkeyFooter.Controls.Add(_status, 0, 0);
-            hotkeyFooter.Controls.Add(save, 1, 0);
+            hotkeyFooter.Controls.Add(closeLobby, 1, 0);
+            hotkeyFooter.Controls.Add(save, 2, 0);
             root.Controls.Add(hotkeyFooter, 0, 5);
 
             _honorStatus = new Label

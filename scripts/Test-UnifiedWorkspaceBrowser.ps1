@@ -475,6 +475,13 @@ scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
  window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
+document.querySelector('[data-quick-action="close-lobby"]').click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-action:close-lobby'&&
+ document.querySelector('#toolResult').textContent.includes('正在关闭大厅');
+sendFixture({type:'quick-action-result',status:'partial',message:'部分大厅进程仍在运行'});
+scenePass=scenePass&&document.querySelector('#toolResult').textContent==='部分大厅进程仍在运行';
+sendFixture({type:'quick-action-result',status:'restarted',message:'检测到新的大厅进程'});
+scenePass=scenePass&&document.querySelector('#toolResult').textContent==='检测到新的大厅进程';
 var hotkey=document.querySelector('#exitGameHotkey');
 hotkey.dispatchEvent(new KeyboardEvent('keydown',{key:'F7',code:'F7',ctrlKey:true,bubbles:true,cancelable:true}));
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});

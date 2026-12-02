@@ -696,7 +696,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.ExitGame, "一键结束游戏" },
             { LeagueEfficiencyUiTextKeys.ExitGameHint, "立即结束当前英雄联盟游戏进程；与“跳过卡结算”是两个不同功能。" },
             { LeagueEfficiencyUiTextKeys.CloseLobby, "快速关闭大厅" },
-            { LeagueEfficiencyUiTextKeys.CloseLobbyHint, "直接关闭英雄联盟大厅进程；游戏正在运行时也可以执行。" },
+            { LeagueEfficiencyUiTextKeys.CloseLobbyHint, "关闭英雄联盟大厅，并检查大厅进程是否已退出。" },
             { LeagueEfficiencyUiTextKeys.Capture, "设置" },
             { LeagueEfficiencyUiTextKeys.Clear, "清除" },
             { LeagueEfficiencyUiTextKeys.Save, "保存快捷键" },

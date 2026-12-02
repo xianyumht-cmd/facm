@@ -17,6 +17,17 @@ namespace FACM.Services
         private static readonly KeyValuePair<string, string>[] DefaultText =
         {
             Pair(UiTextKeys.AppName, "GGman"),
+            Pair(UiTextKeys.LeagueLobbyCloseRun, "关闭大厅"),
+            Pair(UiTextKeys.LeagueLobbyCloseConfirmed, "大厅进程已退出"),
+            Pair(UiTextKeys.LeagueLobbyCloseAbsent, "大厅未运行"),
+            Pair(UiTextKeys.LeagueLobbyClosePending, "正在关闭大厅"),
+            Pair(UiTextKeys.LeagueLobbyCloseRestarted, "检测到新的大厅进程"),
+            Pair(UiTextKeys.LeagueLobbyClosePartial, "部分大厅进程仍在运行"),
+            Pair(UiTextKeys.LeagueLobbyCloseStillRunning, "大厅进程仍在运行"),
+            Pair(UiTextKeys.LeagueLobbyCloseRejected, "客户端拒绝退出请求"),
+            Pair(UiTextKeys.LeagueLobbyCloseChanged, "大厅状态已变化，请重试"),
+            Pair(UiTextKeys.LeagueLobbyCloseUnconfirmed, "未能确认大厅已关闭"),
+            Pair(UiTextKeys.LeagueLobbyCloseUnavailable, "大厅进程状态不可用"),
             Pair(UiTextKeys.LeagueSocialManage, "社交管理"),
             Pair(UiTextKeys.LeagueSocialTarget, "社交对象"),
             Pair(UiTextKeys.LeagueSocialBatchAdd, "加入待删除"),

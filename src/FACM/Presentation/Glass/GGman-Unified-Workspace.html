@@ -3079,8 +3079,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("toolResult").textContent=e.data.message||(e.data.ok?"快捷键已保存":"快捷键保存失败");return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-action-result"){
-    get("toolResult").textContent=e.data.status==="success"?"大厅已关闭":
-      e.data.status==="no-target"?"大厅未运行":e.data.status==="unavailable"?"功能暂不可用":"关闭大厅失败";
+    get("toolResult").textContent=e.data.message||(e.data.status==="unavailable"?"功能暂不可用":"未能确认大厅已关闭");
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){

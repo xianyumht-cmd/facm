@@ -1,3 +1,7 @@
+## 2026-12-02 — League lobby close lifecycle (B11)
+
+The shared Efficiency action owner serializes lobby close across the Native and Glass buttons and the global shortcut. Its typed quit method uses the existing authenticated session transport and has a fixed path. A scoped native process inventory keeps the game process independent, rechecks original process identities before a compatibility close, and verifies absence over consecutive observations. A replacement ends the operation and stays outside its target set. Exact executable name and creation time are checked on a retained handle before termination. Status and sanitized diagnostics count observed exits. Process observations run only during an explicit action and stop on module disposal.
+
 ## 2026-12-02 — Friend roster presentation (B5/B6)
 
 The existing social management snapshot optionally projects allowlisted activity from each friend payload. Other friend readers skip the projection. Native and Glass consume the same sort orders built from original command indices; query and group filtering run in the current UI. Only the management snapshot can authorize actions, so ordering, text or activity never changes command authority. Details suppress game metadata when the friend is offline, unknown or mobile. No new event subscriptions, polling or profile lookups are used.

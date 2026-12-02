@@ -138,7 +138,8 @@ namespace FACM.AppHost.Modules
             if (_settingsModule.Settings == null)
                 throw new InvalidOperationException("Settings module must initialize before League Efficiency.");
 
-            _actions = new LeagueEfficiencyActionService();
+            _actions = new LeagueEfficiencyActionService(new WindowsLeagueDesktopPlatform(),
+                _leagueClient, () => _leagueClient.CurrentSession);
             _inGameMessages = new LeagueInGameMessageSender(new LeagueNativeGameMessageInput(),
                 () => _dashboard.CurrentGameflowState);
             _hotkeys = new LeagueNativeHotkeyService(ActionIds);
@@ -1458,6 +1459,7 @@ namespace FACM.AppHost.Modules
         {
             if (_disposed) return;
             _disposed = true;
+            _actions?.Dispose();
             CancellationTokenSource junglePrefetch;
             lock (_junglePrefetchSync)
             {

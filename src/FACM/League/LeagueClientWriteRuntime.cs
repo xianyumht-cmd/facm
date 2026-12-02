@@ -30,6 +30,11 @@ namespace FACM.League
         }
     }
 
+    internal interface ILeagueLobbyQuitApi
+    {
+        Task<LeagueClientWriteResponse> TryQuitLobbyAsync(LeagueClientSession expected, CancellationToken token);
+    }
+
     /// <summary>
     /// Minimal authenticated LCU write transport. It deliberately shares the exact same
     /// LeagueClientSessionProvider as the read client, so Gate 2 does not introduce a second
@@ -39,6 +44,7 @@ namespace FACM.League
     internal sealed class LeagueClientWriteApiClient : ILeagueClientWriteApi, IDisposable
     {
         internal const string ReconnectPath = "/lol-gameflow/v1/reconnect";
+        private const string QuitLobbyPath = "/process-control/v1/process/quit";
         private const string MySelectionPath = "/lol-champ-select/v1/session/my-selection";
         private const string PerkPagesPath = "/lol-perks/v1/pages";
         private const string PerkCreatePath = "/lol-perks/v1/pages/";
@@ -68,18 +74,26 @@ namespace FACM.League
                 : SendAsync("POST", ReconnectPath, null, expected, cancellationToken);
         }
 
+        internal Task<LeagueClientWriteResponse> TryQuitLobbyAsync(LeagueClientSession expected, CancellationToken token)
+        {
+            return expected == null ? Task.FromResult<LeagueClientWriteResponse>(null)
+                : SendAsync("POST", QuitLobbyPath, null, expected, token);
+        }
+
         private async Task<LeagueClientWriteResponse> SendAsync(
             string method, string path, string json, LeagueClientSession expected, CancellationToken cancellationToken)
         {
             var verb = (method ?? string.Empty).Trim().ToUpperInvariant();
             var normalizedPath = NormalizePath(path);
-            if (!IsAllowedTarget(verb, normalizedPath))
+            var quitLobby = normalizedPath == QuitLobbyPath;
+            if (quitLobby ? expected == null || verb != "POST" : !IsAllowedTarget(verb, normalizedPath))
                 throw new ArgumentException("LCU write target is not allowed by the Gate 2 transport.", nameof(path));
 
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
-            if (session == null || (expected != null &&
-                !LeagueMatchmakingAutomationController.SameOwner(expected, session))) return null;
+            if (session == null || (expected != null && !(quitLobby
+                ? LeagueEncounterReplayService.SessionMatches(expected, session)
+                : LeagueMatchmakingAutomationController.SameOwner(expected, session)))) return null;
 
             LeagueSessionHttpClientPool.Lease lease;
             try
@@ -97,9 +111,8 @@ namespace FACM.League
                 {
                     using (var request = new HttpRequestMessage(new HttpMethod(verb), normalizedPath))
                     {
-                        // Reconnect is a bodyless LCU command. Other JSON writers keep their existing contract.
-                        var reconnect = string.Equals(normalizedPath, ReconnectPath, StringComparison.Ordinal);
-                        if (!reconnect)
+                        var bodyless = quitLobby || normalizedPath == ReconnectPath;
+                        if (!bodyless)
                             request.Content = new StringContent(json ?? string.Empty, Encoding.UTF8, "application/json");
                         using (var response = await lease.Client.SendAsync(
                             request,
@@ -113,7 +126,7 @@ namespace FACM.League
                             return new LeagueClientWriteResponse
                             {
                                 StatusCode = (int)response.StatusCode,
-                                Body = reconnect ? null : await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
+                                Body = bodyless ? null : await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
                             };
                         }
                     }

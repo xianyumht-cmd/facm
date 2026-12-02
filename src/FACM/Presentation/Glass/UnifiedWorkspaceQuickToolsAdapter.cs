@@ -97,7 +97,8 @@ namespace FACM.Presentation.Glass
                 var result = await module.RunCloseLobbyAsync();
                 if (_canPublish())
                     _publish(new JavaScriptSerializer().Serialize(new {
-                        type = "quick-action-result", status = result == null ? "failed" : result.Status
+                        type = "quick-action-result", status = result == null ? "failed" : result.Status,
+                        message = result?.LobbyMessage
                     }));
             }
             catch (Exception exception)

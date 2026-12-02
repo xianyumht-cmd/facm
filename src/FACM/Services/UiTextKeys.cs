@@ -11,6 +11,17 @@ namespace FACM.Services
     {
         // Existing public configuration contract. Keep these string values stable.
         public const string AppName = "AppName";
+        public const string LeagueLobbyCloseRun = "LeagueLobbyCloseRun";
+        public const string LeagueLobbyCloseConfirmed = "LeagueLobbyCloseConfirmed";
+        public const string LeagueLobbyCloseAbsent = "LeagueLobbyCloseAbsent";
+        public const string LeagueLobbyClosePending = "LeagueLobbyClosePending";
+        public const string LeagueLobbyCloseRestarted = "LeagueLobbyCloseRestarted";
+        public const string LeagueLobbyClosePartial = "LeagueLobbyClosePartial";
+        public const string LeagueLobbyCloseStillRunning = "LeagueLobbyCloseStillRunning";
+        public const string LeagueLobbyCloseRejected = "LeagueLobbyCloseRejected";
+        public const string LeagueLobbyCloseChanged = "LeagueLobbyCloseChanged";
+        public const string LeagueLobbyCloseUnconfirmed = "LeagueLobbyCloseUnconfirmed";
+        public const string LeagueLobbyCloseUnavailable = "LeagueLobbyCloseUnavailable";
         public const string LeagueSocialManage = "LeagueSocialManage";
         public const string LeagueSocialTarget = "LeagueSocialTarget";
         public const string LeagueSocialBatchAdd = "LeagueSocialBatchAdd";
