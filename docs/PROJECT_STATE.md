@@ -6,7 +6,7 @@ The opt-in diagnostics ZIP now projects minidump system architecture, documented
 
 The Native button, Glass action and configured shortcut share one close operation. With a scoped desktop session and no observed game process, GGman sends the source-backed bodyless quit command once. It verifies stable absence of the three League lobby process families using PID, executable name and creation time. Rejection, unconfirmed or partial closure, and replacement processes have distinct outcomes.
 
-The existing explicit lobby-only process close remains available when the game is running or the LCU session is absent. Method-not-supported and a positively accepted quit with verified surviving originals can use the same pinned-process close. Every target is checked again against the retained Windows handle. Ambiguous receipts receive readback only. Detection is bounded to the current action and leaves later launcher recovery, actual Tencent route behavior and Windows field acceptance open.
+The existing explicit lobby-only process close remains available when the game is running or the LCU session is absent. Method-not-supported and a positively accepted quit with verified surviving originals can use the same pinned-process close. Inventory and termination are scoped to the current Windows desktop session, and every target is checked again on the retained handle. Ambiguous receipts receive readback only. Detection is bounded to the current action and leaves later launcher recovery, actual Tencent route behavior and Windows field acceptance open.
 
 ## 2026-12-02 — Friend roster search, sorting and activity (B5/B6, PR #371)
 

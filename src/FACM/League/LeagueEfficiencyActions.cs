@@ -29,8 +29,22 @@ namespace FACM.League
 
     internal sealed class WindowsLeagueDesktopPlatform : ILeagueDesktopPlatform
     {
+        private static readonly Lazy<int> DesktopSession = new Lazy<int>(GetDesktopSession);
+
+        private static int GetDesktopSession()
+        {
+            try
+            {
+                using (var current = Process.GetCurrentProcess()) return current.SessionId;
+            }
+            catch (InvalidOperationException) { return -1; }
+            catch (System.ComponentModel.Win32Exception) { return -1; }
+        }
+
         public IReadOnlyList<LeagueProcessSnapshot> GetProcesses(IReadOnlyCollection<string> names)
         {
+            var session = DesktopSession.Value;
+            if (session < 0) return null;
             Process[] processes;
             try { processes = Process.GetProcesses(); }
             catch (InvalidOperationException) { return null; }
@@ -41,7 +55,8 @@ namespace FACM.League
                 foreach (var process in processes)
                 {
                     var name = process.ProcessName;
-                    if (!names.Contains(name, StringComparer.OrdinalIgnoreCase) || process.HasExited) continue;
+                    if (!names.Contains(name, StringComparer.OrdinalIgnoreCase) || process.SessionId != session ||
+                        process.HasExited) continue;
                     result.Add(new LeagueProcessSnapshot { Id = process.Id, Name = name,
                         StartedUtcTicks = process.StartTime.ToUniversalTime().Ticks });
                 }
@@ -54,13 +69,15 @@ namespace FACM.League
 
         public bool Kill(LeagueProcessSnapshot target)
         {
+            var session = DesktopSession.Value;
+            if (session < 0) return false;
             try
             {
                 using (var process = Process.GetProcessById(target.Id))
                 {
                     // Keep the reopened process handle while checking identity and issuing the termination.
                     var handle = process.SafeHandle;
-                    if (handle.IsInvalid || process.HasExited || !target.Matches(new LeagueProcessSnapshot
+                    if (handle.IsInvalid || process.HasExited || process.SessionId != session || !target.Matches(new LeagueProcessSnapshot
                     {
                         Id = process.Id, Name = process.ProcessName, StartedUtcTicks = process.StartTime.ToUniversalTime().Ticks
                     })) return false;

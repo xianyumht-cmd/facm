@@ -154,6 +154,14 @@ namespace FACM.League
 
         private static void ValidateProcessActions()
         {
+            using (var current = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                var process = new WindowsLeagueDesktopPlatform().GetProcesses(new[] { current.ProcessName })
+                    ?.SingleOrDefault(row => row.Id == current.Id);
+                Require(process != null && process.StartedUtcTicks == current.StartTime.ToUniversalTime().Ticks,
+                    "The Windows inventory must report a stable process identity for the current desktop session.");
+            }
+
             var platform = new FakeDesktopPlatform();
             platform.AddProcess(10, "League of Legends(TM)");
             platform.AddProcess(20, "LeagueClient");
