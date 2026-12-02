@@ -30,6 +30,8 @@ namespace FACM.League
                 var label = StageStatusLabel(result.Stages[index]);
                 if (firstIncomplete < 0 && label != UiTextKeys.LeagueStartupReady) firstIncomplete = index;
                 rows[index] = ui.Get(StageLabels[index]) + " · " + ui.Get(label);
+                if (index == 0 && result.LoginEvidence != LeagueStartupLoginEvidence.None)
+                    rows[index] += " · " + ui.Get(LoginEvidenceLabel(result.LoginEvidence));
             }
             if (result.Assessment == "authorization_rejected")
                 Summary = ui.Get(UiTextKeys.LeagueStartupAccessRejected);
@@ -38,6 +40,20 @@ namespace FACM.League
             else
                 Summary = ui.Get(UiTextKeys.LeagueStartupAllReady);
             Rows = Array.AsReadOnly(rows);
+        }
+
+        private static string LoginEvidenceLabel(LeagueStartupLoginEvidence evidence)
+        {
+            switch (evidence)
+            {
+                case LeagueStartupLoginEvidence.InProgress: return UiTextKeys.LeagueStartupLoginInProgress;
+                case LeagueStartupLoginEvidence.LoggedInElsewhere: return UiTextKeys.LeagueStartupLoginElsewhere;
+                case LeagueStartupLoginEvidence.PlatformShutdownWarning: return UiTextKeys.LeagueStartupLoginShutdownWarning;
+                case LeagueStartupLoginEvidence.PlatformShutdown: return UiTextKeys.LeagueStartupLoginShutdown;
+                case LeagueStartupLoginEvidence.SessionExpired: return UiTextKeys.LeagueStartupLoginExpired;
+                case LeagueStartupLoginEvidence.AccountBanned: return UiTextKeys.LeagueStartupLoginAccountBanned;
+                default: return UiTextKeys.LeagueStartupLoginUnknownError;
+            }
         }
 
         private static string OutcomeLabel(LeagueStartupProbeOutcome outcome)

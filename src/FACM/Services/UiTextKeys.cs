@@ -433,6 +433,13 @@ namespace FACM.Services
         public const string LeagueStartupAllReady = "LeagueStartupAllReady";
         public const string LeagueStartupFirstIncomplete = "LeagueStartupFirstIncomplete";
         public const string LeagueStartupAccessRejected = "LeagueStartupAccessRejected";
+        public const string LeagueStartupLoginInProgress = "LeagueStartupLoginInProgress";
+        public const string LeagueStartupLoginElsewhere = "LeagueStartupLoginElsewhere";
+        public const string LeagueStartupLoginShutdownWarning = "LeagueStartupLoginShutdownWarning";
+        public const string LeagueStartupLoginShutdown = "LeagueStartupLoginShutdown";
+        public const string LeagueStartupLoginExpired = "LeagueStartupLoginExpired";
+        public const string LeagueStartupLoginAccountBanned = "LeagueStartupLoginAccountBanned";
+        public const string LeagueStartupLoginUnknownError = "LeagueStartupLoginUnknownError";
         public const string LeagueDashboardWaitingClient = "LeagueDashboardWaitingClient";
         public const string LeagueDashboardUnknown = "LeagueDashboardUnknown";
         public const string LeagueDashboardLastUpdated = "LeagueDashboardLastUpdated";

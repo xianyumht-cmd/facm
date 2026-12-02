@@ -22,17 +22,32 @@ namespace FACM.Services
         Unavailable
     }
 
+    internal enum LeagueStartupLoginEvidence
+    {
+        None,
+        InProgress,
+        LoggedInElsewhere,
+        PlatformShutdownWarning,
+        PlatformShutdown,
+        SessionExpired,
+        AccountBanned,
+        UnrecognizedError
+    }
+
     internal sealed class LeagueStartupProbeResult
     {
         internal LeagueStartupProbeOutcome Outcome { get; }
         internal IReadOnlyList<string> Stages { get; }
         internal string Assessment { get; }
+        internal LeagueStartupLoginEvidence LoginEvidence { get; }
 
-        internal LeagueStartupProbeResult(LeagueStartupProbeOutcome outcome, string[] stages = null)
+        internal LeagueStartupProbeResult(LeagueStartupProbeOutcome outcome, string[] stages = null,
+            LeagueStartupLoginEvidence loginEvidence = LeagueStartupLoginEvidence.None)
         {
             Outcome = outcome;
             Stages = stages == null ? Array.Empty<string>() : Array.AsReadOnly(stages);
             Assessment = stages == null ? null : LeagueStartupDiagnostic.Assess(stages);
+            LoginEvidence = loginEvidence;
         }
     }
 
@@ -72,6 +87,12 @@ namespace FACM.Services
 
         internal static string ClassifyBody(bool login, string body)
         {
+            return ClassifyBody(login, body, out _);
+        }
+
+        private static string ClassifyBody(bool login, string body, out LeagueStartupLoginEvidence evidence)
+        {
+            evidence = LeagueStartupLoginEvidence.None;
             if (string.IsNullOrWhiteSpace(body) || body.Length > 32768) return "unknown";
             if (!login)
             {
@@ -82,33 +103,57 @@ namespace FACM.Services
             {
                 var data = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 24 }
                     .DeserializeObject(body) as Dictionary<string, object>;
-                if (data == null || !data.TryGetValue("state", out var raw) || !(raw is string state) ||
-                    string.IsNullOrWhiteSpace(state)) return "unknown";
-                // Only SUCCEEDED has a verified meaning in the original client navigation gate.
+                if (data == null) return "unknown";
+                var state = data.TryGetValue("state", out var raw) ? raw as string : null;
+                evidence = ClassifyLoginEvidence(data, state);
+                if (string.IsNullOrWhiteSpace(state)) return "unknown";
+                // SUCCEEDED alone opens the original client navigation gate.
                 return state == "SUCCEEDED" ? "succeeded" : "not_succeeded";
             }
             catch (ArgumentException) { return "unknown"; }
             catch (InvalidOperationException) { return "unknown"; }
         }
 
-        private static async Task<string> ReadAsync(HttpClient client, int index, CancellationToken token)
+        private static LeagueStartupLoginEvidence ClassifyLoginEvidence(Dictionary<string, object> data, string state)
         {
+            if (data.TryGetValue("error", out var raw) && raw is Dictionary<string, object> error &&
+                error.TryGetValue("messageId", out var rawId) && rawId is string messageId &&
+                !string.IsNullOrWhiteSpace(messageId))
+            {
+                switch (messageId)
+                {
+                    case "LOGGED_IN_ELSEWHERE": return LeagueStartupLoginEvidence.LoggedInElsewhere;
+                    case "PLATFORM_SHUT_DOWN_WARNING": return LeagueStartupLoginEvidence.PlatformShutdownWarning;
+                    case "PLATFORM_SHUT_DOWN": return LeagueStartupLoginEvidence.PlatformShutdown;
+                    case "LEAGUE_TOKEN_EXPIRED": return LeagueStartupLoginEvidence.SessionExpired;
+                    case "ACCOUNT_BANNED": return LeagueStartupLoginEvidence.AccountBanned;
+                    default: return LeagueStartupLoginEvidence.UnrecognizedError;
+                }
+            }
+            return state == "IN_PROGRESS" ? LeagueStartupLoginEvidence.InProgress : LeagueStartupLoginEvidence.None;
+        }
+
+        private static async Task<(string Status, LeagueStartupLoginEvidence Evidence)> ReadAsync(
+            HttpClient client, int index, CancellationToken token)
+        {
+            const LeagueStartupLoginEvidence none = LeagueStartupLoginEvidence.None;
             try
             {
                 using (var response = await client.GetAsync(Paths[index], HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
                     if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-                        return "authorization_rejected";
-                    if (response.StatusCode == HttpStatusCode.NotFound) return "endpoint_unavailable";
-                    if (!response.IsSuccessStatusCode) return "http_error";
-                    if (response.Content == null) return "unknown";
+                        return ("authorization_rejected", none);
+                    if (response.StatusCode == HttpStatusCode.NotFound) return ("endpoint_unavailable", none);
+                    if (!response.IsSuccessStatusCode) return ("http_error", none);
+                    if (response.Content == null) return ("unknown", none);
                     var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
-                    return ClassifyBody(index == 0, body);
+                    var status = ClassifyBody(index == 0, body, out var evidence);
+                    return (status, evidence);
                 }
             }
-            catch (OperationCanceledException) { return "timeout"; }
-            catch (HttpRequestException) { return "transport_error"; }
-            catch (Exception) { return "unknown"; }
+            catch (OperationCanceledException) { return ("timeout", none); }
+            catch (HttpRequestException) { return ("transport_error", none); }
+            catch (Exception) { return ("unknown", none); }
         }
 
         internal static async Task CaptureAsync(HttpClient client, StringBuilder builder, CancellationToken token)
@@ -120,6 +165,8 @@ namespace FACM.Services
             CancellationToken token, Func<bool> isCurrent = null, StringBuilder report = null)
         {
             var results = new string[Paths.Length];
+            const LeagueStartupLoginEvidence none = LeagueStartupLoginEvidence.None;
+            var loginEvidence = none;
             var blocked = false;
             var observed = 0;
             var watch = Stopwatch.StartNew();
@@ -129,8 +176,9 @@ namespace FACM.Services
                     return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
                 var attempted = !blocked && !token.IsCancellationRequested;
                 var started = watch.ElapsedMilliseconds;
-                var result = blocked ? "not_run_authorization_rejected" : !attempted ? "not_run_deadline" :
-                    await ReadAsync(client, index, token).ConfigureAwait(false);
+                var (result, evidence) = attempted ? await ReadAsync(client, index, token).ConfigureAwait(false) :
+                    (blocked ? "not_run_authorization_rejected" : "not_run_deadline", none);
+                if (index == 0) loginEvidence = evidence;
                 if (result == "authorization_rejected") blocked = true;
                 if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
@@ -141,12 +189,13 @@ namespace FACM.Services
             }
             if (isCurrent != null && !isCurrent())
                 return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
-            var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results);
+            var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results, loginEvidence);
             if (report != null)
             {
                 report.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
                     observed == Paths.Length ? "complete" : "partial");
                 report.Append("StartupAssessment=").AppendLine(snapshot.Assessment);
+                if (loginEvidence != none) report.Append("StartupLoginEvidence=").AppendLine(loginEvidence.ToString());
                 report.Append("StartupProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
             }
             return snapshot;
@@ -173,6 +222,7 @@ namespace FACM.Services
             internal readonly List<string> Seen = new List<string>();
             internal bool Reject;
             internal bool MissingConfig, OversizedLogin, AllReady;
+            internal string LoginBody;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -181,7 +231,7 @@ namespace FACM.Services
                 var response = new HttpResponseMessage(Reject ? HttpStatusCode.Unauthorized :
                     MissingConfig && request.RequestUri.AbsolutePath == Config ? HttpStatusCode.NotFound : HttpStatusCode.OK);
                 response.Content = new StringContent(OversizedLogin && Seen.Count == 1 ? new string('x', 32769) : Seen.Count == 1 ?
-                    "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
+                    LoginBody ?? "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
                     Seen.Count == 2 && !AllReady ? "false" : "true");
                 return Task.FromResult(response);
             }
@@ -193,6 +243,18 @@ namespace FACM.Services
             Require(ClassifyBody(true, "{\"state\":\"unknown-private-value\"}") == "not_succeeded");
             Require(ClassifyBody(true, "{\"state\":true}") == "unknown");
             Require(ClassifyBody(false, "\"true\"") == "unknown" && ClassifyBody(false, "false") == "not_ready");
+            Require(ClassifyBody(true, "{\"state\":\"IN_PROGRESS\"}", out var evidence) == "not_succeeded" &&
+                evidence == LeagueStartupLoginEvidence.InProgress);
+            Require(ClassifyBody(true, "{\"state\":\"SUCCEEDED\",\"error\":{\"messageId\":\"PLATFORM_SHUT_DOWN_WARNING\"}}", out evidence) == "succeeded" &&
+                evidence == LeagueStartupLoginEvidence.PlatformShutdownWarning);
+            Require(ClassifyBody(true, "{\"state\":\"IN_PROGRESS\",\"error\":{\"messageId\":\"ACCOUNT_BANNED\"}}", out evidence) == "not_succeeded" &&
+                evidence == LeagueStartupLoginEvidence.AccountBanned);
+            Require(ClassifyBody(true, "{\"error\":{\"messageId\":\"LEAGUE_TOKEN_EXPIRED\"}}", out evidence) == "unknown" &&
+                evidence == LeagueStartupLoginEvidence.SessionExpired);
+            Require(ClassifyBody(false, "{\"error\":{\"messageId\":\"LEAGUE_TOKEN_EXPIRED\"}}", out evidence) == "unknown" &&
+                evidence == LeagueStartupLoginEvidence.None);
+            Require(ClassifyBody(true, "{\"error\":{\"messageId\":\"PLATFORM_SHUT_DOWN\"}}", out evidence) == "unknown" &&
+                evidence == LeagueStartupLoginEvidence.PlatformShutdown);
             Require(Assess(new[] { "succeeded", "ready", "ready", "ready" }) == "readiness_observed");
             Require(Assess(new[] { "succeeded", "ready", "not_ready", "unknown" }) == "settings_not_ready");
             Require(Assess(new[] { "unknown", "ready", "ready", "ready" }) == "login_unconfirmed");
@@ -239,6 +301,18 @@ namespace FACM.Services
                 var ready = ObserveAsync(client, CancellationToken.None, () => true).GetAwaiter().GetResult();
                 Require(ready.Outcome == LeagueStartupProbeOutcome.Observed && ready.Assessment == "readiness_observed" &&
                     ready.Stages.Count == 4 && ready.Stages[0] == "succeeded" && ready.Stages[3] == "ready");
+
+                handler.Seen.Clear(); output.Clear();
+                handler.LoginBody = "{\"state\":\"FAILED\",\"error\":{\"messageId\":\"LOGGED_IN_ELSEWHERE\",\"details\":\"fixture-secret\"}}";
+                var failure = ObserveAsync(client, CancellationToken.None, () => true, output).GetAwaiter().GetResult();
+                Require(failure.Assessment == "login_not_succeeded" && failure.LoginEvidence == LeagueStartupLoginEvidence.LoggedInElsewhere &&
+                    output.ToString().Contains("StartupLoginEvidence=LoggedInElsewhere") && !output.ToString().Contains("fixture-secret"));
+
+                handler.Seen.Clear(); output.Clear();
+                handler.LoginBody = "{\"state\":\"fixture-state\",\"error\":{\"messageId\":\"fixture-message-id\"}}";
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                Require(output.ToString().Contains("StartupLoginEvidence=UnrecognizedError") &&
+                    !output.ToString().Contains("fixture-message-id") && !output.ToString().Contains("fixture-state"));
             }
         }
 
