@@ -21,14 +21,16 @@ namespace FACM.League
         private readonly Func<bool> _canOpenChat;
         private readonly Func<LeagueConversationSnapshot, bool> _presentChat;
         private readonly FlowLayoutPanel _body;
-        private readonly ComboBox _target, _group, _filter;
-        private readonly TextBox _text;
-        private readonly Label _status;
+        private readonly ComboBox _target, _group, _filter, _sort;
+        private readonly TextBox _text, _search;
+        private readonly Label _status, _activity;
         private readonly Button _refresh;
         private readonly System.Collections.Generic.Dictionary<LeagueSocialAction, Button> _actions =
             new System.Collections.Generic.Dictionary<LeagueSocialAction, Button>();
         private CancellationTokenSource _request;
         private LeagueSocialSnapshot _snapshot;
+        private LeagueFriendRosterView _roster;
+        private bool _populating;
 
         internal LeagueSocialPanel(LeagueEfficiencyModule module, Func<bool> canOpenChat, Func<LeagueConversationSnapshot, bool> presentChat)
         {
@@ -42,10 +44,21 @@ namespace FACM.League
             _target = new ComboBox { Width = 260, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialTarget) };
             _filter = new ComboBox { Width = 260, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList,
                 AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueFriendChatFilter) };
+            var searchLabel = UiTextRuntime.Text(UiTextKeys.LeagueSocialSearch);
+            _search = new TextBox { Width = 260, MaxLength = 128, AccessibleName = searchLabel };
+            _sort = new ComboBox { Width = 260, DropDownStyle = ComboBoxStyle.DropDownList,
+                AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialSort) };
+            _sort.Items.AddRange(new object[] { UiTextRuntime.Text(UiTextKeys.LeagueSocialSortDefault),
+                UiTextRuntime.Text(UiTextKeys.LeagueSocialSortName), UiTextRuntime.Text(UiTextKeys.LeagueSocialSortPresence),
+                UiTextRuntime.Text(UiTextKeys.LeagueSocialSortRank) });
+            _sort.SelectedIndex = 0;
             _group = new ComboBox { Width = 160, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialGroup) };
             _text = new TextBox { Width = 260, MaxLength = 128, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialInput) };
             _status = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
-            _body.Controls.Add(_filter); _body.Controls.Add(_target); _body.Controls.Add(_group); _body.Controls.Add(_text);
+            _activity = new Label { AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = FacmDesignSystem.TextMuted };
+            _body.Controls.Add(new Label { Text = searchLabel, AutoSize = true });
+            _body.Controls.Add(_search); _body.Controls.Add(_sort); _body.Controls.Add(_filter);
+            _body.Controls.Add(_target); _body.Controls.Add(_activity); _body.Controls.Add(_group); _body.Controls.Add(_text);
             AddRow(new[] { LeagueSocialAction.Request, LeagueSocialAction.Accept, LeagueSocialAction.Reject, LeagueSocialAction.Cancel });
             AddRow(new[] { LeagueSocialAction.CreateGroup, LeagueSocialAction.RenameGroup, LeagueSocialAction.RemoveGroup });
             AddRow(new[] { LeagueSocialAction.ToggleGroup });
@@ -56,19 +69,15 @@ namespace FACM.League
             _body.Controls.Add(_status); Controls.Add(_body);
             _target.SelectedIndexChanged += delegate
             {
-                var row = _snapshot?.At(Selected(_target, 0));
-                _group.SelectedIndex = -1;
-                if (row != null && row.Kind == "friend")
-                {
-                    _text.Text = row.Note ?? string.Empty;
-                    for (var i = 0; i < _group.Items.Count; i++)
-                        if (((Choice)_group.Items[i]).Index == row.Group) _group.SelectedIndex = i;
-                }
-                else _text.Clear();
-                UpdateEnabled();
+                if (!_populating) SelectTarget();
             };
             _group.SelectedIndexChanged += delegate { UpdateEnabled(); };
-            _filter.SelectedIndexChanged += delegate { PopulateTargets(0); };
+            _filter.SelectedIndexChanged += delegate
+            {
+                if (!_populating) PopulateTargets(0, true);
+            };
+            _sort.SelectedIndexChanged += delegate { RefreshTargets(); };
+            _search.TextChanged += delegate { RefreshTargets(); };
             _text.TextChanged += delegate { UpdateEnabled(); };
             UpdateEnabled();
         }
@@ -124,10 +133,13 @@ namespace FACM.League
         }
         private void UpdateEnabled()
         {
+            if (_populating) return;
             var idle = _request == null;
             _refresh.Enabled = idle;
-            _target.Enabled = _group.Enabled = _text.Enabled = idle && _snapshot != null;
-            _filter.Enabled = idle && _filter.Items.Count > 1;
+            _target.Enabled = idle && _target.Items.Count > 0;
+            _group.Enabled = _text.Enabled = idle && _snapshot != null;
+            _search.Enabled = _sort.Enabled = idle && _snapshot?.Friends != null;
+            _filter.Enabled = idle && _snapshot?.Friends != null && _filter.Items.Count > 1;
             foreach (var action in _actions)
             {
                 string method, path, body;
@@ -143,42 +155,72 @@ namespace FACM.League
         }
         private void Render(LeagueSocialSnapshot snapshot, string status, int selected = 0)
         {
-            var previousFilter = _snapshot?.SameOwner(snapshot) == true ? Selected(_filter, -1) : -1;
-            _snapshot = snapshot; _body.Visible = true;
-            _filter.Items.Clear(); _group.Items.Clear();
-            if (snapshot != null)
+            var sameOwner = _snapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
+            var previousFilter = sameOwner ? Selected(_filter, -1) : -1;
+            _snapshot = snapshot; _roster = new LeagueFriendRosterView(snapshot); _body.Visible = true;
+            _populating = true;
+            try
             {
-                _filter.Items.Add(new Choice { Index = -1, Label = UiTextRuntime.Text(UiTextKeys.LeagueFriendChatAll) });
-                foreach (var row in snapshot.SelectableGroups())
+                if (!sameOwner) { _search.Clear(); _sort.SelectedIndex = 0; }
+                _filter.Items.Clear(); _group.Items.Clear();
+                if (snapshot != null)
                 {
-                    _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
-                    _filter.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
+                    _filter.Items.Add(new Choice { Index = -1, Label = UiTextRuntime.Text(UiTextKeys.LeagueFriendChatAll) });
+                    foreach (var row in snapshot.SelectableGroups())
+                    {
+                        _group.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
+                        _filter.Items.Add(new Choice { Index = row.Group.Value, Label = row.Name });
+                    }
+                    _filter.SelectedItem = _filter.Items.Cast<Choice>().FirstOrDefault(x => x.Index == previousFilter) ?? _filter.Items[0];
                 }
-                _filter.SelectedItem = _filter.Items.Cast<Choice>().FirstOrDefault(x => x.Index == previousFilter) ?? _filter.Items[0];
             }
-            PopulateTargets(selected);
+            finally { _populating = false; }
+            PopulateTargets(selected, !sameOwner || string.IsNullOrWhiteSpace(_search.Text) &&
+                previousFilter < 0 && _sort.SelectedIndex == 0);
             _status.Text = status ?? (snapshot == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) :
                 "好友 " + (snapshot.Friends == null ? "—" : snapshot.Friends.Count.ToString()) +
                 " · 请求 " + (snapshot.Requests == null ? "—" : snapshot.Requests.Count.ToString()) +
                 " · 屏蔽 " + (snapshot.Blocked == null ? "—" : snapshot.Blocked.Count.ToString()));
             UpdateEnabled();
         }
-        private void PopulateTargets(int selected)
+        private void RefreshTargets()
         {
-            var filter = Selected(_filter, -1);
-            _target.Items.Clear(); _group.SelectedIndex = -1;
-            if (_snapshot != null)
+            if (!_populating) PopulateTargets(Selected(_target, 0), false, true);
+        }
+        private void PopulateTargets(int selected, bool selectFirst, bool preserveDraft = false)
+        {
+            _populating = true;
+            _target.BeginUpdate();
+            try
             {
-                var index = 0;
-                foreach (var row in _snapshot.Rows)
-                {
-                    index++;
-                    if (filter < 0 || row.Kind == "friend" && row.Group == filter)
-                        _target.Items.Add(new Choice { Index = index, Label = row.Label });
-                }
-                if (_target.Items.Count > 0)
-                    _target.SelectedItem = _target.Items.Cast<Choice>().FirstOrDefault(x => x.Index == selected) ?? _target.Items[0];
+                _target.Items.Clear();
+                if (_roster != null)
+                    _target.Items.AddRange(_roster.Filter((LeagueFriendRosterSort)_sort.SelectedIndex,
+                        Selected(_filter, -1), _search.Text).Select(index => new Choice
+                        { Index = index, Label = _roster.At(index).Label }).ToArray());
+                _target.SelectedItem = _target.Items.Cast<Choice>().FirstOrDefault(x => x.Index == selected);
+                if (selectFirst && _target.SelectedIndex < 0 && _target.Items.Count > 0) _target.SelectedIndex = 0;
             }
+            finally { _target.EndUpdate(); _populating = false; }
+            if (preserveDraft && selected > 0 && Selected(_target, 0) == selected) UpdateEnabled();
+            else SelectTarget();
+        }
+        private void SelectTarget()
+        {
+            var row = _snapshot?.At(Selected(_target, 0));
+            _populating = true;
+            try
+            {
+                _group.SelectedIndex = -1;
+                _text.Text = row?.Kind == "friend" ? row.Note ?? string.Empty : string.Empty;
+                if (row?.Kind == "friend")
+                    for (var i = 0; i < _group.Items.Count; i++)
+                        if (((Choice)_group.Items[i]).Index == row.Group) { _group.SelectedIndex = i; break; }
+                _activity.Text = row?.Activity?.Describe(row.Availability) ?? (_snapshot?.Friends != null && _target.Items.Count == 0 &&
+                    (!string.IsNullOrWhiteSpace(_search.Text) || Selected(_filter, -1) >= 0)
+                    ? UiTextRuntime.Text(UiTextKeys.LeagueSocialNoMatches) : string.Empty);
+            }
+            finally { _populating = false; }
             UpdateEnabled();
         }
         private async Task ExecuteAsync(LeagueSocialAction? action)
@@ -232,7 +274,17 @@ namespace FACM.League
         {
             var prior = _request; _request = null; if (prior != null) prior.Cancel();
             _snapshot = null;
-            if (!IsDisposed) { _text.Clear(); _target.Items.Clear(); _group.Items.Clear(); _filter.Items.Clear(); _body.Visible = false; UpdateEnabled(); }
+            _roster = null;
+            if (IsDisposed) return;
+            _body.Visible = false;
+            _populating = true;
+            try
+            {
+                _text.Clear(); _search.Clear(); _sort.SelectedIndex = 0; _activity.Text = string.Empty;
+                _target.Items.Clear(); _group.Items.Clear(); _filter.Items.Clear();
+            }
+            finally { _populating = false; }
+            UpdateEnabled();
         }
         protected override void Dispose(bool disposing)
         {

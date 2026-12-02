@@ -22,6 +22,7 @@ namespace FACM.League
         internal long SummonerId;
         internal bool? Meta, Localized, Collapsed;
         internal bool? PresenceReminder;
+        internal LeagueFriendRosterActivity Activity;
         internal int? Priority;
         internal string Label
         {
@@ -144,7 +145,7 @@ namespace FACM.League
             catch (InvalidOperationException) { return null; }
         }
 
-        internal static List<LeagueSocialRow> ParseRows(byte[] bytes, string kind)
+        internal static List<LeagueSocialRow> ParseRows(byte[] bytes, string kind, bool includeActivity = false)
         {
             var entries = Parse(bytes) as object[];
             if (entries == null || entries.Length > 3000) return null;
@@ -170,9 +171,11 @@ namespace FACM.League
                 if (kind == "group" && !Text(name, 128)) return null;
                 var summoner = Value(row, "summonerId");
                 long.TryParse(Convert.ToString(summoner, CultureInfo.InvariantCulture), NumberStyles.None, CultureInfo.InvariantCulture, out var summonerId);
+                var availability = Str(row, "availability");
                 result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note, SummonerId = summonerId,
                     Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
-                    Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = Str(row, "availability") });
+                    Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = availability,
+                    Activity = includeActivity && kind == "friend" ? LeagueFriendRosterActivity.Parse(row, availability) : null });
             }
             return result.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         }
@@ -330,12 +333,13 @@ namespace FACM.League
         {
             return Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
         }
-        private async Task<List<LeagueSocialRow>> RowsAsync(string path, string kind, CancellationToken token)
+        private async Task<List<LeagueSocialRow>> RowsAsync(string path, string kind, CancellationToken token,
+            bool includeActivity = false)
         {
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 budget.CancelAfter(TimeSpan.FromSeconds(2));
-                try { return ParseRows(await _read.TryGetBytesAsync(path, budget.Token).ConfigureAwait(false), kind); }
+                try { return ParseRows(await _read.TryGetBytesAsync(path, budget.Token).ConfigureAwait(false), kind, includeActivity); }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
                 catch (Exception) when (!token.IsCancellationRequested) { return null; }
             }
@@ -349,7 +353,7 @@ namespace FACM.League
             var self = await AccountAsync(token).ConfigureAwait(false);
             if (!SafeId(self) || !Current(owner) ||
                 expected != null && (expected.Self != self || expected.Phase != phase)) return null;
-            var friends = RowsAsync(FriendsPath, "friend", token);
+            var friends = RowsAsync(FriendsPath, "friend", token, includeActivity: !friendDirectory);
             var requests = friendDirectory ? Task.FromResult<List<LeagueSocialRow>>(null) : RowsAsync(RequestsPath, "request", token);
             var groups = RowsAsync(GroupsPath, "group", token);
             var blocked = RowsAsync(BlockedPath, "blocked", token);

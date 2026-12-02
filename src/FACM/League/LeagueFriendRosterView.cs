@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using FACM.Services;
+
+namespace FACM.League
+{
+    internal enum LeagueFriendRosterSort { Default, Name, Presence, Rank }
+
+    internal sealed class LeagueFriendRosterView
+    {
+        private readonly LeagueSocialRow[] _rows;
+        private readonly int[][] _orders;
+
+        internal LeagueFriendRosterView(LeagueSocialSnapshot snapshot)
+        {
+            _rows = snapshot?.Rows.ToArray() ?? Array.Empty<LeagueSocialRow>();
+            var all = Enumerable.Range(1, _rows.Length).ToArray();
+            var friends = all.Where(i => _rows[i - 1].Kind == "friend").ToArray();
+            var others = all.Where(i => _rows[i - 1].Kind != "friend").ToArray();
+            var names = friends.OrderBy(i => string.IsNullOrWhiteSpace(_rows[i - 1].Name))
+                .ThenBy(i => _rows[i - 1].Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(i => _rows[i - 1].Tag, StringComparer.OrdinalIgnoreCase).ToArray();
+            _orders = new[]
+            {
+                all, names.Concat(others).ToArray(),
+                names.OrderBy(i => LeagueFriendRosterActivity.PresenceOrder(_rows[i - 1].Availability)).Concat(others).ToArray(),
+                names.OrderByDescending(i => _rows[i - 1].Activity?.Rank ?? 0).Concat(others).ToArray()
+            };
+        }
+
+        internal int[] Order(LeagueFriendRosterSort sort) { return _orders[(int)sort]; }
+        internal LeagueSocialRow At(int index) { return _rows[index - 1]; }
+
+        internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query)
+        {
+            query = (query ?? string.Empty).Trim();
+            return Order(sort).Where(index =>
+            {
+                var row = _rows[index - 1];
+                if (group >= 0 && (row.Kind != "friend" || row.Group != group)) return false;
+                return query.Length == 0 || row.Kind == "friend" &&
+                    row.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            });
+        }
+    }
+
+    internal sealed class LeagueFriendRosterActivity
+    {
+        private static readonly string[] Tiers =
+        {
+            "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"
+        };
+        private static readonly string[] Divisions = { "IV", "III", "II", "I" };
+
+        internal string Status, Mode, Queue, Party, Tier, Division, RankedQueue;
+        internal int? Champion, Level, Map;
+        internal int Rank
+        {
+            get
+            {
+                if (Tier == "UNRANKED") return 1;
+                var tier = Array.IndexOf(Tiers, Tier);
+                return tier < 0 ? 0 : 5 * (tier + 1) + Array.IndexOf(Divisions, Division) + 1;
+            }
+        }
+
+        internal static LeagueFriendRosterActivity Parse(Dictionary<string, object> friend, string availability)
+        {
+            var lol = Value(friend, "lol") as Dictionary<string, object>;
+            var tier = Code(lol, "rankedLeagueTier");
+            var tierIndex = Array.IndexOf(Tiers, tier);
+            var division = Code(lol, "rankedLeagueDivision");
+            var result = new LeagueFriendRosterActivity
+            {
+                Tier = tierIndex >= 0 || tier == "UNRANKED" ? tier : null,
+                Division = tierIndex >= 0 && tierIndex <= 6 && Array.IndexOf(Divisions, division) >= 0 ? division : null,
+                RankedQueue = Code(lol, "rankedLeagueQueue"),
+                Level = Positive(lol, "level") ?? Positive(friend, "summonerLevel")
+            };
+            // Offline and unknown presence can contain leftover activity from a prior session.
+            if (LeagueFriendPresenceReminder.IsOnline(availability) != true || availability == "mobile") return result;
+            var status = Code(lol, "gameStatus");
+            var hosting = status != null && status.StartsWith("hosting_", StringComparison.Ordinal) && status.Length > 8;
+            var inMatch = status == "championSelect" || status == "inGame" || status == "spectating";
+            if (inMatch) result.Champion = Positive(lol, "championId");
+            if (inMatch || status == "inQueue" || hosting)
+            {
+                result.Mode = Code(lol, "gameMode");
+                result.Queue = Code(lol, "gameQueueType");
+                result.Map = Positive(lol, "mapId");
+            }
+            result.Status = hosting ? "hosting" : status;
+            var party = Code(lol, "ptyType");
+            var partyBody = Value(lol, "pty") as string;
+            if ((hosting || status == "outOfGame") && !string.IsNullOrWhiteSpace(partyBody) &&
+                partyBody.Length <= 16384 && (party == "open" || party == "closed"))
+                result.Party = party;
+            return result;
+        }
+
+        private static object Value(Dictionary<string, object> row, string key)
+        {
+            return row != null && row.TryGetValue(key, out var value) ? value : null;
+        }
+
+        private static string Code(Dictionary<string, object> row, string key)
+        {
+            var value = Value(row, key) as string;
+            return !string.IsNullOrEmpty(value) && value.Length <= 48 && value.All(c =>
+                (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') ? value : null;
+        }
+
+        private static int? Positive(Dictionary<string, object> row, string key)
+        {
+            var value = Value(row, key);
+            if (value is int number) return number > 0 ? (int?)number : null;
+            var text = value as string;
+            return text != null && text.Length <= 10 &&
+                int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out number) && number > 0 ? (int?)number : null;
+        }
+
+        internal static int PresenceOrder(string value)
+        {
+            switch (value)
+            {
+                case "chat": case "online": case "available": return 0;
+                case "dnd": case "spectating": return 1;
+                case "mobile": return 2;
+                case "away": return 3;
+                case "offline": return 4;
+                default: return 5;
+            }
+        }
+
+        internal string Describe(string availability)
+        {
+            var labels = new List<string>();
+            switch (availability)
+            {
+                case "chat": case "online": case "available": labels.Add(Text(UiTextKeys.LeagueSocialOnline)); break;
+                case "dnd": labels.Add(Text(UiTextKeys.LeagueSocialBusy)); break;
+                case "spectating": labels.Add(Text(UiTextKeys.LeagueSocialSpectating)); break;
+                case "mobile": labels.Add(Text(UiTextKeys.LeagueSocialMobile)); break;
+                case "away": labels.Add(Text(UiTextKeys.LeagueSocialAway)); break;
+                case "offline": labels.Add(Text(UiTextKeys.LeagueSocialOffline)); break;
+                default: labels.Add(Text(UiTextKeys.LeagueSocialUnknownPresence)); break;
+            }
+            switch (Status)
+            {
+                case "championSelect": labels.Add(Text(UiTextKeys.LeagueSocialSelecting)); break;
+                case "inQueue": labels.Add(Text(UiTextKeys.LeagueSocialInQueue)); break;
+                case "inGame": labels.Add(Text(UiTextKeys.LeagueSocialInGame)); break;
+                case "hosting": labels.Add(Text(UiTextKeys.LeagueSocialHosting)); break;
+                case "spectating":
+                    if (availability != "spectating") labels.Add(Text(UiTextKeys.LeagueSocialSpectating));
+                    break;
+            }
+            if (Mode != null) labels.Add(Mode);
+            if (Queue != null && Queue != Mode) labels.Add(Queue);
+            if (Champion.HasValue) labels.Add(Text(UiTextKeys.LeagueLiveChampion) + " #" + Champion.Value);
+            if (Map.HasValue) labels.Add(Text(UiTextKeys.LeagueSocialMap) + " #" + Map.Value);
+            if (Level.HasValue) labels.Add(Text(UiTextKeys.LeagueDashboardLevel) + " " + Level.Value);
+            if (Rank > 0) labels.Add(Text(UiTextKeys.LeagueSocialReportedRank) + " " +
+                string.Join(" ", new[] { RankedQueue, Tier == "UNRANKED" ? Text(UiTextKeys.LeagueProfileUnranked) :
+                    LeagueRankedQueueLine.TierLabel(Tier), Division }.Where(x => x != null)));
+            if (Party == "open") labels.Add(Text(UiTextKeys.LeagueSocialPartyOpen));
+            if (Party == "closed") labels.Add(Text(UiTextKeys.LeagueSocialPartyClosed));
+            return string.Join(" · ", labels);
+        }
+
+        private static string Text(string key) { return UiTextRuntime.Text(key); }
+    }
+}

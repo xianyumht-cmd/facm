@@ -879,22 +879,30 @@ namespace FACM.Presentation.Glass
         private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0, int? filter = null)
         {
             if (!_insightsOpen || !_canPublish()) return;
-            if (!filter.HasValue && _socialSnapshot?.SameOwner(snapshot) != true) filter = -1;
+            var sameOwner = _socialSnapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
+            if (!sameOwner && (!filter.HasValue || snapshot?.Friends == null)) filter = -1;
             _socialSnapshot = snapshot;
             _socialRevision++;
             var friendKeys = new HashSet<string>(snapshot?.Friends?.GroupBy(x => x.Puuid, StringComparer.Ordinal)
                 .Where(x => x.Count() == 1).Select(x => x.Key) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
             var blockedChatKeys = new HashSet<string>(snapshot?.Blocked?.SelectMany(x => new[] { x.Id, x.Puuid }) ??
                 Enumerable.Empty<string>(), StringComparer.Ordinal);
+            var roster = new LeagueFriendRosterView(snapshot);
+            var friendCount = snapshot?.Friends?.Count ?? 0;
             _publish(new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
             {
                 type = "social-state", revision = _socialRevision, available = snapshot != null, selected, filter,
+                sameOwner, hasFriends = snapshot?.Friends != null,
+                friendOrders = new[] { roster.Order(LeagueFriendRosterSort.Name).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.Presence).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray() },
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
+                    activity = x.Activity?.Describe(x.Availability),
                     canOpenChat = x.Kind == "friend" && x.Id != snapshot.Self && x.Puuid != snapshot.Self &&
                         LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
                         friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&

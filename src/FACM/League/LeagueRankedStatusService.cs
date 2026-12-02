@@ -35,7 +35,7 @@ namespace FACM.League
             }
         }
 
-        private static string TierLabel(string tier)
+        internal static string TierLabel(string tier)
         {
             string key;
             switch (tier)

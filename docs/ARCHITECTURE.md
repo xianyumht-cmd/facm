@@ -1,3 +1,7 @@
+## 2026-12-02 — Friend roster presentation (B5/B6)
+
+The existing social management snapshot optionally projects allowlisted activity from each friend payload. Other friend readers skip the projection. Native and Glass consume the same sort orders built from original command indices; query and group filtering run in the current UI. Only the management snapshot can authorize actions, so ordering, text or activity never changes command authority. Details suppress game metadata when the friend is offline, unknown or mobile. No new event subscriptions, polling or profile lookups are used.
+
 ## 2026-12-02 — Match history export and share image (L1)
 
 Native scoreboard and Glass advanced history reuse the current verified match breakdown. The shared exporter builds a bounded allowlisted JSON projection and renders the confirmed history subject's standalone PNG through Windows GDI+. It has no client transport, background observer or upload path. The PNG contains only champion and match statistics. The JSON uses per-match participant slots and a decimal string game ID. Existing session and route owners validate the operation before opening the system save dialog and before publishing. Glass checks a revision of the displayed detail even when two sources return the same numeric match ID. A same-directory staged file keeps an interrupted render from replacing a previous export.

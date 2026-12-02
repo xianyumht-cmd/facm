@@ -23,6 +23,7 @@ namespace FACM.League
                 "Review eligible phase must be stricter than an ordinary scoreboard read.");
             ValidateLobbyRoom();
             ValidateSocialManagement();
+            ValidateFriendRosterPresentation();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateSocialTransactions();
             ValidateConversationManagement();
@@ -354,6 +355,42 @@ namespace FACM.League
                 return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
                     Bytes("{\"isCurrentlyInQueue\":false,\"errors\":[]}") : null);
             }
+        }
+
+        private static void ValidateFriendRosterPresentation()
+        {
+            var friends = LeagueSocialManagementService.ParseRows(Bytes("[" +
+                "{\"id\":\"a\",\"gameName\":\"Zulu\",\"tagLine\":\"CN1\",\"groupId\":1,\"note\":\"Weekly duo\",\"availability\":\"chat\"," +
+                "\"lol\":{\"gameStatus\":\"inGame\",\"gameMode\":\"CLASSIC\",\"gameQueueType\":\"RANKED_SOLO_5x5\"," +
+                "\"mapId\":\"11\",\"championId\":\"22\",\"level\":\"180\",\"rankedLeagueTier\":\"GOLD\",\"rankedLeagueDivision\":\"I\"}}," +
+                "{\"id\":\"b\",\"gameName\":\"Alpha\",\"groupId\":2,\"availability\":\"offline\",\"summonerLevel\":183," +
+                "\"lol\":{\"gameStatus\":\"inGame\",\"championId\":1,\"mapId\":11,\"rankedLeagueTier\":\"DIAMOND\",\"rankedLeagueDivision\":\"IV\"}}," +
+                "{\"id\":\"c\",\"gameName\":\"Beta\",\"groupId\":1,\"availability\":\"future\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"championId\":5}}," +
+                "{\"id\":\"d\",\"gameName\":\"Gamma\",\"groupId\":1,\"availability\":\"away\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"ptyType\":\"open\",\"pty\":\"{}\"}}" +
+                "]"), "friend", includeActivity: true);
+            var groups = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":1,\"name\":\"Team\"}]"), "group");
+            var snapshot = new LeagueSocialSnapshot { Friends = friends, Groups = groups };
+            var view = new LeagueFriendRosterView(snapshot);
+            Require(view.Order(LeagueFriendRosterSort.Name).SequenceEqual(new[] { 2, 3, 4, 1, 5 }) &&
+                view.Order(LeagueFriendRosterSort.Presence).SequenceEqual(new[] { 1, 4, 2, 3, 5 }) &&
+                view.Order(LeagueFriendRosterSort.Rank).SequenceEqual(new[] { 2, 1, 3, 4, 5 }),
+                "Friend sort must preserve stable command indices and keep non-friends reachable.");
+            Require(view.Filter(LeagueFriendRosterSort.Name, 1, "weekly DUO").SequenceEqual(new[] { 1 }) &&
+                view.Filter(LeagueFriendRosterSort.Rank, -1, "Zulu#CN1").SequenceEqual(new[] { 1 }) &&
+                !view.Filter(LeagueFriendRosterSort.Default, 2, "Weekly").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Default, -1, "Team").Any() &&
+                snapshot.At(1).Id == "a" && snapshot.At(2).Id == "b",
+                "Name, notes and group filtering must never remap a social operation.");
+            Require(friends[0].Activity.Status == "inGame" && friends[0].Activity.Champion == 22 &&
+                friends[0].Activity.Level == 180 && friends[0].Activity.Map == 11 &&
+                friends[0].Activity.Queue == "RANKED_SOLO_5x5" &&
+                friends[1].Activity.Level == 183 && friends[1].Activity.Status == null &&
+                !friends[1].Activity.Champion.HasValue && !friends[1].Activity.Map.HasValue &&
+                friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
+                friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
+                "Only display game context from recognized current presence, preserving independent rank and level.");
+            Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"a\",\"availability\":\"chat\"}]"),
+                "friend")[0].Activity == null, "Background friend consumers must avoid the management projection.");
         }
 
         private static void ValidateSocialManagement()

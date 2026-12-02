@@ -1054,6 +1054,31 @@ socialPass= socialPass&&window.__sceneCommands.at(-1)==='room:social:apply:{"Rev
 sendFixture({type:'conversation-state',revision:9,result:'friend-chat-open',friendTarget:true,available:true,selected:1,detailIndex:1,
  historyKnown:true,rows:[{index:1,label:'Chosen friend',canSend:true}],history:[],presets:[]});
 socialPass=socialPass&&chatText.value===''&&chatSend.disabled&&chatTarget.options.length===1&&chatTarget.options[0].textContent==='Chosen friend';
+var socialSearch=document.querySelector('#socialSearch'),socialSort=document.querySelector('#socialSort');
+var socialActivity=document.querySelector('#socialActivity');
+var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,selected:1,
+ friendOrders:[[2,1],[1,2],[2,1]],rows:[
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22'},
+ {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线'},
+ {index:3,label:'分组 · Team',kind:'group'}]};
+sendFixture(rosterFixture);
+socialText.value='draft note';
+socialSort.value='3';socialSort.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.value==='1'&&
+ socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
+socialSearch.value='alpha#cn1';socialSearch.dispatchEvent(new Event('input'));
+var removeFriend=document.querySelector('[data-social-action="RemoveFriend"]');
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='2'&&
+ socialTarget.value===''&&removeFriend.disabled&&socialActivity.hidden;
+socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialActivity.textContent==='离线';
+socialSearch.value='absent';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
+sendFixture({type:'social-state',revision:10,available:true,hasFriends:false,sameOwner:false,filter:-1,
+ rows:[{index:1,label:'Incoming',kind:'request',direction:'in',canRequestAction:true}]});
+socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
+sendFixture(Object.assign({},rosterFixture,{revision:11,sameOwner:false,selected:0}));
+socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3;
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');
