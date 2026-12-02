@@ -52,7 +52,7 @@ namespace FACM.Presentation.Glass
                         if (ReadCurrent(module, null, source, generation, false)) PublishError();
                         return;
                     }
-                    var payload = snapshot == null ? Unavailable : SerializeLive(snapshot);
+                    var payload = snapshot == null ? Unavailable : SerializeLive(snapshot, module.Highlights?.Current);
                     if (!string.Equals(payload, previous, StringComparison.Ordinal))
                     {
                         _publish(payload);
@@ -94,7 +94,7 @@ namespace FACM.Presentation.Glass
                     LeagueEncounterReplayService.SessionMatches(session, module.UnifiedLiveSession)));
         }
 
-        private static string SerializeLive(LeagueLiveSnapshot snapshot)
+        private static string SerializeLive(LeagueLiveSnapshot snapshot, LeagueHighlightCapture.State capture = null)
         {
             return new JavaScriptSerializer().Serialize(new
             {
@@ -105,6 +105,7 @@ namespace FACM.Presentation.Glass
                 mode = snapshot.GameMode,
                 map = snapshot.MapName,
                 gameId = snapshot.GameId.ToString(CultureInfo.InvariantCulture),
+                capture = capture == null ? null : new { capture.Status, capture.Running, capture.Saved, capture.Skipped },
                 timer = snapshot.TimerMillisecondsLeft,
                 sgp = snapshot.SgpEnriched,
                 allyBans = snapshot.AllyBans.ToArray(),
@@ -137,6 +138,13 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
+            if (!UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:15") ||
+                !UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-stop") ||
+                !UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-folder") ||
+                UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:7") ||
+                UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:32") ||
+                UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:+9"))
+                throw new InvalidOperationException("The live capture bridge must require an explicit supported trigger and format.");
             var snapshot = new LeagueLiveSnapshot
             {
                 Connected = true, QueueName = "ARAM", GameMode = "ARAM",

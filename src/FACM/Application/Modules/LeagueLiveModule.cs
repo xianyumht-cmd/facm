@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -15,18 +16,21 @@ namespace FACM.AppHost.Modules
 {
     internal sealed class LeagueLiveModule : IFacmModule
     {
-        private static readonly IReadOnlyList<string> ModuleDependencies = new[] { LeagueClientModule.ModuleId, PerformanceModule.ModuleId };
+        private static readonly IReadOnlyList<string> ModuleDependencies = new[] { LeagueClientModule.ModuleId, PerformanceModule.ModuleId, LeagueDashboardModule.ModuleId };
         private readonly LeagueClientModule _leagueClient;
         private readonly PerformanceModule _performance;
+        private readonly LeagueDashboardModule _dashboard;
         private LeagueLiveDataService _service;
         private LeagueLivePlayerListReader _playerList;
         private LeagueBenchQuickPickService _benchQuickPick;
         private LeagueChampSelectVoiceReminder _voice;
+        internal LeagueHighlightCapture Highlights { get; private set; }
 
-        public LeagueLiveModule(LeagueClientModule leagueClient, PerformanceModule performance)
+        public LeagueLiveModule(LeagueClientModule leagueClient, PerformanceModule performance, LeagueDashboardModule dashboard)
         {
             _leagueClient = leagueClient ?? throw new ArgumentNullException(nameof(leagueClient));
             _performance = performance ?? throw new ArgumentNullException(nameof(performance));
+            _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
         }
 
         public const string ModuleId = "league-live";
@@ -41,11 +45,34 @@ namespace FACM.AppHost.Modules
             _benchQuickPick = new LeagueBenchQuickPickService(_service, (ILeagueBenchSwapWriteApi)_leagueClient,
                 (ILeagueChampSelectActionWriteApi)_leagueClient);
             _voice = new LeagueChampSelectVoiceReminder(() => _leagueClient.CachedSession);
+            Highlights = new LeagueHighlightCapture(IsHighlightPhase, ReadHighlightMatchAsync, _playerList.ReadEventsAsync);
+            _dashboard.GameflowStateChanged += ObserveHighlightPhase;
         }
 
         internal LeagueClientSession UnifiedLiveSession { get { return _leagueClient.CurrentSession; } }
 
         internal LeagueBenchQuickPickService UnifiedBenchQuickPick { get { return _benchQuickPick; } }
+
+        private bool IsHighlightPhase()
+        {
+            var state = _dashboard.CurrentGameflowState;
+            return state?.Connected == true && state.Phase == "InProgress";
+        }
+
+        private void ObserveHighlightPhase(LeagueDashboardPhaseState state)
+        {
+            if (state?.Connected != true || state.Phase != "InProgress") Highlights?.Stop();
+        }
+
+        private async Task<LeagueHighlightMatch> ReadHighlightMatchAsync(CancellationToken token)
+        {
+            if (!IsHighlightPhase()) return null;
+            var session = _leagueClient.CurrentSession;
+            var view = await ReadUnifiedLiveAsync(false, token).ConfigureAwait(false);
+            if (view?.Phase != "InProgress" || view.GameId <= 0 || session == null || !SessionStillMatches(session) || !IsHighlightPhase()) return null;
+            var self = view.Players.SingleOrDefault(player => player.IsLocalPlayer);
+            return self?.CurrentScore == null ? null : new LeagueHighlightMatch { Session = session, Game = view.GameId, Account = self.PuuId };
+        }
 
         internal async Task<LeagueLiveSnapshot> ReadUnifiedLiveAsync(bool includeSgp, CancellationToken token)
         {
@@ -74,7 +101,7 @@ namespace FACM.AppHost.Modules
             if (_service == null || _benchQuickPick == null)
                 throw new InvalidOperationException("League Live module is not initialized.");
 
-            var form = LeagueSoftGlassSkin.Apply(new LeagueLiveForm(_service, _benchQuickPick, ui));
+            var form = LeagueSoftGlassSkin.Apply(new LeagueLiveForm(_service, _benchQuickPick, ui, Highlights));
             LeagueLiveDesignEnhancer.Apply(form);
             return form;
         }
@@ -104,6 +131,9 @@ namespace FACM.AppHost.Modules
 
         public void Dispose()
         {
+            _dashboard.GameflowStateChanged -= ObserveHighlightPhase;
+            Highlights?.Dispose();
+            Highlights = null;
             _voice?.Dispose();
             _voice = null;
             _benchQuickPick = null;

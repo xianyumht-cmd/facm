@@ -1012,6 +1012,21 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
       <button id="liveSgpRefresh" disabled data-action="live-sgp">补全区域阵容</button>
     </div>
     <div class="actions"><button data-route="live-advanced">高级实时操作</button><button data-route="player">查看历史战绩</button></div>
+    <details id="liveHighlightPanel">
+      <summary>本局精彩捕获</summary>
+      <p class="muted">仅在你开启的本局中捕获前台游戏窗口。文件保存在本机，每次保存时清理超过 7 天的捕获，最多 60 个文件、合计 256 MiB。关闭面板后仍可捕获，比赛结束自动停止。</p>
+      <fieldset><legend>触发事件</legend>
+        <label><input type="checkbox" data-highlight-option="1" checked>首杀</label>
+        <label><input type="checkbox" data-highlight-option="2" checked>团灭</label>
+        <label><input type="checkbox" data-highlight-option="4" checked>地图资源</label>
+      </fieldset>
+      <fieldset><legend>保存格式</legend>
+        <label><input type="checkbox" data-highlight-option="8" checked>PNG 截图</label>
+        <label><input type="checkbox" data-highlight-option="16">3 秒静音短片（AVI）</label>
+      </fieldset>
+      <div class="actions"><button id="highlightArm" data-action="highlight-arm" disabled>本局开启</button><button id="highlightStop" data-action="highlight-stop" disabled>停止捕获</button><button data-action="highlight-folder">打开保存目录</button></div>
+      <p id="highlightStatus" role="status" aria-live="polite">捕获已关闭</p>
+    </details>
   </section>
   <section id="profilePage">
     <h2>我的 GGman · 本地资料</h2>
@@ -2415,6 +2430,15 @@ document.addEventListener("click",function(event){
     get("historyResult").textContent=target.dataset.action==="history-more"?"正在读取更早对局":"正在读取战绩";
     post(target.dataset.action==="history-more"?"history-more":"history-refresh");return;
   }
+  if(mode==="live"&&["highlight-arm","highlight-stop","highlight-folder"].includes(target.dataset.action)){
+    if(target.disabled)return;
+    var action=target.dataset.action;
+    if(action==="highlight-arm"){
+      target.disabled=true;
+      post("live-highlight-arm:"+highlightOptions());
+    }else{post("live-"+action);}
+    return;
+  }
   if(target.dataset.action==="live-refresh"||target.dataset.action==="live-sgp"){
     get("liveRefresh").disabled=true;get("liveSgpRefresh").disabled=true;
     get("liveSummary").textContent="正在读取当前对局";
@@ -2736,6 +2760,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("benchActionStatus").textContent=result[e.data.status]||"交换结果待确认";
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="highlight-status"){renderHighlightStatus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){renderLive(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-loading"){
     liveDisplayPhase=null;liveRows=[];
@@ -3012,6 +3037,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
+    updateHighlightControls();
     if(liveDisplayPhase==="InProgress"&&(!sceneState.connected||sceneState.phase!=="InProgress"))renderLive(sceneState);
     if(!e.data.connected||e.data.phase!=="ChampSelect"){
       recommendationCanApply=false;updateRecommendationControls();
@@ -4000,6 +4026,26 @@ function renderBenchIcon(data){
 var liveRows=[];
 var liveFilter="all";
 var liveDisplayPhase=null;
+var highlightState=null;
+function highlightOptions(){
+  return Array.from(get("liveHighlightPanel").querySelectorAll("[data-highlight-option]:checked"))
+    .reduce(function(mask,item){return mask|Number(item.dataset.highlightOption);},0);
+}
+function updateHighlightControls(){
+  var running=!!(highlightState&&highlightState.Running);
+  var mask=highlightOptions();
+  get("highlightArm").disabled=running||!(sceneState&&sceneState.connected&&sceneState.phase==="InProgress")||!(mask&7)||!(mask&24);
+  get("highlightStop").disabled=!running||highlightState.Status==="stopping";
+  get("liveHighlightPanel").querySelectorAll("[data-highlight-option]").forEach(function(item){item.disabled=running;});
+}
+function renderHighlightStatus(state){
+  if(!state)return;
+  highlightState=state;
+  var status={off:"捕获已关闭",starting:"正在核对本局",armed:"本局捕获已开启",stopping:"正在停止",unavailable:"无法确认当前对局或游戏窗口"};
+  get("highlightStatus").textContent=(status[state.Status]||status.off)+" · 已保存 "+(state.Saved||0)+" · 已跳过 "+(state.Skipped||0);
+  updateHighlightControls();
+}
+get("liveHighlightPanel").addEventListener("change",updateHighlightControls);
 get("liveSearch").addEventListener("input",drawLiveRows);
 get("liveSort").addEventListener("change",drawLiveRows);
 document.querySelectorAll("[data-live-filter]").forEach(function(button){
@@ -4056,6 +4102,7 @@ function drawLiveRows(){
     "当前阶段没有可确认的阵容";
 }
 function renderLive(data){
+  renderHighlightStatus(data.capture);
   liveDisplayPhase=data.connected?data.phase:null;
   var bans=get("liveBans");bans.replaceChildren();bans.hidden=true;
   if(data.connected){

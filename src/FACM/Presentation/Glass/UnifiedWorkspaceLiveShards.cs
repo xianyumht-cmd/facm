@@ -10,7 +10,7 @@ namespace FACM.Presentation.Glass
 
         public bool Recognizes(string message)
         {
-            return message == "live-refresh" || message == "live-sgp";
+            return message == "live-refresh" || message == "live-sgp" || UnifiedWorkspaceForm.RecognizesHighlightCommand(message);
         }
 
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
@@ -25,7 +25,8 @@ namespace FACM.Presentation.Glass
 
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         {
-            workspace.StartLiveRead(message == "live-sgp");
+            if (UnifiedWorkspaceForm.RecognizesHighlightCommand(message)) workspace.HandleHighlightCommand(message);
+            else workspace.StartLiveRead(message == "live-sgp");
         }
 
         public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)

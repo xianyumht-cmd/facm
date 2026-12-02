@@ -365,6 +365,21 @@ cases.forEach(function(pair){
 });
 sendFixture('detail:live');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
+var capturePanel=document.querySelector('#liveHighlightPanel');
+var captureArm=document.querySelector('#highlightArm'),captureStop=document.querySelector('#highlightStop');
+var capturePicture=capturePanel.querySelector('[data-highlight-option="8"]'),captureClip=capturePanel.querySelector('[data-highlight-option="16"]');
+capturePicture.click();
+scenePass=scenePass&&captureArm.disabled;
+captureClip.click();
+captureArm.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-arm:23';
+sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,Skipped:2});
+scenePass=scenePass&&captureArm.disabled&&!captureStop.disabled&&captureClip.disabled&&
+ document.querySelector('#highlightStatus').textContent.includes('已保存 1');
+captureStop.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-stop';
+sendFixture({type:'highlight-status',Status:'off',Running:false});
+scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled;
 sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[
  {side:'enemy',name:'Opponent',champion:55},{side:'ally',name:'Ally',champion:22,score:'补刀 37'},
  {side:'ally',local:true,name:'Self',champion:99,score:'等级 6 · KDA 0/1/2 · 视野 0'},
@@ -382,7 +397,7 @@ scenePass=scenePass&&liveFixtureRows.children.length===0&&document.querySelector
 sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[{side:'ally',score:'补刀 37'}]});
 scenePass=scenePass&&liveFixtureRows.children.length===1;
 sendFixture({type:'status',connected:true,phase:'EndOfGame'});
-scenePass=scenePass&&liveFixtureRows.children.length===0&&document.querySelector('#liveSgpRefresh').disabled;
+scenePass=scenePass&&liveFixtureRows.children.length===0&&document.querySelector('#liveSgpRefresh').disabled&&captureArm.disabled;
 sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'GameStart',launchDelayed:true});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒')&&

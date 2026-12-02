@@ -142,7 +142,7 @@ namespace FACM.AppHost
             var leagueClient = new LeagueClientModule();
             var leagueDashboard = new LeagueDashboardModule(leagueClient, performance);
             var leaguePlayer = new LeaguePlayerModule(leagueClient, performance);
-            var leagueLive = new LeagueLiveModule(leagueClient, performance);
+            var leagueLive = new LeagueLiveModule(leagueClient, performance, leagueDashboard);
             var leagueAdvisor = new LeagueBuildAdvisorModule(settings, leagueClient, performance);
             var leagueEfficiency = new LeagueEfficiencyModule(settings, leagueClient, leagueDashboard);
             var leagueGameRepair = new LeagueGameRepairModule(leagueClient, settings, leagueDashboard);
@@ -158,8 +158,8 @@ namespace FACM.AppHost
                 "League Dashboard must depend on LeagueClient and Performance.");
             Require(leaguePlayer.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId, FACM.Performance.PerformanceModule.ModuleId }),
                 "League Player must depend on LeagueClient and Performance.");
-            Require(leagueLive.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId, FACM.Performance.PerformanceModule.ModuleId }),
-                "League Live must depend on LeagueClient and Performance.");
+            Require(leagueLive.Dependencies.SequenceEqual(new[] { LeagueClientModule.ModuleId, FACM.Performance.PerformanceModule.ModuleId, LeagueDashboardModule.ModuleId }),
+                "League Live must depend on LeagueClient, Performance and the shared Dashboard Gameflow owner.");
             Require(leagueAdvisor.Dependencies.SequenceEqual(new[] { SettingsModule.ModuleId, LeagueClientModule.ModuleId, FACM.Performance.PerformanceModule.ModuleId }),
                 "League Build Advisor must depend on Settings, LeagueClient and Performance.");
             Require(leagueEfficiency.Dependencies.SequenceEqual(new[] { SettingsModule.ModuleId, LeagueClientModule.ModuleId, LeagueDashboardModule.ModuleId }),

@@ -127,26 +127,31 @@ namespace FACM.League
     internal sealed class LeagueLivePlayerListReader : IDisposable
     {
         internal static readonly Uri PlayerListUri = new Uri("https://127.0.0.1:2999/liveclientdata/playerlist");
+        internal static readonly Uri EventsUri = new Uri("https://127.0.0.1:2999/liveclientdata/eventdata");
         private readonly HttpClient _client;
 
         internal LeagueLivePlayerListReader()
         {
             var handler = new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false };
             handler.ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) =>
-                request != null && request.RequestUri == PlayerListUri;
+                request != null && (request.RequestUri == PlayerListUri || request.RequestUri == EventsUri);
             _client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(2), MaxResponseContentBufferSize = 131072 };
         }
 
-        internal async Task<byte[]> ReadAsync(CancellationToken cancellationToken)
+        internal Task<byte[]> ReadAsync(CancellationToken token) => ReadAsync(PlayerListUri, 128 * 1024, token);
+
+        internal Task<byte[]> ReadEventsAsync(CancellationToken token) => ReadAsync(EventsUri, 512 * 1024, token);
+
+        private async Task<byte[]> ReadAsync(Uri endpoint, int limit, CancellationToken cancellationToken)
         {
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             try
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(2));
-                using (var response = await _client.GetAsync(PlayerListUri, HttpCompletionOption.ResponseHeadersRead,
+                using (var response = await _client.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead,
                     deadline.Token).ConfigureAwait(false))
                 {
-                    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 131072) return null;
+                    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > limit) return null;
                     using (var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var memory = new System.IO.MemoryStream())
                     {
@@ -154,7 +159,7 @@ namespace FACM.League
                         int read;
                         while ((read = await stream.ReadAsync(buffer, 0, buffer.Length, deadline.Token).ConfigureAwait(false)) > 0)
                         {
-                            if (memory.Length + read > 131072) return null;
+                            if (memory.Length + read > limit) return null;
                             memory.Write(buffer, 0, read);
                         }
                         deadline.Token.ThrowIfCancellationRequested();

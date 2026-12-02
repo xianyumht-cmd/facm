@@ -27,6 +27,7 @@ namespace FACM.League
             ValidateCancellation();
             ValidateSgpLiveTeamEnrichment();
             LeagueLiveScoresSmokeTest.Validate();
+            LeagueHighlightSmokeTest.Validate();
             ValidateCurrentMayhemGuideContext();
             if (!LeagueLiveUiBridge.HasTrayAccessForSmokeTest())
                 throw new InvalidOperationException("League Live tray bridge lost MainForm tray access.");

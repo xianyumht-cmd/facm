@@ -38,7 +38,8 @@ namespace FACM.League
         private string _benchSignature = string.Empty;
         private LeagueActivityLevel _lastActivity = LeagueActivityLevel.None;
 
-        public LeagueLiveForm(LeagueLiveDataService service, LeagueBenchQuickPickService benchQuickPick, UiTextCatalog ui)
+        public LeagueLiveForm(LeagueLiveDataService service, LeagueBenchQuickPickService benchQuickPick, UiTextCatalog ui,
+            LeagueHighlightCapture highlights)
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _benchQuickPick = benchQuickPick ?? throw new ArgumentNullException(nameof(benchQuickPick));
@@ -154,6 +155,15 @@ namespace FACM.League
             Controls.Add(_statusLabel);
             Controls.Add(_benchCard);
             Controls.Add(_playersList);
+            if (highlights != null)
+            {
+                var capture = CreateButton(UiTextKeys.LeagueHighlightTitle, FacmButtonTone.Secondary);
+                capture.Location = new Point(28, 626);
+                capture.Width = 136;
+                capture.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                capture.Click += delegate { using (var dialog = new LeagueHighlightForm(highlights, _ui)) dialog.ShowDialog(this); };
+                Controls.Add(capture);
+            }
             Controls.Add(_refreshButton);
             Controls.Add(close);
 
