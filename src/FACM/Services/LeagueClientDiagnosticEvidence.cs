@@ -6,16 +6,37 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml;
 using Microsoft.Win32;
 
 namespace FACM.Services
 {
-    // Explicit export only. No raw events, paths, process arguments or dump memory leave this collector.
+    internal sealed class LeagueClientIncident
+    {
+        internal string Kind, App, Version, ExceptionCode, Module, WerType;
+        internal DateTime ObservedUtc;
+        internal bool Launcher;
+
+        internal string ExportLine() => "Event=" + Kind + ";Utc=" + ObservedUtc.ToString("O", CultureInfo.InvariantCulture) +
+            ";App=" + App + (Launcher ? ";Scope=riot_launcher" : "") + ";Version=" + Version +
+            ";Exception=" + (ExceptionCode ?? "unknown") + ";Module=" + Module +
+            (WerType == null ? string.Empty : ";ReportType=" + WerType);
+    }
+
+    internal sealed class LeagueClientIncidentScan
+    {
+        internal readonly List<LeagueClientIncident> Incidents = new List<LeagueClientIncident>();
+        internal string State;
+        internal int Scanned;
+    }
+
+    // Raw events, paths, process arguments and dump memory remain inside the collector.
     internal static class LeagueClientDiagnosticEvidence
     {
         private static readonly string[] ProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
         private const int EventLimit = 128, ResultLimit = 24, DumpScanLimit = 128, ProcessLimit = 32;
+        internal const int RecentIncidentMinutes = 15;
         private const int DumpStreamLimit = 128;
         private const string WerLocalDumpsKey = @"SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps";
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -67,38 +88,55 @@ namespace FACM.Services
 
         private static void AppendEvents(StringBuilder output, DateTime utcNow)
         {
-            var scanned = 0; var included = 0;
+            var scan = ScanEvents(utcNow, 7 * 24 * 60, true, CancellationToken.None);
+            foreach (var item in scan.Incidents) output.AppendLine(item.ExportLine());
+            output.AppendLine("EventScan=" + scan.State);
+            output.AppendLine("EventScanned=" + scan.Scanned.ToString(Invariant) + ";EventIncluded=" + scan.Incidents.Count.ToString(Invariant));
+        }
+
+        internal static LeagueClientIncidentScan ReadRecentIncidents(DateTime utcNow, CancellationToken token) =>
+            ScanEvents(utcNow, RecentIncidentMinutes, false, token);
+
+        private static LeagueClientIncidentScan ScanEvents(DateTime utcNow, int minutes, bool exporting, CancellationToken token)
+        {
+            var scan = new LeagueClientIncidentScan { State = "limited" };
+            var earliest = utcNow.AddMinutes(-minutes);
+            var latest = exporting ? utcNow.AddMinutes(1) : utcNow;
             try
             {
-                const string query = "*[System[TimeCreated[timediff(@SystemTime) <= 604800000] and " +
-                    "((Provider[@Name='Application Error'] and EventID=1000) or " +
-                    "(Provider[@Name='Application Hang'] and EventID=1002) or " +
-                    "(Provider[@Name='Windows Error Reporting'] and EventID=1001))]]";
+                token.ThrowIfCancellationRequested();
+                var query = "*[System[TimeCreated[timediff(@SystemTime) <= " + (minutes * 60000L).ToString(Invariant) + "] and " +
+                    "((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)" +
+                    (exporting ? " or (Provider[@Name='Windows Error Reporting'] and EventID=1001)" : "") + ")]]";
                 var watch = Stopwatch.StartNew();
                 using (var reader = new EventLogReader(new EventLogQuery("Application", PathType.LogName, query) { ReverseDirection = true }))
                 {
-                    while (scanned < EventLimit && included < ResultLimit && watch.ElapsedMilliseconds < 1500)
+                    while (scan.Scanned < EventLimit && scan.Incidents.Count < ResultLimit && watch.ElapsedMilliseconds < 1500)
                     {
+                        token.ThrowIfCancellationRequested();
                         using (var record = reader.ReadEvent(TimeSpan.FromMilliseconds(200)))
                         {
-                            if (record == null) { output.AppendLine("EventScan=complete"); return; }
-                            scanned++;
+                            token.ThrowIfCancellationRequested();
+                            if (record == null) { scan.State = "complete"; break; }
+                            scan.Scanned++;
                             var time = record.TimeCreated?.ToUniversalTime();
-                            if (!time.HasValue || time.Value > utcNow.AddMinutes(1) || time.Value < utcNow.AddDays(-7)) continue;
-                            var item = ProjectEvent(record.ProviderName, record.Id, record.ToXml(), time.Value);
-                            if (item == null) continue;
-                            output.AppendLine(item);
-                            included++;
+                            if (!time.HasValue || time.Value > latest || time.Value < earliest) continue;
+                            var item = ParseEvent(record.ProviderName, record.Id, record.ToXml(), time.Value);
+                            if (item != null && (exporting || !item.Launcher)) scan.Incidents.Add(item);
                         }
                     }
                 }
-                output.AppendLine("EventScan=limited");
             }
-            catch (Exception error) { output.AppendLine("EventScan=unavailable_" + error.GetType().Name); }
-            finally { output.AppendLine("EventScanned=" + scanned.ToString(Invariant) + ";EventIncluded=" + included.ToString(Invariant)); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error) { scan.State = "unavailable_" + error.GetType().Name; }
+            token.ThrowIfCancellationRequested();
+            return scan;
         }
 
-        internal static string ProjectEvent(string provider, int id, string xml, DateTime utc)
+        internal static string ProjectEvent(string provider, int id, string xml, DateTime utc) =>
+            ParseEvent(provider, id, xml, utc)?.ExportLine();
+
+        internal static LeagueClientIncident ParseEvent(string provider, int id, string xml, DateTime utc)
         {
             var crash = provider == "Application Error" && id == 1000;
             var hang = provider == "Application Hang" && id == 1002;
@@ -137,11 +175,12 @@ namespace FACM.Services
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
             var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
-            return "Event=" + (crash ? "crash" : hang ? "hang" : "wer_report") +
-                ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app + (launcher ? ";Scope=riot_launcher" : "") +
-                ";Version=" + SafeVersion(version) + ";Exception=" + (exception ?? "unknown") +
-                ";Module=" + module +
-                (wer ? ";ReportType=" + eventName : string.Empty);
+            return new LeagueClientIncident
+            {
+                Kind = crash ? "crash" : hang ? "hang" : "wer_report", App = app, ObservedUtc = utc,
+                Launcher = launcher, Version = SafeVersion(version), ExceptionCode = exception,
+                Module = module, WerType = wer ? eventName : null
+            };
         }
 
         private static string Get(Dictionary<string, string> fields, string key) =>

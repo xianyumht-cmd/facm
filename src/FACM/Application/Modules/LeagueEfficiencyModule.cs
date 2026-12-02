@@ -139,7 +139,7 @@ namespace FACM.AppHost.Modules
                 throw new InvalidOperationException("Settings module must initialize before League Efficiency.");
 
             _actions = new LeagueEfficiencyActionService(new WindowsLeagueDesktopPlatform(),
-                _leagueClient, () => _leagueClient.CurrentSession);
+                _leagueClient, () => _leagueClient.CurrentSession, lobbyLifecycleGate: _leagueClient.LobbyLifecycleGate);
             _inGameMessages = new LeagueInGameMessageSender(new LeagueNativeGameMessageInput(),
                 () => _dashboard.CurrentGameflowState);
             _hotkeys = new LeagueNativeHotkeyService(ActionIds);

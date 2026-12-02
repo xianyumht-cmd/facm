@@ -105,7 +105,7 @@ namespace FACM.League
                 {
                     case "success": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseConfirmed);
                     case "no-target": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseAbsent);
-                    case "busy": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyClosePending);
+                    case "busy": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyLifecycleBusy);
                     case "restarted": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseRestarted);
                     case "partial": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyClosePartial);
                     case "still-running": return UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseStillRunning);
@@ -127,17 +127,20 @@ namespace FACM.League
         private readonly ILeagueLobbyQuitApi _quit;
         private readonly Func<LeagueClientSession> _session;
         private readonly Func<CancellationToken, Task> _waitForObservation;
+        private readonly SemaphoreSlim _lobbyLifecycleGate;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly CancellationToken _token;
-        private int _closing, _disposed;
+        private int _disposed;
 
         internal LeagueEfficiencyActionService(ILeagueDesktopPlatform platform, ILeagueLobbyQuitApi quit = null,
-            Func<LeagueClientSession> session = null, Func<CancellationToken, Task> waitForObservation = null)
+            Func<LeagueClientSession> session = null, Func<CancellationToken, Task> waitForObservation = null,
+            SemaphoreSlim lobbyLifecycleGate = null)
         {
             _platform = platform ?? throw new ArgumentNullException(nameof(platform));
             _quit = quit;
             _session = session;
             _waitForObservation = waitForObservation ?? (token => Task.Delay(200, token));
+            _lobbyLifecycleGate = lobbyLifecycleGate ?? new SemaphoreSlim(1, 1);
             _token = _lifetime.Token;
         }
 
@@ -154,7 +157,7 @@ namespace FACM.League
         public async Task<LeagueEfficiencyActionResult> CloseLobbyAsync()
         {
             if (_token.IsCancellationRequested) return Result("unavailable", "lobby-exit");
-            if (Interlocked.CompareExchange(ref _closing, 1, 0) != 0) return Result("busy", "lobby-exit");
+            if (!_lobbyLifecycleGate.Wait(0)) return Result("busy", "lobby-exit");
             try
             {
                 var result = await Task.Run(CloseLobbyCoreAsync, _token).ConfigureAwait(false);
@@ -166,7 +169,7 @@ namespace FACM.League
             {
                 return Result("unavailable", "lobby-exit");
             }
-            finally { Interlocked.Exchange(ref _closing, 0); }
+            finally { _lobbyLifecycleGate.Release(); }
         }
 
         private async Task<LeagueEfficiencyActionResult> CloseLobbyCoreAsync()

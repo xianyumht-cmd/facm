@@ -291,6 +291,34 @@ namespace FACM.League
                     "Disposal must cancel active observation without dispatching a fallback.");
             }
 
+            platform = Desktop();
+            quit = new FakeQuit();
+            using (var lifecycle = new SemaphoreSlim(1, 1))
+            using (var service = new LeagueEfficiencyActionService(platform, quit, () => owner, Wait,
+                lobbyLifecycleGate: lifecycle))
+            using (var recovery = new LeagueClientUxRepairWriteApiClient(
+                new LeagueClientSessionProvider(new ResilientLeagueClientSessionDiscovery()), lifecycle))
+            {
+                lifecycle.Wait();
+                try
+                {
+                    Require(service.CloseLobbyAsync().GetAwaiter().GetResult().Status == "busy" && quit.Calls == 0 && platform.Kills.Count == 0,
+                        "Lobby close dispatched while a recovery owned the lifecycle gate.");
+                }
+                finally { lifecycle.Release(); }
+
+                waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var closing = service.CloseLobbyAsync();
+                Require(waiting.Task.Wait(TimeSpan.FromSeconds(5)), "Shared lifecycle gate fixture did not reach close readback.");
+                Require(recovery.TryRestartUxAsync(CancellationToken.None).GetAwaiter().GetResult().State == "busy" && quit.Calls == 1,
+                    "Interface recovery bypassed a lobby close waiting for process readback.");
+                service.Dispose();
+                Require(closing.GetAwaiter().GetResult().Status == "unavailable" && lifecycle.CurrentCount == 1,
+                    "Cancellation did not return the shared lifecycle gate.");
+                Require(recovery.TryRestartUxAsync(CancellationToken.None).GetAwaiter().GetResult().State == "unavailable" && lifecycle.CurrentCount == 1,
+                    "Unavailable recovery did not return the lifecycle gate.");
+            }
+
             Require(!LeagueClientWriteApiClient.IsAllowedTargetForSmokeTest("POST", "/process-control/v1/process/quit"),
                 "Only the typed session-bound path may request a lobby exit.");
         }

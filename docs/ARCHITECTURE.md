@@ -1,3 +1,7 @@
+## 2026-12-02 — Client incident evidence and lifecycle arbitration (B10/B11)
+
+The League client module owns one lobby lifecycle gate shared by explicit UX recovery and every lobby close entry point. Each holder keeps it through process readback and any approved fallback. The repair writer also retains its existing settings gate. Native and Glass request recent Windows incidents from one repair-service scan slot on demand. The diagnostics ZIP and repair status share a bounded typed event-log reader and keep their existing independent output scopes.
+
 ## 2026-12-02 — Client UX recovery (B10)
 
 The repair writer shares its one operation gate with existing UX settings and owns the explicit recovery transaction. It uses the cached LCU owner and pooled HTTP lease, plus the current-desktop process inventory. A backend-owned stop/launch transaction has one bounded completion budget independent of view lifetime after dispatch. It authorizes the second command only after stable absence and fresh backend and phase verification. Recovery projects a stable new UX process on the original backend. Login readiness has its own diagnostic path, and the existing Gameflow monitor owns normal rediscovery.

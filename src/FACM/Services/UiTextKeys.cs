@@ -15,6 +15,7 @@ namespace FACM.Services
         public const string LeagueLobbyCloseConfirmed = "LeagueLobbyCloseConfirmed";
         public const string LeagueLobbyCloseAbsent = "LeagueLobbyCloseAbsent";
         public const string LeagueLobbyClosePending = "LeagueLobbyClosePending";
+        public const string LeagueLobbyLifecycleBusy = "LeagueLobbyLifecycleBusy";
         public const string LeagueLobbyCloseRestarted = "LeagueLobbyCloseRestarted";
         public const string LeagueLobbyClosePartial = "LeagueLobbyClosePartial";
         public const string LeagueLobbyCloseStillRunning = "LeagueLobbyCloseStillRunning";
@@ -421,6 +422,18 @@ namespace FACM.Services
         public const string LeagueUxRecoveryIncomplete = "LeagueUxRecoveryIncomplete";
         public const string LeagueUxRecoveryUnavailable = "LeagueUxRecoveryUnavailable";
         public const string LeagueUxRecoveryBusy = "LeagueUxRecoveryBusy";
+        public const string LeagueIncidentRead = "LeagueIncidentRead";
+        public const string LeagueIncidentHint = "LeagueIncidentHint";
+        public const string LeagueIncidentRecent = "LeagueIncidentRecent";
+        public const string LeagueIncidentNone = "LeagueIncidentNone";
+        public const string LeagueIncidentLimited = "LeagueIncidentLimited";
+        public const string LeagueIncidentUnavailable = "LeagueIncidentUnavailable";
+        public const string LeagueIncidentBusy = "LeagueIncidentBusy";
+        public const string LeagueIncidentBackend = "LeagueIncidentBackend";
+        public const string LeagueIncidentUx = "LeagueIncidentUx";
+        public const string LeagueIncidentRenderer = "LeagueIncidentRenderer";
+        public const string LeagueIncidentCrash = "LeagueIncidentCrash";
+        public const string LeagueIncidentHang = "LeagueIncidentHang";
         public const string LeagueStartupReading = "LeagueStartupReading";
         public const string LeagueStartupLogin = "LeagueStartupLogin";
         public const string LeagueStartupPlatformConfig = "LeagueStartupPlatformConfig";

@@ -558,7 +558,7 @@ main>section:not(#home)>h2{display:none}
 #quicktools .tool-row strong{font-size:12.5px}
 #repairPage .tools{gap:8px}
 #repairPage .repair-group{font-size:12px;color:var(--muted);margin:8px 2px 0;font-weight:600}
-#repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+#repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;white-space:pre-line}
 body[data-mode="repair"] #repairPage{overflow:visible}
 #repairPage .tool-row{padding:0;border:0;background:transparent;display:block}
 #repairPage .tool-row button{display:block;width:100%;text-align:left;min-height:43px;padding:10px 13px;border:1px solid var(--line);border-radius:10px}
@@ -1250,6 +1250,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 <h3 class="repair-group">游戏修复</h3>
       <div class="tool-row"><button data-repair-action="settlement">跳过结算</button></div>
       <div class="tool-row"><button data-repair-action="restart">恢复客户端界面</button></div>
+      <div class="tool-row"><button data-repair-action="client-incidents">查看崩溃与未响应记录</button></div>
       <div class="tool-row"><button data-repair-action="exit">退出当前游戏</button></div>
     </div>
   </section>

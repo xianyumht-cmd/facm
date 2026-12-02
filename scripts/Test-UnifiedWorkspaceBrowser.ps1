@@ -7,7 +7,7 @@ if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-tray','queue-restore','launch-recovery','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','settlement','restart','exit')
+$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-tray','queue-restore','launch-recovery','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','settlement','restart','client-incidents','exit')
 if ($repairActions.Count -ne $expectedRepairActions.Count -or
     @(Compare-Object -ReferenceObject ($expectedRepairActions | Sort-Object) -DifferenceObject ($repairActions | Sort-Object) -CaseSensitive).Count) {
   throw 'Repair direct-action allowlist mismatch.'
@@ -427,6 +427,13 @@ uxRecovery.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:restart';
 sendFixture({type:'repair-result',status:'failed',message:'已尝试恢复，尚未确认新的客户端界面进程'});
 scenePass=scenePass&&document.querySelector('#repairResult').textContent.includes('尚未确认新的客户端界面进程');
+var clientIncidents=document.querySelector('#repairPage [data-repair-action="client-incidents"]');
+clientIncidents.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:client-incidents';
+sendFixture({type:'repair-result',status:'success',message:'本机 Windows 最近 15 分钟的客户端记录\n界面渲染进程 · 未响应 · 12-02 18:30:00'});
+var incidentResult=document.querySelector('#repairResult');
+scenePass=scenePass&&incidentResult.textContent.includes('\n界面渲染进程 · 未响应')&&
+ getComputedStyle(incidentResult).whiteSpace==='pre-line';
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();

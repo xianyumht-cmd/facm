@@ -28,14 +28,16 @@ namespace FACM.League
     internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
         private readonly LeagueClientSessionProvider _sessions;
+        private readonly SemaphoreSlim _lobbyLifecycleGate;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
         private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(new WindowsLeagueDesktopPlatform());
         private volatile bool _disposed;
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
-        public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions)
+        public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions, SemaphoreSlim lobbyLifecycleGate)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _lobbyLifecycleGate = lobbyLifecycleGate ?? throw new ArgumentNullException(nameof(lobbyLifecycleGate));
         }
 
         public async Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken)
@@ -44,8 +46,11 @@ namespace FACM.League
             if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
                 return LeagueClientUxRecovery.Result("busy");
             var submitted = false;
+            var ownsLifecycle = false;
             try
             {
+                ownsLifecycle = _lobbyLifecycleGate.Wait(0);
+                if (!ownsLifecycle) return LeagueClientUxRecovery.Result("busy");
                 if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
                 var session = _sessions.TryGetCachedSession();
                 if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
@@ -70,7 +75,11 @@ namespace FACM.League
                 AppLog.Info("League UX recovery observation unavailable: " + error.GetType().Name);
                 return LeagueClientUxRecovery.Result(submitted ? "unconfirmed" : "unavailable");
             }
-            finally { _settingsGate.Release(); }
+            finally
+            {
+                if (ownsLifecycle) _lobbyLifecycleGate.Release();
+                _settingsGate.Release();
+            }
         }
 
         private bool SameRecoverySession(LeagueClientSession expected) =>

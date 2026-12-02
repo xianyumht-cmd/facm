@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -17,6 +18,7 @@ namespace FACM.League
             ValidateWindowAttributeChanges();
             ValidateWindowGeometryOwnership();
             ValidateUxRecovery();
+            ValidateIncidentProjection();
             Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-low-on", out var field, out var desired) &&
                 field == "potatoModeEnabled" && desired &&
                 LeagueClientUxRepairWriteApiClient.BuildUxPatch(field, desired) == "{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":true}}" &&
@@ -216,6 +218,48 @@ namespace FACM.League
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateIncidentProjection()
+        {
+            const string start = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
+            const string end = "</EventData></Event>";
+            var now = new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+            var scan = new LeagueClientIncidentScan { State = "complete" };
+            var empty = LeagueGameRepairService.ProjectIncidentScan(scan);
+            Require(empty.State == "none" && empty.Success && !empty.Changed &&
+                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone)),
+                "A complete scan without matching Windows records did not produce an explicit empty result.");
+            scan.State = "limited";
+            Require(LeagueGameRepairService.ProjectIncidentScan(scan).State == "limited", "A limited empty scan was presented as complete.");
+            scan.State = "unavailable_EventLogException";
+            Require(LeagueGameRepairService.ProjectIncidentScan(scan).State == "unavailable", "A failed scan was presented as complete.");
+
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>LeagueClientUxRender.exe</Data><Data Name='AppPath'>fixture-private</Data>" + end, now.AddMinutes(-5)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Hang", 1002, start +
+                "<Data>LeagueClientUxRender.exe</Data>" + end, now.AddMinutes(-4)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>LeagueClient.exe</Data><Data Name='ExceptionCode'>c0000005</Data>" + end, now.AddMinutes(-2)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>RiotClientServices.exe</Data>" + end, now.AddMinutes(-1)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
+                "<Data Name='P1'>LeagueClientUx.exe</Data><Data Name='EventName'>APPCRASH</Data>" + end, now));
+            var observed = LeagueGameRepairService.ProjectIncidentScan(scan);
+            var lines = observed.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 4 &&
+                lines[1].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[1].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
+                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
+                lines[3] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
+                !observed.Message.Contains("0xC0000005") && !observed.Message.Contains("EventLogException"),
+                "Incident projection lost recency, component, scan completeness or privacy.");
+
+            try
+            {
+                LeagueClientDiagnosticEvidence.ReadRecentIncidents(now, new CancellationToken(true));
+                throw new InvalidOperationException("Canceled incident scan returned an observation.");
+            }
+            catch (OperationCanceledException) { }
         }
 
         private static void ValidateUxRecovery()
