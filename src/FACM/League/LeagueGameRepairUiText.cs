@@ -77,8 +77,8 @@ namespace FACM.League
         public const string FixAutoHint = "监听客户端窗口变化；仅在检测到异常后处理，不常驻轮询。";
         public const string SkipSettlement = "跳过卡结算";
         public const string SkipSettlementHint = "通过 GGman 当前客户端连接跳过卡住、持续转圈的结算页面。";
-        public const string RestartUx = "重启客户端界面";
-        public const string RestartUxHint = "重新加载 LeagueClient UX；不结束正在进行的游戏进程。";
+        public const string RestartUx = "恢复客户端界面";
+        public const string RestartUxHint = "在大厅或空闲时重新加载界面，并检查新进程。";
         public const string ExitGame = "一键结束游戏";
         public const string ExitGameHint = "结束当前英雄联盟游戏进程；与“跳过卡结算”是两个不同功能。";
         public const string Ready = "准备就绪 · 游戏修复已由 GGman 原生接管";

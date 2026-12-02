@@ -567,11 +567,11 @@ namespace FACM.AppHost.Modules
                 : writer.TryPatchEmotesAsync(loadoutId, json, cancellationToken);
         }
 
-        Task<LeagueClientWriteResponse> ILeagueClientUxRepairWriteApi.TryRestartUxAsync(CancellationToken cancellationToken)
+        Task<LeagueGameRepairResult> ILeagueClientUxRepairWriteApi.TryRestartUxAsync(CancellationToken cancellationToken)
         {
             var writer = _uxRepairWriter;
             return writer == null
-                ? Task.FromResult<LeagueClientWriteResponse>(null)
+                ? Task.FromResult(LeagueClientUxRecovery.Result("unavailable"))
                 : writer.TryRestartUxAsync(cancellationToken);
         }
 

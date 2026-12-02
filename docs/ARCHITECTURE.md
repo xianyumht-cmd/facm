@@ -1,3 +1,7 @@
+## 2026-12-02 — Client UX recovery (B10)
+
+The repair writer shares its one operation gate with existing UX settings and owns the explicit recovery transaction. It uses the existing cached LCU owner and pooled HTTP lease, plus the ordinary current-desktop process inventory. Recovery projects a new stable UX process on the original backend, separate from login readiness and any visible frame. The existing Gameflow monitor owns normal rediscovery. Each action sends at most one request; process readback has a finite budget.
+
 ## 2026-12-02 — Client status observations
 
 The startup probe projects four readiness gates and an optional login queue under one loopback lease and one HTTP deadline. The shared insight owner reads the local incident ticker and shutdown notification independently during supported lobby and queue phases. Their requests use the ordinary client pool, per-resource response bounds and isolated failure handling. Native and Glass render the shared projections after the existing session/account and view checks.

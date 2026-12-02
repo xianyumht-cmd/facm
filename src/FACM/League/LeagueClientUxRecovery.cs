@@ -1,0 +1,118 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FACM.Services;
+
+namespace FACM.League
+{
+    internal sealed class LeagueClientUxRecovery
+    {
+        internal const string RestartPath = "/riotclient/kill-and-restart-ux";
+        internal const string LaunchPath = "/riotclient/launch-ux";
+        internal const int NotSubmitted = 0;
+        private const string Backend = "LeagueClient";
+        private const string Ux = "LeagueClientUx";
+        private static readonly string[] Names = { Backend, Ux, "League of Legends", "League of Legends(TM)" };
+        private readonly ILeagueDesktopPlatform _platform;
+        private readonly Func<CancellationToken, Task> _wait;
+
+        internal LeagueClientUxRecovery(ILeagueDesktopPlatform platform, Func<CancellationToken, Task> wait = null)
+        {
+            _platform = platform;
+            _wait = wait ?? (token => Task.Delay(450, token));
+        }
+
+        internal async Task<LeagueGameRepairResult> RunAsync(LeagueClientSession session,
+            Func<bool> current, Func<CancellationToken, Task<string>> readPhase,
+            Func<string, CancellationToken, Task<int?>> send, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var before = Observe();
+            if (before?.GameActive == true) return Result("protected");
+            if (session == null || before?.Backend == null ||
+                (session.ProcessId != before.Backend.Id && session.ProcessId != before.Ux?.Id) || !current())
+                return Result("unavailable");
+
+            var phase = (await readPhase(token).ConfigureAwait(false))?.Trim();
+            if (phase == null) return Result("unavailable");
+            if (phase != "\"None\"" && phase != "\"Lobby\"") return Result("protected");
+            token.ThrowIfCancellationRequested();
+            var latest = Observe();
+            if (latest?.GameActive == true) return Result("protected");
+            if (!before.Backend.Matches(latest?.Backend) || !SameUx(before.Ux, latest?.Ux) || !current())
+                return Result("changed");
+
+            var launch = before.Ux == null;
+            var code = await send(launch ? LaunchPath : RestartPath, token).ConfigureAwait(false);
+            if (code == NotSubmitted) return Result("changed");
+            if (code >= 400 && code < 500) return Result("rejected", code);
+
+            LeagueProcessSnapshot replacement = null;
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                await _wait(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var after = Observe();
+                if (after != null && (!before.Backend.Matches(after.Backend) || after.GameActive))
+                    return Result("changed", code);
+                var candidate = after?.Ux;
+                if (candidate == null || before.Ux?.Matches(candidate) == true)
+                {
+                    replacement = null;
+                    continue;
+                }
+                if (candidate.Matches(replacement)) return Result(launch ? "started" : "restarted", code);
+                replacement = candidate;
+            }
+            return Result("unconfirmed", code);
+        }
+
+        private static bool SameUx(LeagueProcessSnapshot before, LeagueProcessSnapshot after) =>
+            before == null ? after == null : before.Matches(after);
+
+        private Snapshot Observe()
+        {
+            var rows = _platform.GetProcesses(Names);
+            if (rows == null || rows.Count > 64 || rows.Any(row => row == null || row.Id <= 0 ||
+                row.StartedUtcTicks <= 0 || !Names.Contains(row.Name, StringComparer.OrdinalIgnoreCase)) ||
+                rows.Select(row => row.Id).Distinct().Count() != rows.Count) return null;
+            var backend = rows.Where(row => string.Equals(row.Name, Backend, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            var ux = rows.Where(row => string.Equals(row.Name, Ux, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            var game = rows.Any(row =>
+                !string.Equals(row.Name, Backend, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(row.Name, Ux, StringComparison.OrdinalIgnoreCase));
+            if (game) return new Snapshot { GameActive = true };
+            if (backend.Length > 1 || ux.Length > 1) return null;
+            return new Snapshot { Backend = backend.FirstOrDefault(), Ux = ux.FirstOrDefault() };
+        }
+
+        private sealed class Snapshot
+        {
+            internal LeagueProcessSnapshot Backend, Ux;
+            internal bool GameActive;
+        }
+
+        internal static LeagueGameRepairResult Result(string state, int? code = null)
+        {
+            var success = state == "started" || state == "restarted";
+            string key;
+            switch (state)
+            {
+                case "started": key = UiTextKeys.LeagueUxRecoveryStarted; break;
+                case "restarted": key = UiTextKeys.LeagueUxRecoveryRestarted; break;
+                case "protected": key = UiTextKeys.LeagueUxRecoveryProtected; break;
+                case "changed": key = UiTextKeys.LeagueUxRecoveryChanged; break;
+                case "rejected": key = UiTextKeys.LeagueUxRecoveryRejected; break;
+                case "unconfirmed": key = UiTextKeys.LeagueUxRecoveryUnconfirmed; break;
+                case "busy": key = UiTextKeys.LeagueUxRecoveryBusy; break;
+                default: key = UiTextKeys.LeagueUxRecoveryUnavailable; break;
+            }
+            return new LeagueGameRepairResult
+            {
+                State = state, Success = success, Changed = success, Message = UiTextRuntime.Text(key),
+                Diagnostic = "ux-recovery=" + state + ";http=" + (code ?? 0)
+            };
+        }
+    }
+}

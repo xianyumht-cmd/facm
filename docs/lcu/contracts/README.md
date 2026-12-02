@@ -19,6 +19,10 @@ See [UX settings](ux-settings.md) for the reviewed local schema, source offsets,
 
 See [startup readiness](startup-readiness.md) for original navigation gates and bounded evidence projection.
 
+## Client UX recovery (B10)
+
+The [historical 16.23 experiment](../README.md) reports successful UX recovery after separate `kill-ux` and `launch-ux` commands, and a combined command that produced no restart. The original frontend archive contains no direct call site for those commands. The restored product candidate selects `POST /riotclient/launch-ux` when the desktop inventory confirms the UX is absent and the authenticated LCU owner is the surviving backend. The pre-existing `POST /riotclient/kill-and-restart-ux` applies when exactly one UX is present. Each command is bodyless and requires a fresh `None` or `Lobby` phase, an unchanged backend/UX inventory, and no observed game process. Two matching replacement observations use PID, executable name and creation time on the original backend. An unchanged UX gives an unconfirmed result even after 2xx. Rejection, stale and unavailable observations are distinct. Live Tencent route behavior, separate stop/start transactions, renderer and whole-client crash recovery require further evidence.
+
 ## Matchmaking observation (C5)
 
 Tencent 16.23 original `rcp-fe-lol-parties.js` offsets 202650–202850 bind `matchmakingSearch` to `/lol-matchmaking/v1/search` and lobby `matchmakingSearchState` to `/lol-lobby/v2/lobby/matchmaking/search-state`. Offsets 204128–205900 define `Searching` and `Found`, `isInQueue` as their OR, and low-priority flags from `lowPriorityData.penaltyTime`, `penaltyTimeRemaining`, and the independent `reason == QUEUE_DELAY` comparison; 198765 uses lobby `gameConfig.queueId`. GGman uses its existing read-only search duration projection, optional lobby queue identity when missing, and actual observed ReadyCheck/Found; no new write or user identity persistence. Search duration accuracy, CN identity availability and timer transitions require field verification. This is not a calibrated regional matchmaking model.

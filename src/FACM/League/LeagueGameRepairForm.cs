@@ -472,8 +472,18 @@ namespace FACM.League
 
         private async Task RestartUxAsync()
         {
-            var result = await _repair.RestartClientUxAsync(CancellationToken.None).ConfigureAwait(true);
-            ShowRepairResult(result);
+            using (var cancellation = new CancellationTokenSource())
+            {
+                EventHandler closed = delegate { cancellation.Cancel(); };
+                Disposed += closed;
+                try
+                {
+                    var result = await _repair.RestartClientUxAsync(cancellation.Token).ConfigureAwait(true);
+                    if (!cancellation.IsCancellationRequested) ShowRepairResult(result);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+                finally { Disposed -= closed; }
+            }
         }
 
         private async Task LaunchRecoveryAsync()

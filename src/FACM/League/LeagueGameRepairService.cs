@@ -729,13 +729,9 @@ namespace FACM.League
 
         public async Task<LeagueGameRepairResult> RestartClientUxAsync(CancellationToken cancellationToken)
         {
-            var response = await _uxRepairWrite.TryRestartUxAsync(cancellationToken).ConfigureAwait(false);
-            var success = response != null && response.IsSuccessStatusCode;
-            var code = response == null ? 0 : response.StatusCode;
-            AppLog.Info("League manual restart client UX: success=" + success + "; http=" + code);
-            return Result(success, success, success ? "success" : "failed",
-                success ? "已请求重启客户端界面" : "重启客户端界面失败，请确认客户端已连接",
-                "route=kill-and-restart-ux;http=" + code);
+            var result = await _uxRepairWrite.TryRestartUxAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Info("League manual client UX recovery: " + result.Diagnostic);
+            return result;
         }
 
         public LeagueGameRepairResult SetAutoRepairEnabled(bool enabled)

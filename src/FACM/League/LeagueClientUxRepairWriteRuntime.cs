@@ -13,7 +13,7 @@ namespace FACM.League
 {
     internal interface ILeagueClientUxRepairWriteApi
     {
-        Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken);
+        Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken);
     }
 
     internal interface ILeagueClientUxSettingsApi
@@ -27,10 +27,9 @@ namespace FACM.League
     /// </summary>
     internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
-        internal const string RestartUxPath = "/riotclient/kill-and-restart-ux";
-
         private readonly LeagueClientSessionProvider _sessions;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
+        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(new WindowsLeagueDesktopPlatform());
         private volatile bool _disposed;
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
@@ -39,62 +38,59 @@ namespace FACM.League
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         }
 
-        public async Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken)
+        public async Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return null;
-            try { return await RestartUxCoreAsync(cancellationToken).ConfigureAwait(false); }
+            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+                return LeagueClientUxRecovery.Result("busy");
+            var submitted = false;
+            try
+            {
+                if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
+                var session = _sessions.TryGetCachedSession();
+                if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                using (var lease = _clients.Acquire(session))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(8));
+                    var client = lease.Client;
+                    return await Task.Run(() => _recovery.RunAsync(session,
+                        () => SameRecoverySession(session),
+                        token => ReadUxAsync(client, session, PhasePath, token, 256, cachedOnly: true), async (path, token) =>
+                        {
+                            token.ThrowIfCancellationRequested();
+                            submitted = true;
+                            return await PostRecoveryAsync(client, session, path, token).ConfigureAwait(false);
+                        }, deadline.Token), deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception error)
+            {
+                AppLog.Info("League UX recovery observation unavailable: " + error.GetType().Name);
+                return LeagueClientUxRecovery.Result(submitted ? "unconfirmed" : "unavailable");
+            }
             finally { _settingsGate.Release(); }
         }
 
-        private async Task<LeagueClientWriteResponse> RestartUxCoreAsync(CancellationToken cancellationToken)
+        private bool SameRecoverySession(LeagueClientSession expected) =>
+            !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.TryGetCachedSession());
+
+        private async Task<int?> PostRecoveryAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token)
         {
-            if (_disposed) return null;
-            cancellationToken.ThrowIfCancellationRequested();
-            var session = _sessions.GetSession();
-            if (session == null) return null;
-
-            LeagueSessionHttpClientPool.Lease lease;
-            try { lease = _clients.Acquire(session); }
-            catch (ObjectDisposedException) { return null; }
-
-            using (lease)
+            token.ThrowIfCancellationRequested();
+            if (!IsAllowedRecoveryTarget("POST", path) || !SameRecoverySession(session))
+                return LeagueClientUxRecovery.NotSubmitted;
+            try
             {
-                try
+                using (var request = new HttpRequestMessage(HttpMethod.Post, path))
+                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
-                    using (var request = new HttpRequestMessage(HttpMethod.Post, RestartUxPath))
-                    using (var response = await lease.Client.SendAsync(
-                        request,
-                        HttpCompletionOption.ResponseHeadersRead,
-                        cancellationToken).ConfigureAwait(false))
-                    {
-                        if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-                            _sessions.Invalidate(session);
-                        return new LeagueClientWriteResponse
-                        {
-                            StatusCode = (int)response.StatusCode,
-                            Body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
-                        };
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    if (cancellationToken.IsCancellationRequested) throw;
-                    _sessions.Invalidate(session);
-                    return null;
-                }
-                catch (HttpRequestException)
-                {
-                    _sessions.Invalidate(session);
-                    return null;
-                }
-                catch (ObjectDisposedException) { return null; }
-                catch
-                {
-                    _sessions.Invalidate(session);
-                    return null;
+                    return (int)response.StatusCode;
                 }
             }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            catch (HttpRequestException) { return null; }
         }
 
         internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
@@ -301,13 +297,15 @@ namespace FACM.League
         private bool SameSession(LeagueClientSession expected) =>
             !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.GetSession());
 
-        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token, int maxLength = 32768)
+        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path,
+            CancellationToken token, int maxLength = 32768, bool cachedOnly = false)
         {
-            if (!SameSession(session)) return null;
+            if (!(cachedOnly ? SameRecoverySession(session) : SameSession(session))) return null;
             using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
                 {
+                    if (cachedOnly) return null;
                     _sessions.Invalidate(session);
                     // Do not continue this operation even if discovery returns the same credentials.
                     throw new HttpRequestException("Client settings authorization rejected.");
@@ -566,10 +564,11 @@ namespace FACM.League
             finally { _settingsGate.Release(); }
         }
 
-        internal static bool IsAllowedTargetForSmokeTest(string method, string path)
+        internal static bool IsAllowedRecoveryTarget(string method, string path)
         {
             return string.Equals((method ?? string.Empty).Trim(), "POST", StringComparison.OrdinalIgnoreCase) &&
-                   string.Equals(NormalizePath(path), RestartUxPath, StringComparison.Ordinal);
+                   (string.Equals(NormalizePath(path), LeagueClientUxRecovery.RestartPath, StringComparison.Ordinal) ||
+                    string.Equals(NormalizePath(path), LeagueClientUxRecovery.LaunchPath, StringComparison.Ordinal));
         }
 
         private static string NormalizePath(string path)
