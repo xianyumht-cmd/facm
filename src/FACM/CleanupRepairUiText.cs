@@ -56,6 +56,10 @@ namespace FACM
         public const string CancelReview = "取消";
         public const string ReviewExpired = "清理预览已过期，请重新扫描。";
         public const string ContextChanged = "清理条件发生变化，请确认游戏已退出并重新扫描。";
+        public const string ReviewCanceled = "已取消清理";
+        public const string Deleting = "正在清理…";
+        public const string DeletionComplete = "清理完成";
+        public const string DeletionPartial = "清理完成，部分项目未处理";
         public const string ScanFailed = "清理操作未完成，请确认权限和游戏状态后重试。";
         public const string ResultSummary = "已删除 {0} 个文件、{1} 个目录。\r\n受保护 {2} 项，已不存在 {3} 项，失败 {4} 项。";
         public const string OperationFailed = "操作失败：{0}";

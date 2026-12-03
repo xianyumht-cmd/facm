@@ -626,7 +626,7 @@ namespace FACM
                     if (review.ShowDialog(this) != DialogResult.OK || !review.Confirmed)
                     {
                         SetStatus(review.Expired ? CleanupRepairUiText.ReviewExpired :
-                            plan.Summary.EligibleCount == 0 ? CleanupRepairUiText.NoTargets : "已取消清理");
+                            plan.Summary.EligibleCount == 0 ? CleanupRepairUiText.NoTargets : CleanupRepairUiText.ReviewCanceled);
                         return;
                     }
                 }
@@ -638,11 +638,11 @@ namespace FACM
                     return;
                 }
 
-                SetStatus("正在清理...");
+                SetStatus(CleanupRepairUiText.Deleting);
                 var result = _cleanup.Execute(plan);
                 var summary = string.Format(CleanupRepairUiText.ResultSummary, result.DeletedFiles, result.DeletedDirectories,
                     result.ProtectedTargets, result.MissingTargets, result.FailedTargets);
-                SetStatus(result.IsPartial ? "清理完成，部分项目未处理" : "清理完成");
+                SetStatus(result.IsPartial ? CleanupRepairUiText.DeletionPartial : CleanupRepairUiText.DeletionComplete);
                 MessageBox.Show(summary, CleanupRepairUiText.Facm, MessageBoxButtons.OK,
                     result.IsPartial ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             }, redactFailure: true);
@@ -772,7 +772,7 @@ namespace FACM
                 else
                 {
                     AppLog.Error("Control center action failed", exception);
-                    MessageBox.Show("操作失败：" + exception.Message, "FACM", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(string.Format(CleanupRepairUiText.OperationFailed, exception.Message), CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             finally
