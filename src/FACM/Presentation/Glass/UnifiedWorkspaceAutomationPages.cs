@@ -59,6 +59,15 @@ namespace FACM.Presentation.Glass
             if (_automationAdapter != null) _automationAdapter.CancelChampionCatalog();
         }
 
+        internal void ReadSelectionProfiles() { AutomationAdapter.ReadProfiles(); }
+
+        internal void EditSelectionProfiles(string action, string json) { AutomationAdapter.EditProfiles(action, json); }
+
+        internal void ClearSelectionProfileReview()
+        {
+            if (_automationAdapter != null) _automationAdapter.ClearProfileReview();
+        }
+
         internal void ApplyAutoSelection(string json)
         {
             AutomationAdapter.ApplyAutoSelection(json);

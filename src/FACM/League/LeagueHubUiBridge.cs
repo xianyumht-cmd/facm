@@ -60,6 +60,11 @@ namespace FACM.League
             }
         }
 
+        internal static bool TryReopenRuntimeCompanion()
+        {
+            return _module != null && _module.TryReopenRuntimeCompanion();
+        }
+
         internal static LeagueDashboardModule UnifiedDashboard
         {
             get { return _module == null ? null : _module.UnifiedDashboard; }

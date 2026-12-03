@@ -1,3 +1,7 @@
+## 2026-12-03 — UI integration first slice
+
+The AutoSelectionShard owns the advanced editor and routes typed profile read/save/import/export to the existing settings owner and Akari codec. Profile reads reuse the existing throttled group directory, are cancellable, and persist only after explicit save with a baseline check. The Live shard requests companion recovery through the existing LeagueHubModule; it does not create a parallel owner. See [UI integration ledger](UI-INTEGRATION-LEDGER.md).
+
 ## 2026-12-02 — Client incident evidence and lifecycle arbitration (B10/B11)
 
 The League client module owns one lobby lifecycle gate shared by explicit UX recovery and every lobby close entry point. Each holder keeps it through process readback and any approved fallback. The repair writer also retains its existing settings gate. Native and Glass request recent Windows incidents from one repair-service scan slot on demand. The diagnostics ZIP and repair status share a bounded typed event-log reader and keep their independent output scopes. The repair status uses the same validated desktop inventory as both lifecycle operations to show current process counts separately from the machine log.

@@ -3,7 +3,12 @@ $asset = 'src/FACM/Presentation/Glass/GGman-Unified-Workspace.html'
 $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
 $tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
-if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
+$homeSource = [regex]::Match($source, '<section id="home">[\s\S]*?</section>').Value
+$moreSource = [regex]::Match($source, '<section id="other">[\s\S]*?</section>').Value
+$homeTiles = @([regex]::Matches($homeSource, '<button class="tile"'))
+$moreRoutes = @([regex]::Matches($moreSource, '<button class="tile" data-route="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+if ($homeTiles.Count -ne 4 -or $moreRoutes.Count -ne 23 -or @($moreRoutes | Sort-Object -Unique).Count -ne 23 -or
+    $tiles.Count -ne ($homeTiles.Count + $moreRoutes.Count) -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
@@ -1264,7 +1269,46 @@ startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupR
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass];
+var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
+var actualRoutes=Array.from(document.querySelectorAll('#other .tile')).map(x=>x.dataset.route);
+var indexPass=actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
+sendFixture('more');
+var search=document.querySelector('#toolSearch');search.value='自动选禁';search.dispatchEvent(new Event('input',{bubbles:true}));
+var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
+indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
+if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
+sendFixture('detail:auto-selection');
+document.querySelector('#openSelectionProfiles').click();
+var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
+sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'默认',roles:false,bench:true,noBan:true,bravery:false}]});
+sendFixture({type:'auto-selection-catalog',champions:[{id:22,name:'Ashe'},{id:51,name:'Caitlyn'}]});
+document.querySelector('#selectionProfileChampion').value='22';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('#selectionProfileChampion').value='51';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('[data-profile-edit="up"]').click();
+document.querySelector('[data-profile-edit="save"]').click();
+var draftCommand=window.__sceneCommands.at(-1);
+profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles-save:')&&
+ JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
+sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
+profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
+sendFixture('home');
+sendFixture('detail:live');
+var reopen=document.querySelector('#companionReopen');
+sendFixture({type:'status',connected:true,phase:'Lobby',gameProcess:false});
+var reopenPass=reopen.disabled;
+sendFixture({type:'status',connected:true,phase:'ChampSelect',gameProcess:false});
+reopenPass=reopenPass&&!reopen.disabled;
+reopen.click();
+reopenPass=reopenPass&&window.__sceneCommands.at(-1)==='live-companion-open';
+sendFixture({type:'companion-reopen-result',opened:true});
+reopenPass=reopenPass&&!reopen.disabled&&document.querySelector('#companionReopenResult').textContent==='已打开选人助手';
+sendFixture({type:'status',connected:true,phase:'InProgress',gameProcess:true});
+reopenPass=reopenPass&&reopen.disabled&&!document.querySelector('#companionReopenResult').textContent;
+sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1304,7 +1348,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

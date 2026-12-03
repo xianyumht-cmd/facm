@@ -32,6 +32,20 @@ namespace FACM.Presentation.Glass
             if (_ready) StartLiveRead(false);
         }
 
+        internal void ReopenRuntimeCompanion()
+        {
+            if (!CanPublishOnRoute(LeagueHubNavigation.Live)) return;
+            bool opened = false;
+            try { opened = LeagueHubUiBridge.TryReopenRuntimeCompanion(); }
+            catch (Exception exception)
+            {
+                FACM.Services.AppLog.Info("Runtime Companion manual open failed: " + exception.GetType().Name);
+            }
+            if (CanPublishOnRoute(LeagueHubNavigation.Live))
+                _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new
+                { type = "companion-reopen-result", opened }));
+        }
+
         internal void StartLiveRead(bool includeSgp)
         {
             var module = LeagueHubUiBridge.UnifiedLive;

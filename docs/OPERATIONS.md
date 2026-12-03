@@ -1,3 +1,7 @@
+## 2026-12-03 — UI integration regression
+
+For PR #376 verify the unchanged four home tiles and complete 23-route index, search click and navigation, advanced selection list ordering and explicit save, malformed/stale profiles and clipboard import/export, and phase-scoped companion reopening. Run existing Windows host / Glass browser / UI text / source gates. The initial Glass run failed at its obsolete 12-card count; do not waive the revised count or the full fixture. Real Windows and Tencent interaction remain separate acceptance.
+
 ## 2026-12-03 — Cleanup summary regression
 
 Verify the four metrics and the nearby confirmation/cancel controls in the existing Cleanup route and Native fallback. Use temporary mixed-scope fixtures for `--facm-host-test`. The fixtures cover the former 350/351 boundary, 432, 1,000 and 10,000 targets, changed targets, protection and actual deletes. The Glass browser contract covers a compact confirmation layout, and the Native contract checks 100%, 150% and 200% layout scaling. Review real-user confirmation on an actual Windows display independently of automated CI.

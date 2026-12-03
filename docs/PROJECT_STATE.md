@@ -1,3 +1,7 @@
+## 2026-12-03 — UI integration and reachability
+
+Owner-approved [UI integration ledger](UI-INTEGRATION-LEDGER.md) tracks the twelve gaps. PR #376 candidate expands More to all 23 existing routes, preserves the compact home, adds the structured advanced selection editor and a phase-fenced manual companion reopen. Initial Glass job failed at the old 12-card count; the updated test preserves four home tiles, 23 unique index routes and no subcaptions. Exact-head CI and field acceptance pending. Further Native/Glass parity and lifecycle work remains open; v3.5.94 is production until a new signed manifest is enabled.
+
 ## 2026-12-03 — 3.5.93 staged release review and F1 scope (PR #371)
 
 The owner authorized one ordinary signed, nonforced online update for 3.5.93 through the existing main-only publisher. The pre-staging baseline `b078f599` contains 91 commits relative to production main `8f46734c`. Actual jobs passed on that exact head, including Windows history and host/response/performance/update contracts, Glass default candidate compile and isolated package verification, UI text, public source probe and both HLMD jobs. Five live CloudBase authorization probes were skipped by PR environment gates and provide no new live evidence. The prior updater manifest and mirrors are unchanged in the candidate. The publisher rebuilds, runs the required contracts, signs, verifies both publicly downloaded compatibility binaries and then enables the manifest.
