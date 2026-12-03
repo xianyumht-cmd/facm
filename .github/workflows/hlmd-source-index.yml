@@ -14,6 +14,10 @@ on:
       - 'docs/lcu/tools-hlmd-index.py'
       - 'scripts/Test-HlmdDraftCalibration.py'
       - 'scripts/Test-HlmdLobbyField.ps1'
+      - 'docs/lcu/CAPABILITY-MATRIX.md'
+      - 'docs/lcu/CAPABILITY-LEDGER.md'
+      - 'docs/lcu/PRODUCT-INTEGRATION-PLAN.md'
+      - 'scripts/Test-HlmdTraceability.py'
       - '.github/workflows/hlmd-source-index.yml'
   push:
     branches: [main]
@@ -28,6 +32,10 @@ on:
       - 'docs/lcu/tools-hlmd-index.py'
       - 'scripts/Test-HlmdDraftCalibration.py'
       - 'scripts/Test-HlmdLobbyField.ps1'
+      - 'docs/lcu/CAPABILITY-MATRIX.md'
+      - 'docs/lcu/CAPABILITY-LEDGER.md'
+      - 'docs/lcu/PRODUCT-INTEGRATION-PLAN.md'
+      - 'scripts/Test-HlmdTraceability.py'
       - '.github/workflows/hlmd-source-index.yml'
   workflow_dispatch:
 
@@ -45,6 +53,7 @@ jobs:
           persist-credentials: false
       - name: Verify historical index and locator logic
         run: |
+          python3 scripts/Test-HlmdTraceability.py
           python3 docs/lcu/tools-hlmd-index.py --self-test
           python3 docs/lcu/tools-hlmd-index.py --check-recorded
       - name: Verify archive and source locations

@@ -1,3 +1,9 @@
+## 2026-12-03 — 3.5.93 staged release review and F1 scope (PR #371)
+
+The owner authorized one ordinary signed, nonforced online update for 3.5.93 through the existing main-only publisher. The pre-staging baseline `b078f599` contains 91 commits relative to production main `8f46734c`. Actual jobs passed on that exact head, including Windows history and host/response/performance/update contracts, Glass default candidate compile and isolated package verification, UI text, public source probe and both HLMD jobs. Five live CloudBase authorization probes were skipped by PR environment gates and provide no new live evidence. The prior updater manifest and mirrors are unchanged in the candidate. The publisher rebuilds, runs the required contracts, signs, verifies both publicly downloaded compatibility binaries and then enables the manifest.
+
+F1's original League Client lobby panel is owner-excluded. Its ordinary GGman Live views and reused data owners remain existing capabilities. WP9 traceability finds 61 original IDs, 53 active goals and eight exclusions. This is a signed interim release gate and matrix coverage check. Unvalidated host/presentation goals, live Tencent workflows and sample evidence remain open in the ledger and field checklist.
+
 ## 2026-12-03 — Accepted HLMD lobby-core findings and field tools (PR #371)
 
 The owner accepted the [seven-item source review](lcu/contracts/lobby-core-review.md) on the `7f7db244` baseline. Original ZIP and lossless text match. The new checker verifies each of 31 source symbols, zero-based Unicode code-point offsets and text lines. Use the accepted review for development and reopen only the evidence affected by changes or specific new findings.
