@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.93",
+  "enabled": false,
+  "version": "3.5.94",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.93/FACM.exe",
-  "sha256": "C537FA09D9766818237D878521DF4C4D7C145F71721FBC26B7BAEBC53729B4AD",
-  "release_notes": "GGman 3.5.93 阶段性非强制在线更新。改进排队状态和大厅恢复、选人倒计时与交换、赛后统计与战绩导出、好友管理和自愿开启的高光捕获。新增客户端就绪检查及 Windows 崩溃诊断信息。部分国服实机验收和大厅内嵌功能仍在推进。",
-  "published_at": "2026-12-03T04:06:20.7614171+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.94/FACM.exe",
+  "sha256": "4022B50B7CD77894DAFB89A02BC2ED3FEDA1076D5B015FE713E3F3196CD242CF",
+  "release_notes": "GGman 3.5.94 非强制更新。修复大规模扫描影响清理范围的问题。清理确认只显示数量和预计释放空间，确认与取消紧邻汇总。清理结果按实际删除数量统计，诊断减少逐项路径信息。",
+  "published_at": "2026-12-03T05:27:22.2301292+00:00"
 }
