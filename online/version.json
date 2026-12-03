@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.94",
+  "enabled": false,
+  "version": "3.5.95",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.94/FACM.exe",
-  "sha256": "4022B50B7CD77894DAFB89A02BC2ED3FEDA1076D5B015FE713E3F3196CD242CF",
-  "release_notes": "GGman 3.5.94 非强制更新。修复大规模扫描影响清理范围的问题。清理确认只显示数量和预计释放空间，确认与取消紧邻汇总。清理结果按实际删除数量统计，诊断减少逐项路径信息。",
-  "published_at": "2026-12-03T05:27:31.1512369+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.95/FACM.exe",
+  "sha256": "0A3D6981196E3F570B7A3AD307F76619137A67AE8FA5CBB211B7E162CF225BD1",
+  "release_notes": "GGman 3.5.95 非强制更新。全部功能按业务分组，支持搜索并直达23个已有页面；修复高级自动选禁入口，支持优先列表、策略、延迟、替补及熟练度等配置和 Akari 配置导入导出；选人期间可从实时对局手动恢复本局助手。",
+  "published_at": "2026-12-03T06:45:51.5565996+00:00"
 }
