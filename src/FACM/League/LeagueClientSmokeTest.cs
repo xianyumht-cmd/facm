@@ -1,9 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using FACM.AppHost.Modules;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -24,6 +28,8 @@ namespace FACM.League
             ValidateLateStartRediscoveryBoundary();
             ValidateSessionHttpClientRetirementBoundary();
             ValidateDisconnectedModuleIsNonFatal();
+            ValidateStartupDiagnosticCancellation();
+            ValidateOptionalNoticeTransport();
         }
 
         private static void ValidateLockfileParser()
@@ -260,6 +266,92 @@ namespace FACM.League
                     "/lol-game-data/assets/v1/champion-summary.json",
                     CancellationToken.None).GetAwaiter().GetResult();
                 Require(bytes == null, "LeagueClient module should return null when League is not running.");
+                var diagnostic = module.ReadStartupDiagnosticAsync(CancellationToken.None).GetAwaiter().GetResult();
+                Require(diagnostic.Outcome == LeagueStartupProbeOutcome.NoConnection && diagnostic.Stages.Count == 0,
+                    "League startup diagnostic must distinguish absent local connections from failed readiness gates.");
+            }
+        }
+
+        private static void ValidateStartupDiagnosticCancellation()
+        {
+            using (var release = new ManualResetEventSlim())
+            using (var entered = new ManualResetEventSlim())
+            using (var exited = new ManualResetEventSlim())
+            using (var owner = new LeagueClientApiClient(new LeagueClientSessionProvider(
+                new BlockingDiscovery(entered, release, exited))))
+            using (var cancel = new CancellationTokenSource())
+            {
+                var request = owner.ReadStartupDiagnosticAsync(cancel.Token);
+                try
+                {
+                    Require(entered.Wait(2000), "Startup diagnostic did not dispatch shared discovery.");
+                    cancel.Cancel();
+                    Require(SpinWait.SpinUntil(() => request.IsCompleted, 2000) && request.IsCanceled,
+                        "Canceling startup diagnostics must release the UI while discovery is pending.");
+                    var second = owner.ReadStartupDiagnosticAsync(CancellationToken.None).GetAwaiter().GetResult();
+                    Require(second.Outcome == LeagueStartupProbeOutcome.Busy && second.Stages.Count == 0,
+                        "A canceled diagnostic must not queue duplicate discovery while the first worker remains blocked.");
+                }
+                finally
+                {
+                    release.Set();
+                    Require(exited.Wait(3000), "Startup diagnostic discovery fixture did not exit.");
+                }
+            }
+        }
+
+        private static void ValidateOptionalNoticeTransport()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            try
+            {
+                var session = new LeagueClientSession("fixture", 1, ((IPEndPoint)listener.LocalEndpoint).Port,
+                    "fixture", "http", "test");
+                var provider = new LeagueClientSessionProvider(new SequenceDiscovery(session));
+                using (var owner = new LeagueClientApiClient(provider))
+                {
+                    var rejected = ReplyToNoticeAsync(listener, "403 Forbidden", string.Empty);
+                    var result = owner.TryGetServiceObservationAsync(LeagueServiceStatusService.ShutdownPath, 4096,
+                        CancellationToken.None).GetAwaiter().GetResult();
+                    rejected.GetAwaiter().GetResult();
+                    Require(result == null && ReferenceEquals(provider.TryGetCachedSession(), session),
+                        "Optional notice rejection invalidated the shared LCU owner.");
+
+                    var oversized = ReplyToNoticeAsync(listener, "200 OK", new string('x', 4097));
+                    result = owner.TryGetServiceObservationAsync(LeagueServiceStatusService.ShutdownPath, 4096,
+                        CancellationToken.None).GetAwaiter().GetResult();
+                    oversized.GetAwaiter().GetResult();
+                    Require(result == null && ReferenceEquals(provider.TryGetCachedSession(), session),
+                        "An oversized service notice escaped the transport bound or invalidated the owner.");
+                }
+            }
+            finally { listener.Stop(); }
+        }
+
+        private static async Task ReplyToNoticeAsync(TcpListener listener, string status, string body)
+        {
+            var accept = listener.AcceptTcpClientAsync();
+            using (var timeout = new CancellationTokenSource())
+            {
+                if (await Task.WhenAny(accept, Task.Delay(4000, timeout.Token)).ConfigureAwait(false) != accept)
+                    throw new InvalidOperationException("Loopback notice fixture did not receive a request.");
+                timeout.Cancel();
+            }
+            using (var connection = await accept.ConfigureAwait(false))
+            {
+                connection.ReceiveTimeout = 3000;
+                connection.SendTimeout = 3000;
+                using (var stream = connection.GetStream())
+                using (var request = new StreamReader(stream, Encoding.ASCII, false, 1024, true))
+                {
+                    Require(request.ReadLine() == "GET " + LeagueServiceStatusService.ShutdownPath + " HTTP/1.1",
+                        "Service notice fixture received an unexpected request.");
+                    while (!string.IsNullOrEmpty(request.ReadLine())) { }
+                    var response = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + "\r\nContent-Length: " + body.Length +
+                        "\r\nConnection: close\r\n\r\n" + body);
+                    stream.Write(response, 0, response.Length);
+                }
             }
         }
 
@@ -283,6 +375,27 @@ namespace FACM.League
             {
                 Calls++;
                 return _sessions.Count == 0 ? null : _sessions.Dequeue();
+            }
+        }
+
+        private sealed class BlockingDiscovery : ILeagueClientSessionDiscovery
+        {
+            private readonly ManualResetEventSlim _entered;
+            private readonly ManualResetEventSlim _release;
+            private readonly ManualResetEventSlim _exited;
+
+            internal BlockingDiscovery(ManualResetEventSlim entered, ManualResetEventSlim release, ManualResetEventSlim exited)
+            {
+                _entered = entered;
+                _release = release;
+                _exited = exited;
+            }
+
+            public LeagueClientSession TryDiscover()
+            {
+                _entered.Set();
+                try { _release.Wait(); return null; }
+                finally { _exited.Set(); }
             }
         }
     }

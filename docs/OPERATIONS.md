@@ -1,3 +1,7 @@
+## 2026-12-03 — Consolidated HLMD Windows evidence
+
+Follow the [Windows field checklist](lcu/WINDOWS-FIELD-VALIDATION.md) for B1, B4, D4, I2, I3, I7 and I8. Run the lobby diagnostic from the interactive Windows desktop, compare baseline/changed/restored stages and retain both raw capture metrics and separate visible/load observations. Keep matched draft input and My Matches files local. Share only aggregated evaluator output. Verify copied source anchors with the [source locator](lcu/source-index/README.md).
+
 ## 2026-11-30 — 3.5.92 interim release execution
 
 The owner requests an interim nonforced production update for direct field testing. Use PR #370's reviewed versioned HEAD and the existing main-only lightweight publisher; minimum remains 3.0.0. Do not equate PR Mayhem workflow success with actual job success: continue-on-error applies on PRs, and run 46398888700 job 141779884633 failed in PowerShell while reading empty stdout. Inspect actual job result and logs, not summary alone. The null-safe output handling preserves stderr, exit-code verification and a nonempty-output evidence requirement. Preserve all required automated release contracts and public signed-byte verification before manifest activation. No claim of full HLMD completion or field acceptance.

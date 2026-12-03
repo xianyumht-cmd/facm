@@ -23,6 +23,7 @@ namespace FACM.Presentation.Glass
             if (IsDisposed) return;
             GameflowAdapter.Update(state);
             if (_quickToolsAdapter != null) _quickToolsAdapter.InsightPhaseChanged(state);
+            _liveAdapter?.ObserveGameflow(LeagueHubUiBridge.UnifiedLive, state);
         }
 
         private void SyncGameflowState() { GameflowAdapter.Sync(); }

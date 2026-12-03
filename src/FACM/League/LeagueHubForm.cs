@@ -260,6 +260,7 @@ namespace FACM.League
         internal void UpdateGameflowContext(LeagueDashboardPhaseState state)
         {
             if (_connectionLabel.IsDisposed || _phaseLabel.IsDisposed) return;
+            (_currentChild as LeagueRecommendationForm)?.ObserveGameflow(state);
             if (state == null)
             {
                 _connectionLabel.Text = LeagueHubText.Get(_ui, LeagueHubUiTextKeys.ContextClientDisconnected);

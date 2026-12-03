@@ -128,6 +128,9 @@ namespace FACM.Presentation.Glass
                 !Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:exit") ||
                 Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:unknown") ||
                 Routes[LeagueHubNavigation.Repair].Recognizes("quick-action:close-lobby") ||
+                !Routes["client-status"].Recognizes("startup-diagnostics") ||
+                Routes["client-status"].Recognizes("startup-diagnostics:override") ||
+                Routes[LeagueHubNavigation.Dashboard].Recognizes("startup-diagnostics") ||
                 !Routes["efficiency-advanced"].Recognizes("advanced-refresh") ||
                 !Routes["efficiency-advanced"].Recognizes("advanced-save:{}") ||
                 Routes["efficiency-advanced"].Recognizes("quick-message-send:0") ||

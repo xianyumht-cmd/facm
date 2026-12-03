@@ -15,6 +15,7 @@ namespace FACM.Services
         public string PetStyleId { get; set; }
         public bool AnimalPetEnabled { get; set; }
         public bool LeagueAutoApplyRecommended { get; set; }
+        public int? LeagueAutoLoadoutDelayMs { get; set; }
         public bool LeagueChampionSpellPresetsEnabled { get; set; }
         public string LeagueChampionSpellPresets { get; set; }
         public string LeagueChampionRunePresets { get; set; }
@@ -22,6 +23,7 @@ namespace FACM.Services
         public string LeagueCloseLobbyHotkey { get; set; }
         public bool LeagueAutoHonorTeammateEnabled { get; set; }
         public string LeagueAutoHonorStrategy { get; set; }
+        public int? LeagueAutoHonorVoteLimit { get; set; }
         public bool LeagueAutoReturnLobbyEnabled { get; set; }
         public bool LeagueAutoMatchmakingEnabled { get; set; }
         public bool? LeagueAutoMatchmakingWaitForInvitees { get; set; }
@@ -74,6 +76,7 @@ namespace FACM.Services
                 PetStyleId = AnimalPetCatalog.Get(settings.PetStyleId).Id,
                 AnimalPetEnabled = settings.AnimalPetEnabled,
                 LeagueAutoApplyRecommended = settings.LeagueAutoApplyRecommended,
+                LeagueAutoLoadoutDelayMs = FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(settings.LeagueAutoLoadoutDelayMs),
                 LeagueChampionSpellPresetsEnabled = settings.LeagueChampionSpellPresetsEnabled,
                 LeagueChampionSpellPresets = settings.LeagueChampionSpellPresets ?? string.Empty,
                 LeagueChampionRunePresets = settings.LeagueChampionRunePresets ?? string.Empty,
@@ -81,6 +84,7 @@ namespace FACM.Services
                 LeagueCloseLobbyHotkey = settings.LeagueCloseLobbyHotkey ?? string.Empty,
                 LeagueAutoHonorTeammateEnabled = settings.LeagueAutoHonorTeammateEnabled,
                 LeagueAutoHonorStrategy = FACM.League.LeagueHonorStrategy.Normalize(settings.LeagueAutoHonorStrategy),
+                LeagueAutoHonorVoteLimit = FACM.League.LeagueHonorStrategy.NormalizeVoteLimit(settings.LeagueAutoHonorVoteLimit),
                 LeagueAutoReturnLobbyEnabled = settings.LeagueAutoReturnLobbyEnabled,
                 LeagueAutoMatchmakingEnabled = settings.LeagueAutoMatchmakingEnabled,
                 LeagueAutoMatchmakingWaitForInvitees = settings.LeagueAutoMatchmakingWaitForInvitees,
@@ -133,6 +137,8 @@ namespace FACM.Services
             settings.PetStyleId = AnimalPetCatalog.Get(PetStyleId).Id;
             settings.AnimalPetEnabled = AnimalPetEnabled;
             settings.LeagueAutoApplyRecommended = LeagueAutoApplyRecommended;
+            if (LeagueAutoLoadoutDelayMs.HasValue)
+                settings.LeagueAutoLoadoutDelayMs = FACM.League.LeagueAutoApplyCoordinator.NormalizeDelay(LeagueAutoLoadoutDelayMs.Value);
             settings.LeagueChampionSpellPresetsEnabled = LeagueChampionSpellPresetsEnabled;
             settings.LeagueChampionSpellPresets = LeagueChampionSpellPresets != null && LeagueChampionSpellPresets.Length <= 4096
                 ? LeagueChampionSpellPresets : string.Empty;
@@ -143,6 +149,8 @@ namespace FACM.Services
             settings.LeagueCloseLobbyHotkey = LeagueCloseLobbyHotkey ?? string.Empty;
             settings.LeagueAutoHonorTeammateEnabled = LeagueAutoHonorTeammateEnabled;
             settings.LeagueAutoHonorStrategy = FACM.League.LeagueHonorStrategy.Normalize(LeagueAutoHonorStrategy);
+            if (LeagueAutoHonorVoteLimit >= 0 && LeagueAutoHonorVoteLimit <= FACM.League.LeagueHonorStrategy.MaxVoteLimit)
+                settings.LeagueAutoHonorVoteLimit = LeagueAutoHonorVoteLimit.Value;
             settings.LeagueAutoReturnLobbyEnabled = LeagueAutoReturnLobbyEnabled;
             settings.LeagueAutoMatchmakingEnabled = LeagueAutoMatchmakingEnabled;
             settings.LeagueAutoMatchmakingWaitForInvitees = LeagueAutoMatchmakingWaitForInvitees ?? true;
@@ -268,7 +276,11 @@ namespace FACM.Services
             if (string.IsNullOrWhiteSpace(CreateHash(snapshot)))
                 throw new InvalidOperationException("Cloud settings snapshot hash is empty.");
             snapshot.LeagueAutoMatchmakingWaitForInvitees = null;
+            roundTrip.LeagueReadyReminderEnabled = true;
+            roundTrip.LeagueChampSelectVoiceMask = 5;
             snapshot.ApplyTo(roundTrip);
+            if (!roundTrip.LeagueReadyReminderEnabled || roundTrip.LeagueChampSelectVoiceMask != 5)
+                throw new InvalidOperationException("Cloud restore changed the device-local ready reminder choice.");
             if (!roundTrip.LeagueAutoMatchmakingWaitForInvitees)
                 throw new InvalidOperationException("Legacy cloud snapshot must preserve default invitation waiting.");
         }

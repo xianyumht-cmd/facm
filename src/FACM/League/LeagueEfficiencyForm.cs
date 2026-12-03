@@ -19,11 +19,13 @@ namespace FACM.League
         private readonly TextBox _closeLobby;
         private readonly CheckBox _autoHonor;
         private readonly ComboBox _honorStrategy;
+        private readonly NumericUpDown _honorVoteLimit;
         private readonly CheckBox _autoReturn;
         private readonly CheckBox _autoSearch;
         private readonly CheckBox _waitForInvitees;
         private readonly CheckBox _roomNotices;
         private readonly CheckBox _autoAccept;
+        private readonly CheckBox _readyReminder;
         private readonly CheckBox _autoReconnect;
         private readonly CheckBox _respawnOverlay;
         private readonly CheckBox _autoAramTeamSide;
@@ -64,6 +66,15 @@ namespace FACM.League
         private LeagueLobbyRoomPanel _roomPanel;
         private LeagueSocialPanel _socialPanel;
         private LeagueConversationPanel _conversationPanel;
+        private LeaguePostgameSocialPanel _postgameSocialPanel;
+        private Button _postgameReviewButton;
+        private TextBox _postgameReviewText;
+        private FlowLayoutPanel _postgameReviewNavigation;
+        private Button _postgameReviewPrevious, _postgameReviewNext;
+        private LeaguePostgameReviewContext _postgameReview;
+        private LeaguePostgameReview _postgameReviewResult;
+        private int _postgameReviewPage;
+        private CancellationTokenSource _postgameReviewRequest;
         private ComboBox _rewardKind;
         private TextBox _rewardFilter;
         private ListBox _rewardDetails;
@@ -211,11 +222,12 @@ namespace FACM.League
             var hotkeyFooter = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                ColumnCount = 2,
+                ColumnCount = 3,
                 RowCount = 1,
                 BackColor = FacmDesignSystem.Canvas
             };
             hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
             hotkeyFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             _status = new Label
             {
@@ -227,8 +239,26 @@ namespace FACM.League
             };
             var save = CreateButton(T(LeagueEfficiencyUiTextKeys.Save), 140, FacmButtonTone.Primary);
             save.Click += delegate { SaveBindings(); };
+            var closeLobby = CreateButton(UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseRun), 112, FacmButtonTone.Secondary);
+            closeLobby.Click += async delegate
+            {
+                closeLobby.Enabled = false;
+                _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueLobbyClosePending);
+                try
+                {
+                    var result = await _module.RunCloseLobbyAsync();
+                    if (!IsDisposed && Visible) _status.Text = result.LobbyMessage;
+                }
+                catch (Exception error)
+                {
+                    AppLog.Info("Native close-lobby failed: " + error.GetType().Name);
+                    if (!IsDisposed && Visible) _status.Text = UiTextRuntime.Text(UiTextKeys.LeagueLobbyCloseUnconfirmed);
+                }
+                finally { if (!IsDisposed) closeLobby.Enabled = true; }
+            };
             hotkeyFooter.Controls.Add(_status, 0, 0);
-            hotkeyFooter.Controls.Add(save, 1, 0);
+            hotkeyFooter.Controls.Add(closeLobby, 1, 0);
+            hotkeyFooter.Controls.Add(save, 2, 0);
             root.Controls.Add(hotkeyFooter, 0, 5);
 
             _honorStatus = new Label
@@ -268,9 +298,29 @@ namespace FACM.League
             });
             _honorStrategy.SelectedIndex = Math.Max(0, Array.IndexOf(LeagueHonorStrategy.Choices, _module.AutoHonorStrategy));
             honorRow.Controls.Add(_honorStrategy, 1, 0);
+            root.RowStyles[7].Height += 36;
+            honorRow.RowCount = 3;
+            honorRow.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            var honorVoteLabel = new Label
+            {
+                Text = T(LeagueEfficiencyUiTextKeys.HonorVoteLimit),
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            _honorVoteLimit = new NumericUpDown
+            {
+                Dock = DockStyle.Fill,
+                Minimum = 0,
+                Maximum = LeagueHonorStrategy.MaxVoteLimit,
+                Value = _module.AutoHonorVoteLimit,
+                AccessibleName = honorVoteLabel.Text
+            };
+            honorRow.Controls.Add(honorVoteLabel, 0, 2);
+            honorRow.Controls.Add(_honorVoteLimit, 1, 2);
             _autoReturn = AddAutomationRow(root, 8, T(LeagueEfficiencyUiTextKeys.AutoReturn), T(LeagueEfficiencyUiTextKeys.AutoReturnHint), _module.AutoReturnLobbyEnabled);
             _autoHonor.CheckedChanged += PostGameSettingChanged;
             _honorStrategy.SelectedIndexChanged += PostGameSettingChanged;
+            _honorVoteLimit.ValueChanged += PostGameSettingChanged;
             _autoReturn.CheckedChanged += PostGameSettingChanged;
 
             root.Controls.Add(SectionLabel(T(LeagueEfficiencyUiTextKeys.NextGameSection)), 0, 9);
@@ -515,6 +565,11 @@ namespace FACM.League
             };
             WireHelp(quickMessages, T(LeagueEfficiencyUiTextKeys.QuickMessageHint));
             root.Controls.Add(quickMessages, 0, 47);
+            root.RowStyles.Insert(48, new RowStyle(SizeType.Absolute, 82));
+            root.RowCount = root.RowStyles.Count;
+            _readyReminder = AddAutomationRow(root, 48, UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderTitle),
+                UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderHint), _module.ReadyReminderEnabled);
+            _readyReminder.CheckedChanged += MatchmakingSettingChanged;
 
             _module.HonorStatusChanged += HandleHonorStatusChanged;
             _module.DynamicMessageContextChanged += HandleInsightContextChanged;
@@ -524,7 +579,7 @@ namespace FACM.League
             Controls.Add(root);
             VisibleChanged += delegate
             {
-                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); _conversationPanel?.CancelConversation(); }
+                if (!Visible) { CancelInsightRead(); _roomPanel?.CancelRoom(); _socialPanel?.CancelSocial(); _conversationPanel?.CancelConversation(); _postgameSocialPanel?.Cancel(); }
                 else if (_insightsOpen) RefreshInsights();
             };
             root.SizeChanged += delegate { if (Visible) ReflowSettingRows(root); };
@@ -541,7 +596,7 @@ namespace FACM.League
                 _insightsRoot = new TableLayoutPanel
                 {
                     Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1,
-                    RowCount = 10, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
+                    RowCount = 11, AutoScroll = true, BackColor = FacmDesignSystem.Canvas
                 };
                 _insightsRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
@@ -553,6 +608,7 @@ namespace FACM.League
                     _roomPanel?.CancelRoom();
                     _socialPanel?.CancelSocial();
                     _conversationPanel?.CancelConversation();
+                    _postgameSocialPanel?.Cancel();
                     CancelInsightRead();
                     _insightsRoot.Hide();
                     _settingsRoot.Show();
@@ -565,15 +621,16 @@ namespace FACM.League
                 _roomPanel = new LeagueLobbyRoomPanel(_module, _ui);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_roomPanel, 0, 1);
-                _socialPanel = new LeagueSocialPanel(_module);
+                _conversationPanel = new LeagueConversationPanel(_module);
+                _socialPanel = new LeagueSocialPanel(_module, () => _conversationPanel.CanPresentFriend,
+                    _conversationPanel.PresentFriend);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_socialPanel, 0, 2);
-                _conversationPanel = new LeagueConversationPanel(_module);
                 _insightsRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
                 _insightsRoot.Controls.Add(_conversationPanel, 0, 3);
-                var keys = new[] { "penalty", "queue", "friends", "rewards", "ranked", "postgame" };
+                var keys = new[] { "penalty", "queue", "server", "friends", "rewards", "ranked", "postgame" };
                 var titles = new[] { LeagueEfficiencyUiTextKeys.InsightPenalty, LeagueEfficiencyUiTextKeys.InsightQueue,
-                    LeagueEfficiencyUiTextKeys.InsightFriends, LeagueEfficiencyUiTextKeys.InsightRewards,
+                    LeagueEfficiencyUiTextKeys.InsightServer, LeagueEfficiencyUiTextKeys.InsightFriends, LeagueEfficiencyUiTextKeys.InsightRewards,
                     LeagueEfficiencyUiTextKeys.InsightRanked, LeagueEfficiencyUiTextKeys.InsightPostgame };
                 for (var i = 0; i < keys.Length; i++)
                 {
@@ -582,8 +639,31 @@ namespace FACM.League
                     row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
                     row.Controls.Add(SectionLabel(T(titles[i])), 0, 0);
                     var value = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = FacmDesignSystem.Text,
-                        Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
+                        UseMnemonic = false, Margin = new Padding(0, 4, 0, 4), Text = T(LeagueEfficiencyUiTextKeys.InsightLoading) };
                     row.Controls.Add(value, 0, 1);
+                    if (keys[i] == "postgame")
+                    {
+                        row.RowCount = 6;
+                        _postgameReviewButton = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAction), 144, FacmButtonTone.Secondary);
+                        _postgameReviewButton.Visible = false;
+                        _postgameReviewButton.Click += async delegate { await ReadPostgameReviewAsync(); };
+                        row.Controls.Add(_postgameReviewButton, 0, 2);
+                        _postgameReviewText = new TextBox { Dock = DockStyle.Top, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                            Height = 120, Visible = false, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAction),
+                            BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text };
+                        row.Controls.Add(_postgameReviewText, 0, 3);
+                        _postgameReviewNavigation = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top,
+                            Visible = false, Margin = Padding.Empty };
+                        _postgameReviewPrevious = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPrevious), 90, FacmButtonTone.Secondary);
+                        _postgameReviewNext = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewNext), 90, FacmButtonTone.Secondary);
+                        _postgameReviewPrevious.Click += delegate { TurnPostgameReviewPage(-1); };
+                        _postgameReviewNext.Click += delegate { TurnPostgameReviewPage(1); };
+                        _postgameReviewNavigation.Controls.Add(_postgameReviewPrevious);
+                        _postgameReviewNavigation.Controls.Add(_postgameReviewNext);
+                        row.Controls.Add(_postgameReviewNavigation, 0, 4);
+                        _postgameSocialPanel = new LeaguePostgameSocialPanel(_module);
+                        row.Controls.Add(_postgameSocialPanel, 0, 5);
+                    }
                     if (keys[i] == "rewards")
                     {
                         row.RowCount = 8;
@@ -733,13 +813,46 @@ namespace FACM.League
                     _insightLabels.Add(keys[i], value);
                     _insightsRoot.Controls.Add(row, 0, i + 4);
                 }
+                _insightsRoot.SizeChanged += delegate { ReflowInsightLabels(); };
                 Controls.Add(_insightsRoot);
             }
             _insightsOpen = true;
             _settingsRoot.Hide();
             _insightsRoot.Show();
             _insightsRoot.BringToFront();
+            ReflowInsightLabels();
             RefreshInsights();
+        }
+
+        private bool _reflowingInsightLabels;
+
+        private void ReflowInsightLabels()
+        {
+            var root = _insightsRoot;
+            if (_reflowingInsightLabels || root == null || root.IsDisposed || root.ClientSize.Width < 160) return;
+            _reflowingInsightLabels = true;
+            try
+            {
+                root.SuspendLayout();
+                foreach (var label in _insightLabels.Values)
+                {
+                    var row = label.Parent as TableLayoutPanel;
+                    if (row == null || label.IsDisposed) continue;
+                    var width = ResolveInsightLabelWidth(root.ClientSize.Width, root.Padding.Horizontal,
+                        SystemInformation.VerticalScrollBarWidth, row.Padding.Horizontal + row.Margin.Horizontal + label.Margin.Horizontal);
+                    if (label.MaximumSize.Width != width) label.MaximumSize = new Size(width, 0);
+                }
+            }
+            finally
+            {
+                root.ResumeLayout(true);
+                _reflowingInsightLabels = false;
+            }
+        }
+
+        internal static int ResolveInsightLabelWidth(int clientWidth, int rootPadding, int scrollbar, int rowInsets)
+        {
+            return Math.Max(1, clientWidth - rootPadding - scrollbar - rowInsets);
         }
 
         private void HandleInsightContextChanged()
@@ -1198,8 +1311,85 @@ namespace FACM.League
             }
         }
 
+        private async Task ReadPostgameReviewAsync()
+        {
+            var expected = _postgameReview;
+            if (expected == null || _postgameReviewRequest != null) return;
+            var source = new CancellationTokenSource();
+            _postgameReviewRequest = source;
+            ClearPostgameReviewPages();
+            _postgameReviewButton.Enabled = false;
+            _postgameReviewText.Text = UiTextRuntime.Text(UiTextKeys.LeagueSocialLoading);
+            _postgameReviewText.Show();
+            try
+            {
+                var review = await _module.ReadPostgameReviewAsync(expected, source.Token);
+                if (ReferenceEquals(_postgameReviewRequest, source) && !_postgameReviewText.IsDisposed && !source.IsCancellationRequested)
+                {
+                    _postgameReviewResult = review;
+                    if (review == null) _postgameReviewText.Text = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable);
+                    else RenderPostgameReviewPage(1);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Postgame review unavailable: " + error.GetType().Name);
+                if (ReferenceEquals(_postgameReviewRequest, source) && !_postgameReviewText.IsDisposed)
+                    _postgameReviewText.Text = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable);
+            }
+            finally
+            {
+                if (ReferenceEquals(_postgameReviewRequest, source))
+                {
+                    _postgameReviewRequest = null;
+                    if (!_postgameReviewButton.IsDisposed) _postgameReviewButton.Enabled = true;
+                }
+                source.Dispose();
+            }
+        }
+
+        private void TurnPostgameReviewPage(int step)
+        {
+            var page = _postgameReviewPage + step;
+            if (_postgameReviewResult == null || page < 1 || page > _postgameReviewResult.PageCount ||
+                !_module.CanShowPostgameReview(_postgameReview)) return;
+            RenderPostgameReviewPage(page);
+        }
+
+        private void RenderPostgameReviewPage(int page)
+        {
+            var review = _postgameReviewResult;
+            _postgameReviewPage = page;
+            _postgameReviewText.Lines = review.Rating.Concat(new[] { review.PageStatus(page) }).Concat(review.EventsAtPage(page))
+                .Where(line => !string.IsNullOrEmpty(line)).ToArray();
+            _postgameReviewText.SelectionStart = 0;
+            _postgameReviewText.ScrollToCaret();
+            _postgameReviewPrevious.Enabled = page > 1;
+            _postgameReviewNext.Enabled = page < review.PageCount;
+            _postgameReviewNavigation.Visible = review.PageCount > 1;
+        }
+
+        private void ClearPostgameReviewPages()
+        {
+            _postgameReviewResult = null;
+            _postgameReviewPage = 0;
+            if (_postgameReviewNavigation != null && !_postgameReviewNavigation.IsDisposed) _postgameReviewNavigation.Hide();
+        }
+
         private void CancelInsightRead()
         {
+            var review = _postgameReviewRequest;
+            _postgameReviewRequest = null;
+            _postgameReview = null;
+            ClearPostgameReviewPages();
+            review?.Cancel();
+            if (_postgameReviewButton != null && !_postgameReviewButton.IsDisposed) _postgameReviewButton.Hide();
+            if (_postgameReviewText != null && !_postgameReviewText.IsDisposed)
+            {
+                _postgameReviewText.Clear();
+                _postgameReviewText.Hide();
+            }
             var previous = _insightRequest;
             _insightRequest = null;
             if (previous != null) previous.Cancel();
@@ -1218,6 +1408,7 @@ namespace FACM.League
             if (IsDisposed || Disposing || !Visible || !_insightsOpen) return;
             CancelInsightRead();
             var phase = _module.InsightPhase;
+            _postgameSocialPanel?.ObservePhase(phase);
             _shownInsightPhase = phase;
             var source = new CancellationTokenSource();
             _insightRequest = source;
@@ -1231,6 +1422,8 @@ namespace FACM.League
                     !ReferenceEquals(_insightRequest, source) || !string.Equals(phase, _module.InsightPhase, StringComparison.Ordinal)) return;
                 foreach (var entry in LeagueInsightPresentation.Project(snapshot, phase))
                     _insightLabels[entry.Key].Text = entry.Value;
+                _postgameReview = snapshot?.PostgameReview;
+                _postgameReviewButton.Visible = _postgameReviewButton.Enabled = _postgameReview != null;
                 _rewardData = phase == "None" || phase == "Lobby" ? snapshot?.Rewards : null;
                 RenderRewardDetails();
             }
@@ -1716,10 +1909,11 @@ namespace FACM.League
         private void PostGameSettingChanged(object sender, EventArgs e)
         {
             if (_loading) return;
-            _module.UpdatePostGameSettings(_autoHonor.Checked, _autoReturn.Checked,
-                LeagueHonorStrategy.Choices[Math.Max(0, _honorStrategy.SelectedIndex)]);
-            _status.ForeColor = FacmDesignSystem.Success;
-            _status.Text = T(LeagueEfficiencyUiTextKeys.PostGameSaved);
+            var saved = _module.UpdatePostGameSettings(_autoHonor.Checked, _autoReturn.Checked,
+                LeagueHonorStrategy.Choices[Math.Max(0, _honorStrategy.SelectedIndex)], (int)_honorVoteLimit.Value);
+            if (!saved) RefreshPostGameSettingsFromModule();
+            _status.ForeColor = saved ? FacmDesignSystem.Success : FacmDesignSystem.Warning;
+            _status.Text = T(saved ? LeagueEfficiencyUiTextKeys.PostGameSaved : LeagueEfficiencyUiTextKeys.SaveFailed);
         }
 
         private void MatchmakingSettingChanged(object sender, EventArgs e)
@@ -1735,7 +1929,8 @@ namespace FACM.League
                 SelectedStopPolicy(),
                 Decimal.ToInt32(_stopAfterSeconds.Value * 1000m),
                 _waitForInvitees.Checked,
-                _roomNotices.Checked);
+                _roomNotices.Checked,
+                _readyReminder.Checked);
             _status.ForeColor = FacmDesignSystem.Success;
             _status.Text = T(LeagueEfficiencyUiTextKeys.NextGameSaved);
         }
@@ -1914,6 +2109,7 @@ namespace FACM.League
                 _autoReturn.Checked = _module.AutoReturnLobbyEnabled;
                 _honorStrategy.SelectedIndex = Math.Max(0,
                     Array.IndexOf(LeagueHonorStrategy.Choices, _module.AutoHonorStrategy));
+                _honorVoteLimit.Value = _module.AutoHonorVoteLimit;
             }
             finally { _loading = false; }
         }
@@ -1936,6 +2132,7 @@ namespace FACM.League
                 _waitForInvitees.Checked = _module.AutoMatchmakingWaitForInvitees;
                 _roomNotices.Checked = _module.AutoMatchmakingRoomNotices;
                 _autoAccept.Checked = _module.AutoAcceptEnabled;
+                _readyReminder.Checked = _module.ReadyReminderEnabled;
                 _minPartySize.Value = Math.Max(_minPartySize.Minimum, Math.Min(_minPartySize.Maximum, _module.AutoMatchmakingMinPartySize));
                 _matchmakingDelaySeconds.Value = Math.Max(_matchmakingDelaySeconds.Minimum,
                     Math.Min(_matchmakingDelaySeconds.Maximum, _module.AutoMatchmakingStartDelayMs / 1000m));
@@ -2298,6 +2495,7 @@ namespace FACM.League
             _roomPanel?.CancelRoom();
             _socialPanel?.CancelSocial();
             _conversationPanel?.CancelConversation();
+            _postgameSocialPanel?.Cancel();
             CancelInsightRead();
             _module.DynamicMessageContextChanged -= HandleInsightContextChanged;
             _catalogRequest.Cancel();

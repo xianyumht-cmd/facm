@@ -7,10 +7,17 @@ on:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
       - 'docs/lcu/source-text/**'
+      - 'docs/lcu/contracts/lobby-core-review.md'
       - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
+      - 'scripts/Test-HlmdDraftCalibration.py'
+      - 'scripts/Test-HlmdLobbyField.ps1'
+      - 'docs/lcu/CAPABILITY-MATRIX.md'
+      - 'docs/lcu/CAPABILITY-LEDGER.md'
+      - 'docs/lcu/PRODUCT-INTEGRATION-PLAN.md'
+      - 'scripts/Test-HlmdTraceability.py'
       - '.github/workflows/hlmd-source-index.yml'
   push:
     branches: [main]
@@ -18,10 +25,17 @@ on:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
       - 'docs/lcu/source-text/**'
+      - 'docs/lcu/contracts/lobby-core-review.md'
       - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
+      - 'scripts/Test-HlmdDraftCalibration.py'
+      - 'scripts/Test-HlmdLobbyField.ps1'
+      - 'docs/lcu/CAPABILITY-MATRIX.md'
+      - 'docs/lcu/CAPABILITY-LEDGER.md'
+      - 'docs/lcu/PRODUCT-INTEGRATION-PLAN.md'
+      - 'scripts/Test-HlmdTraceability.py'
       - '.github/workflows/hlmd-source-index.yml'
   workflow_dispatch:
 
@@ -39,6 +53,7 @@ jobs:
           persist-credentials: false
       - name: Verify historical index and locator logic
         run: |
+          python3 scripts/Test-HlmdTraceability.py
           python3 docs/lcu/tools-hlmd-index.py --self-test
           python3 docs/lcu/tools-hlmd-index.py --check-recorded
       - name: Verify archive and source locations
@@ -51,3 +66,26 @@ jobs:
         run: |
           python3 docs/lcu/tools-hlmd-source-text.py --self-test
           python3 docs/lcu/tools-hlmd-source-text.py --check
+          python3 docs/lcu/tools-hlmd-source-text.py --check-review
+      - name: Verify draft calibration and lobby comparison tools
+        run: |
+          python3 scripts/Test-HlmdDraftCalibration.py --self-test
+          pwsh -NoProfile -File scripts/Test-HlmdLobbyField.ps1 -SelfTest
+  field-tool-windows:
+    name: Verify field tool on Windows PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify field comparison and sampling fixtures
+        shell: powershell
+        run: |
+          try {
+            .\scripts\Test-HlmdLobbyField.ps1 -SelfTest
+          } catch {
+            $message = $_.Exception.Message -replace '[\r\n]+', ' '
+            Write-Output "::error file=scripts/Test-HlmdLobbyField.ps1::$message"
+            throw
+          }

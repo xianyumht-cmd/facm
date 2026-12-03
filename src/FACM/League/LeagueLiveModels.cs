@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using FACM.Performance;
 
@@ -30,12 +32,22 @@ namespace FACM.League
 
         public bool SgpEnriched { get; set; }
         public long GameId { get; set; }
+        internal string SelectionId { get; set; }
+        internal long? LoadoutDeadlineUtcMs { get; set; }
         public int QueueId { get; set; }
         public string QueueName { get; set; }
         public string QueueType { get; set; }
         public int MapId { get; set; }
         public string MapName { get; set; }
         public string GameMode { get; set; }
+        internal string GameflowMode { get; set; }
+        internal string LocalTeam { get; set; }
+
+        internal string PlayerSide(LeagueLivePlayerRow row)
+        {
+            if (LocalTeam == null || (row.Side != "team-1" && row.Side != "team-2")) return row.Side;
+            return row.Side == LocalTeam ? "ally" : "enemy";
+        }
 
         public int LocalPlayerCellId { get; set; }
         public string TimerPhase { get; set; }
@@ -49,6 +61,99 @@ namespace FACM.League
         public List<int> EnemyBans { get; private set; }
         public List<int> BenchChampionIds { get; private set; }
         public List<LeagueLivePlayerRow> Players { get; private set; }
+    }
+
+    // Immutable display-only sample; never authorize actions from extrapolated time.
+    internal sealed class LeagueChampSelectTimerSample
+    {
+        private const int MaxPhaseMs = 600000;
+        private const int FreshnessMs = 3000;
+        private readonly int _remaining;
+        private readonly long _stamp;
+        internal bool Precise { get; }
+
+        private LeagueChampSelectTimerSample(int remaining, long stamp, bool precise)
+        {
+            _remaining = remaining;
+            _stamp = stamp;
+            Precise = precise;
+        }
+
+        internal static LeagueChampSelectTimerSample Create(string phase, object remaining, object sourceEpoch,
+            long observedEpoch, long stamp)
+        {
+            int milliseconds;
+            if ((phase != "PLANNING" && phase != "BAN_PICK" && phase != "FINALIZATION" && phase != "GAME_STARTING") ||
+                !int.TryParse(Convert.ToString(remaining, CultureInfo.InvariantCulture), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out milliseconds) || milliseconds > MaxPhaseMs) return null;
+            if (sourceEpoch == null) return new LeagueChampSelectTimerSample(milliseconds, stamp, false);
+            long epoch;
+            if (!long.TryParse(Convert.ToString(sourceEpoch, CultureInfo.InvariantCulture), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out epoch) || epoch <= 0 || epoch > observedEpoch ||
+                observedEpoch - epoch > MaxPhaseMs) return null;
+            return new LeagueChampSelectTimerSample(Math.Max(0, milliseconds - (int)(observedEpoch - epoch)), stamp, true);
+        }
+
+        private double Age(long stamp) => (stamp - (double)_stamp) * 1000d / Stopwatch.Frequency;
+
+        internal int ValidFor(long stamp)
+        {
+            var age = Age(stamp);
+            return age < 0 || age >= FreshnessMs ? 0 : (int)Math.Floor(FreshnessMs - age);
+        }
+
+        internal int? RemainingAt(long stamp)
+        {
+            if (ValidFor(stamp) <= 0) return null;
+            return Precise ? Math.Max(0, _remaining - (int)Math.Floor(Age(stamp))) : _remaining;
+        }
+
+        internal static string Format(int milliseconds, bool precise) =>
+            precise ? (Math.Ceiling(milliseconds / 100d) / 10d).ToString("0.0", CultureInfo.InvariantCulture) + "s" :
+                Math.Ceiling(milliseconds / 1000d).ToString(CultureInfo.InvariantCulture) + "s";
+
+        internal static void ValidateForSmokeTest()
+        {
+            const long epoch = 1796083200000L;
+            var start = Stopwatch.Frequency * 10L;
+            var elapsed = start + Stopwatch.Frequency;
+            var sample = Create("BAN_PICK", 4500, epoch - 750, epoch, start);
+            if (sample == null || !sample.Precise || sample.RemainingAt(start) != 3750 ||
+                sample.RemainingAt(elapsed) != 2750 || sample.ValidFor(elapsed) != 2000 ||
+                sample.RemainingAt(start + Stopwatch.Frequency * 3) != null ||
+                sample.RemainingAt(start - Stopwatch.Frequency) != null ||
+                Format(3250, true) != "3.3s" || Format(3250, false) != "4s")
+                throw new InvalidOperationException("Champ Select timer lost source correction, monotonic age or freshness.");
+            var fallback = Create("BAN_PICK", 4500, null, epoch, start);
+            if (fallback == null || fallback.Precise || fallback.RemainingAt(elapsed) != 4500 ||
+                Create("BAN_PICK", 4500, epoch + 1, epoch, start) != null ||
+                Create("BAN_PICK", 4500, epoch - 600001, epoch, start) != null ||
+                Create("BAN_PICK", 4500, "invalid", epoch, start) != null ||
+                Create("BAN_PICK", 4500.5, epoch, epoch, start) != null ||
+                Create("BAN_PICK", -1, epoch, epoch, start) != null ||
+                Create("BAN_PICK", 100, epoch - 200, epoch, start)?.RemainingAt(start) != 0)
+                throw new InvalidOperationException("Champ Select timer accepted invalid or unsupported precision evidence.");
+        }
+    }
+
+    // Prefix of fully completed action sets plus the first unfinished set.
+    internal sealed class LeagueChampSelectActionSetSample
+    {
+        private readonly string[] _prefix;
+
+        internal LeagueChampSelectActionSetSample(IEnumerable<string> prefix)
+        {
+            _prefix = prefix.ToArray();
+        }
+
+        // 0 same set, 1 verified forward progression, -1 missing/contradictory prefix.
+        internal int Compare(LeagueChampSelectActionSetSample previous)
+        {
+            if (previous == null || _prefix.Length == 0 || _prefix.Length < previous._prefix.Length) return -1;
+            for (var index = 0; index < previous._prefix.Length; index++)
+                if (!string.Equals(_prefix[index], previous._prefix[index], StringComparison.Ordinal)) return -1;
+            return _prefix.Length == previous._prefix.Length ? 0 : 1;
+        }
     }
 
     internal sealed class LeagueBenchQuickPickState
@@ -128,9 +233,17 @@ namespace FACM.League
         public int QueueId { get; set; }
         public string GameMode { get; set; }
         public int LocalPlayerCellId { get; set; }
+        internal bool DraftSwapLocalCellKnown { get; set; }
         public int LocalChampionId { get; set; }
         public string TimerPhase { get; set; }
         public int TimerMillisecondsLeft { get; set; }
+        internal LeagueChampSelectTimerSample TimerSample { get; set; }
+        internal bool TimerPayloadPresent { get; set; }
+        internal long? DraftMutationDeadlineUtcMs { get; set; }
+        internal bool HasDraftMutationTime => !DraftMutationDeadlineUtcMs.HasValue ||
+            DraftMutationDeadlineUtcMs.Value > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        internal bool TimerActionSetsPresent { get; set; }
+        internal LeagueChampSelectActionSetSample TimerActionSet { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public List<int> ChampionIds { get; private set; }
         public List<int> AllyBans { get; private set; }
@@ -146,8 +259,15 @@ namespace FACM.League
         public string GameName { get; set; }
         public string TagLine { get; set; }
         public string DisplayName { get; set; }
+        internal string InternalName { get; set; }
+        internal LeagueLivePlayerScore CurrentScore { get; set; }
         public string PuuId { get; set; }
         public long SummonerId { get; set; }
+        internal string DraftSwapPuuid { get; set; }
+        internal long DraftSwapSummonerId { get; set; }
+        internal bool DraftSwapCellKnown { get; set; }
+        internal string ObfuscatedPuuid { get; set; }
+        internal long ObfuscatedSummonerId { get; set; }
         public string Position { get; set; }
         public string Role { get; set; }
         public int ChampionId { get; set; }

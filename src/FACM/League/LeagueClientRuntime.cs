@@ -268,6 +268,14 @@ namespace FACM.League
             }
         }
 
+        // A UI publication guard must not trigger discovery or wait for a discovery lock.
+        internal LeagueClientSession TryGetCachedSession()
+        {
+            if (!Monitor.TryEnter(_sync)) return null;
+            try { return _session; }
+            finally { Monitor.Exit(_sync); }
+        }
+
         internal void ReportPhaseSuccess(LeagueClientSession expected)
         {
             lock (_sync)
@@ -516,7 +524,8 @@ namespace FACM.League
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool(TimeSpan.FromMilliseconds(2500));
         private readonly object _phaseLogSync = new object();
         private string _lastPhaseOutcome;
-        private bool _disposed;
+        private volatile bool _disposed;
+        private int _startupProbeActive;
 
         LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => _disposed ? null : _sessions.GetSession();
 
@@ -530,6 +539,67 @@ namespace FACM.League
             return SendReadAsync(path, null, null, cancellationToken);
         }
 
+        internal Task<byte[]> TryGetServiceObservationAsync(string path, int maxBytes, CancellationToken token)
+        {
+            return SendReadAsync(path, null, null, token, affectsSession: false, maxBytes: maxBytes);
+        }
+
+        internal async Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable);
+            if (Interlocked.CompareExchange(ref _startupProbeActive, 1, 0) != 0)
+                return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Busy);
+
+            var discoveryFinishesAfterRequest = false;
+            try
+            {
+                var discovery = Task.Run(() => _sessions.GetSession(), token);
+                using (var wait = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    var limit = Task.Delay(TimeSpan.FromSeconds(3), wait.Token);
+                    if (await Task.WhenAny(discovery, limit).ConfigureAwait(false) != discovery)
+                    {
+                        // The shared discovery can be blocked in Windows WMI. Keep its slot
+                        // occupied until it exits so retries cannot queue more discovery work.
+                        discoveryFinishesAfterRequest = true;
+                        _ = discovery.ContinueWith(task =>
+                        {
+                            var ignored = task.Exception;
+                            Volatile.Write(ref _startupProbeActive, 0);
+                        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                        token.ThrowIfCancellationRequested();
+                        return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.DiscoveryTimeout);
+                    }
+                    wait.Cancel();
+                }
+                var session = await discovery.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (session == null) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.NoConnection);
+
+                bool IsCurrent() => !_disposed && LeagueEncounterReplayService.SessionMatches(
+                    session, _sessions.TryGetCachedSession());
+                if (!IsCurrent()) return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
+                using (var lease = _clients.Acquire(session))
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(4));
+                    var result = await LeagueStartupDiagnostic.ObserveAsync(lease.Client, deadline.Token, IsCurrent)
+                        .ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return result;
+                }
+            }
+            catch (ObjectDisposedException) when (_disposed)
+            {
+                return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable);
+            }
+            finally
+            {
+                if (!discoveryFinishesAfterRequest) Volatile.Write(ref _startupProbeActive, 0);
+            }
+        }
+
         public Task<byte[]> TryGetMasteryTopAsync(LeagueClientSession expected, string targetPuuid, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -539,7 +609,8 @@ namespace FACM.League
         }
 
         private async Task<byte[]> SendReadAsync(string path, string body, LeagueClientSession expected,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, bool affectsSession = true,
+            int maxBytes = CancelableHttpContentReader.DefaultImageLimitBytes)
         {
             var metrics = LeagueReadMetrics.Local;
             var started = metrics.Begin();
@@ -547,7 +618,8 @@ namespace FACM.League
             var bytes = 0;
             try
             {
-                var result = await SendReadCoreAsync(path, body, expected, cancellationToken).ConfigureAwait(false);
+                var result = await SendReadCoreAsync(path, body, expected, cancellationToken, affectsSession, maxBytes)
+                    .ConfigureAwait(false);
                 bytes = result == null ? 0 : result.Length;
                 if (bytes > 0) outcome = LeagueReadMetrics.Outcome.Direct;
                 return result;
@@ -561,7 +633,7 @@ namespace FACM.League
         }
 
         private async Task<byte[]> SendReadCoreAsync(string path, string body, LeagueClientSession expected,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, bool affectsSession, int maxBytes)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
             cancellationToken.ThrowIfCancellationRequested();
@@ -597,7 +669,7 @@ namespace FACM.League
                         using (var response = await lease.Client.SendAsync(request,
                             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                         {
-                            if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                            if (affectsSession && (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden))
                                 _sessions.Invalidate(session);
                             if (!response.IsSuccessStatusCode)
                             {
@@ -605,8 +677,7 @@ namespace FACM.League
                                 return null;
                             }
                             var bytes = await CancelableHttpContentReader.ReadBytesAsync(
-                                response.Content, cancellationToken,
-                                CancelableHttpContentReader.DefaultImageLimitBytes).ConfigureAwait(false);
+                                response.Content, cancellationToken, maxBytes).ConfigureAwait(false);
                             if (phaseRead && bytes.Length > 0) _sessions.ReportPhaseSuccess(session);
                             RecordPhaseRead(watch, bytes.Length == 0 ? "empty_response" : "ok");
                             return expected == null || LeagueEncounterReplayService.SessionMatches(expected, _sessions.GetSession()) ? bytes : null;
@@ -621,14 +692,17 @@ namespace FACM.League
                         throw;
                     }
                     RecordPhaseRead(watch, "timeout");
-                    if (phaseRead) _sessions.ReportPhaseTimeout(session);
-                    else _sessions.Invalidate(session);
+                    if (affectsSession)
+                    {
+                        if (phaseRead) _sessions.ReportPhaseTimeout(session);
+                        else _sessions.Invalidate(session);
+                    }
                     return null;
                 }
                 catch (HttpRequestException exception)
                 {
                     RecordPhaseRead(watch, DescribeConnectionFailure(exception));
-                    _sessions.ReportConnectionFailure(session);
+                    if (affectsSession) _sessions.ReportConnectionFailure(session);
                     return null;
                 }
                 catch (ObjectDisposedException)
@@ -638,7 +712,7 @@ namespace FACM.League
                 catch (Exception exception)
                 {
                     RecordPhaseRead(watch, "error_" + exception.GetType().Name);
-                    _sessions.Invalidate(session);
+                    if (affectsSession) _sessions.Invalidate(session);
                     return null;
                 }
             }

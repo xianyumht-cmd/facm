@@ -24,6 +24,7 @@ namespace FACM.League
             ValidateInstallLayouts();
             ValidateVerifiedCommitAndOwnership();
             ValidateContextDrift();
+            ValidateFinalCommitContext();
             ValidateFailedCommitKeepsOldFiles();
             ValidateCancellationBeforeCommit();
             Require(LeagueItemSetUiBridge.HasTrayAccessForSmokeTest(), "Gate 3 tray bridge cannot access the FACM tray contract.");
@@ -129,6 +130,36 @@ namespace FACM.League
                 var result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
                 Require(result.Status == "blocked" && result.BlockReason == "champion-changed", "Gate 3 did not block stale champion data.");
                 Require(files.MutationCount == before, "Gate 3 wrote after champion drift.");
+            }
+        }
+
+        private static void ValidateFinalCommitContext()
+        {
+            var lcu = new FakeLeagueApi { InstallDirectory = TencentInstall };
+            var files = TencentFiles();
+            using (var service = NewService(lcu, new FakeOpggApi(), files))
+            {
+                var plan = service.PrepareAsync(Snapshot(), CancellationToken.None).GetAwaiter().GetResult();
+                plan.GameId = 122;
+                var before = files.MutationCount;
+                var result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "draft-changed" && files.MutationCount == before,
+                    "A prepared item set must not cross a draft ID change.");
+                plan.GameId = 123;
+                plan.Position = "top";
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "queue-changed" && files.MutationCount == before,
+                    "A prepared ranked item set must not cross an assigned-role change.");
+                plan.Position = "mid";
+                lcu.AfterInstallRead = () => lcu.GameId = 124;
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "draft-changed" && files.MutationCount == before,
+                    "A draft change during install resolution must prevent the durable file commit.");
+                lcu.GameId = 123;
+                lcu.AfterInstallRead = () => lcu.TimerPhase = "GAME_STARTING";
+                result = service.ApplyAsync(plan, CancellationToken.None).GetAwaiter().GetResult();
+                Require(result.BlockReason == "selection-closed" && files.MutationCount == before,
+                    "A closed selection during install resolution must prevent all file mutation.");
             }
         }
 
@@ -243,6 +274,9 @@ namespace FACM.League
         private sealed class FakeLeagueApi : ILeagueClientApi
         {
             public string Phase = "ChampSelect";
+            public long GameId = 123;
+            public string TimerPhase = "BAN_PICK";
+            public Action AfterInstallRead;
             public int ChampionId = 157;
             public int QueueId = 420;
             public string InstallDirectory = TencentInstall;
@@ -253,7 +287,7 @@ namespace FACM.League
                 if (path == LeagueDashboardPhaseService.PhasePath)
                     return Task.FromResult(Bytes("\"" + Phase + "\""));
                 if (path == LeagueLiveDataService.ChampSelectSessionPath)
-                    return Task.FromResult(Bytes("{\"gameId\":123,\"queueId\":" + QueueId + ",\"localPlayerCellId\":1," +
+                    return Task.FromResult(Bytes("{\"gameId\":" + GameId + ",\"timer\":{\"phase\":\"" + TimerPhase + "\"},\"queueId\":" + QueueId + ",\"localPlayerCellId\":1," +
                         "\"myTeam\":[{\"cellId\":1,\"puuid\":\"local-puuid\",\"assignedPosition\":\"MIDDLE\",\"championId\":" + ChampionId + ",\"championPickIntent\":" + ChampionId + "}]," +
                         "\"theirTeam\":[],\"actions\":[]}"));
                 if (path == LeagueLiveDataService.GameflowSessionPath)
@@ -261,7 +295,10 @@ namespace FACM.League
                         "\"gameData\":{\"gameId\":123,\"queue\":{\"id\":" + QueueId + ",\"gameMode\":\"CLASSIC\"}," +
                         "\"teamOne\":[{\"puuid\":\"local-puuid\",\"championId\":" + ChampionId + "}],\"teamTwo\":[]}}"));
                 if (path == LeagueItemSetService.InstallDirPath)
+                {
+                    if (AfterInstallRead != null) AfterInstallRead();
                     return Task.FromResult(Bytes("\"" + (InstallDirectory ?? string.Empty).Replace("\\", "\\\\") + "\""));
+                }
                 return Task.FromResult<byte[]>(null);
             }
         }

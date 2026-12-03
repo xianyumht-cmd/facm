@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Threading;
+using System.Threading.Tasks;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -9,9 +13,12 @@ namespace FACM.League
         {
             LeagueGameRepairLayout.ValidateForSmokeTest();
             ValidateQueueWindowPolicy();
+            LeagueQueueTaskbarPolicy.ValidateForSmokeTest();
             ValidateLobbyPlacement();
             ValidateWindowAttributeChanges();
             ValidateWindowGeometryOwnership();
+            ValidateUxRecovery();
+            ValidateIncidentProjection();
             Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-low-on", out var field, out var desired) &&
                 field == "potatoModeEnabled" && desired &&
                 LeagueClientUxRepairWriteApiClient.BuildUxPatch(field, desired) == "{\"schemaVersion\":3,\"data\":{\"potatoModeEnabled\":true}}" &&
@@ -23,6 +30,49 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.ReadFlag(ux, "motionEffectsDisabled") == null &&
                 LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":2,\"data\":{}}") == null,
                 "Never coerce unknown UX values or write another schema.");
+            Require(LeagueClientUxRepairWriteApiClient.IsReadAction("ux-communication-status") &&
+                !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-chat-premade") &&
+                !LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-arbitrary"),
+                "Communication status and mutation dispatch must remain distinct.");
+            var communicationSchema = new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
+                "{\"HUD\":{\"ChatChannelVisibility\":{\"default\":1},\"EmotePopupUIDisplayMode\":{\"default\":0},\"HideEnemySummonerEmotes\":{\"default\":false}}}") as System.Collections.Generic.Dictionary<string, object>;
+            var communicationData = LeagueClientUxRepairWriteApiClient.ParseUxData(
+                "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"2\",\"EmotePopupUIDisplayMode\":1,\"HideEnemySummonerEmotes\":true}}}", 1);
+            Require(LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "ChatChannelVisibility") == "2" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "EmotePopupUIDisplayMode") == "1" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, communicationSchema, "HideEnemySummonerEmotes") == "true" &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(null, communicationSchema, "ChatChannelVisibility") == null &&
+                LeagueClientUxRepairWriteApiClient.ReadCommunicationValue(communicationData, null, "ChatChannelVisibility") == null &&
+                LeagueClientUxRepairWriteApiClient.NormalizeCommunicationValue("ChatChannelVisibility", 3) == null &&
+                LeagueClientUxRepairWriteApiClient.NormalizeCommunicationValue("HideEnemySummonerEmotes", "other") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("Other", "0") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("ChatChannelVisibility", "3") == null &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch("HideEnemySummonerEmotes", "1") == null,
+                "Communication settings must reject unavailable fields and invalid values.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-premade", out var cf0, out var cv0) && cf0 == "ChatChannelVisibility" && cv0 == "0" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf0, cv0) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"0\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-premade"),
+                "Communication action ux-chat-premade must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-team", out var cf1, out var cv1) && cf1 == "ChatChannelVisibility" && cv1 == "1" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf1, cv1) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"1\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-team"),
+                "Communication action ux-chat-team must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-chat-all", out var cf2, out var cv2) && cf2 == "ChatChannelVisibility" && cv2 == "2" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf2, cv2) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"ChatChannelVisibility\":\"2\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-chat-all"),
+                "Communication action ux-chat-all must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-on", out var cf3, out var cv3) && cf3 == "EmotePopupUIDisplayMode" && cv3 == "0" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf3, cv3) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"0\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-on"),
+                "Communication action ux-emotes-on must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-silent", out var cf4, out var cv4) && cf4 == "EmotePopupUIDisplayMode" && cv4 == "1" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf4, cv4) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"1\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-silent"),
+                "Communication action ux-emotes-silent must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-emotes-off", out var cf5, out var cv5) && cf5 == "EmotePopupUIDisplayMode" && cv5 == "2" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf5, cv5) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"EmotePopupUIDisplayMode\":\"2\"}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-emotes-off"),
+                "Communication action ux-emotes-off must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-enemy-emotes-hide", out var cf6, out var cv6) && cf6 == "HideEnemySummonerEmotes" && cv6 == "true" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf6, cv6) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"HideEnemySummonerEmotes\":true}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-enemy-emotes-hide"),
+                "Communication action ux-enemy-emotes-hide must use its source-backed single-field patch.");
+            Require(LeagueClientUxRepairWriteApiClient.TryCommunicationAction("ux-enemy-emotes-show", out var cf7, out var cv7) && cf7 == "HideEnemySummonerEmotes" && cv7 == "false" &&
+                LeagueClientUxRepairWriteApiClient.BuildCommunicationPatch(cf7, cv7) == "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"HideEnemySummonerEmotes\":false}}}" && LeagueClientUxRepairWriteApiClient.IsUxSettingsAction("ux-enemy-emotes-show"),
+                "Communication action ux-enemy-emotes-show must use its source-backed single-field patch.");
             var restrictions = new System.Collections.Generic.Dictionary<string, object> { { "PotatoModeForced", true } };
             Require(!LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", restrictions) &&
                 !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions) &&
@@ -158,14 +208,174 @@ namespace FACM.League
             Require(recentered.TargetBounds.Top >= leftMonitor.Top && recentered.TargetBounds.Bottom <= leftMonitor.Bottom,
                 "Native League repair did not clamp to the target monitor working area.");
 
-            Require(LeagueClientUxRepairWriteApiClient.IsAllowedTargetForSmokeTest("POST", "/riotclient/kill-and-restart-ux"),
-                "Client UX repair writer rejected its single allowed route.");
-            Require(!LeagueClientUxRepairWriteApiClient.IsAllowedTargetForSmokeTest("GET", "/riotclient/kill-and-restart-ux"),
+            Require(LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.RestartPath) &&
+                LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.LaunchPath) &&
+                LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", LeagueClientUxRecovery.StopPath),
+                "Client UX recovery must authorize the bounded stop, launch and combined restart routes.");
+            Require(!LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("GET", "/riotclient/kill-and-restart-ux"),
                 "Client UX repair writer accepted an unexpected method.");
-            Require(!LeagueClientUxRepairWriteApiClient.IsAllowedTargetForSmokeTest("POST", "/lol-champ-select/v1/session/actions/1"),
+            Require(!LeagueClientUxRepairWriteApiClient.IsAllowedRecoveryTarget("POST", "/lol-champ-select/v1/session/actions/1"),
                 "Client UX repair writer leaked into Champ Select writes.");
             Require(LeaguePostGameWriteApiClient.IsAllowedTargetForSmokeTest("POST", LeaguePostGameWriteApiClient.PlayAgainPath),
                 "Manual skip-settlement can no longer reuse the existing bounded post-game writer.");
+        }
+
+        private static void ValidateIncidentProjection()
+        {
+            const string start = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
+            const string end = "</EventData></Event>";
+            var now = new DateTime(2026, 12, 2, 9, 0, 0, DateTimeKind.Utc);
+            var scan = new LeagueClientIncidentScan { State = "complete" };
+            var empty = LeagueGameRepairService.ProjectIncidentScan(scan);
+            Require(empty.State == "none" && empty.Success && !empty.Changed &&
+                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone)) &&
+                empty.Message.Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown)),
+                "A complete scan without matching Windows records did not produce an explicit empty result.");
+            scan.State = "limited";
+            Require(LeagueGameRepairService.ProjectIncidentScan(scan).State == "limited", "A limited empty scan was presented as complete.");
+            scan.State = "unavailable_EventLogException";
+            var unavailableLog = LeagueGameRepairService.ProjectIncidentScan(scan, Array.Empty<LeagueProcessSnapshot>());
+            Require(unavailableLog.State == "unavailable" && unavailableLog.Message.Contains(
+                LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 0, 0, 0)),
+                "A failed log scan hid valid desktop absence evidence or appeared complete.");
+
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>LeagueClientUxRender.exe</Data><Data Name='AppPath'>fixture-private</Data>" + end, now.AddMinutes(-5)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Hang", 1002, start +
+                "<Data>LeagueClientUxRender.exe</Data>" + end, now.AddMinutes(-4)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>LeagueClient.exe</Data><Data Name='ExceptionCode'>c0000005</Data>" + end, now.AddMinutes(-2)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, start +
+                "<Data Name='AppName'>RiotClientServices.exe</Data>" + end, now.AddMinutes(-1)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
+                "<Data Name='P1'>LeagueClientUx.exe</Data><Data Name='EventName'>APPCRASH</Data>" + end, now));
+            var backend = new LeagueProcessSnapshot { Id = 12, StartedUtcTicks = 1, Name = "leagueclient" };
+            var renderer = new LeagueProcessSnapshot { Id = 13, StartedUtcTicks = 2, Name = "LeagueClientUxRender" };
+            var observed = LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, renderer });
+            var lines = observed.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 5 &&
+                lines[0] == LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 1, 0, 1) &&
+                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
+                lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
+                lines[4] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
+                !observed.Message.Contains("0xC0000005") && !observed.Message.Contains("EventLogException"),
+                "Incident projection lost recency, component, scan completeness or privacy.");
+            Require(LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, backend }).Message.StartsWith(
+                UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown), StringComparison.Ordinal),
+                "Ambiguous process inventory produced confident counts.");
+
+            try
+            {
+                LeagueClientDiagnosticEvidence.ReadRecentIncidents(now, new CancellationToken(true));
+                throw new InvalidOperationException("Canceled incident scan returned an observation.");
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        private static void ValidateUxRecovery()
+        {
+            var backend = new LeagueProcessSnapshot { Id = 11, Name = "LeagueClient", StartedUtcTicks = 10 };
+            var ux = new LeagueProcessSnapshot { Id = 12, Name = "LeagueClientUx", StartedUtcTicks = 12 };
+            var next = new LeagueProcessSnapshot { Id = ux.Id, Name = ux.Name, StartedUtcTicks = 16 };
+            var game = new LeagueProcessSnapshot { Id = 13, Name = "League of Legends(TM)", StartedUtcTicks = 17 };
+            var session = new LeagueClientSession(ux.Name, ux.Id, 45000, "fixture", "https", "test");
+            var backendSession = new LeagueClientSession(backend.Name, backend.Id, 45000, "fixture", "https", "test");
+            var desktop = new UxDesktop { Processes = new[] { backend, ux } };
+            var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask);
+            string path = null;
+            var sends = 0;
+            LeagueGameRepairResult Run(Func<LeagueProcessSnapshot[]> after = null, int? reply = 200, string phase = "\"Lobby\"",
+                Func<bool> current = null, LeagueClientSession owner = null)
+            {
+                desktop.Observe = null;
+                path = null;
+                sends = 0;
+                return recovery.RunAsync(owner ?? session, current ?? (() => true), token => Task.FromResult(phase), (target, token) =>
+                {
+                    sends++;
+                    path = target;
+                    if (after != null) desktop.Observe = after;
+                    return Task.FromResult(reply);
+                }, CancellationToken.None, CancellationToken.None).GetAwaiter().GetResult();
+            }
+
+            Require(Run().State == "unconfirmed" && sends == 1 && path == LeagueClientUxRecovery.RestartPath,
+                "An accepted restart without a replacement UX was reported as recovered.");
+            var observations = 0;
+            Require(Run(() => { observations++; return new[] { backend, next }; }, reply: null).State == "restarted" &&
+                sends == 1 && observations == 2,
+                "Restart readback must use two matching observations and distinguish PID reuse from the original process.");
+            var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
+            Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
+                "Another pre-existing UX was counted as a replacement.");
+            Require(Run(reply: 403).State == "rejected" && sends == 1,
+                "An explicitly rejected restart was not surfaced.");
+            Require(Run(reply: LeagueClientUxRecovery.NotSubmitted).State == "changed" && sends == 1,
+                "A request stopped by the final owner check was reported as submitted.");
+            Require(Run(phase: "\"ChampSelect\"").State == "protected" && sends == 0 &&
+                Run(phase: null).State == "unavailable" && sends == 0,
+                "UX recovery ran outside a verified safe phase.");
+            var checks = 0;
+            Require(Run(current: () => ++checks == 1).State == "changed" && sends == 0,
+                "A replaced connection was allowed to dispatch recovery.");
+            Require(Run(() => new[] { backend, ux, game }).State == "changed" && sends == 1,
+                "An active game did not interrupt confirmation.");
+            desktop.Processes = new[] { backend, ux, game };
+            Require(Run().State == "protected" && sends == 0, "UX recovery dispatched while the game process was active.");
+            desktop.Processes = new[] { backend };
+            Require(Run(() => new[] { backend, next }, owner: backendSession).State == "started" && sends == 1 && path == LeagueClientUxRecovery.LaunchPath,
+                "A verified missing UX did not use the launch-only route.");
+            var replacedBackend = new LeagueProcessSnapshot { Id = backend.Id, Name = backend.Name, StartedUtcTicks = 22 };
+            Require(Run(() => new[] { replacedBackend, next }, owner: backendSession).State == "changed" && sends == 1,
+                "Recovery was confirmed against a replacement backend.");
+            desktop.Processes = new[] { backend, ux, next };
+            Require(Run().State == "unavailable" && sends == 0, "Ambiguous process inventory authorized recovery.");
+
+            LeagueGameRepairResult Staged(string afterStopPhase, int? stopReply, int launchReply, bool cancelView, bool automaticRestart = false)
+            {
+                desktop.Observe = null;
+                desktop.Processes = new[] { backend, ux };
+                var phaseReads = 0;
+                sends = 0;
+                using (var view = new CancellationTokenSource())
+                {
+                    return recovery.RunAsync(backendSession, () => true,
+                        token => Task.FromResult(++phaseReads == 1 ? "\"Lobby\"" : afterStopPhase), (target, token) =>
+                        {
+                            sends++;
+                            if (sends == 1)
+                            {
+                                Require(target == LeagueClientUxRecovery.StopPath, "Owned staged recovery sent a wrong first command.");
+                                desktop.Processes = automaticRestart ? new[] { backend, next } : new[] { backend };
+                                if (cancelView) view.Cancel();
+                                return Task.FromResult(stopReply);
+                            }
+                            Require(target == LeagueClientUxRecovery.LaunchPath && !token.IsCancellationRequested,
+                                "Owned staged recovery lost its independent completion scope.");
+                            if (launchReply == 200) desktop.Processes = new[] { backend, next };
+                            return Task.FromResult<int?>(launchReply);
+                        }, view.Token, CancellationToken.None).GetAwaiter().GetResult();
+                }
+            }
+            Require(Staged("\"Lobby\"", null, 200, true).State == "restarted" && sends == 2,
+                "Closing the view blocked completion after the first staged command.");
+            Require(Staged("\"Matchmaking\"", 200, 200, false).State == "incomplete" && sends == 1,
+                "Staged recovery launched after the client entered matchmaking.");
+            Require(Staged("\"None\"", 200, 403, false).State == "incomplete" && sends == 2,
+                "Rejected launch failed to report a previously verified stop.");
+            Require(Staged("\"None\"", 200, 200, false, automaticRestart: true).State == "restarted" && sends == 1,
+                "Staged recovery duplicated launch after the backend had already replaced the interface.");
+            Require(Staged("\"Lobby\"", 403, 200, false).State == "rejected" && sends == 1,
+                "Staged recovery launched after an explicitly rejected stop.");
+        }
+
+        private sealed class UxDesktop : ILeagueDesktopPlatform
+        {
+            internal LeagueProcessSnapshot[] Processes;
+            internal Func<LeagueProcessSnapshot[]> Observe;
+            public IReadOnlyList<LeagueProcessSnapshot> GetProcesses(IReadOnlyCollection<string> names) =>
+                Observe == null ? Processes : Observe();
+            public bool Kill(LeagueProcessSnapshot target) => throw new InvalidOperationException("UX recovery terminated a process directly.");
         }
 
         private static void ValidateWindowAttributeChanges()
@@ -394,6 +604,54 @@ namespace FACM.League
             Require(policy.Observe(false, null) == "restore-state-normal", "Rejected restoration can later reconcile a manually restored window.");
             policy.Observe(true, () => window);
             Require(window.MinimizeCalls == 2, "A reconciled failed restore does not block a later queue episode.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true;
+            Require(policy.RequestRestore() == "restore-requested" && window.RestoreCalls == 1,
+                "Explicit restore uses the owned window and requests nonactivating restoration.");
+            Require(policy.RequestRestore() == "restore-pending" && window.RestoreCalls == 1,
+                "Repeated explicit restore cannot duplicate an unresolved request.");
+            window.IsMinimized = false;
+            policy.Observe(true, () => window);
+            policy.Observe(false, null, true, false);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1 && policy.RequestRestore() == "no-owned-window",
+                "Unknown phase or same queue must not rearm after an explicit restore.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 2, "Positive queue exit rearms the next episode.");
+
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true; window.FailRestore = true;
+            policy.Observe(false, null, true, false);
+            policy.Observe(false, null, true, false);
+            Require(!policy.NeedsObservation && window.RestoreCalls == 2, "Automatic retry remains bounded.");
+            window.FailRestore = false;
+            Require(policy.RequestRestore() == "restore-requested" && window.RestoreCalls == 3 && policy.NeedsObservation,
+                "Explicit retry can recover a failed restoration of the same owned window.");
+            window.IsCurrent = false;
+            Require(policy.RequestRestore() == "owner-lost" && window.RestoreCalls == 3,
+                "Explicit restore must never target a replaced window.");
+            policy = new LeagueQueueWindowPolicy(); lookups = 0;
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(policy.NeedsObservation, "Unresolved lookup should receive a bounded follow-up.");
+            policy.Observe(false, null, true, false);
+            Require(!policy.NeedsObservation, "Phase loss must retire unresolved lookup, not keep a timer alive.");
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 1, "Unknown phase must not reopen unresolved lookup budget.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(lookups == 2, "Confirmed exit must reopen lookup budget.");
+
+            Require(!LeagueGameRepairService.CanRearmQueueWindow(null) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "Unknown" }) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = false, Phase = "Lobby" }) &&
+                !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "Matchmaking" }) &&
+                LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "ReadyCheck" }) &&
+                LeagueGameRepairService.IsWindowAction("queue-restore"),
+                "Only a positive phase exit rearms the window policy; the manual route is allowlisted.");
 
             policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
             policy.Observe(true, () => window);

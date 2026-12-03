@@ -1,3 +1,193 @@
+## 2026-12-02 — Client incident evidence and lifecycle arbitration (B10/B11)
+
+The League client module owns one lobby lifecycle gate shared by explicit UX recovery and every lobby close entry point. Each holder keeps it through process readback and any approved fallback. The repair writer also retains its existing settings gate. Native and Glass request recent Windows incidents from one repair-service scan slot on demand. The diagnostics ZIP and repair status share a bounded typed event-log reader and keep their independent output scopes. The repair status uses the same validated desktop inventory as both lifecycle operations to show current process counts separately from the machine log.
+
+## 2026-12-02 — Client UX recovery (B10)
+
+The repair writer shares its one operation gate with existing UX settings and owns the explicit recovery transaction. It uses the cached LCU owner and pooled HTTP lease, plus the current-desktop process inventory. A backend-owned stop/launch transaction has one bounded completion budget independent of view lifetime after dispatch. It authorizes the second command only after stable absence and fresh backend and phase verification. Recovery projects a stable new UX process on the original backend. Login readiness has its own diagnostic path, and the existing Gameflow monitor owns normal rediscovery.
+
+## 2026-12-02 — Client status observations
+
+The startup probe projects four readiness gates and an optional login queue under one loopback lease and one HTTP deadline. The shared insight owner reads the local incident ticker and shutdown notification independently during supported lobby and queue phases. Their requests use the ordinary client pool, per-resource response bounds and isolated failure handling. Native and Glass render the shared projections after the existing session/account and view checks.
+
+## 2026-12-02 — Sanitized minidump fault projection (I9)
+
+Schema 4 of the same diagnostics entry validates each interpreted minidump stream against physical file and directory boundaries. It uses the documented access operation, joins the exception thread to a unique thread-list entry and checks file ranges for the declared context and stack. A known fault module gains a PE timestamp and image size as build evidence. The collector keeps absolute addresses, paths, arbitrary labels and payload bytes out of the archive. It continues to read on demand with the existing scan and output budgets.
+
+## 2026-12-02 — League lobby close lifecycle (B11)
+
+The shared Efficiency action owner serializes lobby close across the Native and Glass buttons and the global shortcut. Its typed quit method uses the existing authenticated session transport and has a fixed path. A native inventory of the current Windows desktop session keeps the game process independent, rechecks original process identities before a compatibility close, and verifies absence over consecutive observations. A replacement ends the operation and stays outside its target set. Exact executable name, creation time and desktop session are checked on a retained handle before termination. Status and sanitized diagnostics count observed exits. Process observations run only during an explicit action and stop on module disposal.
+
+## 2026-12-02 — Friend roster presentation (B5/B6)
+
+The existing social management snapshot optionally projects allowlisted activity from each friend payload. Other friend readers skip the projection. Native and Glass consume the same sort orders built from original command indices; query and group filtering run in the current UI. Only the management snapshot can authorize actions, so ordering, text or activity never changes command authority. Details suppress game metadata when the friend is offline, unknown or mobile. No new event subscriptions, polling or profile lookups are used.
+
+Explicit batch removal captures up to eight verified friend identities from that snapshot. It holds the same social mutation gate while reusing the ordinary deletion, fresh-owner and readback path for each selected identity. Confirmed removals can change list indices, so each later removal resolves the originally selected identity in the latest observed roster. Only confirmed steps count as removed. Any stale, rejected or unverified step ends the batch.
+
+## 2026-12-02 — Match history export and share image (L1)
+
+Native scoreboard and Glass advanced history reuse the current verified match breakdown. The shared exporter builds a bounded allowlisted JSON projection and renders the confirmed history subject's standalone PNG through Windows GDI+. It has no client transport, background observer or upload path. The PNG contains only champion and match statistics. The JSON uses per-match participant slots and a decimal string game ID. Existing session and route owners validate the operation before opening the system save dialog and before publishing. Glass checks a revision of the displayed detail even when two sources return the same numeric match ID. A same-directory staged file keeps an interrupted render from replacing a previous export.
+
+## 2026-12-02 — Verified Arena rating and timeline attribution (G1)
+
+The same scoreboard topology supplies both Arena comparisons and the native-only review context. Duo and trio sizing is selected by verified queue identity. The review cross-checks the history roster and explicit subteam outcomes before using the existing Akari scorer. Participant-level and nested history subteam fields converge on one validated group and placement. The review uses matched participant identity to attribute events when source fields permit, keeping player identifiers and proof data native.
+
+## 2026-12-01 — Arena subteam postgame comparison (G1)
+
+The shared postgame scoreboard owner projects source CHERRY subteam IDs and placements independently of the enclosing team array. The local identity selects the source-sized squad. The lowest placement number among other squads supplies a benchmark only when unique. An unavailable legacy scoreboard may trigger one on-demand game-client stats read for an exact EndOfGame CHERRY match and checked account. Known source quantities are never joined across those payloads.
+
+## 2026-12-02 — Per-match event capture (F2)
+
+`LeagueLiveModule` owns the highlights worker and uses the Dashboard's existing Gameflow observation. Arming is an in-memory choice for one authenticated match and needs local Gameflow and loopback roster corroboration. The two-second event wait runs only while armed. The bounded cumulative reader retains the previous cursor, groups new events into one trigger per observation, resets its baseline over failures or time spent encoding and ends on positive GameEnd or missing cursor evidence. Capture and publication verify the same account, game, client session and window. Native and Glass subscribe to capture state only while their corresponding views are open. Glass sends counts and status independently of roster availability.
+
+`LeagueHighlightWindow` captures the verified foreground game HWND's client area using Windows `PrintWindow`. It rejects empty frames and changed HWND, process creation or surface size. `LeagueHighlightWorker` launches the same executable in an internal frame-only mode under the existing child-process job. It receives the window identity and requested encoding over fixed startup arguments and redirected standard streams. The parent waits up to two seconds for the handshake and 750 milliseconds per frame. Stop and timeout retire that helper. The helper verifies the foreground window on both sides of the native call and emits bounded encoded frames. The parent stages PNG or six-frame-per-second MJPEG AVI files and publishes them atomically in a fixed user-local directory. Each three-second clip starts from the triggering screenshot frame when both formats are enabled. Retention applies only to the app's generated names and runs outside the capture state lock. The final rename and stop request are serialized. Real renderer behavior, Win10 playback and low-end process cost remain subject to field acceptance.
+
+## 2026-12-02 — Live roster scoring and team attribution (F1)
+
+`LeagueLiveDataService` owns the visible Native and Glass read. The live view brackets the fixed local player-list request with authenticated Gameflow/account evidence before releasing scores. `LeagueLiveScores` checks the local PUUID against both Gameflow rosters, matches the player list by explicit Riot ID or known legacy name, and requires a second roster identity because the player list carries no game ID. CLASSIC, ARAM and Mayhem attach peer scores only when their relationship to the local player agrees in both sources. Other layouts can show the verified local score. Raw Gameflow slots remain available for existing consumers. Presentation translates them into allied and opposing labels only for a confirmed two-team layout.
+
+`LeagueLivePlayerListReader` is shared transport code for the live view and existing respawn consumers. Its fixed 128 KiB loopback read now applies the two-second deadline through the body. The live module owns its reader. Glass publishes one bounded presentation snapshot with decimal-string game identity and cancels its visible in-game refresh on route departure, hide, phase change or disposal. The Native view uses its existing refresh cadence.
+
+The read-only build advisor retains the draft identity hint for its existing in-game cache lookup. Both visible live-roster surfaces opt out of that hint and use authenticated account evidence for the local row and relative sides.
+
+## 2026-12-01 — Current-match postgame review (G1)
+
+LeagueInsightSnapshot holds a native-only review context created after the existing account-fenced read. An explicit Native or Glass request reuses LeagueEncounterMatchDetailService's current-session history transport for a single local timeline read and, on a standard or verified Arena layout, one lightweight match-details read. LeaguePostgameReview projects allowlisted event labels, known team attribution and the shared single-match Akari scorer. Both views page through the bounded parsed timeline in memory. The browser receives one page of up to 24 display rows per message, and its page commands require the active review revision. Insight refresh and route or phase changes cancel the work and retire its result. Both source reads retain distinct unavailable states.
+
+## 2026-12-01 — Same-match postgame team comparisons (G1)
+
+LeagueEndOfGameStatsService retains the scoreboard's raw numeric identity and nullable neutral-minion count for in-process projection. LeagueInsightPresentation overlays up to three own-versus-opposing team lines from the same already game-fenced result. Each metric sums only complete known values across both verified five-person teams. Both surfaces consume the shared text projection without extra LCU reads.
+
+## 2026-12-01 — Explicit postgame player actions (G4)
+
+LeaguePostgameSocialService projects the current scoreboard roster against the signed-in account, friend and block lists, and game-specific report state. It serializes explicit writes across Native and Glass and re-resolves the clicked row by summoner ID and PUUID if the scoreboard order changes. Its typed Matchmaking transport reuses the existing session and HTTP pool. Glass exposes a revision and row indices; writer identifiers and raw report responses stay native. Phase, route or owner changes discard stale drafts and no action runs automatically. Confirmation requires a corresponding state change while the same account and match remain current.
+
+## 2026-12-01 — Conversation keyword visibility (H6)
+
+Native and Glass apply literal comma-separated keywords to the displayed body of each recent message in the existing conversation transcript. Filter text stays in the current view and is cleared on owner change or close. The source snapshot, archive, outbound composer and auto-reply input retain their existing behavior. Glass filters locally without bridge traffic.
+
+## 2026-12-01 — Configured Windows crash dump folders (I9)
+
+LeagueClientDiagnosticEvidence resolves read-only WER LocalDumps folder values for the three allowlisted processes. A per-executable DumpFolder overrides the global value in its registry view. Configured local-volume roots and the historical default are deduplicated and scanned nonrecursively with one shared budget. Ancestors are checked in root-to-leaf order before enumeration. The diagnostics ZIP receives schema 3 of the sanitized projection, with no source paths or dump bytes.
+
+## 2026-12-01 — Group-filtered friend chat (H5)
+
+LeagueFriendConversation binds the selected social row, group and peer to one current owner and account. LeagueConversationService takes a fresh roster and conversation snapshot before opening or sending, checks the participant evidence and projects one recipient to either UI. The shared typed writer exposes an exact create-chat operation and continues to use existing readback for explicit sends. An uncertain creation stays claimed until a later read observes the expected conversation. Its bounded send window is shared by Native and Glass for the lifetime of the app.
+
+## 2026-12-01 — Private auto-reply safety (H6)
+
+LeagueAutoReplyController binds reply eligibility at chat subscription time, then verifies the PUUID, summoner ID and conversation around each attempt. Positive live-message evidence, echo suppression, a bounded replay set and thread-safe attempt reservations hold through the existing scoped write. A changed account requests a reconnect. The friend presence and offline observers reuse the same stream without assuming reply eligibility.
+
+## 2026-12-01 — Friend presence reminders (H4)
+
+LeagueFriendPresenceReminder persists hashed account/platform and friend keys in a local bounded preference file. Social management verifies the account, phase and selected friend identity before a local change. LeagueAutoReplyController fans out verified friends collection signals on the same authenticated socket. An asynchronous observer coalesces bursts, resamples the roster in an account fence, and emits a guarded notification through the existing shell tray. Each connection has its own baseline and a cancellable lifetime.
+
+## 2026-12-01 — Local conversation history (H1)
+
+LeagueConversationService serializes archive operations beside existing conversation actions and revalidates League Client owner, signed-in account and phase before using an account scope and after storage returns. Save reuses the verified selected history read. Search, deletion and export read no remote conversation history. The store hashes platform/account and message keys, writes a bounded DPAPI CurrentUser file atomically under the Windows local application data directory, and prunes it on access. Native and Glass use the same store and bounded result view. Export uses the system save dialog and a minimal JSON projection with display names, timestamps, message text and observed-change times.
+
+## 2026-12-01 — Ranked trend evidence (G2)
+
+LeagueInsightService scopes the ranked notification to the scoreboard and two Gameflow reads. LeagueClientModule compares the verified account and exact session before recording or rendering it. The canonical Gameflow monitor can sample the same reader during its existing wait with a short total deadline and bounded episode attempts. LeagueRankedProgress keeps at most eight in-memory account/platform/queue groups, with sixteen ordinary settlements per group, purged by age and separated by observed tier. Shared insight rendering displays official LP separately from a descriptive rating proxy based on median and quartile differences across wins and losses.
+
+## 2026-12-01 — Large unified cleanup scans (#372)
+
+The unified cleanup adapter holds the native deletion plan and passes only review data to the browser. Oversized scans materialize the full ordinary-log subset, with aggregate amounts and the number of targets outside that scope. The one-use review is bound to that exact subset. Confirm still requires fresh administrator, selected-root and related-process checks; SafeCleanupService retains the per-target validation.
+
+## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
+
+LeaguePostGameAutomationController keeps one episode across unknown observations for the same LCU owner. The existing honor strategies share one vote ceiling, where zero retains the available-ballot behavior and a positive value counts prior recorded choices. Confirmed subsequent votes use the current ballot baseline. A limited partial ballot may submit once while the same game and a valid postgame observation still authorize it. The existing postgame transport takes only response headers. A verified play-again route rejection can request scoreboard dismissal once with matching game IDs and honor resolution. The return observer distinguishes Lobby from idle after dismissal and from a missing or unrecognized phase.
+
+## 2026-12-01 — Loading matchup guide ownership (E3)
+
+LeagueBuildAdvisorModule receives the existing dashboard observation through LeagueHubModule. One eight-second, cancelable GameStart attempt uses the advisor's existing request gate and shared OP.GG data. The current Gameflow session and explicit local summoner match fence the ranked same-position projection. The service keeps one ten-minute guide result, verifies the current game, account, position and opponent again on lookup, and clones the published recommendation. Native and Glass read the same snapshot with apply disabled and clear the matchup when leaving the loading/live phases. No new poller, process access, public transport or opponent identity request.
+
+## 2026-12-01 — Game launch diagnosis and reconnect (E2)
+
+The existing Gameflow monitor derives monotonic launch observations only during GameStart. Sustained missing process evidence requires 30 seconds of same-owner negative probes with no gap above 20 seconds. Present/unknown observations and phase exit clear that streak. Native Repair and the unified Repair Shard call the existing Efficiency reconnect owner. One manual preflight has a five-second deadline and verifies current session, phase, game ID and patcher state. The existing bodyless writer uses the expected LCU owner. Both entry points share a write claim with opt-in automatic reconnect. Missing observations preserve the claim; an observed owner or recovery-stage exit can retire it. No new timer, process search, background worker or WebView instance.
+
+## 2026-12-01 — Draft composition publication
+
+The companion publishes roster and derived composition under the same state lock; metadata loading remains outside the lock. Reuse projection until the normalized selected/intent/role key changes or metadata arrives. Local observation timeout is not lifetime cancellation. Native interruption text is explicit and withdrawn on recovery. Public range version remains separately identified; no assertion of Tencent patch parity.
+
+2026-12-01 D11/D12: D10 exact d2a7502 all actual jobs passed (Windows 46572918402, Glass 46572918456, UI 46572918397, Mayhem 46572918414). D11 native champ-select JS offsets 668423–669900 show local session/transport timeout, not per-player state. Candidate local observation interruption warning after prior valid draft and six seconds without a session while phase remains ChampSelect; no teammate AFK inference. D12 champion-details source offset ~96000+ exposes tacticalInfo.damageType and playstyleInfo durability/crowdControl. Candidate uses session/draft-bound local champion data and version-labelled shared Data Dragon attack range, assigned positions, unknown denominators and selected/intent distinction. No polling added; single bounded metadata batch, 30s failure backoff, owner reset. Data Dragon patch is separately labelled, not claimed equal to Tencent client patch. Actual inline and runtime verification outstanding; exact new-head CI pending.
+
+## 2026-12-01 — D9 companion recommendation scope
+
+The existing companion controller invalidates the recommendation generation when observed client, draft, queue, champion or assigned position changes; positively conflicting advisor responses are discarded. A stable revision represents the displayed source selection (hero/mode/position/version/source/draft/status), not raw provider bytes; native and Glass capture it before preparation and recheck after preparation and before handing off to existing writers. Known draft identity from the bench observation is retained in prepared plans. Both surfaces execute one explicit click through the existing verified loadout/item-set services, without a separate unbound confirmation command or a busy gap. Glass adds provider version/position and capability gates; no extra polling or network destinations. Actual inline League Client integration remains open.
+
+## 2026-12-01 — Shared exchange arbitration and loadout timing (candidate)
+
+Both production selection paths receive the same LeagueClientModule writer. Writer-scoped weak ownership supplies a single mutation gate for manual and automatic bench/trade operations; delayed automatic work does not hold it, rechecks manual revision and draft before write, and shared champion answer claims permit only the original actor's single explicit 5xx retry with unchanged request/decision. Terminal/explicit-empty evidence retires claims; no new polling owner. Loadout delay is a portable optional bounded 1000–15000ms setting (default 1500ms) with local save result, strict typed Glass route and existing native controls. Both recommendation and preset schedulers use it with one-second known finite deadline reserve, existing two-second loop, and same-draft write fences. Missing timer retains existing compatibility; actual execution latency and Tencent payload acceptance remain unverified.
+
+## 2026-12-01 — Explicit draft exchange lifecycle
+
+Runtime Companion uses the existing serialized bench transaction service for three-family swap proposals and terminal clear. The menu obtains ongoing resources and the original per-ally slot binding only on explicit request; exact typed visible/obfuscated roster aliases correlate slot identity and reject conflicts, source eligibility flags determine per-kind request IDs, and finite timer evidence gates the proposal. Recheck active families after slot reads and revalidate the enclosing draft before POST. Scoped readback proves SENT initiator/responder or the requested terminal state; missing transport is not inactive. A menu epoch invalidates stale observations, while a positively resolved/empty transition retires exact request/answer/clear keys for reuse. No new polling or hidden identity display. Live payload availability and original inline placement remain unverified.
+
+## 2026-12-01 — Explicit champion-select mute scope
+
+Runtime Companion passes the rendered draft and its client owner into the existing mute service. Glass additionally fences the rendered choice revision. Each bounded explicit transaction chooses a verified session read route once, checks owner and roster before/after mutable state reads and after toggle, and validates exact identity tuples and separately namespaced aliases. A malformed/ambiguous identity or uncertain toggle terminates the batch; only confirmed results are counted, and unidentified slots remain distinct. No resident reads or alternate write routes. Installed game-wide emote settings remain separate from the selection toggle.
+
+## 2026-11-30 — Reversible queue taskbar item ownership
+
+The existing queue-window owner exposes only positively observed minimized HWND ownership to the taskbar policy. Optional default-off tray mode uses the existing one-shot follow-up worker for Shell COM and journal I/O. Durable runtime/queue-taskbar-owner.txt intent precedes DeleteTab; AddTab, known owner disappearance or explicit recovery retire the record only after successful reconciliation. An unresolved/invalid record blocks subsequent removal, and explicit retry is bounded per request. Distinguish unissued removal (retire intent without AddTab), issued-but-unverified removal (reconcile), and known gone owner (retire without touching a window). The actual window remains minimized rather than hidden. Device-local settings and existing tray recovery route serve both presentation surfaces; no new resident timer or network request.
+
+## 2026-11-30 — Queue window explicit restoration
+
+The existing window owner distinguishes phase exit (rearm) from current eligibility (restore). Disabling or temporarily losing phase evidence must not cause re-minimization in the same queue. Native/Glass and the existing tray More action share the allowlisted queue-restore operation, restoring only the held HWND/process/start identity. User-triggered retry may reopen the bounded restore budget; no extra timer, no activation or hidden-window discovery.
+
+## 2026-11-30 — Local search response duration
+
+LeagueQueueStatusService shares the timed search sample with LeagueInsightService and the legacy restriction projection. The monotonic reader-call duration includes local transport/discovery as applicable, not actual region/game RTT; it is timestamped, only shown on a valid search response and not persisted. No extra requests.
+
+## 2026-11-30 — Ready reminder retirement and shell dependency
+
+Shell directly consumes the Efficiency event and declares that dependency; the exact dependency contract must include the edge. Settings revision, known phase exit and confirmed LCU owner change fence delivery independently of pending transport. Unknown phase suspends, rather than fabricating a new ready episode. The UI guard checks only a nonblocking session cache (no discovery or lock wait), plus phase, settings and monotonic response age. Reminder preference is device-local and not in cloud synchronization.
+
+## 2026-11-30 — Ready-check notification ownership
+
+LeagueEfficiencyModule subscribes the read-only LeagueReadyReminderController to canonical Gameflow observations. Opt-in local settings are independent of auto-accept, and both presentation surfaces use UpdateMatchmakingSettings. The controller reads the source ready-check binding at most twice per phase/owner episode (900 ms deadline), accepts only positively pending response evidence and fences delayed publication by generation, phase, settings and a short monotonic observation age. ShellModule forwards the guarded event to its existing MainForm tray and system sound; LeagueGameRepairService owns unique lobby-window attention (finite taskbar flash, no activation). No new resident timer, external destination or persistent identity.
+
+## 2026-11-30 — Bounded incident text and insight layout
+
+Strict UTF-8 decode, bounded Unicode-safe plain incident labels and no interpretation of markup. Native insight value labels use literal ampersands and bounded width derived from the current scrollable viewport rather than forcing a horizontal extent; Glass retains the existing wrapping style. No additional timer, network destination or persisted incident data.
+
+## 2026-11-30 — Source-backed service incident insight
+
+LeagueServiceStatusService owns the read-only navigation ticker candidate /lol-service-status/v1/ticker-messages. LeagueInsightService reads it as an independent bounded group alongside search and party evidence in existing applicable lobby/queue views; current account/session and phase checks remain. Native and Glass share a separate server projection. Explicit empty notice array is not a health assertion; unknown severity/shape remains partial or unknown, incident headings/messages are bounded plain text, no link navigation or persisted feed. No periodic request, in-game read or regional health/population inference.
+
+## 2026-11-30 — Queue snapshot timestamp and history classification
+
+Shared insight carries the search response timestamp separately from the optional room lane; visible queue text reports the sample time through the registered UI catalog. Native/Glass remain explicit/phase-driven snapshots, not a continuously refreshed countdown. Late penalty or malformed penalty invalidates an entire pending ordinary history candidate rather than contributing a misleading interrupted wait. No extra LCU request or timer, no change to the history file format.
+
+## 2026-11-30 — Queue remaining-wait reference
+
+The bounded local queue history computes an elapsed-conditioned descriptive quartile range from intervals definitively still waiting beyond the current elapsed time, not the unconditional median minus elapsed or a censored-as-completed estimate. Completed intervals straddling elapsed and all interrupted observations are counted as uncertainty. Five qualifying completions and uncertainty no greater than qualifying completions are required. Native and Glass inherit the shared insight result; only recognized Searching in Matchmaking gets a remaining reference, never Found, ReadyCheck or known low-priority data. No new network reads, timer, persistence format or model dependency.
+
+## 2026-11-30 — Shared queue insight session boundary
+
+Known LCU owner replacement across the concurrent search and party-restriction lanes invalidates the aggregate; a replacement during later lobby groups discards that mixed snapshot. Optional unknown session discovery is not itself positive replacement evidence. Queue active-state parsing rejects contradictory explicit state/flag and malformed explicit state while retaining the source-recognized Found and Searching and legacy flag-only behavior.
+
+## 2026-11-30 — Queue observation evidence continuity
+
+An unavailable or unusable search breaks the ReadyCheck completion fence and invalidates cached lobby queue identity; a fresh continuous sample can restore the observed episode without duplicating the earlier partial sample. Source-recognized QUEUE_DELAY reason also gates ordinary history without relying on numeric penalty fields. The existing Gameflow owner, per-observation deadline, local storage bounds and shared insight projection are unchanged.
+
+## 2026-11-30 — Queue evidence second-pass boundaries
+
+Optional session/party discovery failure cannot discard the independent search result. Malformed explicit queue and penalty fields remain unknown; they cannot silently establish ordinary queue history. Reject implausible elapsed advances against observed phase gap before accepting Found, retain reported elapsed when Found, and share queue text formatting. Persistence remains local-only and outside existing explicit diagnostic/portable settings outputs.
+
+## 2026-11-30 — Party-scoped queue insight (C2)
+
+Existing explicit insight separates `/lol-matchmaking/v1/search` (timing) from `/lol-lobby/v2/lobby/matchmaking/search-state` (restrictions). Optional party lane reads before/after bounded lobby scope and the intermediate error list, filters by current member identity without retaining identity in result, then provides stable queue ID for the local history projection. Search and optional party lane run independently; at most two reads in flight inside this operation, one 1.5s deadline for the party lane. Unknown/unscoped and partial restriction evidence is not presented as verified party state. No new background requests or automation mutation.
+
+## 2026-11-30 — Queue history identity and source semantics (C5)
+
+Source-backed Searching/Found distinction and full low-priority penalty flags constrain the observer; explicit malformed mode is not replaced by unrelated room data. Mode fallback is scoped to current session and continuous search, with at most two attempts under the same 900ms optional budget. Found and ReadyCheck cannot double-count. Typed descriptive statistics are separate from configurable UI text; history is lazy until first record or explicit overview. Unobserved/unknown transitions are not treated as successful matches.
+
+## 2026-11-30 — Queue duration observation (C5 candidate)
+
+Canonical Gameflow worker observes matching local session and bounded search duration only during Matchmaking, after dispatch of current phase; one 900ms optional deadline and at most one lobby mode fallback per episode. Observed ReadyCheck closes one sample, uncertain transitions are censored, resumed search after ReadyCheck is suppressed until phase exit. Local 14-day/256-entry/48-per-mode+platform history persists only day, platform, queue, interval and outcome. Shared insight adds descriptive historical range without replacing live official estimate. No timer, upload or game-process access; unknown platform or mode cannot enter history.
+
 ## 2026-11-30 — Runtime companion snapshot dispatch (WP8 candidate)
 
 Glass companion coalesces independent controller snapshot notifications into one outstanding UI callback. The callback reads latest controller state rather than retaining event snapshot copies; the slot is released before rendering so concurrent completions may enqueue one further callback. Explicit user action flows and backend refresh remain unchanged. Gate stops before controller disposal. No new timer or worker.
@@ -922,7 +1112,7 @@ The existing `LeagueAutoPickBanController` enriches its bounded ChampSelect resp
 
 ## Akari 1.5.1 in-game respawn source (Draft #357)
 
-`LeagueRespawnTimerReader` is a form-scoped, read-only HTTP client limited to `https://127.0.0.1:2999/liveclientdata/playerlist`, separate from the authenticated League Client transport. It disables proxy use and never globally changes certificate policy; response size/time are bounded. `LeagueRespawnTimerProjection` maps the returned list onto the current Dashboard account's Riot ID (legacy `summonerName` only when Riot ID is absent), derives current/initial death seconds, and rejects missing, malformed and cross-identity observations. `LeagueDashboardForm` owns and disposes the reader and a 1-second WinForms timer, started only while its status view is visible during `InProgress`. It shares the existing Dashboard phase snapshot and does not own a second Gameflow monitor or a game-wide background worker. The current UI is a small Dashboard line, not the final always-visible in-game Akari widget.
+`LeagueLivePlayerListReader` is an owner-scoped, read-only HTTP client limited to `https://127.0.0.1:2999/liveclientdata/playerlist`, separate from the authenticated League Client transport. It disables proxy use and never globally changes certificate policy; response size/time are bounded. `LeagueRespawnTimerProjection` maps the returned list onto the current Dashboard account's Riot ID (legacy `summonerName` only when Riot ID is absent), derives current/initial death seconds, and rejects missing, malformed and cross-identity observations. `LeagueDashboardForm` owns and disposes the reader and a 1-second WinForms timer, started only while its status view is visible during `InProgress`. It shares the existing Dashboard phase snapshot and does not own a second Gameflow monitor or a game-wide background worker. The current UI is a small Dashboard line, not the final always-visible in-game Akari widget.
 
 ## Akari v1.5.1 lobby source preflight and immediate room notice (Draft #357)
 
@@ -1471,3 +1661,6 @@ Form's methods are limited to navigation and delegating to those adapters.
 WebView2 route and message publishers are injected, and the native
 `LeagueEfficiencyModule` remains the only feature backend.
 
+## 2026-12-01 — Draft-scoped loadout transaction fences (candidate)
+
+The existing Build Apply and Item Set write owners retain their serialization gates and ownership checks. Prepared loadout plans carry observed game/selection identity; recommended/preset fingerprints include draft identity. Explicit and opt-in application re-read context before each rune create/update/select/retry and spell PATCH/retry, and after settled verification. Known finite timer expiry and GAME_STARTING veto writes; missing/infinite timers retain phase checks. Item Set rechecks immediately before atomic file commit and never executes after an upstream context block. No new timer, HTTP owner or dependency. Live Tencent and latest-head CI are acceptance items, not inferred from source review.

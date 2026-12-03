@@ -1,3 +1,11 @@
+## 2026-12-03 — Accepted HLMD source baseline and coordinate convention
+
+Use the [lobby-core review](lcu/contracts/lobby-core-review.md) for B1, B4, D4, I2, I3, I7 and I8. New reviewed positions are zero-based Unicode code points in the pinned UTF-8-decoded archive member, with one-based linked JSONL lines. Convert historical byte positions explicitly and check the referenced symbol before reuse. Keep failure evidence scoped to the tested route and build. Official Collections is the first I8 field path; true page extensions retain their host gate.
+
+## 2026-12-01 — Owner phone channel exclusion and promotion reduction
+
+C3 phone notification delivery is excluded at the channel level; desktop notification, audio and taskbar attention remain required. Preserve original matrix and 54 retained capability IDs. B1/A3/B9 nonessential client advertisement reduction remains in scope for user experience and resource savings, with supported reversible mechanisms, mandatory notices and functional navigation preserved; measure actual resource reduction independently of visual hiding. Do not change the current work order.
+
 ## 2026-11-29 — Owner storefront scope correction and mission selection
 
 Owner stopped additional work on Jade permanent-entitlement bundles, other combination bundles, fiat/SKU payment and top-up, and BP storefront; preserve verified code. This is an operation-level scope change, not a change to the original matrix count. Prioritize remaining WP6 tasks/rewards before WP7. For mission choices use the source-confirmed explicit selected reward group, not an automatic first choice; keep pending fence at mission identity and deduplicate viewed/counts.

@@ -16,13 +16,13 @@ namespace FACM.Presentation.Glass
         private readonly Action<string> _publish;
         private readonly Action _clearSelected;
         private readonly Action _invalidateHistory;
-        private readonly Action<string, LeagueEncounterMatchDetailResult, LeagueClientSession> _remember;
+        private readonly Action<string, LeagueEncounterMatchDetailResult, LeagueClientSession, string> _remember;
         private CancellationTokenSource _cancellation;
         private int _generation;
 
         internal UnifiedWorkspaceHistoryDetailAdapter(Func<bool> canPublish, Action<string> publish,
             Action clearSelected, Action invalidateHistory,
-            Action<string, LeagueEncounterMatchDetailResult, LeagueClientSession> remember)
+            Action<string, LeagueEncounterMatchDetailResult, LeagueClientSession, string> remember)
         {
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
@@ -131,8 +131,9 @@ namespace FACM.Presentation.Glass
                 PostStatus(raw, detail == null ? "Unavailable" : detail.Status.ToString());
                 return;
             }
-            _remember(raw, detail, session);
-            if (_canPublish()) _publish(SerializeDetail(raw, detail));
+            var saveRevision = Guid.NewGuid().ToString("N");
+            _remember(raw, detail, session, saveRevision);
+            if (_canPublish()) _publish(SerializeDetail(raw, detail, saveRevision));
         }
 
         private static double? NonNegative(double? value)
@@ -205,7 +206,7 @@ namespace FACM.Presentation.Glass
             };
         }
 
-        private static string SerializeDetail(string raw, LeagueEncounterMatchDetailResult detail)
+        private static string SerializeDetail(string raw, LeagueEncounterMatchDetailResult detail, string saveRevision)
         {
             return new JavaScriptSerializer().Serialize(new
             {
@@ -216,6 +217,9 @@ namespace FACM.Presentation.Glass
                 queue = detail.Match.QueueId,
                 duration = detail.Match.GameDurationSeconds,
                 source = detail.Match.DataSource.ToString(),
+                canExport = LeagueMatchHistoryExport.CanExport(detail),
+                canShare = LeagueMatchHistoryExport.CanShare(detail),
+                saveRevision,
                 review = ProjectReview(detail),
                 teams = detail.Teams == null ? new object[0] :
                     detail.Teams.Take(12).Select(team => new
@@ -340,14 +344,14 @@ namespace FACM.Presentation.Glass
             var clears = 0;
             var first = new UnifiedWorkspaceHistoryDetailAdapter(() => false,
                 delegate { messages++; }, () => { clears++; }, () => { },
-                (id, detail, session) => { });
+                (id, detail, session, revision) => { });
             var second = new UnifiedWorkspaceHistoryDetailAdapter(() => true,
                 delegate(string json)
                 {
                     if (!json.Contains("\"type\":\"history-advanced-detail\""))
                         throw new InvalidOperationException("Advanced history status contract changed.");
                     messages++;
-                }, () => { clears++; }, () => { }, (id, detail, session) => { });
+                }, () => { clears++; }, () => { }, (id, detail, session, revision) => { });
             first.StartLocal(null, null, null, "7");
             second.StartRegional(null, null, null, null, null, "7");
             first.Cancel();

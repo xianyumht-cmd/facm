@@ -11,6 +11,8 @@ namespace FACM.League
         }
 
         public int ChampionId { get; set; }
+        internal long GameId { get; set; }
+        internal string SelectionId { get; set; }
         public string ChampionName { get; set; }
         public int QueueId { get; set; }
         public string Mode { get; set; }

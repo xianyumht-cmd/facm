@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -185,9 +187,11 @@ namespace FACM.League
         private readonly AppSettings _settings;
         private readonly Func<LeagueDashboardPhaseState> _phase;
         private readonly LeagueQueueWindowPolicy _queueWindow = new LeagueQueueWindowPolicy();
+        private readonly LeagueQueueTaskbarPolicy _queueTaskbar;
         private readonly ThreadingTimer _queueFollowup;
         private int _queueFollowupArmed;
         private const int QueueFollowupMs = 750;
+        private static readonly string[] ClientIncidentProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
         private readonly ILeagueClientApi _read;
         private readonly ILeaguePostGameWriteApi _postGameWrite;
         private readonly ILeagueClientUxRepairWriteApi _uxRepairWrite;
@@ -197,6 +201,7 @@ namespace FACM.League
         private Size? _lastSaneSize;
         private long _suppressEventsUntilUtcTicks;
         private int _repairInFlight;
+        private int _incidentScanActive;
         private bool _autoRepairEnabled;
         private bool _disposed;
 
@@ -213,7 +218,11 @@ namespace FACM.League
             _settings = settings;
             _phase = phase;
             if (settings != null && phase != null)
+            {
+                _queueTaskbar = new LeagueQueueTaskbarPolicy(Path.Combine(RuntimePaths.RuntimeDirectory, "queue-taskbar-owner.txt"),
+                    LeagueWindowNative.ParseTaskbarOwner);
                 _queueFollowup = new ThreadingTimer(QueueFollowup, null, Timeout.Infinite, Timeout.Infinite);
+            }
         }
 
         public bool AutoRepairEnabled
@@ -222,27 +231,48 @@ namespace FACM.League
         }
 
         public bool QueueMinimizeEnabled => _settings?.LeagueQueueMinimizeEnabled == true;
+        public bool QueueTrayEnabled => QueueMinimizeEnabled && _settings?.LeagueQueueTrayEnabled == true;
 
         public LeagueGameRepairResult SetQueueMinimizeEnabled(bool enabled)
         {
+            return SetQueueWindowSettings(enabled, enabled && QueueTrayEnabled,
+                enabled ? "已启用排队自动最小化" : "已关闭排队自动最小化");
+        }
+
+        public LeagueGameRepairResult SetQueueTrayEnabled(bool enabled)
+        {
+            return SetQueueWindowSettings(enabled || QueueMinimizeEnabled, enabled,
+                UiTextRuntime.Text(enabled ? UiTextKeys.LeagueQueueTrayOn : UiTextKeys.LeagueQueueTrayOff));
+        }
+
+        private LeagueGameRepairResult SetQueueWindowSettings(bool minimize, bool tray, string message)
+        {
             if (_settings == null || _phase == null)
                 return Result(false, false, "unavailable", "排队窗口功能不可用", "settings-unavailable");
-            bool previous;
+            bool previous, previousTray;
             lock (_sync)
             {
                 if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
                 previous = _settings.LeagueQueueMinimizeEnabled;
-                _settings.LeagueQueueMinimizeEnabled = enabled;
+                previousTray = _settings.LeagueQueueTrayEnabled;
+                _settings.LeagueQueueMinimizeEnabled = minimize;
+                _settings.LeagueQueueTrayEnabled = minimize && tray;
             }
             if (!_settings.TrySave())
             {
                 lock (_sync)
-                    if (_settings.LeagueQueueMinimizeEnabled == enabled) _settings.LeagueQueueMinimizeEnabled = previous;
+                {
+                    if (_settings.LeagueQueueMinimizeEnabled == minimize && _settings.LeagueQueueTrayEnabled == (minimize && tray))
+                    {
+                        _settings.LeagueQueueMinimizeEnabled = previous;
+                        _settings.LeagueQueueTrayEnabled = previousTray;
+                    }
+                }
                 ObserveQueueWindow(_phase());
                 return Result(false, false, "settings-write-failed", "保存排队窗口设置失败", "settings-write-failed");
             }
             ObserveQueueWindow(_phase());
-            return Result(true, true, "success", enabled ? "已启用排队自动最小化" : "已关闭排队自动最小化", "queue-window-setting");
+            return Result(true, true, "success", message, "queue-window-setting");
         }
 
         internal void ObserveQueueWindow(LeagueDashboardPhaseState state)
@@ -258,11 +288,33 @@ namespace FACM.League
         {
             if (_disposed) return;
             if (_phase != null) state = _phase();
-            var transition = _queueWindow.Observe(QueueMinimizeEnabled && state != null && state.Connected &&
-                state.Phase == "Matchmaking" && !state.GameProcessDetected, () => LeagueWindowNative.TryFindUniqueWindow(), followup);
+            var queue = state != null && state.Connected && state.Phase == "Matchmaking" && !state.GameProcessDetected;
+            var transition = _queueWindow.Observe(QueueMinimizeEnabled && queue,
+                () => LeagueWindowNative.TryFindUniqueWindow(), followup, CanRearmQueueWindow(state));
             if (transition != null) AppLog.Info("League queue window: " + transition);
-            // Only arm while a local transition or target discovery is unresolved.
-            if (_queueWindow.NeedsObservation) ScheduleQueueFollowup();
+            var taskbarTarget = QueueTrayEnabled && queue ? _queueWindow.OwnedMinimized as ILeagueQueueTaskbarWindow : null;
+            if (followup && _queueTaskbar != null)
+            {
+                var taskbarTransition = _queueTaskbar.Observe(taskbarTarget);
+                if (taskbarTransition != null) AppLog.Info("League queue taskbar: " + taskbarTransition);
+            }
+            // Disk and Shell COM work share the existing bounded worker, never a new poller.
+            if (_queueWindow.NeedsObservation || _queueTaskbar?.NeedsWork(taskbarTarget) == true) ScheduleQueueFollowup();
+        }
+
+        internal static bool CanRearmQueueWindow(LeagueDashboardPhaseState state)
+        {
+            if (state == null || !state.Connected) return false;
+            switch (state.Phase)
+            {
+                case "None": case "Lobby": case "ReadyCheck": case "ChampSelect":
+                case "GameStart": case "InProgress": case "Reconnect":
+                case "WaitingForStats": case "PreEndOfGame": case "EndOfGame":
+                case "TerminatedInError":
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         private void ScheduleQueueFollowup()
@@ -289,7 +341,8 @@ namespace FACM.League
                 action == "window-next-monitor" || action == "window-reset" || action == "window-smaller" ||
                 action == "window-larger" || action == "window-save-placement" || action == "window-load-placement" ||
                 action == "window-borderless" || action == "window-opacity-85" || action == "window-opacity-70" ||
-                action == "window-appearance-reset" || LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _);
+                action == "window-appearance-reset" || action == "queue-restore" ||
+                LeagueClientUxRepairWriteApiClient.IsUxSettingsAction(action);
         }
 
         internal static Rectangle? CenterWindow(Rectangle current, Rectangle area)
@@ -319,7 +372,7 @@ namespace FACM.League
         public Task<LeagueGameRepairResult> ManageWindowAsync(string action, CancellationToken token)
         {
             if (!IsWindowAction(action)) return Task.FromResult(Result(false, false, "invalid", "窗口操作无效", "invalid-action"));
-            if (LeagueClientUxRepairWriteApiClient.TryUxAction(action, out _, out _))
+            if (LeagueClientUxRepairWriteApiClient.IsUxSettingsAction(action))
             {
                 lock (_sync)
                 {
@@ -340,6 +393,32 @@ namespace FACM.League
                 {
                     token.ThrowIfCancellationRequested();
                     if (_disposed) return Result(false, false, "disposed", "窗口服务已停止", "disposed");
+                    if (action == "queue-restore")
+                    {
+                        var taskbar = _queueTaskbar?.RequestRestore();
+                        if (taskbar != null) AppLog.Info("League queue taskbar: " + taskbar);
+                        var transition = _queueWindow.RequestRestore();
+                        AppLog.Info("League queue window: " + transition);
+                        if (_queueWindow.NeedsObservation || _queueTaskbar?.NeedsWork(null) == true) ScheduleQueueFollowup();
+                        if (taskbar == "restore-rejected" || taskbar == "owner-unavailable" || taskbar == "journal-blocked" || taskbar == "journal-clear-failed")
+                            return Result(false, false, "window-unverified", UiTextRuntime.Text(UiTextKeys.LeagueQueueTrayUnverified), taskbar);
+                        if (taskbar == "restored" && (transition == "no-owned-window" || transition == "owner-lost"))
+                            return Result(true, false, "requested", UiTextRuntime.Text(UiTextKeys.LeagueQueueTrayRestored), taskbar);
+                        switch (transition)
+                        {
+                            case "restore-state-normal":
+                            case "manual-window-change":
+                                return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreNormal), transition);
+                            case "restore-requested":
+                            case "restore-pending":
+                                return Result(true, false, "requested", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestorePending), transition);
+                            case "no-owned-window":
+                            case "owner-lost":
+                                return Result(false, false, "unavailable", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreUnavailable), transition);
+                            default:
+                                return Result(false, false, "window-unverified", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreUnverified), transition);
+                        }
+                    }
                     if (action == "window-reset" && _managedWindow != null)
                         return RestoreWindowLocked(_managedWindow);
                     if (action == "window-appearance-reset" && _managedWindow != null)
@@ -653,13 +732,81 @@ namespace FACM.League
 
         public async Task<LeagueGameRepairResult> RestartClientUxAsync(CancellationToken cancellationToken)
         {
-            var response = await _uxRepairWrite.TryRestartUxAsync(cancellationToken).ConfigureAwait(false);
-            var success = response != null && response.IsSuccessStatusCode;
-            var code = response == null ? 0 : response.StatusCode;
-            AppLog.Info("League manual restart client UX: success=" + success + "; http=" + code);
-            return Result(success, success, success ? "success" : "failed",
-                success ? "已请求重启客户端界面" : "重启客户端界面失败，请确认客户端已连接",
-                "route=kill-and-restart-ux;http=" + code);
+            var result = await _uxRepairWrite.TryRestartUxAsync(cancellationToken).ConfigureAwait(false);
+            AppLog.Info("League manual client UX recovery: " + result.Diagnostic);
+            return result;
+        }
+
+        internal async Task<LeagueGameRepairResult> ReadRecentClientIncidentsAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Interlocked.CompareExchange(ref _incidentScanActive, 1, 0) != 0)
+                return Result(false, false, "busy", UiTextRuntime.Text(UiTextKeys.LeagueIncidentBusy), "incident=busy");
+            try
+            {
+                var (scan, processes) = await Task.Run(() =>
+                {
+                    var incidents = LeagueClientDiagnosticEvidence.ReadRecentIncidents(DateTime.UtcNow, token);
+                    token.ThrowIfCancellationRequested();
+                    return (incidents, ReadIncidentDesktopProcesses());
+                }, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return ProjectIncidentScan(scan, processes);
+            }
+            finally { Volatile.Write(ref _incidentScanActive, 0); }
+        }
+
+        private static IReadOnlyList<LeagueProcessSnapshot> ReadIncidentDesktopProcesses()
+        {
+            try { return new WindowsLeagueDesktopPlatform().GetProcesses(ClientIncidentProcessNames); }
+            catch (Exception error) when (error is NotSupportedException || error is System.Security.SecurityException)
+            { return null; }
+        }
+
+        internal static LeagueGameRepairResult ProjectIncidentScan(LeagueClientIncidentScan scan,
+            IReadOnlyList<LeagueProcessSnapshot> processes = null)
+        {
+            var latest = scan.Incidents.Where(item => !item.Launcher && (item.Kind == "crash" || item.Kind == "hang") &&
+                    IncidentAppLabel(item.App) != null)
+                .OrderByDescending(item => item.ObservedUtc).GroupBy(item => item.App, StringComparer.Ordinal)
+                .Select(group => group.First()).ToArray();
+            var lines = new List<string> { DescribeDesktopProcesses(processes) };
+            if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
+            {
+                lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUnavailable));
+                return Result(false, false, "unavailable", string.Join(Environment.NewLine, lines), "incident=unavailable");
+            }
+            lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes));
+            foreach (var item in latest)
+                lines.Add(UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
+                    UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash : UiTextKeys.LeagueIncidentHang) +
+                    " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            var complete = scan.State == "complete";
+            if (!complete) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited));
+            else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
+            var state = complete ? (latest.Length == 0 ? "none" : "observed") : "limited";
+            return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
+        }
+
+        private static string DescribeDesktopProcesses(IReadOnlyList<LeagueProcessSnapshot> processes)
+        {
+            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
+            if (inventory == null)
+                return UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown);
+            var counts = ClientIncidentProcessNames.Select(name =>
+                inventory.Count(row => string.Equals(name, row.Name, StringComparison.OrdinalIgnoreCase))).ToArray();
+            return LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, counts[0], counts[1], counts[2]);
+        }
+
+        private static string IncidentAppLabel(string app)
+        {
+            switch (app)
+            {
+                case "LeagueClient.exe": return UiTextKeys.LeagueIncidentBackend;
+                case "LeagueClientUx.exe": return UiTextKeys.LeagueIncidentUx;
+                case "LeagueClientUxRender.exe": return UiTextKeys.LeagueIncidentRenderer;
+                default: return null;
+            }
         }
 
         public LeagueGameRepairResult SetAutoRepairEnabled(bool enabled)
@@ -780,6 +927,8 @@ namespace FACM.League
                 _disposed = true;
                 StopAutoLocked();
                 _queueFollowup?.Dispose();
+                var taskbarShutdown = _queueTaskbar?.RequestRestore();
+                if (taskbarShutdown != null) AppLog.Info("League queue taskbar shutdown: " + taskbarShutdown);
                 var queueShutdown = _queueWindow.Stop();
                 if (queueShutdown != null) AppLog.Info("League queue window: " + queueShutdown);
                 if (_managedWindow != null && !RestoreWindowLocked(_managedWindow).Success)
@@ -817,8 +966,25 @@ namespace FACM.League
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool UnhookWinEvent(IntPtr hook);
 
+        internal static void RequestReadyWindowAttention()
+        {
+            LeagueWindowNative.TryFindUniqueWindow()?.RequestAttention();
+        }
+
         private static class LeagueWindowNative
         {
+            [StructLayout(LayoutKind.Sequential)]
+            private struct FlashInfo
+            {
+                internal uint Size;
+                internal IntPtr Window;
+                internal uint Flags, Count, Timeout;
+            }
+
+            [DllImport("user32.dll")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool FlashWindowEx(ref FlashInfo info);
+
             internal sealed class WindowHandles
             {
                 public IntPtr Main;
@@ -826,7 +992,7 @@ namespace FACM.League
                 public WindowIdentity Identity;
             }
 
-            internal sealed class WindowIdentity : ILeagueQueueWindow
+            internal sealed class WindowIdentity : ILeagueQueueWindow, ILeagueQueueTaskbarWindow
             {
                 internal IntPtr Handle;
                 internal uint ProcessId;
@@ -834,6 +1000,14 @@ namespace FACM.League
                 private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+
+                internal void RequestAttention()
+                {
+                    if (!IsCurrent()) return;
+                    var info = new FlashInfo { Size = (uint)Marshal.SizeOf(typeof(FlashInfo)), Window = Handle,
+                        Flags = 2, Count = 3 };
+                    FlashWindowEx(ref info);
+                }
 
                 internal bool TryReadTopMost(out bool value)
                 {
@@ -941,6 +1115,46 @@ namespace FACM.League
                 bool ILeagueQueueWindow.Normal => IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle);
                 bool ILeagueQueueWindow.Minimize() => IsCurrent() && !IsIconic(Handle) && !IsZoomed(Handle) && ShowWindowAsync(Handle, 7);
                 bool ILeagueQueueWindow.Restore() => IsCurrent() && ShowWindowAsync(Handle, 4);
+                string ILeagueQueueTaskbarWindow.Identity => new LeagueQueueTaskbarIdentity(Handle.ToInt64(), ProcessId, Started).Encode();
+                bool ILeagueQueueTaskbarWindow.Current => IsCurrent();
+                bool ILeagueQueueTaskbarWindow.Gone => IsGone();
+                bool ILeagueQueueTaskbarWindow.Eligible => CanRemoveTaskbarTab();
+                LeagueTaskbarRemoval ILeagueQueueTaskbarWindow.RemoveTab() => ChangeTaskbarTab(true);
+                bool ILeagueQueueTaskbarWindow.AddTab() => ChangeTaskbarTab(false) == LeagueTaskbarRemoval.Accepted;
+
+                private bool CanRemoveTaskbarTab()
+                {
+                    return IsCurrent() && IsIconic(Handle) && GetWindow(Handle, 4) == IntPtr.Zero &&
+                        TryReadStyle(Handle, -20, out var style) && (style & 0x80) == 0 && IsCurrent();
+                }
+
+                private LeagueTaskbarRemoval ChangeTaskbarTab(bool remove)
+                {
+                    object instance = null;
+                    var attempted = false;
+                    try
+                    {
+                        if (!IsCurrent() || (remove && !CanRemoveTaskbarTab())) return LeagueTaskbarRemoval.NotAttempted;
+                        instance = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
+                        var taskbar = instance as ITaskbarList;
+                        if (taskbar == null || taskbar.HrInit() != 0 || !IsCurrent() || (remove && !CanRemoveTaskbarTab()))
+                            return LeagueTaskbarRemoval.NotAttempted;
+                        attempted = true;
+                        return (remove ? taskbar.DeleteTab(Handle) : taskbar.AddTab(Handle)) == 0
+                            ? LeagueTaskbarRemoval.Accepted : LeagueTaskbarRemoval.Unverified;
+                    }
+                    catch (Exception error)
+                    {
+                        AppLog.Info("League Shell taskbar operation unavailable: " + error.GetType().Name);
+                        return attempted ? LeagueTaskbarRemoval.Unverified : LeagueTaskbarRemoval.NotAttempted;
+                    }
+                    finally
+                    {
+                        if (instance != null && Marshal.IsComObject(instance))
+                            try { Marshal.FinalReleaseComObject(instance); } catch (Exception) { }
+                    }
+                }
+
                 internal bool IsGone()
                 {
                     if (!IsWindow(Handle) || !ClassEquals(Handle, "RCLIENT") || GetAncestor(Handle, GaRoot) != Handle) return true;
@@ -949,6 +1163,26 @@ namespace FACM.League
                     var current = ReadIdentity(Handle, false);
                     return current != null && !Same(current);
                 }
+            }
+
+            [ComImport, Guid("56FDF342-FD6D-11D0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            private interface ITaskbarList
+            {
+                [PreserveSig] int HrInit();
+                [PreserveSig] int AddTab(IntPtr hwnd);
+                [PreserveSig] int DeleteTab(IntPtr hwnd);
+                [PreserveSig] int ActivateTab(IntPtr hwnd);
+                [PreserveSig] int SetActiveAlt(IntPtr hwnd);
+            }
+
+            [DllImport("user32.dll")]
+            private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+            internal static ILeagueQueueTaskbarWindow ParseTaskbarOwner(string value)
+            {
+                var identity = LeagueQueueTaskbarIdentity.Parse(value);
+                if (identity == null || (IntPtr.Size == 4 && (identity.Handle < int.MinValue || identity.Handle > int.MaxValue))) return null;
+                return new WindowIdentity { Handle = new IntPtr(identity.Handle), ProcessId = identity.ProcessId, Started = identity.Started };
             }
 
             private static WindowIdentity ReadIdentity(IntPtr hwnd, bool requireVisible = true)

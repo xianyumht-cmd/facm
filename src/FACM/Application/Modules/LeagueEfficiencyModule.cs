@@ -65,10 +65,13 @@ namespace FACM.AppHost.Modules
         private LeagueEfficiencyActionService _actions;
         private LeaguePostGameAutomationController _postGame;
         private LeagueMatchmakingAutomationController _matchmaking;
+        private LeagueReadyReminderController _readyReminder;
         private LeagueMatchmakingStopController _matchmakingStop;
         private readonly LeagueLobbyRoomService _lobbyRoom;
         private readonly LeagueSocialManagementService _social;
+        private readonly LeagueFriendPresenceReminder _friendPresence;
         private readonly LeagueConversationService _conversations;
+        private readonly LeaguePostgameSocialService _postgameSocial;
         private LeagueGameflowReconnectController _reconnect;
         private LeagueAutoPickBanController _autoSelect;
         private LeagueLobbyInvitationController _lobbyInvitations;
@@ -99,10 +102,13 @@ namespace FACM.AppHost.Modules
             _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
             _lobbyRoom = new LeagueLobbyRoomService(_leagueClient, (ILeagueLobbyRoomWriteApi)_leagueClient,
                 () => _leagueClient.CurrentSession);
+            _friendPresence = new LeagueFriendPresenceReminder(_leagueClient, () => _leagueClient.CurrentSession,
+                () => _leagueClient.CachedSession, (message, guard) => FriendPresenceReminder?.Invoke(message, guard));
             _social = new LeagueSocialManagementService(_leagueClient, (ILeagueSocialWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession);
+                () => _leagueClient.CurrentSession, _friendPresence);
             _conversations = new LeagueConversationService(_leagueClient, (ILeagueConversationWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession);
+                () => _leagueClient.CurrentSession, friendWriter: _leagueClient, readSocial: _social.ReadFriendDirectoryAsync);
+            _postgameSocial = new LeaguePostgameSocialService(_leagueClient, _leagueClient, () => _leagueClient.CurrentSession);
             _playerTags = LeaguePlayerTagStore.CreateDefault();
             _encounterHistory = LeagueEncounterHistoryStore.CreateDefault();
             _encounterDetails = new LeagueEncounterMatchDetailService(_leagueClient,
@@ -115,6 +121,8 @@ namespace FACM.AppHost.Modules
         public IReadOnlyList<string> Dependencies { get { return ModuleDependencies; } }
 
         public event Action<LeagueHonorAttemptStatus> HonorStatusChanged;
+        internal event Action<Func<bool>> ReadyReminder;
+        internal event Action<string, Func<bool>> FriendPresenceReminder;
         public event Action DynamicMessageContextChanged;
 
         public LeagueHonorAttemptStatus LastHonorStatus
@@ -130,7 +138,8 @@ namespace FACM.AppHost.Modules
             if (_settingsModule.Settings == null)
                 throw new InvalidOperationException("Settings module must initialize before League Efficiency.");
 
-            _actions = new LeagueEfficiencyActionService();
+            _actions = new LeagueEfficiencyActionService(new WindowsLeagueDesktopPlatform(),
+                _leagueClient, () => _leagueClient.CurrentSession, lobbyLifecycleGate: _leagueClient.LobbyLifecycleGate);
             _inGameMessages = new LeagueInGameMessageSender(new LeagueNativeGameMessageInput(),
                 () => _dashboard.CurrentGameflowState);
             _hotkeys = new LeagueNativeHotkeyService(ActionIds);
@@ -147,18 +156,20 @@ namespace FACM.AppHost.Modules
             _postGame = new LeaguePostGameAutomationController(_leagueClient,
                 (ILeaguePostGameWriteApi)_leagueClient, () => _leagueClient.CurrentSession);
             _postGame.HonorAttemptCompleted += HandleHonorAttemptCompleted;
-            _postGame.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy);
+            _postGame.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy, AutoHonorVoteLimit);
 
             var matchmakingWriter = (ILeagueMatchmakingWriteApi)_leagueClient;
             _matchmaking = new LeagueMatchmakingAutomationController(_leagueClient, matchmakingWriter,
                 (ILeagueLobbyNoticeWriteApi)_leagueClient, new LeagueMatchmakingSystemClock(),
                 () => _leagueClient.CurrentSession);
             _matchmaking.Configure(AutoMatchmakingEnabled, AutoAcceptEnabled, AutoMatchmakingMinPartySize, AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees, AutoMatchmakingRoomNotices);
+            _readyReminder = new LeagueReadyReminderController(_leagueClient, () => _leagueClient.CurrentSession,
+                () => _leagueClient.CachedSession, () => ReadyReminderEnabled, () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
             _matchmakingStop = new LeagueMatchmakingStopController(_leagueClient, matchmakingWriter,
                 () => _leagueClient.CurrentSession);
             ConfigureMatchmakingStopController();
             _reconnect = new LeagueGameflowReconnectController(_leagueClient,
-                (ILeagueGameflowReconnectWriteApi)_leagueClient, () => _leagueClient.CurrentSession);
+                (ILeagueGameflowReconnectWriteApi)_leagueClient, () => _leagueClient.CachedSession);
             _reconnect.Configure(AutoReconnectEnabled);
             _autoSelect = new LeagueAutoPickBanController(_leagueClient,
                 (ILeagueChampSelectActionWriteApi)_leagueClient, (ILeagueBenchSwapWriteApi)_leagueClient,
@@ -181,7 +192,7 @@ namespace FACM.AppHost.Modules
                 sessionProvider: () => _leagueClient.CurrentSession);
             _offlineLock.Configure(LockOfflineStatusEnabled);
             _autoReply = new LeagueAutoReplyController(_leagueClient, (ILeaguePrivateChatWriteApi)_leagueClient,
-                () => _leagueClient.CurrentSession, _offlineLock);
+                () => _leagueClient.CurrentSession, _offlineLock, _friendPresence);
             ConfigureAutoReply();
             _respawnOverlay = new LeagueRespawnOverlayHost(_leagueClient, () => _leagueClient.CurrentSession);
             _respawnOverlay.Configure(RespawnOverlayEnabled, _dashboard.CurrentGameflowState);
@@ -200,6 +211,7 @@ namespace FACM.AppHost.Modules
             {
                 _postGame.Observe(current);
                 _matchmaking.Observe(current);
+                _readyReminder.ObserveAsync(current).Forget("League ready reminder");
                 _matchmakingStop.Observe(current);
                 _reconnect.Observe(current);
                 _autoSelect.Observe(current);
@@ -225,9 +237,11 @@ namespace FACM.AppHost.Modules
         public string CloseLobbyHotkey { get { return _settingsModule.Settings.LeagueCloseLobbyHotkey ?? string.Empty; } }
         public bool AutoHonorEnabled { get { return _settingsModule.Settings.LeagueAutoHonorTeammateEnabled; } }
         public string AutoHonorStrategy { get { return LeagueHonorStrategy.Normalize(_settingsModule.Settings.LeagueAutoHonorStrategy); } }
+        internal int AutoHonorVoteLimit { get { return LeagueHonorStrategy.NormalizeVoteLimit(_settingsModule.Settings.LeagueAutoHonorVoteLimit); } }
         public bool AutoReturnLobbyEnabled { get { return _settingsModule.Settings.LeagueAutoReturnLobbyEnabled; } }
         public bool AutoMatchmakingEnabled { get { return _settingsModule.Settings.LeagueAutoMatchmakingEnabled; } }
         public bool AutoAcceptEnabled { get { return _settingsModule.Settings.LeagueAutoAcceptEnabled; } }
+        public bool ReadyReminderEnabled { get { return _settingsModule.Settings.LeagueReadyReminderEnabled; } }
         public bool AutoReconnectEnabled { get { return _settingsModule.Settings.LeagueAutoReconnectEnabled; } }
         public bool AutoAramTeamSideEnabled { get { return _settingsModule.Settings.LeagueAutoAramTeamSideEnabled; } }
         public bool AutoAramTeamSideVisibleToTeam { get { return _settingsModule.Settings.LeagueAutoAramTeamSideVisibleToTeam; } }
@@ -277,6 +291,33 @@ namespace FACM.AppHost.Modules
             }
         }
 
+        internal async Task<LeaguePostgameReview> ReadPostgameReviewAsync(LeaguePostgameReviewContext context, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            if (InsightPhase != "EndOfGame" || !await _leagueClient.IsCurrentPostgameReviewAsync(context, token).ConfigureAwait(false)) return null;
+            var result = await _encounterDetails.ReadPostgameReviewAsync(context, token).ConfigureAwait(false);
+            if (result == null || _disposed || InsightPhase != "EndOfGame" ||
+                !await _leagueClient.IsCurrentPostgameReviewAsync(context, token).ConfigureAwait(false)) return null;
+            return !_disposed && InsightPhase == "EndOfGame" ? result : null;
+        }
+
+        internal bool CanShowPostgameReview(LeaguePostgameReviewContext context) =>
+            !_disposed && InsightPhase == "EndOfGame" && context != null &&
+            LeagueEncounterReplayService.SessionMatches(context.Owner, _leagueClient.CachedSession);
+
+        internal Task<LeaguePostgameSocialResult> ReadPostgameSocialAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _postgameSocial.ReadAsync(token);
+        }
+
+        internal Task<LeaguePostgameSocialResult> ApplyPostgameSocialAsync(LeaguePostgameSocialSnapshot snapshot,
+            int selected, LeaguePostgameSocialAction action, string[] categories, string comment, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _postgameSocial.ApplyAsync(snapshot, selected, action, categories, comment, token);
+        }
+
         internal Task<LeagueConversationSnapshot> ReadConversationsAsync(CancellationToken token)
         {
             ThrowIfDisposed();
@@ -290,17 +331,45 @@ namespace FACM.AppHost.Modules
             return _conversations.ApplyAsync(expected, action, index, message, token);
         }
 
+        internal Task<LeagueConversationResult> ArchiveConversationsAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
+            int index, string query, string exportPath, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token);
+        }
+
         internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)
         {
             ThrowIfDisposed();
             return _social.ReadAsync(token);
         }
 
-        internal Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
+        internal Task<LeagueFriendRemovalResult> RemoveFriendsAsync(LeagueSocialSnapshot expected, int[] indices,
+            CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _social.RemoveFriendsAsync(expected, indices, token);
+        }
+
+        internal async Task<LeagueSocialResult> ApplySocialAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
             int index, int group, string text, CancellationToken token)
         {
             ThrowIfDisposed();
-            return _social.ApplyAsync(expected, action, index, group, text, token);
+            if (action == LeagueSocialAction.OpenFriendChat)
+            {
+                if (text != string.Empty) return new LeagueSocialResult { State = "stale" };
+                var target = LeagueFriendConversation.From(expected, index, group);
+                var opened = await _conversations.OpenFriendAsync(target, token).ConfigureAwait(false);
+                return new LeagueSocialResult { State = opened.State, Snapshot = opened.State == "stale" ? null : expected,
+                    Conversation = opened.Snapshot };
+            }
+            var result = await _social.ApplyAsync(expected, action, index, group, text, token).ConfigureAwait(false);
+            if (result.State == "confirmed" && LeagueSocialManagementService.IsPresenceAction(action) && !_disposed)
+            {
+                _autoReply?.RefreshFriendPresence();
+                _autoReply?.Observe(_dashboard.CurrentGameflowState);
+            }
+            return result;
         }
 
         internal Task<LeagueLobbyRoomSnapshot> ReadLobbyRoomAsync(CancellationToken token)
@@ -795,6 +864,41 @@ namespace FACM.AppHost.Modules
             return _actions.ExitGameAsync();
         }
 
+        internal async Task<LeagueGameRepairResult> RunLaunchRecoveryAsync(CancellationToken token)
+        {
+            ThrowIfDisposed();
+            token.ThrowIfCancellationRequested();
+            var state = _dashboard.CurrentGameflowState;
+            var key = UiTextKeys.LeagueReconnectUnavailable;
+            if (state != null && state.Connected &&
+                string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase))
+            {
+                var age = DateTime.UtcNow - state.UpdatedAtUtc;
+                var launch = age >= TimeSpan.Zero && age <= TimeSpan.FromSeconds(20)
+                    ? state.LaunchStatus : LeagueGameLaunchStatus.Unobservable;
+                key = launch == LeagueGameLaunchStatus.ProcessMissing ? UiTextKeys.LeagueLaunchProcessMissing :
+                    launch == LeagueGameLaunchStatus.ProcessPresent ? UiTextKeys.LeagueLaunchProcessPresent :
+                    launch == LeagueGameLaunchStatus.Observing ? UiTextKeys.LeagueLaunchObserving :
+                    UiTextKeys.LeagueLaunchUnobservable;
+            }
+            else if (_reconnect != null)
+            {
+                switch (await _reconnect.RequestAsync(state, token).ConfigureAwait(false))
+                {
+                    case LeagueReconnectOutcome.Submitted: key = UiTextKeys.LeagueReconnectSubmitted; break;
+                    case LeagueReconnectOutcome.AlreadyRequested: key = UiTextKeys.LeagueReconnectAlreadyRequested; break;
+                    case LeagueReconnectOutcome.Rejected: key = UiTextKeys.LeagueReconnectRejected; break;
+                    case LeagueReconnectOutcome.Unconfirmed: key = UiTextKeys.LeagueReconnectUnconfirmed; break;
+                    case LeagueReconnectOutcome.ClientRepairing: key = UiTextKeys.LeagueReconnectClientRepairing; break;
+                }
+            }
+            return new LeagueGameRepairResult
+            {
+                Success = key == UiTextKeys.LeagueReconnectSubmitted,
+                Message = UiTextRuntime.Text(key)
+            };
+        }
+
         public Task<LeagueEfficiencyActionResult> RunCloseLobbyAsync()
         {
             ThrowIfDisposed();
@@ -823,19 +927,34 @@ namespace FACM.AppHost.Modules
             return true;
         }
 
-        public void UpdatePostGameSettings(bool autoHonor, bool autoReturn, string honorStrategy)
+        public bool UpdatePostGameSettings(bool autoHonor, bool autoReturn, string honorStrategy, int? honorVoteLimit = null)
         {
             ThrowIfDisposed();
-            _settingsModule.Settings.LeagueAutoHonorTeammateEnabled = autoHonor;
-            _settingsModule.Settings.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
-            _settingsModule.Settings.LeagueAutoReturnLobbyEnabled = autoReturn;
-            _settingsModule.Settings.Save();
+            if (honorVoteLimit < 0 || honorVoteLimit > LeagueHonorStrategy.MaxVoteLimit) return false;
+            var settings = _settingsModule.Settings;
+            var previousHonor = settings.LeagueAutoHonorTeammateEnabled;
+            var previousStrategy = settings.LeagueAutoHonorStrategy;
+            var previousVoteLimit = settings.LeagueAutoHonorVoteLimit;
+            var previousReturn = settings.LeagueAutoReturnLobbyEnabled;
+            settings.LeagueAutoHonorTeammateEnabled = autoHonor;
+            settings.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(honorStrategy);
+            settings.LeagueAutoHonorVoteLimit = honorVoteLimit ?? previousVoteLimit;
+            settings.LeagueAutoReturnLobbyEnabled = autoReturn;
+            if (!settings.TrySave())
+            {
+                settings.LeagueAutoHonorTeammateEnabled = previousHonor;
+                settings.LeagueAutoHonorStrategy = previousStrategy;
+                settings.LeagueAutoHonorVoteLimit = previousVoteLimit;
+                settings.LeagueAutoReturnLobbyEnabled = previousReturn;
+                return false;
+            }
             if (_postGame != null)
             {
-                _postGame.Configure(autoHonor, autoReturn, AutoHonorStrategy);
+                _postGame.Configure(autoHonor, autoReturn, AutoHonorStrategy, AutoHonorVoteLimit);
                 var current = _dashboard.CurrentGameflowState;
                 if (current != null) _postGame.Observe(current);
             }
+            return true;
         }
 
         public void UpdateReconnectSetting(bool enabled)
@@ -949,6 +1068,7 @@ namespace FACM.AppHost.Modules
         private void HandleAppSettingsSaved(AppSettings settings)
         {
             if (_disposed || _lobbyInvitations == null || !ReferenceEquals(settings, _settingsModule.Settings)) return;
+            _readyReminder?.RefreshSettings();
             var quickKeys = LeagueQuickMessageHotkeys.NormalizeJson(settings.LeagueQuickMessageHotkeys);
             if (!string.Equals(quickKeys, _appliedQuickMessageHotkeys, StringComparison.Ordinal) ||
                 !string.Equals(DynamicMessageOptionsJson, _appliedDynamicOptions, StringComparison.Ordinal))
@@ -959,7 +1079,7 @@ namespace FACM.AppHost.Modules
             }
             // Cloud restore updates the same Settings object. Reconfigure all opt-in
             // gameflow owners, including post-game and reconnect, before observing the phase.
-            _postGame?.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy);
+            _postGame?.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy, AutoHonorVoteLimit);
             _postGame?.Observe(_dashboard.CurrentGameflowState);
             _reconnect?.Configure(AutoReconnectEnabled);
             _reconnect?.Observe(_dashboard.CurrentGameflowState);
@@ -1039,7 +1159,8 @@ namespace FACM.AppHost.Modules
             string stopPolicy,
             int stopAfterMs,
             bool waitForInvitees,
-            bool roomNotices)
+            bool roomNotices,
+            bool? readyReminder = null)
         {
             ThrowIfDisposed();
             minimumPartySize = Math.Max(1, Math.Min(5, minimumPartySize));
@@ -1051,6 +1172,11 @@ namespace FACM.AppHost.Modules
             _settingsModule.Settings.LeagueAutoMatchmakingWaitForInvitees = waitForInvitees;
             _settingsModule.Settings.LeagueAutoMatchmakingRoomNotices = roomNotices;
             _settingsModule.Settings.LeagueAutoAcceptEnabled = autoAccept;
+            if (readyReminder.HasValue)
+            {
+                _settingsModule.Settings.LeagueReadyReminderEnabled = readyReminder.Value;
+                _readyReminder?.RefreshSettings();
+            }
             _settingsModule.Settings.LeagueAutoMatchmakingMinPartySize = minimumPartySize;
             _settingsModule.Settings.LeagueAutoMatchmakingStartDelayMs = searchStartDelayMs;
             _settingsModule.Settings.LeagueAutoAcceptDelayMs = acceptDelayMs;
@@ -1168,6 +1294,7 @@ namespace FACM.AppHost.Modules
             if (state == null || !state.Connected || state.Phase != "InProgress") _inGameMessages?.Cancel();
             if (_postGame != null) _postGame.Observe(state);
             if (_matchmaking != null) _matchmaking.Observe(state);
+            _readyReminder?.ObserveAsync(state).Forget("League ready reminder");
             if (_matchmakingStop != null) _matchmakingStop.Observe(state);
             if (_reconnect != null) _reconnect.Observe(state);
             if (_autoSelect != null) _autoSelect.Observe(state);
@@ -1332,6 +1459,7 @@ namespace FACM.AppHost.Modules
         {
             if (_disposed) return;
             _disposed = true;
+            _actions?.Dispose();
             CancellationTokenSource junglePrefetch;
             lock (_junglePrefetchSync)
             {
@@ -1346,6 +1474,9 @@ namespace FACM.AppHost.Modules
                 catch (ObjectDisposedException) { }
             }
             DynamicMessageContextChanged = null;
+            _readyReminder?.Dispose();
+            ReadyReminder = null;
+            FriendPresenceReminder = null;
             _dynamicMessages?.Dispose();
             _encounterRecorder?.Dispose();
             _autoReply?.Dispose();

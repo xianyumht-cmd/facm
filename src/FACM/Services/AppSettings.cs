@@ -37,6 +37,7 @@ namespace FACM.Services
         public string PetStyleId { get; set; } = AnimalPetCatalog.DefaultPetId;
         public bool AnimalPetEnabled { get; set; } = false;
         public bool LeagueAutoApplyRecommended { get; set; } = false;
+        public int LeagueAutoLoadoutDelayMs { get; set; } = 1500;
         public bool LeagueChampionSpellPresetsEnabled { get; set; } = false;
         public string LeagueChampionSpellPresets { get; set; } = string.Empty;
         public string LeagueChampionRunePresets { get; set; } = string.Empty;
@@ -44,12 +45,15 @@ namespace FACM.Services
         public string LeagueCloseLobbyHotkey { get; set; } = string.Empty;
         public bool LeagueAutoHonorTeammateEnabled { get; set; } = false;
         public string LeagueAutoHonorStrategy { get; set; } = LeagueHonorStrategy.PreferLobbyMember;
+        public int LeagueAutoHonorVoteLimit { get; set; }
         public bool LeagueAutoReturnLobbyEnabled { get; set; } = false;
         public bool LeagueAutoMatchmakingEnabled { get; set; } = false;
         public bool LeagueAutoMatchmakingWaitForInvitees { get; set; } = true;
         public bool LeagueAutoMatchmakingRoomNotices { get; set; } = false;
         public bool LeagueAutoAcceptEnabled { get; set; } = false;
+        public bool LeagueReadyReminderEnabled { get; set; } = false;
         public bool LeagueQueueMinimizeEnabled { get; set; } = false;
+        public bool LeagueQueueTrayEnabled { get; set; } = false;
         public string LeagueLobbyWindowPlacement { get; set; } = string.Empty;
         public bool LeagueAutoHandleInvitationsEnabled { get; set; } = false;
         public bool LeagueSkipInvitationsWhenAway { get; set; } = false;
@@ -87,6 +91,7 @@ namespace FACM.Services
         public int LeagueRuntimeCompanionY { get; set; } = int.MinValue;
         public bool LeagueRuntimeCompanionPinned { get; set; } = true;
         public bool LeagueRuntimeCompanionCollapsed { get; set; } = false;
+        public int LeagueChampSelectVoiceMask { get; set; }
         public bool LeaguePersonalStatsEnabled { get; set; } = true;
         public bool LeagueCloudRankingEnabled { get; set; } = false;
         public bool AutoConfigSyncEnabled { get; set; } = true;
@@ -181,6 +186,7 @@ namespace FACM.Services
                 "PetStyleId=" + AnimalPetCatalog.Get(PetStyleId).Id,
                 "AnimalPetEnabled=" + AnimalPetEnabled,
                 "LeagueAutoApplyRecommended=" + LeagueAutoApplyRecommended,
+                "LeagueAutoLoadoutDelayMs=" + LeagueAutoLoadoutDelayMs.ToString(CultureInfo.InvariantCulture),
                 "LeagueChampionSpellPresetsEnabled=" + LeagueChampionSpellPresetsEnabled,
                 "LeagueChampionSpellPresets=" + Sanitize(LeagueChampionSpellPresets),
                 "LeagueChampionRunePresets=" + Sanitize(LeagueChampionRunePresets),
@@ -188,12 +194,15 @@ namespace FACM.Services
                 "LeagueCloseLobbyHotkey=" + Sanitize(LeagueCloseLobbyHotkey),
                 "LeagueAutoHonorTeammateEnabled=" + LeagueAutoHonorTeammateEnabled,
                 "LeagueAutoHonorStrategy=" + LeagueHonorStrategy.Normalize(LeagueAutoHonorStrategy),
+                "LeagueAutoHonorVoteLimit=" + LeagueHonorStrategy.NormalizeVoteLimit(LeagueAutoHonorVoteLimit).ToString(CultureInfo.InvariantCulture),
                 "LeagueAutoReturnLobbyEnabled=" + LeagueAutoReturnLobbyEnabled,
                 "LeagueAutoMatchmakingEnabled=" + LeagueAutoMatchmakingEnabled,
                 "LeagueAutoMatchmakingWaitForInvitees=" + LeagueAutoMatchmakingWaitForInvitees,
                 "LeagueAutoMatchmakingRoomNotices=" + LeagueAutoMatchmakingRoomNotices,
                 "LeagueAutoAcceptEnabled=" + LeagueAutoAcceptEnabled,
+                "LeagueReadyReminderEnabled=" + LeagueReadyReminderEnabled,
                 "LeagueQueueMinimizeEnabled=" + LeagueQueueMinimizeEnabled,
+                "LeagueQueueTrayEnabled=" + LeagueQueueTrayEnabled,
                 "LeagueLobbyWindowPlacement=" + (FACM.League.LeagueLobbyWindowPlacement.Parse(LeagueLobbyWindowPlacement)?.Encode() ?? string.Empty),
                 "LeagueAutoHandleInvitationsEnabled=" + LeagueAutoHandleInvitationsEnabled,
                 "LeagueSkipInvitationsWhenAway=" + LeagueSkipInvitationsWhenAway,
@@ -231,6 +240,7 @@ namespace FACM.Services
                 "LeagueRuntimeCompanionY=" + LeagueRuntimeCompanionY.ToString(CultureInfo.InvariantCulture),
                 "LeagueRuntimeCompanionPinned=" + LeagueRuntimeCompanionPinned,
                 "LeagueRuntimeCompanionCollapsed=" + LeagueRuntimeCompanionCollapsed,
+                "LeagueChampSelectVoiceMask=" + (LeagueChampSelectVoiceMask & 7).ToString(CultureInfo.InvariantCulture),
                 "LeaguePersonalStatsEnabled=" + LeaguePersonalStatsEnabled,
                 "LeagueCloudRankingEnabled=" + LeagueCloudRankingEnabled,
                 "LocalOnlyMode=" + LocalOnlyMode,
@@ -283,17 +293,20 @@ namespace FACM.Services
                 "LeagueRuntimeCompanionX=-1250",
                 "LeagueRuntimeCompanionY=240",
                 "LeagueRuntimeCompanionPinned=False",
-                "LeagueRuntimeCompanionCollapsed=True"
+                "LeagueRuntimeCompanionCollapsed=True",
+                "LeagueChampSelectVoiceMask=5"
             });
             if (settings.LeagueRuntimeCompanionX != -1250 || settings.LeagueRuntimeCompanionY != 240 ||
-                settings.LeagueRuntimeCompanionPinned || !settings.LeagueRuntimeCompanionCollapsed)
+                settings.LeagueRuntimeCompanionPinned || !settings.LeagueRuntimeCompanionCollapsed || settings.LeagueChampSelectVoiceMask != 5)
                 throw new InvalidOperationException("Runtime Companion settings parsing drifted.");
 
             var lines = settings.BuildLines();
             if (Array.IndexOf(lines, "LeagueRuntimeCompanionX=-1250") < 0 ||
                 Array.IndexOf(lines, "LeagueRuntimeCompanionY=240") < 0 ||
                 Array.IndexOf(lines, "LeagueRuntimeCompanionPinned=False") < 0 ||
-                Array.IndexOf(lines, "LeagueRuntimeCompanionCollapsed=True") < 0)
+                Array.IndexOf(lines, "LeagueRuntimeCompanionCollapsed=True") < 0 ||
+                Array.IndexOf(lines, "LeagueChampSelectVoiceMask=5") < 0 ||
+                ParseLines(new[] { "LeagueChampSelectVoiceMask=8" }).LeagueChampSelectVoiceMask != 0)
                 throw new InvalidOperationException("Runtime Companion settings serialization drifted.");
         }
 
@@ -445,6 +458,7 @@ namespace FACM.Services
             else if (key.Equals("PetStyleId", StringComparison.OrdinalIgnoreCase)) result.PetStyleId = AnimalPetCatalog.Get(value).Id;
             else if (key.Equals("AnimalPetEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.AnimalPetEnabled = flag;
             else if (key.Equals("LeagueAutoApplyRecommended", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoApplyRecommended = flag;
+            else if (key.Equals("LeagueAutoLoadoutDelayMs", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) result.LeagueAutoLoadoutDelayMs = number;
             else if (key.Equals("LeagueChampionSpellPresetsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueChampionSpellPresetsEnabled = flag;
             else if (key.Equals("LeagueChampionSpellPresets", StringComparison.OrdinalIgnoreCase) && value.Length <= 4096) result.LeagueChampionSpellPresets = value;
             else if (key.Equals("LeagueChampionRunePresets", StringComparison.OrdinalIgnoreCase) && value.Length <= 7500) result.LeagueChampionRunePresets = value;
@@ -452,12 +466,17 @@ namespace FACM.Services
             else if (key.Equals("LeagueCloseLobbyHotkey", StringComparison.OrdinalIgnoreCase)) result.LeagueCloseLobbyHotkey = value;
             else if (key.Equals("LeagueAutoHonorTeammateEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHonorTeammateEnabled = flag;
             else if (key.Equals("LeagueAutoHonorStrategy", StringComparison.OrdinalIgnoreCase)) result.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(value);
+            else if (key.Equals("LeagueAutoHonorVoteLimit", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+                number <= LeagueHonorStrategy.MaxVoteLimit) result.LeagueAutoHonorVoteLimit = number;
             else if (key.Equals("LeagueAutoReturnLobbyEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoReturnLobbyEnabled = flag;
             else if (key.Equals("LeagueAutoMatchmakingEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingEnabled = flag;
             else if (key.Equals("LeagueAutoMatchmakingWaitForInvitees", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingWaitForInvitees = flag;
             else if (key.Equals("LeagueAutoMatchmakingRoomNotices", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoMatchmakingRoomNotices = flag;
             else if (key.Equals("LeagueAutoAcceptEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoAcceptEnabled = flag;
+            else if (key.Equals("LeagueReadyReminderEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueReadyReminderEnabled = flag;
             else if (key.Equals("LeagueQueueMinimizeEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueQueueMinimizeEnabled = flag;
+            else if (key.Equals("LeagueQueueTrayEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueQueueTrayEnabled = flag;
             else if (key.Equals("LeagueLobbyWindowPlacement", StringComparison.OrdinalIgnoreCase)) result.LeagueLobbyWindowPlacement = FACM.League.LeagueLobbyWindowPlacement.Parse(value)?.Encode() ?? string.Empty;
             else if (key.Equals("LeagueAutoHandleInvitationsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoHandleInvitationsEnabled = flag;
             else if (key.Equals("LeagueSkipInvitationsWhenAway", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueSkipInvitationsWhenAway = flag;
@@ -495,6 +514,7 @@ namespace FACM.Services
             else if (key.Equals("LeagueRuntimeCompanionY", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) result.LeagueRuntimeCompanionY = number;
             else if (key.Equals("LeagueRuntimeCompanionPinned", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueRuntimeCompanionPinned = flag;
             else if (key.Equals("LeagueRuntimeCompanionCollapsed", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueRuntimeCompanionCollapsed = flag;
+            else if (key.Equals("LeagueChampSelectVoiceMask", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= 0 && number <= 7) result.LeagueChampSelectVoiceMask = number;
             else if (key.Equals("LeaguePersonalStatsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeaguePersonalStatsEnabled = flag;
             else if (key.Equals("LeagueCloudRankingEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueCloudRankingEnabled = flag;
             else if (key.Equals("LocalOnlyMode", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LocalOnlyMode = flag;
@@ -510,6 +530,7 @@ namespace FACM.Services
             result.LeagueExitGameHotkey = Sanitize(result.LeagueExitGameHotkey).Trim();
             result.LeagueCloseLobbyHotkey = Sanitize(result.LeagueCloseLobbyHotkey).Trim();
             result.LeagueAutoHonorStrategy = LeagueHonorStrategy.Normalize(result.LeagueAutoHonorStrategy);
+            result.LeagueAutoHonorVoteLimit = LeagueHonorStrategy.NormalizeVoteLimit(result.LeagueAutoHonorVoteLimit);
             result.LeagueInvitationStrategies = LeagueInvitationPolicies.NormalizeJson(result.LeagueInvitationStrategies);
             string rankedQueue;
             string rankedTier;
@@ -532,6 +553,7 @@ namespace FACM.Services
                 result.LeagueChampionRunePresets = string.Empty;
             // Both automatic writers must not race to replace the same spell slots.
             if (result.LeagueChampionSpellPresetsEnabled) result.LeagueAutoApplyRecommended = false;
+            result.LeagueAutoLoadoutDelayMs = LeagueAutoApplyCoordinator.NormalizeDelay(result.LeagueAutoLoadoutDelayMs);
             result.LeagueAutoMatchmakingMinPartySize = Math.Max(1, Math.Min(5, result.LeagueAutoMatchmakingMinPartySize));
             result.LeagueAutoMatchmakingStartDelayMs = Math.Max(0, Math.Min(60000, result.LeagueAutoMatchmakingStartDelayMs));
             result.LeagueAutoAcceptDelayMs = Math.Max(0, Math.Min(15000, result.LeagueAutoAcceptDelayMs));

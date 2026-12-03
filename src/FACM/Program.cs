@@ -22,6 +22,11 @@ namespace FACM
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args != null && args.Length > 0 && args[0] == FACM.League.LeagueHighlightWorker.Argument)
+            {
+                Environment.ExitCode = FACM.League.LeagueHighlightWorker.Run(args);
+                return;
+            }
 #if UNIFIED_RELEASE_CANDIDATE
             UnifiedWebView2Bundle.Register();
             if (HasArgument(args, "--unified-runtime-fallback-smoke"))
@@ -206,6 +211,7 @@ namespace FACM
                             FACM.League.LeaguePlayerSmokeTest.ValidateCardCollectionSubjectFilters();
                             FACM.League.LeaguePlayerSmokeTest.ValidateModeCollectionPipeline();
                             FACM.League.LeaguePlayerHistoryHydrationSmokeTest.Validate();
+                            FACM.League.LeagueMatchHistoryExportSmokeTest.Validate();
                             FACM.League.LeagueRespawnTimerSmokeTest.Validate();
                             FACM.League.LeagueSgpSmokeTest.ValidateRefreshCancellation();
                             FACM.League.LeagueSgpSmokeTest.ValidateSupportedQueueRefreshCancellation();
@@ -274,7 +280,7 @@ namespace FACM
                 var leagueClient = new LeagueClientModule();
                 var leagueDashboard = new LeagueDashboardModule(leagueClient, performance);
                 var leaguePlayer = new LeaguePlayerModule(leagueClient, performance);
-                var leagueLive = new LeagueLiveModule(leagueClient, performance);
+                var leagueLive = new LeagueLiveModule(leagueClient, performance, leagueDashboard);
                 var leagueAdvisor = new LeagueBuildAdvisorModule(settings, leagueClient, performance);
                 var leagueEfficiency = new LeagueEfficiencyModule(settings, leagueClient, leagueDashboard);
                 var leagueGameRepair = new LeagueGameRepairModule(leagueClient, settings, leagueDashboard);
@@ -282,7 +288,7 @@ namespace FACM
                 var mayhem = new MayhemModule(leagueClient);
                 var leagueHub = new LeagueHubModule(leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, personalStats, mayhem, leagueGameRepair);
                 var cleanup = new CleanupModule();
-                var shell = new ShellModule(startCleanup, settings, tools, online, pets, leagueDashboard, leaguePlayer, leagueLive, mayhem, cleanup);
+                var shell = new ShellModule(startCleanup, settings, tools, online, pets, leagueDashboard, leaguePlayer, leagueLive, mayhem, cleanup, leagueEfficiency);
                 using (var host = CreateHost(settings, cloudSync, usageTelemetry, tools, online, pets, performance, leagueClient, leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, leagueGameRepair, personalStats, mayhem, leagueHub, cleanup, shell))
                 {
                     try

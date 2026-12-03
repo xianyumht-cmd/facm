@@ -174,6 +174,7 @@ namespace FACM.Presentation.Glass
                         {
                             ChampionId = original.ChampionId, ChampionName = original.ChampionName,
                             TraceId = original.TraceId, QueueId = original.QueueId,
+                            GameId = original.GameId, SelectionId = original.SelectionId,
                             QueueType = original.QueueType, PresetGroup = original.PresetGroup,
                             Mode = original.Mode, Position = original.Position,
                             Version = original.Version, RunePreview = original.RunePreview,
@@ -212,7 +213,7 @@ namespace FACM.Presentation.Glass
                             PostStatus("recommendation-result", "context-changed");
                         return;
                     }
-                    if (canItems)
+                    if (canItems && (loadoutResult == null || loadoutResult.BlockReason == null))
                         itemResult = await module.RuntimeCompanionItemSetService.ApplyAsync(itemPlan, source.Token);
                     if (!SessionCurrent(module, session, generation))
                     {

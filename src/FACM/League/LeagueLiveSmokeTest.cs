@@ -20,10 +20,14 @@ namespace FACM.League
             ValidateSubsetCardAndBenchChoice();
             ValidateReroll();
             ValidateDraftSwaps();
+            ValidateDraftSwapClear();
+            ValidateDraftSwapProposals();
             ValidateMasteryBenchChoice();
             ValidatePollingBudget();
             ValidateCancellation();
             ValidateSgpLiveTeamEnrichment();
+            LeagueLiveScoresSmokeTest.Validate();
+            LeagueHighlightSmokeTest.Validate();
             ValidateCurrentMayhemGuideContext();
             if (!LeagueLiveUiBridge.HasTrayAccessForSmokeTest())
                 throw new InvalidOperationException("League Live tray bridge lost MainForm tray access.");
@@ -68,6 +72,40 @@ namespace FACM.League
             Require(bench.LocalPlayerCellId == 1 && bench.LocalChampionId == 22, "Bench state did not resolve the local champion.");
             Require(bench.ChampionIds.SequenceEqual(new[] { 266, 55 }), "Legacy bench ids did not preserve client order.");
             Require(bench.TimerPhase == "BAN_PICK" && bench.TimerMillisecondsLeft == 25000, "Bench-compatible draft projection lost the timer.");
+            Require(bench.TimerSample != null && !bench.TimerSample.Precise && bench.TimerPayloadPresent,
+                "Missing source epoch must retain only coarse timer evidence.");
+            var compatibleTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1}"));
+            LeagueLiveDataService.MergeObservedTimer(bench, compatibleTimer);
+            Require(ReferenceEquals(compatibleTimer.TimerSample, bench.TimerSample),
+                "Compatible draft lost the original immutable timer sample.");
+            var differentTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"gameId\":123457,\"queueId\":420,\"localPlayerCellId\":1}"));
+            LeagueLiveDataService.MergeObservedTimer(bench, differentTimer);
+            Require(differentTimer.TimerSample == null, "Different draft received earlier timer evidence.");
+            const string identity = "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1,";
+            const string firstActions = "\"actions\":[[{\"id\":1,\"completed\":false}],[{\"id\":2,\"completed\":false}]]";
+            const string nextActions = "\"actions\":[[{\"id\":1,\"completed\":true}],[{\"id\":2,\"completed\":false}]]";
+            var earlierTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions +
+                ",\"timer\":{\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":20000}}"));
+            var sameSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions + "}"));
+            var laterSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + nextActions + "}"));
+            var invalidSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + "\"actions\":null}"));
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, sameSetTimer);
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, laterSetTimer);
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, invalidSetTimer);
+            Require(earlierTimer.TimerSample != null && ReferenceEquals(sameSetTimer.TimerSample, earlierTimer.TimerSample) &&
+                laterSetTimer.TimerSample == null && invalidSetTimer.TimerSample == null,
+                "Compatibility timer crossed a changed or explicitly malformed action set.");
+            foreach (var payload in new[] { "null", "{\"phase\":\"BAN_PICK\",\"isInfinite\":true,\"adjustedTimeLeftInPhase\":10000}",
+                "{\"phase\":\"UNKNOWN\",\"adjustedTimeLeftInPhase\":10000}" })
+            {
+                var invalidTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                    "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1,\"timer\":" + payload + "}"));
+                LeagueLiveDataService.MergeObservedTimer(bench, invalidTimer);
+                Require(invalidTimer.TimerSample == null && invalidTimer.TimerPayloadPresent,
+                    "Explicit invalid or infinite timer incorrectly fell back to previous evidence.");
+            }
             Require(bench.AllyBans.SequenceEqual(new[] { 11, 22 }) && bench.EnemyBans.SequenceEqual(new[] { 33 }), "Bench-compatible draft projection lost bans.");
             Require(bench.Players.Count == 3 && bench.Players.Exists(row => row.IsLocalPlayer && row.AccountName == "Me#CQ100"),
                 "Bench-compatible draft projection lost team rows or local identity.");
@@ -79,8 +117,11 @@ namespace FACM.League
             Require(game.GameId == 123456 && game.MapId == 11 && game.QueueId == 420, "Current Game identifiers did not parse.");
             Require(game.MapName == "Summoner's Rift" && game.GameMode == "Classic" && game.QueueName == "Ranked Solo", "Current Game map/mode/queue did not parse.");
             Require(game.Players.Count == 2, "Current Game teams did not parse.");
-            Require(game.Players.Exists(row => row.IsLocalPlayer && row.PuuId == "local-puuid" && row.ChampionId == 22), "Current Game did not retain the local player identity learned during Champ Select.");
+            Require(game.Players.Exists(row => row.IsLocalPlayer && row.PuuId == "local-puuid" && row.ChampionId == 22),
+                "Existing read-only consumers need the draft identity to find their cached recommendation.");
             Require(api.Paths.Count == 2 && api.Paths[0] == LeagueDashboardPhaseService.PhasePath && api.Paths[1] == LeagueLiveDataService.GameflowSessionPath, "In-game refresh must remain one phase request plus one gameflow-session request.");
+            var currentRoster = service.RefreshAsync(CancellationToken.None, useDraftIdentityHint: false).GetAwaiter().GetResult();
+            Require(currentRoster.Players.All(row => !row.IsLocalPlayer), "The live roster must wait for a verified current account.");
         }
 
         private static void ValidateCurrentMayhemBenchShape()
@@ -382,6 +423,10 @@ namespace FACM.League
                 "Only eligible bench champions with known mastery should be ranked.");
             Require(LeagueBenchQuickPickService.SelectMasteryBenchTarget(Encoding.UTF8.GetBytes("not-json"), draft) == 0,
                 "Unparseable mastery must not choose an arbitrary hero.");
+            var malformedMastery = Encoding.UTF8.GetBytes("[{\"championId\":55,\"championPoints\":100,\"unused\":\"x\"}]");
+            malformedMastery[malformedMastery.Length - 4] = 0xff;
+            Require(LeagueBenchQuickPickService.SelectMasteryBenchTarget(malformedMastery, draft) == 0,
+                "Malformed UTF-8 must not authorize a mastery selection.");
             var result = service.TryChooseMasteryAsync(draft, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.Success && api.Writes == 1 && api.Champion == 55,
                 "Mastery action must use the same scoped verified bench writer.");
@@ -444,6 +489,240 @@ namespace FACM.League
             api.GameId++;
             result = service.TryHandleDraftSwapAsync(draft, items[0], LeagueDraftSwapAction.Accept, CancellationToken.None).GetAwaiter().GetResult();
             Require(!result.Success && api.Writes == 2, "Old draft request must not reach the new selection.");
+
+            var invalidChampion = Encoding.UTF8.GetBytes("{\"id\":1,\"type\":\"CHAMPION\",\"state\":\"RECEIVED\",\"initiatedByLocalPlayer\":false,\"unused\":\"x\"}");
+            var unknownChampion = LeagueDraftSwapObservation.Parse(invalidChampion, LeagueDraftSwapKind.Champion);
+            Require(unknownChampion != null && unknownChampion.Allows(LeagueDraftSwapAction.Decline) &&
+                !unknownChampion.Allows(LeagueDraftSwapAction.Accept),
+                "A champion trade without a verifiable target may be declined, not accepted.");
+            invalidChampion[invalidChampion.Length - 3] = 0xff;
+            Require(LeagueDraftSwapObservation.Parse(invalidChampion, LeagueDraftSwapKind.Champion) == null,
+                "Malformed UTF-8 cannot authorize a draft swap.");
+
+            var race = new DraftSwapFixture();
+            var raceService = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(race, new PerformanceBudgetProvider(), session: () => race.Owner), race);
+            var raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var raceItems = raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangePhaseOnRead = true;
+            result = raceService.TryHandleDraftSwapAsync(raceDraft, raceItems[1], LeagueDraftSwapAction.Cancel,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Success && race.Writes == 0, "Phase drift during the ongoing-swap read must veto the write.");
+
+            race.Phase = "BAN_PICK";
+            raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangePhaseOnRead = true;
+            Require(raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult().Length == 0,
+                "A menu read spanning a phase change must not publish stale actions.");
+
+            race.Phase = "BAN_PICK";
+            raceDraft = raceService.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
+            raceItems = raceService.ReadDraftSwapsAsync(raceDraft, CancellationToken.None).GetAwaiter().GetResult();
+            race.ChangeDraftOnReceipt = true;
+            result = raceService.TryHandleDraftSwapAsync(raceDraft, raceItems[1], LeagueDraftSwapAction.Cancel,
+                CancellationToken.None).GetAwaiter().GetResult();
+            Require(!result.Success && race.Writes == 1,
+                "Terminal swap state from a read spanning draft replacement must not confirm success.");
+        }
+
+        private static void ValidateDraftSwapClear()
+        {
+            var token = CancellationToken.None;
+            var api = new DraftSwapFixture();
+            var service = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(api, new PerformanceBudgetProvider(), session: () => api.Owner), api);
+            var draft = service.RefreshAsync(token).GetAwaiter().GetResult();
+            var items = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            Require(!items[1].Allows(LeagueDraftSwapAction.Clear),
+                "Active swaps must never expose a clear action.");
+            var result = service.TryHandleDraftSwapAsync(draft, items[1], LeagueDraftSwapAction.Cancel, token).GetAwaiter().GetResult();
+            Require(result.Success && api.Writes == 1, "Clear fixture must first resolve its pending request.");
+            var resolved = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult()
+                .Single(item => item.Kind == LeagueDraftSwapKind.Position);
+            Require(resolved.CanClear && !resolved.CanCancel && !resolved.CanAnswer,
+                "Terminal exchange must expose clear independently of the consumed answer.");
+            Require(LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear) ==
+                "/lol-champ-select/v1/ongoing-position-swap/2/clear" &&
+                LeagueBenchSwapWriteApiClient.BuildDraftSwapPath((LeagueDraftSwapKind)99, 2, LeagueDraftSwapAction.Clear) == "" &&
+                LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.Position, 0, LeagueDraftSwapAction.Clear) == "",
+                "Clear uses only the source-specific ongoing route and positive observed id.");
+            Require(!LeagueDraftSwapObservation.Confirms(null, LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear) &&
+                !LeagueDraftSwapObservation.Confirms(Encoding.UTF8.GetBytes("undefined"), LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear) &&
+                LeagueDraftSwapObservation.Confirms(Encoding.UTF8.GetBytes("null"), LeagueDraftSwapKind.Position, 2, LeagueDraftSwapAction.Clear),
+                "A successful explicit JSON null is inactive; a missing or malformed body cannot prove a clear.");
+            result = service.TryHandleDraftSwapAsync(draft, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(result.Success && api.Writes == 2, "Clear must verify a positively empty ongoing state.");
+            result = service.TryHandleDraftSwapAsync(draft, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(!result.Success && api.Writes == 2, "An old clear menu cannot repeat the write.");
+
+            var uncertain = new DraftSwapFixture();
+            var other = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(uncertain, new PerformanceBudgetProvider(), session: () => uncertain.Owner), uncertain);
+            var current = other.RefreshAsync(token).GetAwaiter().GetResult();
+            var outgoing = other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult()[1];
+            Require(other.TryHandleDraftSwapAsync(current, outgoing, LeagueDraftSwapAction.Cancel, token).GetAwaiter().GetResult().Success,
+                "Uncertain clear fixture requires a resolved swap.");
+            resolved = other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult()
+                .Single(item => item.Kind == LeagueDraftSwapKind.Position);
+            uncertain.Apply = false;
+            result = other.TryHandleDraftSwapAsync(current, resolved, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult();
+            Require(!result.Success && uncertain.Writes == 2 &&
+                !other.ReadDraftSwapsAsync(current, token).GetAwaiter().GetResult().Any(item => item.Kind == LeagueDraftSwapKind.Position),
+                "An unverified clear must not be offered or repeated automatically.");
+        }
+
+        private static void ValidateDraftSwapProposals()
+        {
+            var token = CancellationToken.None;
+            var api = new ProposalFixture();
+            var service = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(api, new PerformanceBudgetProvider(), session: () => api.Owner), api);
+            var draft = service.RefreshAsync(token).GetAwaiter().GetResult();
+            var choices = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            Require(choices.Length == 2 && choices.All(item => item.IsProposal && item.TargetCellId == 2 &&
+                item.Allows(LeagueDraftSwapAction.Request) && !item.Allows(LeagueDraftSwapAction.Accept)) &&
+                choices.Any(item => item.Kind == LeagueDraftSwapKind.Position && item.Id == 81) &&
+                choices.Any(item => item.Kind == LeagueDraftSwapKind.PickOrder && item.Id == 82),
+                "Planning must expose the source-reported position and pick-order IDs, not a roster cell ID.");
+            var choice = choices.Single(item => item.Kind == LeagueDraftSwapKind.PickOrder);
+            api.AllowPickOrder = false;
+            var result = service.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult();
+            Require(!result.Success && api.Writes == 0, "A revoked slot flag must prevent the request.");
+            api.AllowPickOrder = true;
+            result = service.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult();
+            Require(result.Success && api.Writes == 1, "The same eligible slot must confirm a scoped SENT receipt.");
+            result = service.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult();
+            Require(!result.Success && api.Writes == 1, "The original request must not be replayed.");
+            var outgoing = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult().Single();
+            Require(outgoing.CanCancel, "A SENT proposal must be cancellable.");
+            Require(service.TryHandleDraftSwapAsync(draft, outgoing, LeagueDraftSwapAction.Cancel, token).GetAwaiter().GetResult().Success,
+                "Proposal lifecycle must allow cancellation.");
+            var terminal = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult().Single();
+            Require(service.TryHandleDraftSwapAsync(draft, terminal, LeagueDraftSwapAction.Clear, token).GetAwaiter().GetResult().Success,
+                "The same swap id must be retireable after its terminal state.");
+            choices = service.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            var renewed = choices.Single(item => item.Kind == LeagueDraftSwapKind.PickOrder);
+            Require(!service.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult().Success &&
+                api.Writes == 3 && renewed.Id == choice.Id,
+                "A cleared id may be available again but the previous menu cannot authorize it.");
+            Require(service.TryHandleDraftSwapAsync(draft, renewed, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult().Success &&
+                api.Writes == 4, "A newly rendered proposal may reuse a positively retired id.");
+
+            var second = new ProposalFixture { Phase = "FINALIZATION", Done = true };
+            var next = new LeagueBenchQuickPickService(
+                new LeagueLiveDataService(second, new PerformanceBudgetProvider(), session: () => second.Owner), second);
+            draft = next.RefreshAsync(token).GetAwaiter().GetResult();
+            choices = next.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            Require(choices.Any(item => item.Kind == LeagueDraftSwapKind.Champion && item.Id == 83) &&
+                !choices.Any(item => item.Kind == LeagueDraftSwapKind.PickOrder),
+                "Completed picks must expose champion trade, not pick-order exchange.");
+            choice = choices.Single(item => item.Kind == LeagueDraftSwapKind.Champion);
+            second.WrongIdentity = true;
+            result = next.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult();
+            Require(!result.Success && second.Writes == 0, "A different slot identity must veto the request.");
+            second.WrongIdentity = false;
+            second.Remaining = 4500;
+            Require(next.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult().Length == 0,
+                "The source's five-second boundary must prevent new proposals.");
+            second.Remaining = 20000;
+            second.MalformedRoster = true;
+            Require(next.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult().Length == 0,
+                "A string-valued roster identity must not authorize a slot write.");
+            second.MalformedRoster = false;
+            choices = next.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult();
+            choice = choices.Single(item => item.Kind == LeagueDraftSwapKind.Champion);
+            second.StartSwapOnSlotRead = true;
+            result = next.TryHandleDraftSwapAsync(draft, choice, LeagueDraftSwapAction.Request, token).GetAwaiter().GetResult();
+            Require(!result.Success && second.Writes == 0,
+                "A pending swap appearing during slot eligibility read must veto the new proposal.");
+            second.UnknownOngoing = true;
+            Require(next.ReadDraftSwapsAsync(draft, token).GetAwaiter().GetResult().Length == 0,
+                "Unknown ongoing swap state must not be treated as permission to propose.");
+            Require(LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.Champion, 83, LeagueDraftSwapAction.Request) ==
+                "/lol-champ-select/v1/session/champion-swaps/83/request" &&
+                LeagueBenchSwapWriteApiClient.BuildDraftSwapPath(LeagueDraftSwapKind.PickOrder, 82, LeagueDraftSwapAction.Request) ==
+                "/lol-champ-select/v1/session/pick-order-swaps/82/request",
+                "The writer must use the source-specific request routes.");
+        }
+
+        private sealed class ProposalFixture : ILeagueClientApi, ILeagueBenchSwapWriteApi, ILeagueDraftSwapWriteApi
+        {
+            public LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
+                "https", "smoke", "HN1", "TENCENT");
+            public string Phase = "PLANNING";
+            public int Remaining = 20000;
+            public bool Done;
+            public bool AllowPickOrder = true;
+            public bool WrongIdentity;
+            public bool UnknownOngoing;
+            public bool MalformedRoster;
+            public bool StartSwapOnSlotRead;
+            public int Writes;
+            private LeagueDraftSwapKind _sentKind;
+            private int _sentId;
+            private string _sentState;
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueLiveDataService.ChampSelectSessionPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameId\":100,\"queueId\":420,\"localPlayerCellId\":1," +
+                        "\"timer\":{\"phase\":\"" + Phase + "\",\"adjustedTimeLeftInPhase\":" + Remaining + "},\"myTeam\":[" +
+                        "{\"cellId\":1,\"summonerId\":1001,\"championId\":22}," +
+                        "{\"cellId\":2,\"summonerId\":" + (MalformedRoster ? "\"1002\"" : "1002") +
+                        ",\"championId\":55}],\"theirTeam\":[]}"));
+                if (path == "/lol-champ-select/v1/summoners/1" || path == "/lol-champ-select/v1/summoners/2")
+                {
+                    var self = path.EndsWith("/1", StringComparison.Ordinal);
+                    if (!self && StartSwapOnSlotRead)
+                    {
+                        StartSwapOnSlotRead = false;
+                        _sentKind = LeagueDraftSwapKind.Position;
+                        _sentId = 999;
+                        _sentState = "SENT";
+                    }
+                    var json = "{\"slotId\":" + (self ? 1 : 2) + ",\"isSelf\":" + (self ? "true" : "false") +
+                        ",\"isHumanoid\":true,\"isDonePicking\":" + (Done ? "true" : "false") +
+                        ",\"summonerId\":" + (self ? 1001 : WrongIdentity ? 9999 : 1002) +
+                        ",\"showTrades\":true,\"tradeId\":83,\"showPositionSwaps\":true,\"positionSwapId\":81," +
+                        "\"showSwaps\":" + (AllowPickOrder ? "true" : "false") + ",\"swapId\":82}";
+                    return Task.FromResult(Encoding.UTF8.GetBytes(json));
+                }
+                foreach (var kind in new[] { LeagueDraftSwapKind.Champion, LeagueDraftSwapKind.Position, LeagueDraftSwapKind.PickOrder })
+                {
+                    if (path != LeagueBenchSwapWriteApiClient.OngoingSwapPath(kind)) continue;
+                    if (UnknownOngoing) return Task.FromResult<byte[]>(null);
+                    if (_sentState == null || kind != _sentKind) return Task.FromResult(Encoding.UTF8.GetBytes("null"));
+                    var type = kind == LeagueDraftSwapKind.Champion ? "CHAMPION" :
+                        kind == LeagueDraftSwapKind.Position ? "POSITION" : "PICK_ORDER";
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"id\":" + _sentId + ",\"type\":\"" + type +
+                        "\",\"state\":\"" + _sentState + "\",\"initiatedByLocalPlayer\":true,\"requestorIndex\":1,\"responderIndex\":2}"));
+                }
+                return Task.FromResult<byte[]>(null);
+            }
+            public Task<LeagueClientWriteResponse> TrySwapAsync(int id, LeagueBenchSwapRoute route, CancellationToken token)
+            { throw new InvalidOperationException("A proposal must not use a bench POST."); }
+            public Task<LeagueClientWriteResponse> TryHandleSwapAsync(LeagueDraftSwapKind kind, int id,
+                LeagueDraftSwapAction action, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Require(LeagueEncounterReplayService.SessionMatches(Owner, expected),
+                    "Proposal must use the explicit scoped action.");
+                Writes++;
+                if (action == LeagueDraftSwapAction.Request)
+                {
+                    _sentKind = kind;
+                    _sentId = id;
+                    _sentState = "SENT";
+                }
+                else
+                {
+                    Require(kind == _sentKind && id == _sentId, "Existing proposal identity changed.");
+                    if (action == LeagueDraftSwapAction.Cancel) _sentState = "CANCELLED";
+                    else if (action == LeagueDraftSwapAction.Clear) _sentState = null;
+                    else throw new InvalidOperationException("Unexpected fixture action.");
+                }
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
         }
 
         private sealed class DraftSwapFixture : ILeagueClientApi, ILeagueBenchSwapWriteApi, ILeagueDraftSwapWriteApi
@@ -453,17 +732,23 @@ namespace FACM.League
             public int GameId = 100;
             public int Writes;
             public bool Apply = true;
+            public string Phase = "BAN_PICK";
+            public bool ChangePhaseOnRead;
+            public bool ChangeDraftOnReceipt;
             private readonly string[] _states = { "RECEIVED", "SENT", "RECEIVED" };
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
                 if (path == LeagueLiveDataService.ChampSelectSessionPath)
                     return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameId\":" + GameId + ",\"queueId\":420," +
-                        "\"localPlayerCellId\":1,\"timer\":{\"phase\":\"BAN_PICK\"},\"myTeam\":[{\"cellId\":1,\"championId\":22}]}"));
+                        "\"localPlayerCellId\":1,\"timer\":{\"phase\":\"" + Phase + "\"},\"myTeam\":[{\"cellId\":1,\"championId\":22}]}"));
                 foreach (var kind in new[] { LeagueDraftSwapKind.Champion, LeagueDraftSwapKind.Position, LeagueDraftSwapKind.PickOrder })
                 {
                     if (path != LeagueBenchSwapWriteApiClient.OngoingSwapPath(kind)) continue;
+                    if (ChangePhaseOnRead) { ChangePhaseOnRead = false; Phase = "GAME_STARTING"; }
+                    if (ChangeDraftOnReceipt && Writes > 0) { ChangeDraftOnReceipt = false; GameId++; }
                     var i = (int)kind;
+                    if (_states[i] == null) return Task.FromResult(Encoding.UTF8.GetBytes("{}"));
                     var type = i == 0 ? "CHAMPION" : i == 1 ? "POSITION" : "PICK_ORDER";
                     return Task.FromResult(Encoding.UTF8.GetBytes("{\"id\":" + (i + 1) + ",\"type\":\"" + type +
                         "\",\"state\":\"" + _states[i] + "\",\"initiatedByLocalPlayer\":" + (i == 1 ? "true" : "false") +
@@ -479,7 +764,8 @@ namespace FACM.League
                 Require(LeagueEncounterReplayService.SessionMatches(Owner, expected) && id == (int)kind + 1,
                     "Swap target or owner changed.");
                 Writes++;
-                if (Apply) _states[(int)kind] = action == LeagueDraftSwapAction.Cancel ? "CANCELLED" :
+                if (Apply) _states[(int)kind] = action == LeagueDraftSwapAction.Clear ? null :
+                    action == LeagueDraftSwapAction.Cancel ? "CANCELLED" :
                     action == LeagueDraftSwapAction.Accept ? "ACCEPTED" : "DECLINED";
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
             }

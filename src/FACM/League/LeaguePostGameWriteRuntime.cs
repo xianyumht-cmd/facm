@@ -31,6 +31,7 @@ namespace FACM.League
         internal const string HonorPath = "/lol-honor/v1/honor";
         internal const string HonorBallotSubmitPath = "/lol-honor/v1/ballot";
         internal const string PlayAgainPath = "/lol-lobby/v2/play-again";
+        internal const string DismissStatsPath = "/lol-end-of-game/v1/state/dismiss-stats";
         internal const string SkipPreEndOfGamePath = "/lol-pre-end-of-game/v1/skip-pre-end-of-game";
         internal const string CompleteMissionCelebrationPath = "/lol-pre-end-of-game/v1/complete/missions-celebration";
 
@@ -66,7 +67,7 @@ namespace FACM.League
 
             cancellationToken.ThrowIfCancellationRequested();
             var session = _sessions.GetSession();
-            if (session == null || expected != null && !LeagueEncounterReplayService.SessionMatches(expected, session)) return null;
+            if (session == null || expected != null && !LeagueMatchmakingAutomationController.SameOwner(expected, session)) return null;
 
             LeagueSessionHttpClientPool.Lease lease;
             try { lease = _clients.Acquire(session); }
@@ -87,11 +88,7 @@ namespace FACM.League
                         {
                             if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
                                 _sessions.Invalidate(session);
-                            return new LeagueClientWriteResponse
-                            {
-                                StatusCode = (int)response.StatusCode,
-                                Body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
-                            };
+                            return new LeagueClientWriteResponse { StatusCode = (int)response.StatusCode };
                         }
                     }
                 }
@@ -128,6 +125,7 @@ namespace FACM.League
                    string.Equals(path, HonorPath, StringComparison.Ordinal) ||
                    string.Equals(path, HonorBallotSubmitPath, StringComparison.Ordinal) ||
                    string.Equals(path, PlayAgainPath, StringComparison.Ordinal) ||
+                   string.Equals(path, DismissStatsPath, StringComparison.Ordinal) ||
                    string.Equals(path, SkipPreEndOfGamePath, StringComparison.Ordinal) ||
                    string.Equals(path, CompleteMissionCelebrationPath, StringComparison.Ordinal);
         }

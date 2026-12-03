@@ -1,3 +1,43 @@
+## Synchronous window capture can outlive a preflight (2026-12-02)
+
+`PrintWindow` is a blocking Win32 call. A responsive-window check before it does not bound the call itself. F2 puts frame capture in the app-owned child-process job, limits the parent's packet wait and retires the helper when cancellation or timeout wins. Keep capture state independent of roster availability and verify the actual Windows subprocess handshake alongside the stalled-packet regression.
+
+## Preserve the build advisor cache when tightening live roster identity (2026-12-02)
+
+The in-game read-only build advisor uses the local draft row to find a cached recommendation without making a new OP.GG request. Removing the hint from the shared raw refresh broke `ValidateUnresolvedRankedPosition` in `19367d2b`. Keep the raw hint available to cache consumers and disable it for the visible live roster, which rechecks the authenticated account before showing relative sides or scores. Run the build advisor and League Live smoke paths together when changing this owner.
+
+## 2026-12-01 — Do not toggle from an alias mismatch
+
+An exact four-field mute tuple missing from muted-players does not prove the target is unmuted if an observed same-field nonzero summoner ID or meaningful PUUID overlaps a different tuple. Reject ambiguous aliases, malformed/duplicate identities and stale draft/roster/owner evidence instead of guessing or retrying. A toggle HTTP success without verified readback is not completion.
+
+## 2026-12-01 — Queue history episode identity across evidence loss
+
+An unavailable owner or unknown Gameflow phase is not a confirmed new queue episode. Preserve matched/penalized suppression until positive exit or confirmed owner replacement; interrupt pending completion evidence and re-resolve fallback queue identity, without manufacturing a completed sample from ReadyCheck alone.
+
+## 2026-11-30 — Repair action allowlist and bounded queue recovery
+
+A new repair action must update the full browser route contract and exercise its native bridge, not just increment the expected button count. A lost/malformed Gameflow phase is not a positive queue exit: restore safely but retire unresolved lookup timers and preserve episode deduplication.
+
+## 2026-11-30 — Explicit event edges and ready episode retirement
+
+When introducing a direct shell subscription, update the exact host dependency fixture with the real dependency instead of loosening the graph assertion. A temporary unavailable phase does not establish a new ReadyCheck; invalidate pending display but retain deduplication until a positive exit or owner replacement. A quick off/on must advance the generation even without a new Gameflow tick.
+
+## 2026-11-30 — Late penalty and apparent queue freshness
+
+A queue episode can initially appear ordinary before low-priority evidence arrives. Do not count its pending wait even as an ordinary interrupted observation once disqualified. Also do not present a manually/phase-refreshed insight as an advancing timer; show the timestamp of the search response rather than the aggregate completion or UI render time.
+
+## 2026-11-30 — Queue evidence gaps and reason-only delay
+
+Do not correlate a ReadyCheck with a stale queue observation across an intervening unverified search. Invalidate cached fallback mode when evidence is interrupted; recover through a new valid observation and the established continuity checks, not a stale identity. The official parties service separately recognizes QUEUE_DELAY by reason, so a missing numeric penalty must not turn that reported delay into ordinary wait history.
+
+## 2026-11-30 — Party and queue partial evidence
+
+The original client filters separate lobby search-state errors by current members. Do not label old search errors as verified current-party restrictions. Optional owner discovery failures must not invalidate an independent healthy read. A malformed low-priority payload or implausible elapsed jump is not ordinary successful queue-duration evidence.
+
+## 2026-11-30 — Queue prediction provenance and identity
+
+Do not reuse a resolved lobby mode across a session replacement, elapsed reset or a missing phase observation. Explicit malformed mode is not missing mode. `Found` and subsequent ReadyCheck refer to one observed matching outcome; do not count twice. Source low-priority `penaltyTime` may remain positive when `penaltyTimeRemaining` reaches zero. Historical completed samples are descriptive, not guaranteed wait times; interrupted observations must remain separate. New UI strings must be registered, not hardcoded.
+
 ## 2026-11-30 — Probe status and fractional percentages
 
 PR Mayhem job has continue-on-error; green workflow summary is not proof the executable ran successfully. Inspect job and stderr artifact. Empty stdout must not prevent reporting stderr/exit code. JSON fractional-to-percent multiplication can introduce IEEE-754 rounding; assert non-null and narrow numeric tolerance, not exact double equality for computed rates.

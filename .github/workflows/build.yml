@@ -129,9 +129,20 @@ jobs:
             Remove-Item 'out\PetHostBundle.zip' -Force
           }
 
-          msbuild $env:SOLUTION /restore /m /p:Configuration=Release /p:Platform="Any CPU" /p:ContinuousIntegrationBuild=true /v:minimal
-          if ($LASTEXITCODE -ne 0) {
-            throw "MSBuild failed with exit code $LASTEXITCODE"
+          $buildLog = Join-Path $env:RUNNER_TEMP 'facm-msbuild.log'
+          msbuild $env:SOLUTION /restore /m /p:Configuration=Release /p:Platform="Any CPU" /p:ContinuousIntegrationBuild=true /v:minimal /flp:"LogFile=$buildLog;Verbosity=normal"
+          $buildCode = $LASTEXITCODE
+          if ($buildCode -ne 0) {
+            if (Test-Path -LiteralPath $buildLog) {
+              $source = Get-Content -LiteralPath $buildLog -Raw
+              $smokes = [regex]::Matches($source, '\[performance-smoke\] START ([a-z0-9-]+)')
+              $commands = [regex]::Matches($source, 'error MSB3073:[^\r\n]*? (--[a-z0-9-]+)[^\r\n]*?code (-?\d+)')
+              $frames = [regex]::Matches($source, '\bat (FACM\.[A-Za-z0-9_.]+)\(')
+              if ($commands.Count) { Write-Host "::error title=FACM build validation::$($commands[0].Groups[1].Value) exited with code $($commands[0].Groups[2].Value)" }
+              if ($smokes.Count) { Write-Host "::error title=FACM smoke section::$($smokes[$smokes.Count - 1].Groups[1].Value)" }
+              if ($frames.Count) { Write-Host "::error title=FACM failure location::$($frames[0].Groups[1].Value)" }
+            }
+            throw "MSBuild failed with exit code $buildCode"
           }
           if (-not (Test-Path $env:OUTPUT_EXE -PathType Leaf)) {
             throw "Build output not found: $env:OUTPUT_EXE"

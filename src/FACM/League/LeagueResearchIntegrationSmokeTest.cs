@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -11,10 +12,24 @@ namespace FACM.League
     {
         public static void Validate()
         {
+            LeagueRankedProgressSmokeTest.Validate();
+            LeaguePostgameSocialSmokeTest.ValidateAsync().GetAwaiter().GetResult();
+            ValidatePostgameComparison();
+            ValidateArenaPostgame();
+            LeaguePostgameReviewSmokeTest.Validate();
+            var someOtherPhase = Bytes("{\"phase\":\"PreEndOfGame\",\"gameData\":{\"gameId\":4000000008}}");
+            Require(LeagueInsightService.ParsePostgameScope(someOtherPhase, out _) == 4000000008L &&
+                LeagueInsightService.ParsePostgameScope(someOtherPhase, out _, "EndOfGame") == 0,
+                "Review eligible phase must be stricter than an ordinary scoreboard read.");
             ValidateLobbyRoom();
             ValidateSocialManagement();
+            ValidateFriendRosterPresentation();
+            ValidateFriendBatchRemoval();
+            LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateSocialTransactions();
             ValidateConversationManagement();
+            LeagueFriendConversationSmokeTest.ValidateAsync().GetAwaiter().GetResult();
+            ValidateConversationArchive();
             ValidateRewardDetails();
             ValidateLootActions();
             ValidateLootPaging();
@@ -99,6 +114,7 @@ namespace FACM.League
             Require(result.StateUnavailable && uncertain.Writes == 1,
                 "Uncertain toggle was retried or followed by another write.");
 
+            ValidateScopedMute();
             var cancelled = new FakeClient();
             using (var cancellation = new CancellationTokenSource())
             {
@@ -124,6 +140,7 @@ namespace FACM.League
                     !LeagueLeaverBusterService.ParseSearch(Bytes("[]")).Available &&
                     !LeagueLeaverBusterService.ParseSearch(Bytes("{\"errors\":[{}]}")).Available,
                 "Missing or malformed matchmaking errors were presented as clean.");
+            ValidatePartyRestrictionEvidence();
 
             var rewards = new LeagueRewardsOverviewService(new FakeClient())
                 .ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -173,24 +190,232 @@ namespace FACM.League
             Require(invalidLocal.Available && !invalidLocal.Players[0].IsLocalPlayer,
                 "Zero summoner identity was attributed to the local player.");
 
-            var reads = new FakeClient { FriendFailure = true, BlockedBody = "[]" };
+            ValidateServiceNoticeEvidence();
+            var reads = new FakeClient { FriendFailure = true, BlockedBody = "[]",
+                ServiceNoticeBody = "[{\"severity\":\"warn\",\"heading\":\"Fixture maintenance\"}]" };
             var insights = new LeagueInsightService(reads);
             var idle = insights.ReadAsync("InProgress", CancellationToken.None).GetAwaiter().GetResult();
             Require(reads.Reads.Count == 0 && idle.Queue == null, "In-game insight loaded lobby data.");
             var overview = insights.ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
-            Require(reads.SearchReads == 1 && overview.Leaver.HasPenalty && overview.Queue.Available &&
+            Require(reads.SearchReads == 1 && reads.PartySearchReads == 1 && reads.LobbyReads == 2 &&
+                    overview.Leaver.HasPenalty && overview.Leaver.ScopeVerified && overview.Queue.Available &&
+                    reads.ServiceNoticeReads == 1 && reads.ShutdownReads == 1 && overview.ServiceStatus?.WarningCount == 1 &&
                     overview.Friends == null && overview.BlockedPlayerCount == 0 && overview.Rewards != null && overview.Rewards.LootAvailable,
                 "Insight aggregation repeated search or lost a healthy group after another failed.");
             var rendered = LeagueInsightPresentation.Project(overview, "Lobby");
-            Require(rendered.Count == 6 && rendered["penalty"] == overview.Leaver.Summary &&
+            Require(rendered.Count == 7 && rendered["penalty"] == overview.Leaver.Summary &&
+                    rendered["server"] == overview.ServiceStatus.Summary &&
+                    overview.Queue.LocalReadMilliseconds.HasValue && overview.Queue.LocalReadMilliseconds.Value >= 0 &&
+                    rendered["queue"].Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime,
+                        overview.Queue.LocalReadMilliseconds.Value)) &&
                     rendered["postgame"] == LeagueInsightPresentation.Project(null, "Lobby")["postgame"],
                 "Shared insight projection lost a group or exposed postgame data in lobby.");
             var disconnected = LeagueInsightPresentation.Project(overview, null);
             foreach (var value in disconnected.Values)
                 Require(value == disconnected["queue"], "Disconnected insight retained phase data.");
             var estimated = LeagueQueueStatusService.ParseSearch(Bytes("{\"isCurrentlyInQueue\":true}"));
-            Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown,
+            Require(estimated.Available && estimated.InQueue && !estimated.EstimateKnown && !estimated.ElapsedKnown &&
+                !estimated.LocalReadMilliseconds.HasValue &&
+                !LeagueQueueStatusService.ParseSearch(Bytes("{}"), DateTime.UtcNow, 10).LocalReadMilliseconds.HasValue &&
+                !LeagueQueueStatusService.ParseSearch(Bytes("{\"searchState\":\"Searching\"}"), DateTime.UtcNow, -1).LocalReadMilliseconds.HasValue,
                 "Missing queue durations were presented as numeric data.");
+            var found = LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));
+            Require(found.Available && found.SearchState == "Found" && found.EstimateKnown &&
+                found.EstimatedSeconds == 12 && found.ReportedLowPriority && found.PenaltyRemainingKnown &&
+                found.PenaltySecondsRemaining == 0, "Queue-state or alternative estimate/penalty evidence was lost.");
+            Require(!LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Searching\",\"isCurrentlyInQueue\":false}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Found\",\"isCurrentlyInQueue\":\"false\"}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":true}")).Available &&
+                !LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":42,\"isCurrentlyInQueue\":true}")).Available,
+                "Conflicting or malformed active queue evidence was presented as known.");
+            var ended = LeagueQueueStatusService.ParseSearch(Bytes(
+                "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":false}"));
+            Require(ended.Available && !ended.InQueue, "Explicit inactive evidence was lost.");
+        }
+
+        private static void ValidateServiceNoticeEvidence()
+        {
+            var now = new DateTime(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
+            var notices = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"info\",\"heading\":\"Info\"},{\"severity\":\"warn\",\"message\":\"Maintenance\"}," +
+                "{\"severity\":\"error\",\"heading\":\"Error\"},{\"severity\":\"future\",\"heading\":\"Unknown\"}]"), now);
+            Require(notices.Available && notices.InfoCount == 1 && notices.WarningCount == 1 &&
+                notices.ErrorCount == 1 && notices.UnknownCount == 1 && notices.ObservedAtUtc == now &&
+                notices.Labels.SequenceEqual(new[] { "Error", "Maintenance" }),
+                "Client service notices lost severity order, partial evidence or sample time.");
+            var empty = LeagueServiceStatusService.Parse(Bytes("[]"), now);
+            Require(empty.Available && empty.ErrorCount == 0 && empty.WarningCount == 0 &&
+                empty.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeNone)),
+                "An empty notice feed was not distinguished from unknown service state.");
+            var invalid = LeagueServiceStatusService.Parse(Bytes("[{},null,{\"severity\":\"future\"}]"), now);
+            Require(!invalid.Available && invalid.UnknownCount == 3 &&
+                !LeagueServiceStatusService.Parse(Bytes("{}"), now).Available &&
+                !LeagueServiceStatusService.Parse(Bytes("null"), now).Available &&
+                !LeagueServiceStatusService.Parse(null, now).Available &&
+                !LeagueServiceStatusService.Parse(Bytes("[" + string.Join(",", Enumerable.Repeat("{}", 129)) + "]"), now).Available,
+                "Malformed or oversized notice feed was presented as available.");
+            var markup = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"error\",\"heading\":\"<b>unsafe</b>\",\"message\":\"Plain notice\"}," +
+                "{\"severity\":\"warn\",\"heading\":\"" + new string('a', 100) + "\"}]"), now);
+            Require(markup.Available && markup.Labels[0] == "Plain notice" && markup.Labels[1].Length <= 81 &&
+                !markup.Summary.Contains("<b>"), "Unbounded or markup-bearing incident text reached presentation.");
+            var scalar = char.ConvertFromUtf32(0x20000);
+            var unicode = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"info\",\"heading\":\"A" + scalar + "\\u202eB\"}]"), now);
+            Require(unicode.Available && unicode.Labels.Single() == "A" + scalar + "B",
+                "Valid Unicode notice text was lost or directional controls escaped sanitization.");
+            var corrupt = Bytes("[{\"severity\":\"info\",\"heading\":\"X\"}]");
+            corrupt[Array.IndexOf(corrupt, (byte)'X')] = 0xff;
+            Require(!LeagueServiceStatusService.Parse(corrupt, now).Available,
+                "Invalid UTF-8 was treated as a valid notice feed.");
+            var failed = new FakeClient { ServiceNoticeFailure = true };
+            var result = new LeagueInsightService(failed).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(failed.ServiceNoticeReads == 1 && result.ServiceStatus == null && result.Queue.Available &&
+                result.Leaver.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"] ==
+                    UiTextRuntime.Text(UiTextKeys.LeagueServiceNoticeUnknown),
+                "Optional service notice failure suppressed independent matchmaking evidence.");
+
+            var upcoming = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"platformmaintenance\",\"countdown\":0.25}"), now);
+            var due = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":0}"), now);
+            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && due?.Upcoming == false &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":null,\"countdown\":-1}"), now)?.Upcoming == false &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"LcuAlphaDisabled\",\"countdown\":0}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":true,\"countdown\":0}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":\"0\"}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"PlatformMaintenance\"}"), now) == null &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("null"), now) == null,
+                "Client-maintenance parsing treated a missing, malformed or unrelated notification as platform maintenance.");
+
+            var independent = new FakeClient { ServiceNoticeFailure = true, ShutdownBody = "{\"countdown\":20}" };
+            result = new LeagueInsightService(independent).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.Upcoming == true && result.ServiceStatus == null &&
+                result.Queue.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"].StartsWith(result.MaintenanceNotice.Summary, StringComparison.Ordinal) &&
+                !LeagueInsightPresentation.Project(result, "EndOfGame")["server"].Contains(result.MaintenanceNotice.Summary),
+                "A failed ticker suppressed an independent maintenance notice or leaked it to the postgame surface.");
+
+            var replacement = new LeagueInsightService(new QueueOwnerReplacementFixture { ReplaceOnPath = LeagueServiceStatusService.ShutdownPath })
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replacement.MaintenanceNotice == null && replacement.Queue == null,
+                "Maintenance evidence survived a client-owner replacement.");
+        }
+
+        private static void ValidatePartyRestrictionEvidence()
+        {
+            const string room = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450}," +
+                "\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1},{\"summonerId\":2}]}";
+            const string errors = "{\"errors\":[{\"penalizedSummonerId\":1,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":12.3}," +
+                "{\"penalizedSummonerId\":99,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":999}," +
+                "{\"penalizedSummonerId\":2,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":\"NaN\"}]}";
+            var scoped = LeagueLeaverBusterService.ParsePartySearch(Bytes(errors), Bytes(room));
+            Require(scoped.Available && scoped.ScopeVerified && scoped.Entries.Count == 2 &&
+                scoped.MaxSecondsRemaining == 12.3 && !scoped.Entries[1].RemainingKnown,
+                "Restrictions included unrelated members or invented a missing duration.");
+            var unknown = LeagueLeaverBusterService.ParsePartySearch(Bytes("{\"errors\":[{\"errorType\":\"QUEUE_DODGER\"}]}"), Bytes(room));
+            Require(!unknown.Available, "Unidentified penalty was presented as a clean party.");
+            var clean = LeagueLeaverBusterService.ParsePartySearch(Bytes(
+                "{\"errors\":[{\"penalizedSummonerId\":99,\"errorType\":\"QUEUE_DODGER\"}]}"), Bytes(room));
+            Require(clean.Available && clean.ScopeVerified && !clean.HasPenalty, "Unrelated penalty contaminated current party.");
+            var fixture = new FakeClient { PartyRoomBody = room, PartyErrorBody = errors, ChangeParty = true };
+            var evidence = new LeagueLeaverBusterService(fixture).ReadRoomEvidenceAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(evidence == null && fixture.LobbyReads == 2 && fixture.PartySearchReads == 1,
+                "Changed party membership accepted stale restriction data.");
+            var fallback = new FakeClient { PartyRoomBody = room, PartyErrorBody = null, ChangeParty = false };
+            var overview = new LeagueInsightService(fallback).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(overview.Queue.Available && overview.Leaver.HasPenalty && !overview.Leaver.ScopeVerified,
+                "Optional party restriction failure suppressed valid search or claimed scoped fallback.");
+            var discoveryFailure = new LeagueInsightService(new QueueDiscoveryFailureFixture())
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(discoveryFailure.Queue.Available && !discoveryFailure.Leaver.ScopeVerified,
+                "Optional party scope discovery failure discarded independent search evidence.");
+            var replaced = new LeagueInsightService(new QueueOwnerReplacementFixture())
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replaced.Queue == null && replaced.Leaver == null,
+                "Known session replacement published stale search or restriction evidence.");
+            var replacedDuringLobby = new LeagueInsightService(new QueueOwnerReplacementFixture
+                { ReplaceOnPath = LeagueBlockedPlayersService.BlockedPlayersPath })
+                .ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
+            Require(replacedDuringLobby.Queue == null && replacedDuringLobby.Leaver == null &&
+                replacedDuringLobby.BlockedPlayerCount == null && replacedDuringLobby.Rewards == null,
+                "Lobby insight mixed results from distinct known sessions.");
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                try
+                {
+                    new LeagueLeaverBusterService(fixture).ReadRoomEvidenceAsync(canceled.Token).GetAwaiter().GetResult();
+                    throw new InvalidOperationException("Canceled party read returned a result.");
+                }
+                catch (OperationCanceledException) { }
+            }
+        }
+
+        private sealed class QueueOwnerReplacementFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            private LeagueClientSession _session = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
+            private readonly LeagueClientSession _replacement = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
+            internal string ReplaceOnPath = LeagueQueueStatusService.SearchPath;
+            public LeagueClientSession AssetSession => _session;
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == ReplaceOnPath) _session = _replacement;
+                return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
+                    Bytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":12,\"errors\":[]}") :
+                    path == LeagueServiceStatusService.ShutdownPath ? Bytes("{\"countdown\":20}") : null);
+            }
+        }
+
+        private sealed class QueueDiscoveryFailureFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            public LeagueClientSession AssetSession { get { throw new InvalidOperationException("Fixture scope unavailable."); } }
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
+                    Bytes("{\"isCurrentlyInQueue\":false,\"errors\":[]}") : null);
+            }
+        }
+
+        private static void ValidateFriendRosterPresentation()
+        {
+            var friends = LeagueSocialManagementService.ParseRows(Bytes("[" +
+                "{\"id\":\"a\",\"gameName\":\"Zulu\",\"tagLine\":\"CN1\",\"groupId\":1,\"note\":\"Weekly duo\",\"availability\":\"chat\"," +
+                "\"lol\":{\"gameStatus\":\"inGame\",\"gameMode\":\"CLASSIC\",\"gameQueueType\":\"RANKED_SOLO_5x5\"," +
+                "\"mapId\":\"11\",\"championId\":\"22\",\"level\":\"180\",\"rankedLeagueTier\":\"GOLD\",\"rankedLeagueDivision\":\"I\"}}," +
+                "{\"id\":\"b\",\"gameName\":\"Alpha\",\"groupId\":2,\"availability\":\"offline\",\"summonerLevel\":183," +
+                "\"lol\":{\"gameStatus\":\"inGame\",\"championId\":1,\"mapId\":11,\"rankedLeagueTier\":\"DIAMOND\",\"rankedLeagueDivision\":\"IV\"}}," +
+                "{\"id\":\"c\",\"gameName\":\"Beta\",\"groupId\":1,\"availability\":\"future\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"championId\":5}}," +
+                "{\"id\":\"d\",\"gameName\":\"Gamma\",\"groupId\":1,\"availability\":\"away\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"ptyType\":\"open\",\"pty\":\"{}\"}}" +
+                "]"), "friend", includeActivity: true);
+            var groups = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":1,\"name\":\"Team\"}]"), "group");
+            var snapshot = new LeagueSocialSnapshot { Friends = friends, Groups = groups };
+            var view = new LeagueFriendRosterView(snapshot);
+            Require(view.Order(LeagueFriendRosterSort.Name).SequenceEqual(new[] { 2, 3, 4, 1, 5 }) &&
+                view.Order(LeagueFriendRosterSort.Presence).SequenceEqual(new[] { 1, 4, 2, 3, 5 }) &&
+                view.Order(LeagueFriendRosterSort.Rank).SequenceEqual(new[] { 2, 1, 3, 4, 5 }),
+                "Friend sort must preserve stable command indices and keep non-friends reachable.");
+            Require(view.Filter(LeagueFriendRosterSort.Name, 1, "weekly DUO").SequenceEqual(new[] { 1 }) &&
+                view.Filter(LeagueFriendRosterSort.Rank, -1, "Zulu#CN1").SequenceEqual(new[] { 1 }) &&
+                !view.Filter(LeagueFriendRosterSort.Default, 2, "Weekly").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Default, -1, "Team").Any() &&
+                snapshot.At(1).Id == "a" && snapshot.At(2).Id == "b",
+                "Name, notes and group filtering must never remap a social operation.");
+            Require(friends[0].Activity.Status == "inGame" && friends[0].Activity.Champion == 22 &&
+                friends[0].Activity.Level == 180 && friends[0].Activity.Map == 11 &&
+                friends[0].Activity.Queue == "RANKED_SOLO_5x5" &&
+                friends[1].Activity.Level == 183 && friends[1].Activity.Status == null &&
+                !friends[1].Activity.Champion.HasValue && !friends[1].Activity.Map.HasValue &&
+                friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
+                friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
+                "Only display game context from recognized current presence, preserving independent rank and level.");
+            Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"a\",\"availability\":\"chat\"}]"),
+                "friend")[0].Activity == null, "Background friend consumers must avoid the management projection.");
         }
 
         private static void ValidateSocialManagement()
@@ -302,12 +527,79 @@ namespace FACM.League
                 "Changed account must not receive a stale social catalog read or write.");
         }
 
+        private static void ValidateFriendBatchRemoval()
+        {
+            var api = new SocialFixture();
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            var service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var invalid = service.RemoveFriendsAsync(snapshot, new[] { 1, 1 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(invalid.State == "stale" && api.Writes == 0, "Duplicate selected friends must be rejected before any write.");
+            var result = service.RemoveFriendsAsync(snapshot, new[] { 1, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Removed == 2 && result.Requested == 2 &&
+                api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-3" }) &&
+                result.Snapshot.Friends.Select(row => row.Id).SequenceEqual(new[] { "friend-2" }),
+                "Removing an earlier friend must not retarget the next selected index.");
+
+            api = new SocialFixture { RejectRemoval = "friend-2" };
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "rejected" && result.Removed == 1 && result.Requested == 3 &&
+                api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-2" }),
+                "A confirmed partial batch must stop on rejection and preserve exact progress.");
+            api.Self = "next-account";
+            result = service.RemoveFriendsAsync(result.Snapshot, new[] { 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Removed == 0 && api.RemovalAttempts.Count == 2,
+                "A changed account must receive none of the pending writes.");
+
+            api = new SocialFixture { Apply = false };
+            api.FriendIds.Add("friend-2");
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && result.Removed == 0 && api.RemovalAttempts.Count == 1,
+                "An unobserved receipt must stop subsequent deletes.");
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "unverified" && api.RemovalAttempts.Count == 1,
+                "Retrying an unchanged unverified batch must not duplicate a delete.");
+
+            api = new SocialFixture();
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            api.AfterRemoval = () => api.FriendIds.Remove("friend-2");
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Removed == 1 && api.RemovalAttempts.Count == 1 &&
+                result.Snapshot.Friends.Single().Id == "friend-3",
+                "A disappearance outside the batch must not count as a deletion or retarget later work.");
+
+            using (var cancellation = new CancellationTokenSource())
+            {
+                api = new SocialFixture { AfterRemoval = cancellation.Cancel };
+                api.FriendIds.Add("friend-2");
+                service = new LeagueSocialManagementService(api, api, () => api.Owner);
+                snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+                var canceled = false;
+                try { service.RemoveFriendsAsync(snapshot, new[] { 1, 2 }, cancellation.Token).GetAwaiter().GetResult(); }
+                catch (OperationCanceledException) { canceled = true; }
+                Require(canceled && api.RemovalAttempts.SequenceEqual(new[] { "friend-1" }) &&
+                    api.FriendIds.SequenceEqual(new[] { "friend-2" }),
+                    "Closing the social surface must not let the batch dispatch another removal.");
+            }
+        }
+
         private sealed class SocialFixture : ILeagueClientApi, ILeagueSocialWriteApi
         {
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Note = "old";
             internal bool Apply = true, Collapsed;
             internal int Writes, CatalogReads, StatusCode = 204;
+            internal readonly List<string> FriendIds = new List<string> { "friend-1" };
+            internal readonly List<string> RemovalAttempts = new List<string>();
+            internal string RejectRemoval;
+            internal Action AfterRemoval;
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
@@ -317,7 +609,8 @@ namespace FACM.League
                     return Task.FromResult(Bytes(json.Serialize(new { puuid = Self })));
                 CatalogReads++;
                 if (path == LeagueSocialManagementService.FriendsPath)
-                    return Task.FromResult(Bytes(json.Serialize(new[] { new { id = "friend-1", puuid = "friend-puuid", gameName = "Ally", groupId = 0, note = Note } })));
+                    return Task.FromResult(Bytes(json.Serialize(FriendIds.Select(id => new
+                    { id, puuid = id == "friend-1" ? "friend-puuid" : "peer-" + id, gameName = "Ally", groupId = 0, note = Note }))));
                 if (path == LeagueSocialManagementService.GroupsPath)
                     return Task.FromResult(Bytes(json.Serialize(new[] {
                         new { id = 0, name = "Default", isMetaGroup = false, isLocalized = true, collapsed = false, priority = 0 },
@@ -333,6 +626,17 @@ namespace FACM.League
                 Require(expected.Self == Self && LeagueEncounterReplayService.SessionMatches(expected.Owner, Owner),
                     "Social writer received a changed owner.");
                 Writes++;
+                if (action == LeagueSocialAction.RemoveFriend)
+                {
+                    var id = expected.At(index).Id;
+                    RemovalAttempts.Add(id);
+                    if (id == RejectRemoval) return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 403 });
+                    if (Apply && StatusCode == 204)
+                    {
+                        FriendIds.Remove(id);
+                        AfterRemoval?.Invoke();
+                    }
+                }
                 if (Apply && StatusCode == 204)
                 {
                     if (action == LeagueSocialAction.ToggleGroup) Collapsed = !Collapsed;
@@ -340,6 +644,118 @@ namespace FACM.League
                 }
                 return Task.FromResult(new LeagueClientWriteResponse { StatusCode = StatusCode });
             }
+        }
+
+        private static void ValidatePostgameComparison()
+        {
+            var fixture = new FakeClient();
+            var reader = new LeagueEndOfGameStatsService(fixture);
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false)
+            {
+                return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
+                {
+                    var stats = new Dictionary<string, long> { ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = own ? 0 : 4,
+                        ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1 };
+                    if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
+                    return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
+                        botPlayer = false, stats };
+                }).ToArray() };
+            }
+            LeagueEndOfGameSummary Read(object first, object second, string mode = "CLASSIC", bool early = false)
+            {
+                fixture.EogBody = serializer.Serialize(new { gameId = 8000000341L, gameMode = mode, invalid = false,
+                    gameEndedInEarlySurrender = early, localPlayer = new { summonerId = 3000000100L }, teams = new[] { first, second } });
+                return reader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            }
+            var result = Read(BuildTeam(200, false), BuildTeam(100, true));
+            var teamSummary = result.TeamComparison();
+            Require(teamSummary.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamage, "0", "20"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareGold, "50", "40"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30") }),
+                "Postgame comparisons did not retain sorted team identity, known zero or total lane and jungle CS.");
+            var insight = new LeagueInsightSnapshot { EndOfGame = result };
+            Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
+                !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
+                "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
+            result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
+            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2] }),
+                "One missing stat must suppress only that metric, with no fabricated zero total.");
+            Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
+                Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
+                Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,
+                "Duplicate identities, other team layouts or early remakes cannot produce a regular two-team projection.");
+        }
+
+        private static void ValidateArenaPostgame()
+        {
+            const long gameId = 8000000342L;
+            const string account = "fixture-local";
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            var fixture = new FakeClient { ArenaFlow = "{\"phase\":\"EndOfGame\",\"gameData\":{\"gameId\":8000000342,\"queue\":{\"gameMode\":\"CHERRY\"}}}" };
+            object[] ArenaPlayers(bool tie = false) => Enumerable.Range(0, 6).Select(i => (object)new
+            {
+                PUUID = i == 0 ? account : "fixture-arena-" + i, playerId = 3000000200L + i,
+                subteamId = new[] { 5, 9, 7 }[i / 2], subteamStanding = new[] { 2, 1, tie ? 1 : 3 }[i / 2],
+                playerKills = 0, playerDeaths = 1, playerAssists = 2, damageDealtToChampions = i < 2 ? 5 : 0,
+                goldEarned = i < 2 ? 10 : 20
+            }).ToArray();
+            fixture.ArenaBody = serializer.Serialize(new { statsBlock = new { gameId, players = ArenaPlayers() } });
+            var insightService = new LeagueInsightService(fixture);
+            var result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            var rows = result.EndOfGame?.TeamComparison();
+            Require(rows != null && rows.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaPlacement, 2, 3),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaDamage, "10", 1, "0"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaGold, "20", 1, "40") }) &&
+                result.EndOfGame.Players.Single(p => p.IsLocalPlayer).KdaKnown && result.RankedReceipt == null,
+                "Arena fallback must group source subteams and retain zero totals and a verified local participant.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = ArenaPlayers(true) } });
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Count == 1, "Tied comparison ranks must retain placement without choosing a benchmark.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId = gameId + 1, statsBlock = new { gameId, players = ArenaPlayers() } });
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null,
+                "Conflicting nested and outer Arena game IDs were accepted.");
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = ArenaPlayers() } });
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, "other-account").GetAwaiter().GetResult().EndOfGame == null,
+                "An Arena scoreboard was published without finding the current account.");
+            fixture.Reads.Clear();
+            fixture.ArenaAfter = fixture.ArenaFlow.Replace("EndOfGame", "Lobby");
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null,
+                "Arena fallback remained visible after the verified scoreboard phase ended.");
+            fixture.ArenaAfter = null;
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("CHERRY", "CLASSIC");
+            fixture.Reads.Clear();
+            Require(insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null &&
+                !fixture.Reads.Contains(LeagueEndOfGameStatsService.GameClientStatsPath), "A standard-mode scoreboard attempted Arena fallback.");
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("CLASSIC", "CHERRY");
+            var legacy = Enumerable.Range(0, 4).Select(i => new { summonerId = 3000000200L + i,
+                stats = new Dictionary<string, int> { ["PLAYER_SUBTEAM"] = i < 2 ? 5 : 9, ["PLAYER_SUBTEAM_PLACEMENT"] = i < 2 ? 2 : 1,
+                    ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = 10, ["GOLD_EARNED"] = 20, ["MINIONS_KILLED"] = 5, ["NEUTRAL_MINIONS_KILLED"] = 0 }
+            }).ToArray();
+            fixture.EogBody = serializer.Serialize(new { gameId, gameMode = "CHERRY", invalid = false, localPlayer = new { summonerId = 3000000200L },
+                teams = new[] { new { teamId = 100, players = legacy.Take(2).ToArray() }, new { teamId = 200, players = legacy.Skip(2).ToArray() } } });
+            fixture.Reads.Clear();
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Last() == LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaCs, "10", 1, "10") &&
+                !fixture.Reads.Contains(LeagueEndOfGameStatsService.GameClientStatsPath), "A valid legacy Arena scoreboard was replaced or lost independent CS data.");
+
+            fixture.EogBody = null;
+            fixture.ArenaFlow = fixture.ArenaFlow.Replace("\"gameMode\":\"CHERRY\"", "\"gameMode\":\"CHERRY\",\"id\":1740");
+            var trios = Enumerable.Range(0, 18).Select(i => new { PUUID = i == 0 ? account : "fixture-trio-" + i,
+                playerId = 3000000200L + i, subteamId = i / 3 + 1, subteamStanding = i / 3 + 1,
+                damageDealtToChampions = 6 - i / 3, goldEarned = 10 });
+            fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = trios } });
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.QueueId == 1740 && result.EndOfGame.TeamComparison().SequenceEqual(new[]
+            {
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaPlacement, 1, 6),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaDamage, "18", 2, "15"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaGold, "30", 2, "30")
+            }), "The Arena fallback must use verified queue identity to form all six trios.");
+            fixture.Reads.Clear();
+            fixture.ArenaAfter = fixture.ArenaFlow.Replace("1740", "1700");
+            result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
+            Require(result.EndOfGame?.TeamComparison().Count == 0, "Conflicting queue identity must prevent subteam comparison.");
         }
 
         private static void ValidateConversationManagement()
@@ -353,6 +769,15 @@ namespace FACM.League
             Require(view.State == "loaded" && view.Snapshot.Messages.Count == 1 &&
                 view.Snapshot.Members.Count == 1 && view.Snapshot.Messages[0].Sender == 3000000002L &&
                 api.Writes == 0, "Viewing a selected conversation must be read-only and preserve large sender IDs.");
+            var displayBody = LeagueConversationService.DisplayBody(view.Snapshot.Messages[0].Body);
+            var keywords = LeagueConversationSnapshot.DisplayKeywords(" , previous ， 关键词 ,, ");
+            Require(keywords.SequenceEqual(new[] { "previous", "关键词" }) &&
+                LeagueConversationSnapshot.HidesDisplayBody(displayBody, keywords) &&
+                LeagueConversationSnapshot.HidesDisplayBody("测试关键词", keywords) &&
+                !LeagueConversationSnapshot.HidesDisplayBody("PREVIOUS", keywords) &&
+                !LeagueConversationSnapshot.HidesDisplayBody(displayBody, LeagueConversationSnapshot.DisplayKeywords(" , ， ")) &&
+                view.Snapshot.VisibleMessages().Single().Body == "previous" && api.Writes == 0,
+                "Keyword filtering must match displayed bodies literally without changing the transcript or writing to the client.");
             var result = service.ApplyAsync(view.Snapshot, LeagueConversationAction.Activate, 2, "", CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "confirmed" && result.Snapshot.ActiveId == "room-chat" && api.Writes == 1,
                 "Active conversation must confirm exact selected ID.");
@@ -390,11 +815,73 @@ namespace FACM.League
                 "Conversation panel must not load while the game is in progress.");
         }
 
+        private static void ValidateConversationArchive()
+        {
+            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ggman-chat-test-" + Guid.NewGuid().ToString("N"));
+            var clock = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+            var archive = new LeagueConversationArchive(root, () => clock);
+            var api = new ConversationFixture();
+            var service = new LeagueConversationService(api, api, () => api.Owner, archive);
+            var token = CancellationToken.None;
+            var selected = service.ReadAsync(token).GetAwaiter().GetResult();
+            var viewed = service.ApplyAsync(selected, LeagueConversationAction.View, 1, "", token).GetAwaiter().GetResult().Snapshot;
+            var platform = LeagueQueueHistory.Platform(viewed.Owner);
+            try
+            {
+                Require(archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0,
+                    "A new profile must report an empty archive.");
+                var result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-saved" && result.Archive.Count == 1 && api.Writes == 0,
+                    "Explicit archive failed or wrote to the chat client.");
+                var encrypted = System.IO.Directory.GetFiles(root, "*.bin");
+                Require(encrypted.Length == 1 && !Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(encrypted[0])).Contains("previous"),
+                    "Archived chat was stored as plaintext.");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "PREVIOUS", null, token).GetAwaiter().GetResult();
+                Require(result.Archive.Count == 1 && result.Archive.Matched == 1, "Duplicate save changed count or keyword matching.");
+                var detailReads = api.DetailReads;
+                var export = System.IO.Path.Combine(root, "history.json");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "Ally", export, token).GetAwaiter().GetResult();
+                var json = System.IO.File.ReadAllText(export);
+                Require(result.State == "archive-exported" && api.DetailReads == detailReads && json.Contains("previous") &&
+                    !json.Contains("old-message") && !json.Contains("self-puuid"),
+                    "Export must include matching chat content without raw identifiers or extra history reads.");
+                clock = clock.AddMinutes(1);
+                api.ReplaceFirstBody("changed");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.Archive.Count == 1 && result.Archive.Rows[0].Body == "changed" &&
+                    result.Archive.Rows[0].ObservedChange != null, "A same-ID body change must mark the existing archived row.");
+                api.SuppressHistory = true;
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "unavailable" &&
+                    archive.Apply(platform, api.Self, null, "", false, null, token).Rows[0].Body == "changed",
+                    "An omitted message must not be treated as an observed deletion.");
+                api.SuppressHistory = false;
+                api.Self = "other-puuid";
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "stale" && System.IO.File.Exists(encrypted[0]) &&
+                    archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0,
+                    "An account replacement accessed or cleared the earlier account's history.");
+                api.Self = "self-puuid";
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-cleared" && !System.IO.File.Exists(encrypted[0]) && System.IO.File.Exists(export),
+                    "Deleting one account's local history changed the export or left the archive.");
+                service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                clock = clock.AddDays(31);
+                Require(archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0 &&
+                    !System.IO.File.Exists(encrypted[0]), "Expired archive rows remained on disk after access.");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
+                Require(result.State == "archive-expired" && !System.IO.File.Exists(encrypted[0]),
+                    "Reopening an old chat reintroduced expired messages.");
+            }
+            finally { if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true); }
+        }
+
         private sealed class ConversationFixture : ILeagueClientApi, ILeagueConversationWriteApi
         {
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Phase = "Lobby", Active = "friend@chat";
             internal bool Apply = true;
+            internal bool SuppressHistory;
             internal int Writes, DetailReads;
             private readonly List<object> _messages = new List<object>
             {
@@ -414,7 +901,7 @@ namespace FACM.League
                 if (path.EndsWith("/messages", StringComparison.Ordinal))
                 {
                     DetailReads++;
-                    return Task.FromResult(Bytes(path.Contains("friend%40chat") ? json.Serialize(_messages) : "[]"));
+                    return Task.FromResult(Bytes(path.Contains("friend%40chat") && !SuppressHistory ? json.Serialize(_messages) : "[]"));
                 }
                 if (path.EndsWith("/participants", StringComparison.Ordinal))
                     return Task.FromResult(Bytes("[{\"summonerId\":3000000002,\"puuid\":\"friend-puuid\",\"gameName\":\"Ally\"}]"));
@@ -428,6 +915,11 @@ namespace FACM.League
             {
                 _messages.Add(new { id = "new-" + _messages.Count, body = message, type = "chat", fromSummonerId = sender,
                     fromPuuid = puuid, timestamp = "2026-11-29T00:01:00Z", isHistorical = false });
+            }
+            internal void ReplaceFirstBody(string body)
+            {
+                _messages[0] = new { id = "old-message", body, type = "chat", fromSummonerId = 3000000002L,
+                    fromPuuid = "friend-puuid", timestamp = "2026-11-29T00:00:00Z", isHistorical = false };
             }
             public Task<LeagueClientWriteResponse> TryApplyConversationAsync(LeagueConversationSnapshot expected,
                 LeagueConversationAction action, string id, string message, CancellationToken token)
@@ -4382,6 +4874,79 @@ namespace FACM.League
             if (!condition) throw new InvalidOperationException(message);
         }
 
+        private static void ValidateScopedMute()
+        {
+            var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-a", "https", "fixture", "HN1");
+            var expected = new LeagueBenchQuickPickState
+                { SessionAvailable = true, GameId = 123, LocalPlayerCellId = 0, ClientSession = owner };
+            var fixture = new ScopedMuteFixture { Owner = owner };
+            var result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.Succeeded == 1 && result.Unidentified == 1 && fixture.Writes == 1,
+                "Mute did not distinguish one visible identity and one unidentified player.");
+            foreach (var mode in new[] { "changed-draft", "after-state", "owner-change", "duplicate-cell", "unknown-draft",
+                "alias-conflict", "duplicate-alias", "malformed-muted", "invalid-id" })
+            {
+                fixture = new ScopedMuteFixture { Owner = owner, Mode = mode };
+                result = new LeagueChampSelectMuteService(fixture, fixture)
+                    .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+                Require(result.StateUnavailable && fixture.Writes == 0, "Mute wrote across invalid scope: " + mode);
+            }
+            fixture = new ScopedMuteFixture { Owner = owner, Mode = "rejected" };
+            result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.StateUnavailable && result.Failed == 1 && fixture.Writes == 1,
+                "Rejected mute did not stop the remaining batch.");
+            fixture = new ScopedMuteFixture { Owner = owner, Mode = "legacy" };
+            result = new LeagueChampSelectMuteService(fixture, fixture)
+                .MuteAllAsync(CancellationToken.None, owner, expected).GetAwaiter().GetResult();
+            Require(result.Succeeded == 1 && fixture.Writes == 1 && fixture.LegacyReads > 1,
+                "Legacy read fallback was not retained within the scoped operation.");
+        }
+
+        private sealed class ScopedMuteFixture : ILeagueClientApi, ILeagueChampSelectMuteWriteApi, ILeagueClientAssetSessionSource
+        {
+            public LeagueClientSession Owner;
+            public LeagueClientSession AssetSession => Owner;
+            public string Mode;
+            public int Writes, LegacyReads;
+            private bool _muted, _readMute;
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueChampSelectMuteService.PhasePath) return Task.FromResult(Bytes("\"ChampSelect\""));
+                if (path == LeagueChampSelectMuteService.MutedPlayersPath)
+                {
+                    _readMute = true;
+                    if (Mode == "owner-change") Owner = null;
+                    if (Mode == "alias-conflict") return Task.FromResult(Bytes("[" + First.Replace("fixture-a", "different-alias") + "]"));
+                    if (Mode == "malformed-muted") return Task.FromResult(Bytes("[" + First.Replace("\"fixture-a\"", "true") + "]"));
+                    return Task.FromResult(Bytes(_muted ? "[" + First + "]" : "[]"));
+                }
+                if (path == LeagueChampSelectMuteService.SessionPath && Mode == "legacy")
+                    return Task.FromResult<byte[]>(null);
+                if (path == LeagueLiveDataService.ChampSelectSessionPath) LegacyReads++;
+                var game = Mode == "unknown-draft" ? 0 : Mode == "changed-draft" || Mode == "after-state" && _readMute ? 124 : 123;
+                var cell = Mode == "duplicate-cell" ? 1 : 2;
+                var first = Mode == "invalid-id" ? First.Replace("3000000001", "\"3000000001\"") : First;
+                var other = Mode == "duplicate-alias" ? ",\"summonerId\":3000000001" : Mode == "rejected" ? "," + Second.Substring(1, Second.Length - 2) : "";
+                if (Mode == "invalid-id")
+                    return Task.FromResult(Bytes("{\"gameId\":" + game + ",\"localPlayerCellId\":\"0\",\"myTeam\":[],\"theirTeam\":[]}"));
+                return Task.FromResult(Bytes("{\"gameId\":" + game + ",\"localPlayerCellId\":0,\"myTeam\":[{\"cellId\":0},{\"cellId\":1," +
+                    first.Substring(1) + "],\"theirTeam\":[{\"cellId\":" + cell + other + "}]}"));
+            }
+
+            public Task<LeagueClientWriteResponse> TryToggleAsync(string identityJson, LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Writes++;
+                if (Mode == "rejected") return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 409 });
+                _muted = !_muted;
+                return Task.FromResult(new LeagueClientWriteResponse { StatusCode = 204 });
+            }
+        }
+
         private sealed class FakeClient : ILeagueClientApi, ILeagueChampSelectMuteWriteApi
         {
             public string Phase = "ChampSelect";
@@ -4393,8 +4958,14 @@ namespace FACM.League
             public bool MissionFailure;
             public string MissionBody;
             public string BlockedBody;
-            public string EogBody;
+            public string EogBody, ArenaBody, ArenaFlow, ArenaAfter;
             public int SearchReads;
+            public int PartySearchReads, LobbyReads, ServiceNoticeReads, ShutdownReads;
+            public string ServiceNoticeBody, ShutdownBody;
+            public bool ServiceNoticeFailure;
+            public bool ChangeParty;
+            public string PartyRoomBody = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450},\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1}]}";
+            public string PartyErrorBody = "{\"errors\":[{\"penalizedSummonerId\":1,\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
             public readonly List<string> Reads = new List<string>();
             public int Writes;
             private int _sessionReads;
@@ -4410,8 +4981,29 @@ namespace FACM.League
                     SearchReads++;
                     body = "{\"isCurrentlyInQueue\":false,\"errors\":[{\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
                 }
+                if (path == LeagueLeaverBusterService.PartySearchPath)
+                { PartySearchReads++; body = PartyErrorBody; }
+                if (path == LeagueServiceStatusService.TickerPath)
+                {
+                    ServiceNoticeReads++;
+                    if (ServiceNoticeFailure) throw new InvalidOperationException("Fixture notice feed failure");
+                    body = ServiceNoticeBody;
+                }
+                if (path == LeagueServiceStatusService.ShutdownPath)
+                { ShutdownReads++; body = ShutdownBody; }
+                if (path == LeagueMatchmakingAutomationController.LobbyPath)
+                {
+                    LobbyReads++;
+                    body = ChangeParty && LobbyReads > 1 ? PartyRoomBody.Replace("fixture-party", "changed-party") : PartyRoomBody;
+                }
                 if (path == LeagueBlockedPlayersService.BlockedPlayersPath) body = BlockedBody;
                 if (path == LeagueEndOfGameStatsService.StatsPath) body = EogBody;
+                if (path == LeagueEndOfGameStatsService.GameClientStatsPath) body = ArenaBody;
+                if (path == LeagueLiveDataService.GameflowSessionPath)
+                {
+                    body = ArenaFlow;
+                    if (ArenaAfter != null && Reads.Count(x => x == path) % 2 == 0) body = ArenaAfter;
+                }
                 if (path == LeagueFriendActivityService.FriendsPath && FriendFailure) throw new InvalidOperationException("Fixture failure");
                 if (path == LeagueChampSelectMuteService.PhasePath) body = "\"" + Phase + "\"";
                 if (path == LeagueChampSelectMuteService.SessionPath)

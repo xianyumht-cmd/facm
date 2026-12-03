@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +10,19 @@ using FACM.Services;
 
 namespace FACM.League
 {
+    internal static class LeagueQueueText
+    {
+        internal static string Format(string key, params object[] values)
+        {
+            try { return string.Format(CultureInfo.CurrentCulture, UiTextRuntime.Text(key), values); }
+            catch (FormatException)
+            {
+                return string.Format(CultureInfo.CurrentCulture,
+                    UiTextCatalog.DefaultEntries.First(x => x.Key == key).Value, values);
+            }
+        }
+    }
+
     internal sealed class LeagueQueueStatus
     {
         public static readonly LeagueQueueStatus Unavailable = new LeagueQueueStatus { Available = false };
@@ -19,19 +34,50 @@ namespace FACM.League
         public double EstimatedSeconds { get; set; }
         public double SecondsInQueue { get; set; }
         public int QueueId { get; set; }
+        public bool QueueIdMalformed { get; set; }
         public double PenaltySecondsRemaining { get; set; }
+        public bool PenaltyRemainingKnown { get; set; }
+        public bool ReportedLowPriority { get; set; }
+        public bool LowPriorityMalformed { get; set; }
         public string SearchState { get; set; }
+        public string HistorySummary { get; set; }
+        public DateTime? ObservedAtUtc { get; set; }
+        public long? LocalReadMilliseconds { get; set; }
 
         public string Summary
         {
             get
             {
-                if (!Available) return "队列状态不可用";
-                if (!InQueue) return "未在排队";
+                if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                var found = SearchState == "Found";
                 var queued = (int)Math.Round(SecondsInQueue);
                 var estimate = (int)Math.Round(EstimatedSeconds);
-                var text = ElapsedKnown ? "排队中 " + queued / 60 + ":" + (queued % 60).ToString("00", CultureInfo.InvariantCulture) : "排队中";
-                text += EstimateKnown && estimate > 0 ? " · 预计 " + estimate + " 秒" : " · 预计时间未知";
+                var elapsedMinutes = queued / 60;
+                var elapsedSeconds = (queued % 60).ToString("00", CultureInfo.InvariantCulture);
+                var text = found ? (ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusFoundElapsed,
+                    elapsedMinutes, elapsedSeconds) : UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusFound)) :
+                    !InQueue ? UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusIdle) :
+                    ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusElapsed,
+                        elapsedMinutes, elapsedSeconds) :
+                    UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusSearching);
+                if (!found && InQueue)
+                    text += " · " + (EstimateKnown && estimate > 0 ?
+                        LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
+                        UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown));
+                if ((InQueue || found) && LowPriorityMalformed)
+                    text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityMalformed);
+                else if ((InQueue || found) && ReportedLowPriority)
+                    text += " · " + (!PenaltyRemainingKnown ?
+                        UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityUnknown) :
+                        PenaltySecondsRemaining > 0 ?
+                            LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
+                            UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
+                if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
+                if (LocalReadMilliseconds.HasValue)
+                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
+                if (ObservedAtUtc.HasValue)
+                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                        ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                 return text;
             }
         }
@@ -54,43 +100,93 @@ namespace FACM.League
 
         public async Task<LeagueQueueStatus> ReadAsync(CancellationToken cancellationToken)
         {
-            var bytes = await _reader.TryGetBytesAsync(SearchPath, cancellationToken).ConfigureAwait(false);
-            return ParseSearch(bytes);
+            var sample = await ReadSampleAsync(_reader, cancellationToken).ConfigureAwait(false);
+            return ParseSearch(sample.Item1, sample.Item2, sample.Item3);
         }
 
-        internal static LeagueQueueStatus ParseSearch(byte[] bytes)
+        internal static async Task<Tuple<byte[], DateTime, long>> ReadSampleAsync(ILeagueClientApi reader, CancellationToken token)
         {
-            if (bytes == null || bytes.Length == 0) return LeagueQueueStatus.Unavailable;
+            var watch = Stopwatch.StartNew();
+            var bytes = await reader.TryGetBytesAsync(SearchPath, token).ConfigureAwait(false);
+            watch.Stop();
+            token.ThrowIfCancellationRequested();
+            return Tuple.Create(bytes, DateTime.UtcNow, watch.ElapsedMilliseconds);
+        }
+
+        internal static LeagueQueueStatus ParseSearch(byte[] bytes, DateTime? observedAtUtc = null, long? localReadMilliseconds = null)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return LeagueQueueStatus.Unavailable;
 
             System.Collections.Generic.Dictionary<string, object> root;
             try
             {
-                root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes))
+                root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }.DeserializeObject(new UTF8Encoding(false, true).GetString(bytes))
                     as System.Collections.Generic.Dictionary<string, object>;
             }
             catch (ArgumentException) { return LeagueQueueStatus.Unavailable; }
             catch (InvalidOperationException) { return LeagueQueueStatus.Unavailable; }
+            if (root == null) return LeagueQueueStatus.Unavailable;
+            object rawState;
+            root.TryGetValue("searchState", out rawState);
+            var searchState = rawState as string;
+            if (rawState != null && string.IsNullOrWhiteSpace(searchState)) return LeagueQueueStatus.Unavailable;
+            var recognizedActive = searchState == "Searching" || searchState == "Found";
             object inQueue;
-            if (root == null || !root.TryGetValue("isCurrentlyInQueue", out inQueue) || !(inQueue is bool)) return LeagueQueueStatus.Unavailable;
-            double elapsed, estimate;
+            var hasRawQueueFlag = root.TryGetValue("isCurrentlyInQueue", out inQueue) && inQueue != null;
+            var hasQueueFlag = inQueue is bool;
+            if ((hasRawQueueFlag && !hasQueueFlag) ||
+                (!hasQueueFlag && !recognizedActive) ||
+                (hasQueueFlag && !(bool)inQueue && searchState == "Searching") ||
+                (hasQueueFlag && (bool)inQueue && searchState != null && !recognizedActive))
+                return LeagueQueueStatus.Unavailable;
+            var active = hasQueueFlag ? (bool)inQueue : true;
+            double elapsed, estimate, alternative;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);
             var estimateKnown = TryReadDuration(root, "estimatedQueueTime", out estimate);
+            if ((!estimateKnown || estimate == 0) && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative))
+            {
+                estimate = alternative;
+                estimateKnown = true;
+            }
 
             object lowRaw;
             var low = root.TryGetValue("lowPriorityData", out lowRaw)
                 ? lowRaw as System.Collections.Generic.Dictionary<string, object> : null;
 
+            int queueId;
+            object rawQueue;
+            var hasQueue = root.TryGetValue("queueId", out rawQueue) && rawQueue != null;
+            var queueValid = int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
+            var malformedQueue = hasQueue && !queueValid;
+            if (!queueValid) queueId = 0;
+            double penalty, originalPenalty;
+            var penaltyKnown = TryReadDuration(low, "penaltyTimeRemaining", out penalty);
+            var originalKnown = TryReadDuration(low, "penaltyTime", out originalPenalty);
+            object reasonRaw;
+            var malformedReason = low != null && low.TryGetValue("reason", out reasonRaw) &&
+                reasonRaw != null && !(reasonRaw is string);
+            var lowMalformed = (lowRaw != null && low == null) || malformedReason ||
+                (HasValue(low, "penaltyTimeRemaining") && !penaltyKnown) ||
+                (HasValue(low, "penaltyTime") && !originalKnown);
             return new LeagueQueueStatus
             {
                 Available = true,
-                InQueue = (bool)inQueue,
+                InQueue = active,
                 ElapsedKnown = elapsedKnown,
                 EstimateKnown = estimateKnown,
                 EstimatedSeconds = estimate,
                 SecondsInQueue = elapsed,
-                QueueId = (int)ReadDouble(root, "queueId"),
-                PenaltySecondsRemaining = ReadDouble(low, "penaltyTimeRemaining"),
-                SearchState = ReadString(root, "searchState")
+                QueueId = queueId,
+                QueueIdMalformed = malformedQueue,
+                PenaltySecondsRemaining = penalty,
+                PenaltyRemainingKnown = penaltyKnown,
+                ReportedLowPriority = penalty > 0 || originalPenalty > 0 ||
+                    string.Equals(ReadString(low, "reason"), "QUEUE_DELAY", StringComparison.Ordinal),
+                LowPriorityMalformed = lowMalformed,
+                SearchState = searchState,
+                ObservedAtUtc = observedAtUtc,
+                LocalReadMilliseconds = observedAtUtc.HasValue && localReadMilliseconds.HasValue &&
+                    localReadMilliseconds.Value >= 0 ? localReadMilliseconds : null
             };
         }
 
@@ -105,6 +201,12 @@ namespace FACM.League
             return true;
         }
 
+        private static bool HasValue(System.Collections.Generic.Dictionary<string, object> value, string key)
+        {
+            object entry;
+            return value != null && value.TryGetValue(key, out entry) && entry != null;
+        }
+
         private static string ReadString(System.Collections.Generic.Dictionary<string, object> value, string key)
         {
             object entry;
@@ -112,13 +214,5 @@ namespace FACM.League
                 ? Convert.ToString(entry, CultureInfo.InvariantCulture) : null;
         }
 
-        private static double ReadDouble(System.Collections.Generic.Dictionary<string, object> value, string key)
-        {
-            object entry;
-            if (value == null || !value.TryGetValue(key, out entry) || entry == null) return 0;
-            double parsed;
-            return double.TryParse(Convert.ToString(entry, CultureInfo.InvariantCulture),
-                NumberStyles.Any, CultureInfo.InvariantCulture, out parsed) ? parsed : 0;
-        }
     }
 }

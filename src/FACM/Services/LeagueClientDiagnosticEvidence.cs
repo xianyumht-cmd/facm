@@ -4,33 +4,52 @@ using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Xml;
+using Microsoft.Win32;
 
 namespace FACM.Services
 {
-    // Explicit export only. No raw events, paths, process arguments or dump memory leave this collector.
+    internal sealed class LeagueClientIncident
+    {
+        internal string Kind, App, Version, ExceptionCode, Module, WerType;
+        internal DateTime ObservedUtc;
+        internal bool Launcher;
+
+        internal string ExportLine() => "Event=" + Kind + ";Utc=" + ObservedUtc.ToString("O", CultureInfo.InvariantCulture) +
+            ";App=" + App + (Launcher ? ";Scope=riot_launcher" : "") + ";Version=" + Version +
+            ";Exception=" + (ExceptionCode ?? "unknown") + ";Module=" + Module +
+            (WerType == null ? string.Empty : ";ReportType=" + WerType);
+    }
+
+    internal sealed class LeagueClientIncidentScan
+    {
+        internal readonly List<LeagueClientIncident> Incidents = new List<LeagueClientIncident>();
+        internal string State;
+        internal int Scanned;
+    }
+
+    // Raw events, paths, process arguments and dump memory remain inside the collector.
     internal static class LeagueClientDiagnosticEvidence
     {
         private static readonly string[] ProcessNames = { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" };
         private const int EventLimit = 128, ResultLimit = 24, DumpScanLimit = 128, ProcessLimit = 32;
+        internal const int RecentIncidentMinutes = 15;
         private const int DumpStreamLimit = 128;
+        private const string WerLocalDumpsKey = @"SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps";
         private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
         internal static string Capture(DateTime utcNow)
         {
             var output = new StringBuilder();
-            output.AppendLine("LeagueClientEvidenceSchema=2");
+            output.AppendLine("LeagueClientEvidenceSchema=4");
             output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
             AppendProcesses(output);
             LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit);
             AppendEvents(output, utcNow);
-            try
-            {
-                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrEmpty(local)) output.AppendLine("DumpScan=unavailable");
-                else AppendDumps(output, Path.Combine(local, "CrashDumps"), utcNow);
-            }
+            try { AppendDumps(output, ResolveDumpSources(output), utcNow); }
             catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
             return output.ToString();
         }
@@ -69,38 +88,55 @@ namespace FACM.Services
 
         private static void AppendEvents(StringBuilder output, DateTime utcNow)
         {
-            var scanned = 0; var included = 0;
+            var scan = ScanEvents(utcNow, 7 * 24 * 60, true, CancellationToken.None);
+            foreach (var item in scan.Incidents) output.AppendLine(item.ExportLine());
+            output.AppendLine("EventScan=" + scan.State);
+            output.AppendLine("EventScanned=" + scan.Scanned.ToString(Invariant) + ";EventIncluded=" + scan.Incidents.Count.ToString(Invariant));
+        }
+
+        internal static LeagueClientIncidentScan ReadRecentIncidents(DateTime utcNow, CancellationToken token) =>
+            ScanEvents(utcNow, RecentIncidentMinutes, false, token);
+
+        private static LeagueClientIncidentScan ScanEvents(DateTime utcNow, int minutes, bool exporting, CancellationToken token)
+        {
+            var scan = new LeagueClientIncidentScan { State = "limited" };
+            var earliest = utcNow.AddMinutes(-minutes);
+            var latest = exporting ? utcNow.AddMinutes(1) : utcNow;
             try
             {
-                const string query = "*[System[TimeCreated[timediff(@SystemTime) <= 604800000] and " +
-                    "((Provider[@Name='Application Error'] and EventID=1000) or " +
-                    "(Provider[@Name='Application Hang'] and EventID=1002) or " +
-                    "(Provider[@Name='Windows Error Reporting'] and EventID=1001))]]";
+                token.ThrowIfCancellationRequested();
+                var query = "*[System[TimeCreated[timediff(@SystemTime) <= " + (minutes * 60000L).ToString(Invariant) + "] and " +
+                    "((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)" +
+                    (exporting ? " or (Provider[@Name='Windows Error Reporting'] and EventID=1001)" : "") + ")]]";
                 var watch = Stopwatch.StartNew();
                 using (var reader = new EventLogReader(new EventLogQuery("Application", PathType.LogName, query) { ReverseDirection = true }))
                 {
-                    while (scanned < EventLimit && included < ResultLimit && watch.ElapsedMilliseconds < 1500)
+                    while (scan.Scanned < EventLimit && scan.Incidents.Count < ResultLimit && watch.ElapsedMilliseconds < 1500)
                     {
+                        token.ThrowIfCancellationRequested();
                         using (var record = reader.ReadEvent(TimeSpan.FromMilliseconds(200)))
                         {
-                            if (record == null) { output.AppendLine("EventScan=complete"); return; }
-                            scanned++;
+                            token.ThrowIfCancellationRequested();
+                            if (record == null) { scan.State = "complete"; break; }
+                            scan.Scanned++;
                             var time = record.TimeCreated?.ToUniversalTime();
-                            if (!time.HasValue || time.Value > utcNow.AddMinutes(1) || time.Value < utcNow.AddDays(-7)) continue;
-                            var item = ProjectEvent(record.ProviderName, record.Id, record.ToXml(), time.Value);
-                            if (item == null) continue;
-                            output.AppendLine(item);
-                            included++;
+                            if (!time.HasValue || time.Value > latest || time.Value < earliest) continue;
+                            var item = ParseEvent(record.ProviderName, record.Id, record.ToXml(), time.Value);
+                            if (item != null && (exporting || !item.Launcher)) scan.Incidents.Add(item);
                         }
                     }
                 }
-                output.AppendLine("EventScan=limited");
             }
-            catch (Exception error) { output.AppendLine("EventScan=unavailable_" + error.GetType().Name); }
-            finally { output.AppendLine("EventScanned=" + scanned.ToString(Invariant) + ";EventIncluded=" + included.ToString(Invariant)); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception error) { scan.State = "unavailable_" + error.GetType().Name; }
+            token.ThrowIfCancellationRequested();
+            return scan;
         }
 
-        internal static string ProjectEvent(string provider, int id, string xml, DateTime utc)
+        internal static string ProjectEvent(string provider, int id, string xml, DateTime utc) =>
+            ParseEvent(provider, id, xml, utc)?.ExportLine();
+
+        internal static LeagueClientIncident ParseEvent(string provider, int id, string xml, DateTime utc)
         {
             var crash = provider == "Application Error" && id == 1000;
             var hang = provider == "Application Hang" && id == 1002;
@@ -139,11 +175,12 @@ namespace FACM.Services
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
             var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
-            return "Event=" + (crash ? "crash" : hang ? "hang" : "wer_report") +
-                ";Utc=" + utc.ToString("O", Invariant) + ";App=" + app + (launcher ? ";Scope=riot_launcher" : "") +
-                ";Version=" + SafeVersion(version) + ";Exception=" + (exception ?? "unknown") +
-                ";Module=" + module +
-                (wer ? ";ReportType=" + eventName : string.Empty);
+            return new LeagueClientIncident
+            {
+                Kind = crash ? "crash" : hang ? "hang" : "wer_report", App = app, ObservedUtc = utc,
+                Launcher = launcher, Version = SafeVersion(version), ExceptionCode = exception,
+                Module = module, WerType = wer ? eventName : null
+            };
         }
 
         private static string Get(Dictionary<string, string> fields, string key) =>
@@ -197,54 +234,180 @@ namespace FACM.Services
             return null;
         }
 
-        private static void AppendDumps(StringBuilder output, string root, DateTime utcNow)
+        private sealed class DumpSource
         {
-            var scanned = 0; var included = 0;
-            try
-            {
-                if (!Directory.Exists(root)) { output.AppendLine("DumpScan=default_folder_missing"); return; }
-                // Reject redirected directories rather than following a user-controlled path.
-                for (var dir = new DirectoryInfo(root); dir != null; dir = dir.Parent)
-                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
-                    { output.AppendLine("DumpScan=reparse_path_skipped"); return; }
-                var watch = Stopwatch.StartNew();
-                foreach (var path in Directory.EnumerateFiles(root, "*.dmp", SearchOption.TopDirectoryOnly))
-                {
-                    if (scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000)
-                    { output.AppendLine("DumpScan=limited"); return; }
-                    scanned++;
-                    var app = DumpApp(Path.GetFileName(path));
-                    if (app == null) continue;
-                    try
-                    {
-                        var info = new FileInfo(path);
-                        if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
-                            info.LastWriteTimeUtc > utcNow.AddMinutes(1)) continue;
-                        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                        {
-                            var initialLength = stream.Length;
-                            var initialWrite = info.LastWriteTimeUtc;
-                            var evidence = InspectDump(stream);
-                            info.Refresh();
-                            if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
-                                (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                            { output.AppendLine("Dump=" + app + ";State=changed_during_read"); continue; }
-                            output.AppendLine("Dump=" + app + ";Utc=" + initialWrite.ToString("O", Invariant) +
-                                ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
-                            included++;
-                        }
-                    }
-                    catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
-                    catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
-                }
-                output.AppendLine("DumpScan=complete_default_folder");
-            }
-            catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
-            finally { output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant)); }
+            internal string Root;
+            internal bool Default;
+            internal readonly HashSet<string> Apps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            internal string Kind => Default ? "default" : "wer_registry";
         }
 
-        // MINIDUMP_HEADER (32 bytes), directory entries (12 bytes), and the
-        // exception code at offset 8 of MINIDUMP_EXCEPTION_STREAM only.
+        private static IEnumerable<DumpSource> ResolveDumpSources(StringBuilder output)
+        {
+            var sources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(local))
+            {
+                var fallback = LocalDumpFolder(Path.Combine(local, "CrashDumps"));
+                foreach (var name in ProcessNames) AddDumpSource(sources, fallback, name + ".exe", true);
+            }
+            var views = Environment.Is64BitOperatingSystem
+                ? new[] { RegistryView.Registry64, RegistryView.Registry32 } : new[] { RegistryView.Default };
+            foreach (var view in views)
+            {
+                try
+                {
+                    using (var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view))
+                    using (var settings = hive.OpenSubKey(WerLocalDumpsKey, writable: false))
+                    {
+                        if (settings == null) continue;
+                        string global = null;
+                        try { global = DumpFolderValue(settings); }
+                        catch (Exception error) { output.AppendLine("DumpConfig=global_unavailable_" + error.GetType().Name); }
+                        foreach (var name in ProcessNames)
+                        {
+                            var app = name + ".exe";
+                            try
+                            {
+                                using (var overrideKey = settings.OpenSubKey(app, writable: false))
+                                {
+                                    var configured = DumpFolderValue(overrideKey) ?? global;
+                                    var folder = LocalDumpFolder(configured);
+                                    if (configured != null && folder == null)
+                                        output.AppendLine("DumpConfig=" + app + ";State=nonlocal_or_invalid");
+                                    AddDumpSource(sources, folder, app, false);
+                                }
+                            }
+                            catch (Exception error) { output.AppendLine("DumpConfig=" + app + ";State=unavailable_" + error.GetType().Name); }
+                        }
+                    }
+                }
+                catch (Exception error) { output.AppendLine("DumpConfig=unavailable_" + error.GetType().Name); }
+            }
+            return sources.Values.OrderBy(x => x.Default);
+        }
+
+        private static string DumpFolderValue(RegistryKey key)
+        {
+            var value = key?.GetValue("DumpFolder", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            return value == null ? null : value as string ?? string.Empty;
+        }
+
+        private static string LocalDumpFolder(string configured)
+        {
+            if (string.IsNullOrWhiteSpace(configured) || configured.Length > 512) return null;
+            try
+            {
+                var expanded = Environment.ExpandEnvironmentVariables(configured.Trim());
+                if (expanded.Length < 3 || expanded.Length > 512 || expanded[1] != ':' ||
+                    expanded[2] != '\\' && expanded[2] != '/' || expanded.IndexOf(':', 2) >= 0 ||
+                    expanded.IndexOf('%') >= 0 || !IsDriveLetter(expanded[0])) return null;
+                var path = Path.GetFullPath(expanded);
+                var volume = Path.GetPathRoot(path);
+                var type = new DriveInfo(volume).DriveType;
+                if (type != DriveType.Fixed && type != DriveType.Removable) return null;
+                return path.Length == volume.Length ? path : path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch (ArgumentException) { return null; }
+            catch (NotSupportedException) { return null; }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+        }
+
+        private static bool IsDriveLetter(char value)
+        { return value >= 'A' && value <= 'Z' || value >= 'a' && value <= 'z'; }
+
+        private static void AddDumpSource(Dictionary<string, DumpSource> sources, string root, string app, bool isDefault)
+        {
+            if (root == null) return;
+            if (!sources.TryGetValue(root, out var source))
+            {
+                source = new DumpSource { Root = root, Default = isDefault };
+                sources.Add(root, source);
+            }
+            source.Apps.Add(app);
+        }
+
+        private static void AppendDumps(StringBuilder output, IEnumerable<DumpSource> sources, DateTime utcNow)
+        {
+            var scanned = 0; var included = 0;
+            var inspected = false;
+            var watch = Stopwatch.StartNew();
+            foreach (var source in sources)
+            {
+                if (DumpBudgetReached(scanned, included, watch)) break;
+                inspected = true;
+                try
+                {
+                    var ancestors = new Stack<DirectoryInfo>();
+                    for (var dir = new DirectoryInfo(source.Root); dir != null; dir = dir.Parent) ancestors.Push(dir);
+                    if (ancestors.Any(dir => (File.GetAttributes(dir.FullName) & FileAttributes.ReparsePoint) != 0))
+                    {
+                        output.AppendLine("DumpFolder=" + source.Kind + ";State=reparse_path_skipped");
+                        continue;
+                    }
+                    foreach (var app in source.Apps)
+                    {
+                        if (DumpBudgetReached(scanned, included, watch)) break;
+                        foreach (var path in Directory.EnumerateFiles(source.Root, app + ".*.dmp", SearchOption.TopDirectoryOnly))
+                        {
+                            if (DumpBudgetReached(scanned, included, watch)) break;
+                            scanned++;
+                            if (DumpApp(Path.GetFileName(path)) != app) continue;
+                            if (AppendDump(output, path, app, source.Kind, utcNow)) included++;
+                        }
+                    }
+                    output.AppendLine("DumpFolder=" + source.Kind + ";State=" +
+                        (DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+                }
+                catch (DirectoryNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
+                catch (FileNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
+                catch (Exception error) { output.AppendLine("DumpFolder=" + source.Kind + ";State=unavailable_" + error.GetType().Name); }
+            }
+            output.AppendLine("DumpScan=" + (!inspected ? "unavailable" :
+                DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+            output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant));
+        }
+
+        private static bool DumpBudgetReached(int scanned, int included, Stopwatch watch)
+        {
+            return scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000;
+        }
+
+        private static bool AppendDump(StringBuilder output, string path, string app, string source, DateTime utcNow)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
+                    info.LastWriteTimeUtc > utcNow.AddMinutes(1)) return false;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    var initialLength = stream.Length;
+                    var initialWrite = info.LastWriteTimeUtc;
+                    var evidence = InspectDump(stream);
+                    info.Refresh();
+                    if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
+                        (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    { output.AppendLine("Dump=" + app + ";State=changed_during_read"); return false; }
+                    output.AppendLine("Dump=" + app + ";Source=" + source + ";Utc=" + initialWrite.ToString("O", Invariant) +
+                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
+                    return true;
+                }
+            }
+            catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+            catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+            return false;
+        }
+
+        private enum DumpStreamType : uint { ThreadList = 3, ModuleList = 4, Exception = 6, SystemInfo = 7 }
+
+        private sealed class DumpEntry
+        {
+            internal DumpStreamType Type;
+            internal uint Rva, Bytes;
+        }
+
         internal static string InspectDump(Stream stream)
         {
             try
@@ -260,39 +423,125 @@ namespace FACM.Services
                     var count = reader.ReadUInt32(); var directory = reader.ReadUInt32();
                     if (count > DumpStreamLimit) return "Format=minidump;Directory=limited";
                     if (directory < 32 || (long)directory + (long)count * 12 > size) return "Format=minidump;Directory=invalid";
-                    uint? exceptionRva = null, exceptionBytes = null;
-                    uint? moduleRva = null, moduleBytes = null;
-                    var modulesAmbiguous = false;
+
+                    var entries = new List<DumpEntry>((int)count);
+                    stream.Position = directory;
                     for (var i = 0; i < count; i++)
-                    {
-                        stream.Position = (long)directory + i * 12L;
-                        var type = reader.ReadUInt32(); var bytes = reader.ReadUInt32(); var rva = reader.ReadUInt32();
-                        if (type == 4)
-                        {
-                            if (moduleRva.HasValue || !ValidDumpRange(rva, bytes, size, directory, count))
-                                modulesAmbiguous = true;
-                            else { moduleRva = rva; moduleBytes = bytes; }
-                        }
-                        if (type != 6) continue;
-                        if (exceptionRva.HasValue || bytes < 168 || !ValidDumpRange(rva, bytes, size, directory, count))
-                            return "Format=minidump;Exception=invalid";
-                        exceptionRva = rva; exceptionBytes = bytes;
-                    }
-                    if (!exceptionRva.HasValue) return "Format=minidump;Exception=not_present";
-                    stream.Position = (long)exceptionRva.Value + 8;
+                        entries.Add(new DumpEntry { Type = (DumpStreamType)reader.ReadUInt32(), Bytes = reader.ReadUInt32(), Rva = reader.ReadUInt32() });
+
+                    var exception = UniqueStream(entries, DumpStreamType.Exception, 168, size, directory, count, out var exceptionPresent);
+                    if (exceptionPresent && exception == null) return "Format=minidump;Exception=invalid";
+                    var system = ProjectSystemArchitecture(reader, entries, directory, count);
+                    if (!exceptionPresent) return "Format=minidump;Exception=not_present" + system;
+                    if (OverlapsOtherEntry(entries, exception))
+                        return "Format=minidump;Exception=invalid" + system + ";FaultModule=unverified";
+                    stream.Position = (long)exception.Rva + 8;
                     var code = reader.ReadUInt32();
-                    stream.Position = (long)exceptionRva.Value + 24;
+                    stream.Position = (long)exception.Rva + 24;
                     var address = reader.ReadUInt64();
-                    var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant);
-                    if (modulesAmbiguous || (moduleRva.HasValue &&
-                        RangesOverlap(moduleRva.Value, moduleBytes.Value, exceptionRva.Value, exceptionBytes.Value)))
-                        return result + ";FaultModule=unverified";
-                    if (!moduleRva.HasValue) return result + ";FaultModule=not_present";
-                    return result + ";" + ProjectFaultModule(reader, moduleRva.Value, moduleBytes.Value, address, directory, count,
-                        exceptionRva.Value, exceptionBytes.Value);
+                    var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant) + system;
+                    result += ProjectFaultAccess(reader, exception, code);
+                    result += ProjectFaultThread(reader, entries, exception, directory, count);
+
+                    var modules = UniqueStream(entries, DumpStreamType.ModuleList, 4, size, directory, count, out var modulesPresent);
+                    if (!modulesPresent) return result + ";FaultModule=not_present";
+                    if (modules == null || OverlapsOtherEntry(entries, modules)) return result + ";FaultModule=unverified";
+                    return result + ";" + ProjectFaultModule(reader, modules, address, directory, count, entries);
                 }
             }
             catch (IOException) { return "Format=unavailable_or_incomplete"; }
+        }
+
+        private static DumpEntry UniqueStream(List<DumpEntry> entries, DumpStreamType type, uint minimum, long size,
+            uint directory, uint streams, out bool present)
+        {
+            var matches = entries.Where(entry => entry.Type == type).Take(2).ToArray();
+            present = matches.Length > 0;
+            return matches.Length == 1 && matches[0].Bytes >= minimum &&
+                ValidDumpRange(matches[0].Rva, matches[0].Bytes, size, directory, streams) ? matches[0] : null;
+        }
+
+        private static bool OverlapsOtherEntry(List<DumpEntry> entries, DumpEntry target) =>
+            entries.Any(entry => !ReferenceEquals(entry, target) && entry.Bytes > 0 &&
+                RangesOverlap(entry.Rva, entry.Bytes, target.Rva, target.Bytes));
+
+        private static bool IsPayloadRange(List<DumpEntry> entries, uint rva, uint bytes, long size, uint directory,
+            uint streams) => ValidDumpRange(rva, bytes, size, directory, streams) &&
+                !entries.Any(entry => entry.Bytes > 0 && RangesOverlap(entry.Rva, entry.Bytes, rva, bytes));
+
+        private static string ProjectSystemArchitecture(BinaryReader reader, List<DumpEntry> entries,
+            uint directory, uint streams)
+        {
+            var info = UniqueStream(entries, DumpStreamType.SystemInfo, 56, reader.BaseStream.Length, directory, streams, out var present);
+            if (!present) return string.Empty;
+            if (info == null || OverlapsOtherEntry(entries, info)) return ";SystemArch=unverified";
+            reader.BaseStream.Position = info.Rva;
+            switch (reader.ReadUInt16())
+            {
+                case 0: return ";SystemArch=x86";
+                case 5: return ";SystemArch=arm";
+                case 9: return ";SystemArch=x64";
+                case 12: return ";SystemArch=arm64";
+                default: return ";SystemArch=unknown";
+            }
+        }
+
+        private static string ProjectFaultAccess(BinaryReader reader, DumpEntry exception, uint code)
+        {
+            if (code != 0xc0000005 && code != 0xc0000006) return string.Empty;
+            reader.BaseStream.Position = (long)exception.Rva + 32;
+            var parameters = reader.ReadUInt32();
+            if (parameters == 0) return string.Empty;
+            if (parameters < (code == 0xc0000006 ? 3 : 2) || parameters > 15) return ";FaultAccess=unverified";
+            reader.BaseStream.Position = (long)exception.Rva + 40;
+            switch (reader.ReadUInt64())
+            {
+                case 0: return ";FaultAccess=read";
+                case 1: return ";FaultAccess=write";
+                case 8: return ";FaultAccess=execute";
+                default: return ";FaultAccess=unknown";
+            }
+        }
+
+        private static string ProjectFaultThread(BinaryReader reader, List<DumpEntry> entries, DumpEntry exception,
+            uint directory, uint streams)
+        {
+            const int recordBytes = 48;
+            var stream = reader.BaseStream;
+            var threads = UniqueStream(entries, DumpStreamType.ThreadList, 4, stream.Length, directory, streams, out var present);
+            if (!present) return string.Empty;
+            if (threads == null || OverlapsOtherEntry(entries, threads)) return ";FaultThread=unverified";
+            stream.Position = exception.Rva;
+            var id = reader.ReadUInt32();
+            stream.Position = threads.Rva;
+            var count = reader.ReadUInt32();
+            if (id == 0 || count > 1024 || 4L + count * (long)recordBytes > threads.Bytes)
+                return ";FaultThread=unverified";
+            long match = -1;
+            for (var i = 0; i < count; i++)
+            {
+                var record = (long)threads.Rva + 4L + i * recordBytes;
+                stream.Position = record;
+                if (reader.ReadUInt32() != id) continue;
+                if (match >= 0) return ";FaultThread=ambiguous";
+                match = record;
+            }
+            if (match < 0) return ";FaultThread=not_in_list";
+
+            // Only descriptor lengths and file ranges are inspected. Context, stack and addresses stay private.
+            var output = ";FaultThread=present";
+            stream.Position = match + 32;
+            var stackBytes = reader.ReadUInt32(); var stackRva = reader.ReadUInt32();
+            if (stackBytes > 0)
+                output += IsPayloadRange(entries, stackRva, stackBytes, stream.Length, directory, streams)
+                    ? ";FaultStackBytes=" + stackBytes.ToString(Invariant) : ";FaultStack=unverified";
+            stream.Position = (long)exception.Rva + 160;
+            var contextBytes = reader.ReadUInt32(); var contextRva = reader.ReadUInt32();
+            if (contextBytes > 0)
+                output += IsPayloadRange(entries, contextRva, contextBytes, stream.Length, directory, streams) &&
+                    !RangesOverlap(contextRva, contextBytes, stackRva, stackBytes)
+                    ? ";FaultContext=present" : ";FaultContext=unverified";
+            return output;
         }
 
         private static bool ValidDumpRange(uint rva, uint bytes, long size, uint directory, uint count)
@@ -302,50 +551,54 @@ namespace FACM.Services
         }
 
         private static bool RangesOverlap(uint a, uint aBytes, uint b, uint bBytes) =>
-            (long)a < (long)b + bBytes && (long)b < (long)a + aBytes;
+            aBytes > 0 && bBytes > 0 && (long)a < (long)b + bBytes && (long)b < (long)a + aBytes;
 
         // MINIDUMP_MODULE_LIST contains a count and packed 108-byte MINIDUMP_MODULE records.
         // Resolve the exception address only against non-overlapping observed image ranges.
         // Never emit an absolute address, raw module path, memory contents or arbitrary module name.
-        private static string ProjectFaultModule(BinaryReader reader, uint rva, uint bytes, ulong address, uint directory, uint streams, uint exceptionRva, uint exceptionBytes)
+        private static string ProjectFaultModule(BinaryReader reader, DumpEntry modules, ulong address, uint directory,
+            uint streams, List<DumpEntry> entries)
         {
             const int moduleRecordBytes = 108;
             const int moduleLimit = 512;
             var stream = reader.BaseStream;
-            if (bytes < 4 || address == 0) return "FaultModule=unverified";
-            stream.Position = rva;
+            if (address == 0) return "FaultModule=unverified";
+            stream.Position = modules.Rva;
             var count = reader.ReadUInt32();
-            if (count > moduleLimit || 4L + count * (long)moduleRecordBytes > bytes) return "FaultModule=unverified";
+            if (count > moduleLimit || 4L + count * (long)moduleRecordBytes > modules.Bytes) return "FaultModule=unverified";
             uint? nameRva = null;
             ulong offset = 0;
+            uint timestamp = 0, matchedImageSize = 0;
             for (var i = 0; i < count; i++)
             {
-                stream.Position = (long)rva + 4L + i * moduleRecordBytes;
+                stream.Position = (long)modules.Rva + 4L + i * moduleRecordBytes;
                 var imageBase = reader.ReadUInt64();
                 var imageSize = reader.ReadUInt32();
                 reader.ReadUInt32(); // Checksum.
-                reader.ReadUInt32(); // TimeDateStamp.
+                var imageTimestamp = reader.ReadUInt32();
                 var name = reader.ReadUInt32();
-                if (imageSize == 0 || address < imageBase || address - imageBase >= imageSize) continue;
+                if (imageBase == 0 || imageSize == 0 || address < imageBase || address - imageBase >= imageSize) continue;
                 if (nameRva.HasValue) return "FaultModule=ambiguous";
                 nameRva = name;
                 offset = address - imageBase;
+                timestamp = imageTimestamp;
+                matchedImageSize = imageSize;
             }
             if (!nameRva.HasValue) return "FaultModule=not_mapped";
-            if (!ValidDumpRange(nameRva.Value, 4, stream.Length, directory, streams)) return "FaultModule=unverified";
+            if (!IsPayloadRange(entries, nameRva.Value, 4, stream.Length, directory, streams)) return "FaultModule=unverified";
             stream.Position = nameRva.Value;
             var length = reader.ReadUInt32();
             if (length == 0 || length > 2048 || (length & 1) != 0 ||
-                !ValidDumpRange(nameRva.Value, length + 4, stream.Length, directory, streams) ||
-                RangesOverlap(nameRva.Value, length + 4, rva, bytes) ||
-                RangesOverlap(nameRva.Value, length + 4, exceptionRva, exceptionBytes)) return "FaultModule=unverified";
+                !IsPayloadRange(entries, nameRva.Value, length + 4, stream.Length, directory, streams)) return "FaultModule=unverified";
             var data = reader.ReadBytes((int)length);
             if (data.Length != length) return "FaultModule=unverified";
             var path = Encoding.Unicode.GetString(data);
             var slash = Math.Max(path.LastIndexOf('\\'), path.LastIndexOf('/'));
             var label = KnownFaultModule(path.Substring(slash + 1));
-            return "FaultModule=" + label + (label == "other" || label == "unknown" ? string.Empty :
-                ";ModuleOffset=0x" + offset.ToString("X", Invariant));
+            if (label == "other" || label == "unknown") return "FaultModule=" + label;
+            return "FaultModule=" + label + ";ModuleOffset=0x" + offset.ToString("X", Invariant) +
+                (timestamp == 0 ? string.Empty : ";ModuleTimestamp=0x" + timestamp.ToString("X8", Invariant) +
+                    ";ModuleImageBytes=" + matchedImageSize.ToString(Invariant));
         }
 
         private static void ValidateModuleProjection()
@@ -377,10 +630,116 @@ namespace FACM.Services
             }
         }
 
+        private static void ValidateDumpSources()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "ggman-private-dump-fixture-" + Guid.NewGuid().ToString("N"));
+            var configured = Path.Combine(root, "custom");
+            var fallback = Path.Combine(root, "default");
+            var now = DateTime.UtcNow;
+            try
+            {
+                Directory.CreateDirectory(configured);
+                Directory.CreateDirectory(fallback);
+                File.WriteAllBytes(Path.Combine(configured, "LeagueClientUx.exe.12345.dmp"), new byte[32]);
+                File.WriteAllText(Path.Combine(configured, "LeagueClient.exe.88888.dmp"), "private-raw-content");
+                File.WriteAllText(Path.Combine(configured, "unrelated.exe.4321.dmp"), "private-unrelated-content");
+                var old = Path.Combine(configured, "LeagueClientUx.exe.98765.dmp");
+                File.WriteAllBytes(old, new byte[32]);
+                File.SetLastWriteTimeUtc(old, now.AddDays(-8));
+                File.WriteAllBytes(Path.Combine(fallback, "LeagueClientUxRender.exe.54321.dmp"), new byte[32]);
+
+                var sources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+                AddDumpSource(sources, configured, "LeagueClientUx.exe", false);
+                AddDumpSource(sources, configured.ToUpperInvariant(), "LeagueClientUx.exe", false);
+                AddDumpSource(sources, fallback, "LeagueClientUxRender.exe", true);
+                var output = new StringBuilder();
+                AppendDumps(output, sources.Values, now);
+                var summary = output.ToString();
+                Require(sources.Count == 2 && summary.Contains("DumpIncluded=2") &&
+                    summary.Contains("Dump=LeagueClientUx.exe;Source=wer_registry;") &&
+                    summary.Contains("Dump=LeagueClientUxRender.exe;Source=default;") &&
+                    !summary.Contains("Dump=LeagueClient.exe;") && !summary.Contains("unrelated") &&
+                    !summary.Contains("private-") && !summary.Contains("12345.dmp") && !summary.Contains("54321.dmp"));
+                Require(LocalDumpFolder(@"\\server\share\dumps") == null && LocalDumpFolder(@"C:relative") == null &&
+                    LocalDumpFolder(@"C:\folder:alternate") == null && LocalDumpFolder(@"\\?\C:\device") == null);
+                if (Path.DirectorySeparatorChar == '\\' && new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Fixed)
+                    Require(string.Equals(LocalDumpFolder(configured + "\\"), configured, StringComparison.OrdinalIgnoreCase));
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        private static void ValidateFaultContext()
+        {
+            using (var stream = new MemoryStream(new byte[2048]))
+            using (var writer = new BinaryWriter(stream, Encoding.UTF8, true))
+            {
+                void WriteAt(long position, params uint[] values)
+                {
+                    stream.Position = position;
+                    foreach (var value in values) writer.Write(value);
+                }
+
+                WriteAt(0, 0x504d444d, 0xa793, 4, 32);
+                WriteAt(32, 6, 168, 128, 3, 100, 320, 4, 112, 448, 7, 56, 576);
+                WriteAt(128, 223344, 0, 0xc0000005, 0, 0, 0, 0x70000010, 0, 2, 0, 1, 0, 0xdeadbeef, 0);
+                WriteAt(288, 256, 800);
+                WriteAt(320, 2, 223344);
+                WriteAt(356, 128, 640);
+                WriteAt(372, 991111);
+                WriteAt(448, 1, 0x70000000, 0, 0x1000, 0, 0x56123456, 1100);
+                WriteAt(576, 9);
+                stream.Position = 640; writer.Write(Encoding.ASCII.GetBytes("fixture-private-stack"));
+                stream.Position = 800; writer.Write(Encoding.ASCII.GetBytes("fixture-private-context"));
+                stream.Position = 1100;
+                var file = Encoding.Unicode.GetBytes(@"C:\fixture-private-path\libcef.dll");
+                writer.Write((uint)file.Length); writer.Write(file);
+
+                var result = InspectDump(stream);
+                Require(result == "Format=minidump;Exception=0xC0000005;SystemArch=x64;FaultAccess=write;" +
+                    "FaultThread=present;FaultStackBytes=128;FaultContext=present;FaultModule=libcef.dll;" +
+                    "ModuleOffset=0x10;ModuleTimestamp=0x56123456;ModuleImageBytes=4096");
+                Require(!result.Contains("fixture-private") && !result.Contains("223344") &&
+                    !result.Contains("DEADBEEF") && !result.Contains("70000010"));
+
+                WriteAt(136, 0xc0000006);
+                WriteAt(160, 3, 0, 8, 0);
+                Require(InspectDump(stream).Contains("FaultAccess=execute"));
+                WriteAt(160, 16);
+                Require(InspectDump(stream).Contains("FaultAccess=unverified"));
+                WriteAt(160, 3, 0, 7, 0);
+                Require(InspectDump(stream).Contains("FaultAccess=unknown"));
+                WriteAt(372, 223344);
+                result = InspectDump(stream);
+                Require(result.Contains("FaultThread=ambiguous") && !result.Contains("FaultStackBytes"));
+                WriteAt(372, 991111);
+                WriteAt(356, 128, 322);
+                WriteAt(288, 256, 4096);
+                result = InspectDump(stream);
+                Require(result.Contains("FaultStack=unverified") && result.Contains("FaultContext=unverified") &&
+                    result.Contains("FaultModule=libcef.dll"));
+
+                WriteAt(320, uint.MaxValue);
+                Require(InspectDump(stream).Contains("FaultThread=unverified"));
+                WriteAt(320, 2);
+                WriteAt(128, 889900);
+                Require(InspectDump(stream).Contains("FaultThread=not_in_list"));
+                WriteAt(8, 5);
+                WriteAt(80, 7, 56, 1536);
+                Require(InspectDump(stream).Contains("SystemArch=unverified"));
+                WriteAt(8, 4);
+                WriteAt(76, 128);
+                result = InspectDump(stream);
+                Require(result.Contains("Exception=invalid;SystemArch=unverified") && !result.Contains("FaultAccess=") &&
+                    result.EndsWith(";FaultModule=unverified", StringComparison.Ordinal));
+            }
+        }
+
         internal static void ValidateForSmokeTest()
         {
             LeagueClientCpuSample.ValidateForSmokeTest();
             ValidateModuleProjection();
+            ValidateFaultContext();
+            ValidateDumpSources();
             const string begin = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><EventData>";
             const string end = "</EventData></Event>";
             var now = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc);

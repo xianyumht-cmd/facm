@@ -83,6 +83,7 @@ namespace FACM.AppHost.Modules
         {
             LeagueHubNavigation.ValidateForSmokeTest();
             LeagueHubUiBridge.Install(this);
+            _dashboard.GameflowStateChanged += _advisor.ObserveLoadingGuide;
             Application.Idle += StartChampSelectPopupObserver;
         }
 
@@ -221,6 +222,8 @@ namespace FACM.AppHost.Modules
                 }
                 _champSelectDisconnectedUtc = null;
                 _champSelectEpisode = false;
+                if (state != null && state.Connected && IsConfirmedVoiceExit(state.Phase))
+                    _live.ResetCompanionVoice();
                 _surfacePresentedForEpisode = false;
                 _dismissedForEpisode = false;
                 CloseAutomaticLivePopup();
@@ -262,6 +265,17 @@ namespace FACM.AppHost.Modules
                 now >= disconnectedUtc.Value && now - disconnectedUtc.Value < ChampSelectDisconnectGrace;
         }
 
+        private static bool IsConfirmedVoiceExit(string phase)
+        {
+            switch (phase)
+            {
+                case "None": case "Lobby": case "Matchmaking": case "ReadyCheck":
+                case "GameStart": case "InProgress": case "Reconnect": case "WaitingForStats":
+                case "PreEndOfGame": case "EndOfGame": case "TerminatedInError": return true;
+                default: return false;
+            }
+        }
+
         internal static bool ShouldShowRuntimeCompanion(
             LeagueDashboardPhaseState state, bool unifiedWorkspaceActive)
         {
@@ -279,7 +293,11 @@ namespace FACM.AppHost.Modules
                     _advisor.RuntimeCompanionApplyService,
                     _advisor.RuntimeCompanionItemSetService,
                     _advisor.RuntimeCompanionSettings,
-                    _player.RuntimeCompanionReadService, preferWebView2);
+                    _player.RuntimeCompanionReadService, preferWebView2, () =>
+                    {
+                        var current = _dashboard.CurrentGameflowState;
+                        return current != null && current.Connected && !current.GameProcessDetected && current.Phase == "ChampSelect";
+                    });
 #if GLASS_WORKBENCH_PREVIEW
                 var browserOverlay = form as LeagueRuntimeCompanionWebForm;
                 if (browserOverlay != null)
@@ -350,6 +368,7 @@ namespace FACM.AppHost.Modules
         public void Dispose()
         {
             Application.Idle -= StartChampSelectPopupObserver;
+            _dashboard.GameflowStateChanged -= _advisor.ObserveLoadingGuide;
             if (_champSelectPopupTimer != null)
             {
                 _champSelectPopupTimer.Stop();

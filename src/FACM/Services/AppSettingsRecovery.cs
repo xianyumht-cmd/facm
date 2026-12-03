@@ -38,6 +38,7 @@ namespace FACM.Services
             "LeagueCloseLobbyHotkey",
             "LeagueAutoHonorTeammateEnabled",
             "LeagueAutoHonorStrategy",
+            "LeagueAutoHonorVoteLimit",
             "LeagueAutoReturnLobbyEnabled",
             "LeagueAutoMatchmakingEnabled",
             "LeagueAutoMatchmakingWaitForInvitees",

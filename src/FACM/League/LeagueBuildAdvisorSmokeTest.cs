@@ -16,6 +16,7 @@ namespace FACM.League
             ValidateUnresolvedRankedPosition();
             ValidateModeAndPositionMapping();
             ValidateCancellation();
+            ValidateLoadingMatchup();
             ValidateRecommendationPageLayout();
             Require(LeagueBuildAdvisorUiBridge.HasTrayAccessForSmokeTest(), "Build Advisor lost tray access contract.");
         }
@@ -266,6 +267,84 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateLoadingMatchup()
+        {
+            var lcu = new LoadingLeagueApi();
+            var opgg = new FakeOpggApi();
+            using (var service = new LeagueBuildAdvisorDataService(lcu, new PerformanceBudgetProvider(), opgg))
+            {
+                var token = CancellationToken.None;
+                lcu.Ambiguous = true;
+                service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => true, token).GetAwaiter().GetResult();
+                Require(opgg.Paths.Count == 0, "Ambiguous opponent positions triggered a matchup fetch.");
+                lcu.Ambiguous = false;
+                service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => true, token).GetAwaiter().GetResult();
+                Require(opgg.Paths.Count == 2, "Loading guide should request one version and one public build.");
+                lcu.Phase = "InProgress";
+                var loading = service.RefreshAsync(false, token).GetAwaiter().GetResult();
+                Require(loading.Status == "loading-matchup" && loading.GameId == lcu.GameId &&
+                        loading.Activity == LeagueActivityLevel.InGame && loading.Version == "16.16" &&
+                        loading.Recommendation?.Rows.First(row => row.Category == "matchup").CounterStats[0].ChampionId == 64,
+                    "Read-only match guide lost the revealed same-position opponent or source version.");
+                loading.Recommendation.Rows.Clear();
+                var repeated = service.RefreshAsync(false, token).GetAwaiter().GetResult();
+                Require(repeated.Recommendation?.Rows.Count > 0 && opgg.Paths.Count == 2,
+                    "Editing a displayed guide mutated the cache or caused a new in-game fetch.");
+                lcu.LocalPuuid = "other-puuid";
+                Require(service.RefreshAsync(false, token).GetAwaiter().GetResult().Status != "loading-matchup",
+                    "Same-client account change exposed a previous account's matchup.");
+                lcu.LocalPuuid = "local-puuid";
+                lcu.GameId++;
+                Require(service.RefreshAsync(false, token).GetAwaiter().GetResult().Status != "loading-matchup" &&
+                        opgg.Paths.Count == 2, "A new match inherited the previous guide or made an in-game OP.GG fetch.");
+
+                lcu.Phase = "GameStart";
+                var current = true;
+                opgg.OnBuild = () => current = false;
+                service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => current, token).GetAwaiter().GetResult();
+                lcu.Phase = "InProgress";
+                Require(service.RefreshAsync(false, token).GetAwaiter().GetResult().Status != "loading-matchup",
+                    "Retired loading generation published after the public read.");
+                lcu.Phase = "GameStart";
+                opgg.OnBuild = null;
+                opgg.BuildVersion = "16.15";
+                service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => true, token).GetAwaiter().GetResult();
+                lcu.Phase = "InProgress";
+                Require(service.RefreshAsync(false, token).GetAwaiter().GetResult().Status != "loading-matchup",
+                    "A mismatched response version was displayed as the selected source patch.");
+            }
+        }
+
+        private sealed class LoadingLeagueApi : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            private readonly FakeLeagueApi _catalog = new FakeLeagueApi();
+            public LeagueClientSession AssetSession { get; } =
+                new LeagueClientSession("LeagueClientUx", 11, 2999, "fixture", "https", "test");
+            public string Phase = "GameStart";
+            public long GameId = 9000000001;
+            public bool Ambiguous;
+            public string LocalPuuid = "local-puuid";
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                string json;
+                if (path == LeagueDashboardPhaseService.PhasePath) json = "\"" + Phase + "\"";
+                else if (path == LeagueDashboardDetailsService.SummonerPath)
+                    json = "{\"puuid\":\"" + LocalPuuid + "\"}";
+                else if (path == LeagueLiveDataService.GameflowSessionPath)
+                {
+                    var duplicate = Ambiguous ? ",{\"championId\":145,\"selectedPosition\":\"JUNGLE\"}" : "";
+                    json = "{\"phase\":\"" + Phase + "\",\"gameData\":{\"gameId\":" + GameId +
+                        ",\"queue\":{\"id\":420,\"gameMode\":\"CLASSIC\"}," +
+                        "\"teamOne\":[{\"puuid\":\"local-puuid\",\"championId\":53,\"selectedPosition\":\"JUNGLE\"}]," +
+                        "\"teamTwo\":[{\"championId\":64,\"selectedPosition\":\"JUNGLE\"}" + duplicate + "]}}";
+                }
+                else return _catalog.TryGetBytesAsync(path, token);
+                return Task.FromResult(Encoding.UTF8.GetBytes(json));
+            }
+        }
+
         private static void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException(message);
@@ -311,6 +390,8 @@ namespace FACM.League
         private sealed class FakeOpggApi : IOpggBuildApi
         {
             public List<string> Paths { get; } = new List<string>();
+            public Action OnBuild;
+            public string BuildVersion = "16.16";
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
             {
@@ -324,7 +405,8 @@ namespace FACM.League
                     return Bytes("{\"data\":[{\"id\":157,\"positions\":[{\"name\":\"TOP\",\"stats\":{\"play\":100,\"role_rate\":0.21}},{\"name\":\"MID\",\"stats\":{\"play\":900,\"role_rate\":0.79}}]}]}");
                 }
 
-                return Bytes("{\"data\":{\"summary\":{\"average_stats\":{\"win_rate\":0.512,\"pick_rate\":0.073,\"ban_rate\":0.021,\"tier_data\":{\"tier\":2,\"rank\":17}}},\"summoner_spells\":[{\"ids\":[4,11],\"play\":1200,\"win\":650,\"pick_rate\":0.66},{\"ids\":[4,12],\"play\":300,\"pick_rate\":0.18}],\"runes\":[{\"primary_rune_ids\":[8112,8143],\"secondary_rune_ids\":[8347],\"stat_mod_ids\":[],\"play\":900,\"win\":500,\"pick_rate\":0.55},{\"primary_rune_ids\":[8214,8226],\"secondary_rune_ids\":[8347],\"stat_mod_ids\":[],\"play\":220,\"pick_rate\":0.13}],\"starter_items\":[{\"ids\":[1056],\"play\":800,\"win_rate\":0.51,\"pick_rate\":0.48},{\"ids\":[1055],\"play\":260,\"pick_rate\":0.16}],\"boots\":[{\"ids\":[3020],\"play\":700,\"pick_rate\":0.42},{\"ids\":[3117],\"play\":190,\"pick_rate\":0.11}],\"core_items\":[{\"ids\":[6655],\"play\":600,\"pick_rate\":0.36},{\"ids\":[3071],\"play\":310,\"pick_rate\":0.19},{\"ids\":[3065],\"play\":180,\"pick_rate\":0.11},{\"ids\":[3089],\"play\":100,\"pick_rate\":0.06}],\"skill_masteries\":[{\"ids\":[\"Q\",\"E\",\"W\"],\"play\":1000,\"pick_rate\":0.61},{\"ids\":[\"Q\",\"W\",\"E\"],\"play\":280,\"pick_rate\":0.17}],\"counters\":[{\"champion_id\":145,\"play\":210,\"win\":126},{\"champion_id\":64,\"play\":321,\"win\":144}]},\"meta\":{\"version\":\"16.16\"}}");
+                OnBuild?.Invoke();
+                return Bytes("{\"data\":{\"summary\":{\"average_stats\":{\"win_rate\":0.512,\"pick_rate\":0.073,\"ban_rate\":0.021,\"tier_data\":{\"tier\":2,\"rank\":17}}},\"summoner_spells\":[{\"ids\":[4,11],\"play\":1200,\"win\":650,\"pick_rate\":0.66},{\"ids\":[4,12],\"play\":300,\"pick_rate\":0.18}],\"runes\":[{\"primary_rune_ids\":[8112,8143],\"secondary_rune_ids\":[8347],\"stat_mod_ids\":[],\"play\":900,\"win\":500,\"pick_rate\":0.55},{\"primary_rune_ids\":[8214,8226],\"secondary_rune_ids\":[8347],\"stat_mod_ids\":[],\"play\":220,\"pick_rate\":0.13}],\"starter_items\":[{\"ids\":[1056],\"play\":800,\"win_rate\":0.51,\"pick_rate\":0.48},{\"ids\":[1055],\"play\":260,\"pick_rate\":0.16}],\"boots\":[{\"ids\":[3020],\"play\":700,\"pick_rate\":0.42},{\"ids\":[3117],\"play\":190,\"pick_rate\":0.11}],\"core_items\":[{\"ids\":[6655],\"play\":600,\"pick_rate\":0.36},{\"ids\":[3071],\"play\":310,\"pick_rate\":0.19},{\"ids\":[3065],\"play\":180,\"pick_rate\":0.11},{\"ids\":[3089],\"play\":100,\"pick_rate\":0.06}],\"skill_masteries\":[{\"ids\":[\"Q\",\"E\",\"W\"],\"play\":1000,\"pick_rate\":0.61},{\"ids\":[\"Q\",\"W\",\"E\"],\"play\":280,\"pick_rate\":0.17}],\"counters\":[{\"champion_id\":145,\"play\":210,\"win\":126},{\"champion_id\":64,\"play\":321,\"win\":144}]},\"meta\":{\"version\":\"" + BuildVersion + "\"}}");
             }
 
             private static Task<byte[]> Bytes(string text)

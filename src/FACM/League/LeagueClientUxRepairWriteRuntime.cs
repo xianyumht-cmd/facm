@@ -13,7 +13,7 @@ namespace FACM.League
 {
     internal interface ILeagueClientUxRepairWriteApi
     {
-        Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken);
+        Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken);
     }
 
     internal interface ILeagueClientUxSettingsApi
@@ -27,79 +27,88 @@ namespace FACM.League
     /// </summary>
     internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
     {
-        internal const string RestartUxPath = "/riotclient/kill-and-restart-ux";
-
         private readonly LeagueClientSessionProvider _sessions;
+        private readonly SemaphoreSlim _lobbyLifecycleGate;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
+        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(new WindowsLeagueDesktopPlatform());
         private volatile bool _disposed;
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
-        public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions)
+        public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions, SemaphoreSlim lobbyLifecycleGate)
         {
             _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+            _lobbyLifecycleGate = lobbyLifecycleGate ?? throw new ArgumentNullException(nameof(lobbyLifecycleGate));
         }
 
-        public async Task<LeagueClientWriteResponse> TryRestartUxAsync(CancellationToken cancellationToken)
+        public async Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return null;
-            try { return await RestartUxCoreAsync(cancellationToken).ConfigureAwait(false); }
-            finally { _settingsGate.Release(); }
-        }
-
-        private async Task<LeagueClientWriteResponse> RestartUxCoreAsync(CancellationToken cancellationToken)
-        {
-            if (_disposed) return null;
-            cancellationToken.ThrowIfCancellationRequested();
-            var session = _sessions.GetSession();
-            if (session == null) return null;
-
-            LeagueSessionHttpClientPool.Lease lease;
-            try { lease = _clients.Acquire(session); }
-            catch (ObjectDisposedException) { return null; }
-
-            using (lease)
+            if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+                return LeagueClientUxRecovery.Result("busy");
+            var submitted = false;
+            var ownsLifecycle = false;
+            try
             {
-                try
+                ownsLifecycle = _lobbyLifecycleGate.Wait(0);
+                if (!ownsLifecycle) return LeagueClientUxRecovery.Result("busy");
+                if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
+                var session = _sessions.TryGetCachedSession();
+                if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
+                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+                using (var preflight = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token))
+                using (var lease = _clients.Acquire(session))
                 {
-                    using (var request = new HttpRequestMessage(HttpMethod.Post, RestartUxPath))
-                    using (var response = await lease.Client.SendAsync(
-                        request,
-                        HttpCompletionOption.ResponseHeadersRead,
-                        cancellationToken).ConfigureAwait(false))
-                    {
-                        if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-                            _sessions.Invalidate(session);
-                        return new LeagueClientWriteResponse
+                    var client = lease.Client;
+                    return await Task.Run(() => _recovery.RunAsync(session,
+                        () => SameRecoverySession(session),
+                        token => ReadUxAsync(client, session, PhasePath, token, 256, cachedOnly: true), async (path, token) =>
                         {
-                            StatusCode = (int)response.StatusCode,
-                            Body = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false)
-                        };
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    if (cancellationToken.IsCancellationRequested) throw;
-                    _sessions.Invalidate(session);
-                    return null;
-                }
-                catch (HttpRequestException)
-                {
-                    _sessions.Invalidate(session);
-                    return null;
-                }
-                catch (ObjectDisposedException) { return null; }
-                catch
-                {
-                    _sessions.Invalidate(session);
-                    return null;
+                            token.ThrowIfCancellationRequested();
+                            submitted = true;
+                            return await PostRecoveryAsync(client, session, path, token).ConfigureAwait(false);
+                        }, preflight.Token, deadline.Token), preflight.Token).ConfigureAwait(false);
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception error)
+            {
+                AppLog.Info("League UX recovery observation unavailable: " + error.GetType().Name);
+                return LeagueClientUxRecovery.Result(submitted ? "unconfirmed" : "unavailable");
+            }
+            finally
+            {
+                if (ownsLifecycle) _lobbyLifecycleGate.Release();
+                _settingsGate.Release();
+            }
+        }
+
+        private bool SameRecoverySession(LeagueClientSession expected) =>
+            !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.TryGetCachedSession());
+
+        private async Task<int?> PostRecoveryAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsAllowedRecoveryTarget("POST", path) || !SameRecoverySession(session))
+                return LeagueClientUxRecovery.NotSubmitted;
+            try
+            {
+                using (var request = new HttpRequestMessage(HttpMethod.Post, path))
+                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                {
+                    return (int)response.StatusCode;
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            catch (HttpRequestException) { return null; }
         }
 
         internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
         internal const string AudioSettingsPath = "/lol-settings/v1/local/lol-audio";
         internal const string NotificationsPath = "/lol-settings/v2/account/LCUPreferences/lol-notifications";
+        internal const string CommunicationSettingsPath = "/lol-settings/v2/account/GamePreferences/game-settings";
+        private const string GameSettingsReadyPath = "/lol-game-settings/v1/ready";
+        private const string GameSettingsSchemaPath = "/lol-game-settings/v1/game-settings-schema";
+        private const int GameSettingsMaxLength = 512 * 1024;
         private const string CurrentSummonerPath = "/lol-summoner/v1/current-summoner";
         private const string AbilityPreviewConfigPath = "/lol-client-config/v3/client-config/lol.client_settings.champ_select.enable_ability_previews";
         private const string ReadyPath = "/lol-settings/v2/ready";
@@ -143,8 +152,80 @@ namespace FACM.League
             field == "disableEsportsNotifications" || field == "disableCollectionsNotifications" ||
             field == "blockNonFriendGameInvites";
 
+        internal static bool TryCommunicationAction(string action, out string field, out string desired)
+        {
+            field = null;
+            desired = null;
+            switch (action)
+            {
+                case "ux-communication-status": return true;
+                case "ux-chat-premade": field = "ChatChannelVisibility"; desired = "0"; return true;
+                case "ux-chat-team": field = "ChatChannelVisibility"; desired = "1"; return true;
+                case "ux-chat-all": field = "ChatChannelVisibility"; desired = "2"; return true;
+                case "ux-emotes-on": field = "EmotePopupUIDisplayMode"; desired = "0"; return true;
+                case "ux-emotes-silent": field = "EmotePopupUIDisplayMode"; desired = "1"; return true;
+                case "ux-emotes-off": field = "EmotePopupUIDisplayMode"; desired = "2"; return true;
+                case "ux-enemy-emotes-hide": field = "HideEnemySummonerEmotes"; desired = "true"; return true;
+                case "ux-enemy-emotes-show": field = "HideEnemySummonerEmotes"; desired = "false"; return true;
+                default: return false;
+            }
+        }
+
+        internal static bool IsUxSettingsAction(string action) =>
+            TryUxAction(action, out _, out _) || TryCommunicationAction(action, out _, out _);
+
         internal static bool IsReadAction(string action) =>
-            TryUxAction(action, out var field, out _) && field == null;
+            action == "ux-communication-status" || (TryUxAction(action, out var field, out _) && field == null);
+
+        internal static string NormalizeCommunicationValue(string field, object value)
+        {
+            if (field == "HideEnemySummonerEmotes")
+            {
+                if (value is bool flag) return flag ? "true" : "false";
+                if (value is int number && (number == 0 || number == 1)) return number == 1 ? "true" : "false";
+                if (value is string raw && (raw == "0" || raw == "1")) return raw == "1" ? "true" : "false";
+                return null;
+            }
+            if (field != "ChatChannelVisibility" && field != "EmotePopupUIDisplayMode") return null;
+            if (value is int index && index >= 0 && index <= 2) return index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (value is string text && (text == "0" || text == "1" || text == "2")) return text;
+            return null;
+        }
+
+        private static Dictionary<string, object> ObjectAt(Dictionary<string, object> data, string key) =>
+            data != null && data.TryGetValue(key, out var value) ? value as Dictionary<string, object> : null;
+
+        internal static string ReadCommunicationValue(Dictionary<string, object> data, Dictionary<string, object> schema, string field)
+        {
+            // Require a recognized live schema field and an explicit stored value.
+            // An absent field is not proof that the account uses the schema default.
+            var definition = ObjectAt(ObjectAt(schema, "HUD"), field);
+            if (definition == null || !definition.TryGetValue("default", out var defaultValue) ||
+                NormalizeCommunicationValue(field, defaultValue) == null) return null;
+            var hud = ObjectAt(data, "HUD");
+            return hud != null && hud.TryGetValue(field, out var value) ? NormalizeCommunicationValue(field, value) : null;
+        }
+
+        internal static string BuildCommunicationPatch(string field, string desired)
+        {
+            if (field == "HideEnemySummonerEmotes")
+            {
+                if (desired != "true" && desired != "false") return null;
+            }
+            else
+            {
+                if (NormalizeCommunicationValue(field, desired) == null) return null;
+                desired = "\"" + desired + "\"";
+            }
+            return "{\"schemaVersion\":1,\"data\":{\"HUD\":{\"" + field + "\":" + desired + "}}}";
+        }
+
+        private static string CommunicationLabel(string field, string value)
+        {
+            if (field == "ChatChannelVisibility") return value == "0" ? "仅开黑队伍" : value == "1" ? "己方" : value == "2" ? "所有人" : "未知";
+            if (field == "EmotePopupUIDisplayMode") return value == "0" ? "显示" : value == "1" ? "静音" : value == "2" ? "关闭显示" : "未知";
+            return value == "true" ? "隐藏" : value == "false" ? "显示" : "未知";
+        }
 
         internal static string ParseAccountPuuid(string json)
         {
@@ -179,19 +260,19 @@ namespace FACM.League
             return value == "true" ? (bool?)true : value == "false" ? (bool?)false : null;
         }
 
-        internal static Dictionary<string, object> ParseUxData(string json, int expectedSchema = 3)
+        internal static Dictionary<string, object> ParseUxData(string json, int expectedSchema = 3, int maxLength = 32768)
         {
-            var root = ParseObject(json);
+            var root = ParseObject(json, maxLength);
             if (root == null || !root.TryGetValue("schemaVersion", out var schema) ||
                 !(schema is int version) || version != expectedSchema ||
                 !root.TryGetValue("data", out var data)) return null;
             return data as Dictionary<string, object>;
         }
 
-        private static Dictionary<string, object> ParseObject(string json)
+        private static Dictionary<string, object> ParseObject(string json, int maxLength = 32768)
         {
-            if (string.IsNullOrEmpty(json) || json.Length > 32768) return null;
-            try { return new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 24 }.DeserializeObject(json) as Dictionary<string, object>; }
+            if (string.IsNullOrEmpty(json) || json.Length > maxLength) return null;
+            try { return new JavaScriptSerializer { MaxJsonLength = maxLength, RecursionLimit = 24 }.DeserializeObject(json) as Dictionary<string, object>; }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }
@@ -225,24 +306,28 @@ namespace FACM.League
         private bool SameSession(LeagueClientSession expected) =>
             !_disposed && LeagueEncounterReplayService.SessionMatches(expected, _sessions.GetSession());
 
-        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path, CancellationToken token)
+        private async Task<string> ReadUxAsync(HttpClient client, LeagueClientSession session, string path,
+            CancellationToken token, int maxLength = 32768, bool cachedOnly = false)
         {
-            if (!SameSession(session)) return null;
+            if (!(cachedOnly ? SameRecoverySession(session) : SameSession(session))) return null;
             using (var response = await client.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
                 if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
                 {
+                    if (cachedOnly) return null;
                     _sessions.Invalidate(session);
                     // Do not continue this operation even if discovery returns the same credentials.
                     throw new HttpRequestException("Client settings authorization rejected.");
                 }
                 if (!response.IsSuccessStatusCode) return null;
-                return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
+                return await FACM.Mayhem.CancelableHttpContentReader.ReadStringAsync(response.Content, token, maxLength).ConfigureAwait(false);
             }
         }
 
         public async Task<LeagueGameRepairResult> ApplyUxSettingAsync(string action, CancellationToken token)
         {
+            if (TryCommunicationAction(action, out var communicationField, out var communicationValue))
+                return await ApplyCommunicationSettingAsync(communicationField, communicationValue, token).ConfigureAwait(false);
             if (!TryUxAction(action, out var field, out var desired))
                 return UxResult(false, false, "invalid", "客户端设置操作无效");
             if (!await _settingsGate.WaitAsync(0, token).ConfigureAwait(false))
@@ -384,10 +469,116 @@ namespace FACM.League
             finally { _settingsGate.Release(); }
         }
 
-        internal static bool IsAllowedTargetForSmokeTest(string method, string path)
+        private async Task<LeagueGameRepairResult> ApplyCommunicationSettingAsync(string field, string desired, CancellationToken token)
+        {
+            if (!await _settingsGate.WaitAsync(0, token).ConfigureAwait(false))
+                return UxResult(false, false, "busy", "客户端设置正在处理中");
+            var submitted = false;
+            try
+            {
+                var session = _sessions.GetSession();
+                if (session == null || _disposed) return UxResult(false, false, "unavailable", "客户端未连接");
+                using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+                using (var lease = _clients.Acquire(session))
+                {
+                    deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                    var ct = deadline.Token;
+                    var client = lease.Client;
+                    if (ParseBoolean(await ReadUxAsync(client, session, ReadyPath, ct).ConfigureAwait(false)) != true ||
+                        ParseBoolean(await ReadUxAsync(client, session, GameSettingsReadyPath, ct).ConfigureAwait(false)) != true)
+                        return UxResult(false, false, "unavailable", "账号游戏设置尚未就绪");
+                    var account = ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false));
+                    if (account == null) return UxResult(false, false, "unavailable", "当前账号身份未确认");
+                    var schema = ParseObject(await ReadUxAsync(client, session, GameSettingsSchemaPath, ct, GameSettingsMaxLength).ConfigureAwait(false), GameSettingsMaxLength);
+                    var data = ParseUxData(await ReadUxAsync(client, session, CommunicationSettingsPath, ct, GameSettingsMaxLength).ConfigureAwait(false), 1, GameSettingsMaxLength);
+                    if (schema == null || data == null || !SameSession(session))
+                        return UxResult(false, false, "unavailable", "账号游戏设置不可读取");
+                    if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) || !SameSession(session))
+                        return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                    if (field == null)
+                    {
+                        var chat = ReadCommunicationValue(data, schema, "ChatChannelVisibility");
+                        var emotes = ReadCommunicationValue(data, schema, "EmotePopupUIDisplayMode");
+                        var enemy = ReadCommunicationValue(data, schema, "HideEnemySummonerEmotes");
+                        return UxResult(chat != null || emotes != null || enemy != null, false, "observed",
+                            "账号游戏偏好：聊天：" + CommunicationLabel("ChatChannelVisibility", chat) +
+                            "；表情：" + CommunicationLabel("EmotePopupUIDisplayMode", emotes) +
+                            "；敌方表情：" + CommunicationLabel("HideEnemySummonerEmotes", enemy));
+                    }
+                    var patch = BuildCommunicationPatch(field, desired);
+                    var before = ReadCommunicationValue(data, schema, field);
+                    if (patch == null || before == null)
+                        return UxResult(false, false, "unavailable", "当前设置值或原生设置定义未知，未修改");
+                    if (before == desired)
+                        return UxResult(true, false, "unchanged", "账号游戏偏好已处于目标状态");
+                    var latest = ParseUxData(await ReadUxAsync(client, session, CommunicationSettingsPath, ct, GameSettingsMaxLength).ConfigureAwait(false), 1, GameSettingsMaxLength);
+                    var latestValue = ReadCommunicationValue(latest, schema, field);
+                    if (!SameSession(session) || latestValue == null)
+                        return UxResult(false, false, "stale", "账号游戏设置已变化，请重新查询");
+                    if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) || !SameSession(session))
+                        return UxResult(false, false, "stale", "当前账号已变化，未修改");
+                    if (latestValue == desired)
+                        return UxResult(true, false, "unchanged", "账号游戏偏好已处于目标状态");
+                    if (latestValue != before)
+                        return UxResult(false, false, "stale", "账号游戏设置已变化，请重新查询");
+                    var phase = (await ReadUxAsync(client, session, PhasePath, ct).ConfigureAwait(false) ?? "").Trim();
+                    if ((phase != "\"None\"" && phase != "\"Lobby\"") || !SameSession(session))
+                        return UxResult(false, false, "restricted", "请在空闲大厅修改账号游戏偏好");
+                    using (var request = new HttpRequestMessage(new HttpMethod("PATCH"), CommunicationSettingsPath))
+                    {
+                        request.Content = new StringContent(patch, Encoding.UTF8, "application/json");
+                        ct.ThrowIfCancellationRequested();
+                        if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
+                        submitted = true;
+                        using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        {
+                            if (!response.IsSuccessStatusCode)
+                            {
+                                if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
+                                    _sessions.Invalidate(session);
+                                if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout)
+                                    return UxResult(false, false, "unverified", "修改结果尚未确认，请先查询设置");
+                                return UxResult(false, false, "rejected", "客户端拒绝账号游戏偏好修改");
+                            }
+                        }
+                    }
+                    // Never repeat the write. Check the settled account value, not an HTTP success alone.
+                    string settled = null;
+                    for (var attempt = 0; attempt < 2; attempt++)
+                    {
+                        if (attempt != 0) await Task.Delay(250, ct).ConfigureAwait(false);
+                        if (!SameSession(session) ||
+                            !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
+                            return UxResult(false, false, "unverified", "账号或连接已变化，修改结果尚未确认");
+                        var observed = ParseUxData(await ReadUxAsync(client, session, CommunicationSettingsPath, ct, GameSettingsMaxLength).ConfigureAwait(false), 1, GameSettingsMaxLength);
+                        if (!SameSession(session) ||
+                            !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) || !SameSession(session))
+                            return UxResult(false, false, "unverified", "账号或连接已变化，修改结果尚未确认");
+                        settled = ReadCommunicationValue(observed, schema, field);
+                    }
+                    return settled == desired
+                        ? UxResult(true, true, "confirmed", "已确认账号游戏偏好更新：" + CommunicationLabel(field, settled))
+                        : UxResult(false, false, "unverified", "已请求修改，账号游戏偏好尚未确认，请先查询设置");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                if (token.IsCancellationRequested) throw;
+                return UxResult(false, false, submitted ? "unverified" : "unavailable", submitted ? "修改结果尚未确认，请先查询设置" : "账号游戏设置读取超时");
+            }
+            catch (Exception)
+            {
+                return UxResult(false, false, submitted ? "unverified" : "unavailable", submitted ? "修改结果尚未确认，请先查询设置" : "账号游戏设置不可用");
+            }
+            finally { _settingsGate.Release(); }
+        }
+
+        internal static bool IsAllowedRecoveryTarget(string method, string path)
         {
             return string.Equals((method ?? string.Empty).Trim(), "POST", StringComparison.OrdinalIgnoreCase) &&
-                   string.Equals(NormalizePath(path), RestartUxPath, StringComparison.Ordinal);
+                   (string.Equals(NormalizePath(path), LeagueClientUxRecovery.RestartPath, StringComparison.Ordinal) ||
+                    string.Equals(NormalizePath(path), LeagueClientUxRecovery.StopPath, StringComparison.Ordinal) ||
+                    string.Equals(NormalizePath(path), LeagueClientUxRecovery.LaunchPath, StringComparison.Ordinal));
         }
 
         private static string NormalizePath(string path)

@@ -26,6 +26,10 @@ namespace FACM.League
     {
         internal static readonly TimeSpan DefaultStabilityWindow = TimeSpan.FromMilliseconds(1500);
         private readonly TimeSpan _stabilityWindow;
+        private TimeSpan _pendingWindow;
+        internal const int MinimumDelayMs = 1000;
+        internal const int MaximumDelayMs = 15000;
+        internal static int NormalizeDelay(int value) => Math.Max(MinimumDelayMs, Math.Min(MaximumDelayMs, value));
         private string _pendingFingerprint;
         private DateTime _pendingSinceUtc = DateTime.MinValue;
         private string _attemptedFingerprint;
@@ -43,8 +47,9 @@ namespace FACM.League
         public LeagueAutoApplyDecision Observe(
             LeagueBuildAdvisorSnapshot snapshot,
             bool enabled,
-            DateTime utcNow)
+            DateTime utcNow, TimeSpan? configuredWindow = null)
         {
+            var window = configuredWindow ?? _stabilityWindow;
             if (!enabled)
             {
                 ClearPending();
@@ -61,15 +66,24 @@ namespace FACM.League
             if (string.Equals(_attemptedFingerprint, fingerprint, StringComparison.Ordinal))
                 return No("already-attempted", fingerprint);
 
-            if (!string.Equals(_pendingFingerprint, fingerprint, StringComparison.Ordinal))
+            if (!string.Equals(_pendingFingerprint, fingerprint, StringComparison.Ordinal) ||
+                _pendingWindow != window || utcNow < _pendingSinceUtc)
             {
+                ClearPending();
+                if (!FitsWindow(snapshot, utcNow, window)) return No("selection-closed", fingerprint);
                 _pendingFingerprint = fingerprint;
                 _pendingSinceUtc = utcNow;
+                _pendingWindow = window;
                 return No("stabilizing", fingerprint);
             }
 
-            if (utcNow - _pendingSinceUtc < _stabilityWindow)
-                return No("stabilizing", fingerprint);
+            var remaining = window - (utcNow - _pendingSinceUtc);
+            if (!FitsWindow(snapshot, utcNow, remaining))
+            {
+                ClearPending();
+                return No("selection-closed", fingerprint);
+            }
+            if (remaining > TimeSpan.Zero) return No("stabilizing", fingerprint);
 
             _attemptedFingerprint = fingerprint;
             ClearPending();
@@ -91,6 +105,15 @@ namespace FACM.League
             if (!string.IsNullOrWhiteSpace(fingerprint) &&
                 string.Equals(_attemptedFingerprint, fingerprint, StringComparison.Ordinal))
                 _attemptedFingerprint = null;
+        }
+
+        internal static bool FitsWindow(LeagueBuildAdvisorSnapshot snapshot, DateTime now, TimeSpan remaining)
+        {
+            if (snapshot == null || string.Equals(snapshot.TimerPhase, "GAME_STARTING", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!snapshot.LoadoutDeadlineUtcMs.HasValue) return true;
+            var nowMs = new DateTimeOffset(now.ToUniversalTime()).ToUnixTimeMilliseconds();
+            return snapshot.LoadoutDeadlineUtcMs.Value - nowMs >
+                Math.Max(0, remaining.TotalMilliseconds) + LeagueAutoSelectContext.PhaseWriteReserveMs;
         }
 
         internal static string BuildFingerprint(LeagueBuildAdvisorSnapshot snapshot)
@@ -115,7 +138,9 @@ namespace FACM.League
                 recommendation.Append(row.Recommendation ?? string.Empty);
             }
 
-            return snapshot.ChampionId.ToString(CultureInfo.InvariantCulture) + ":" +
+            return snapshot.GameId.ToString(CultureInfo.InvariantCulture) + ":" +
+                   (snapshot.SelectionId ?? string.Empty).Length + ":" + (snapshot.SelectionId ?? string.Empty) + ":" +
+                   snapshot.ChampionId.ToString(CultureInfo.InvariantCulture) + ":" +
                    snapshot.QueueId.ToString(CultureInfo.InvariantCulture) + ":" +
                    (snapshot.QueueType ?? string.Empty) + ":" +
                    (snapshot.Mode ?? string.Empty).Trim().ToLowerInvariant() + ":" +
@@ -251,7 +276,8 @@ namespace FACM.League
             {
                 buildResult = await _buildApply.ApplyAsync(buildPlan, cancellationToken).ConfigureAwait(false);
                 // A blocked Gate 2 recheck means the Champ Select context drifted. Do not proceed to disk.
-                if (buildResult != null && string.Equals(buildResult.Status, "blocked", StringComparison.OrdinalIgnoreCase))
+                if (buildResult != null && (buildResult.BlockReason != null ||
+                    string.Equals(buildResult.Status, "blocked", StringComparison.OrdinalIgnoreCase)))
                     return LeagueAutoApplyAttemptResult.Aggregate(true, buildResult, itemSetExpected, null);
             }
 
@@ -284,6 +310,8 @@ namespace FACM.League
             plan.ChampionName = snapshot.ChampionName;
             plan.QueueId = snapshot.QueueId;
             plan.QueueType = snapshot.QueueType;
+            plan.GameId = snapshot.GameId;
+            plan.SelectionId = snapshot.SelectionId;
             plan.Mode = snapshot.Mode;
             plan.Position = snapshot.Position;
             plan.Version = snapshot.Version;
@@ -301,6 +329,8 @@ namespace FACM.League
             plan.Mode = snapshot.Mode;
             plan.Position = snapshot.Position;
             plan.Version = snapshot.Version;
+            plan.GameId = snapshot.GameId;
+            plan.SelectionId = snapshot.SelectionId;
             plan.Uid = BuildItemSetUid(plan);
             plan.Title = BuildItemSetTitle(plan);
             return plan;
@@ -456,6 +486,27 @@ namespace FACM.League
         }
 
         internal bool PresetsEnabled { get { return _settings.LeagueChampionSpellPresetsEnabled; } }
+        internal int LoadoutDelayMs => LeagueAutoApplyCoordinator.NormalizeDelay(_settings.LeagueAutoLoadoutDelayMs);
+
+        internal void SetLoadoutDelayMs(int value)
+        {
+            ThrowIfDisposed();
+            value = LeagueAutoApplyCoordinator.NormalizeDelay(value);
+            if (value == LoadoutDelayMs) return;
+            lock (_sync)
+            {
+                var previous = _settings.LeagueAutoLoadoutDelayMs;
+                _settings.LeagueAutoLoadoutDelayMs = value;
+                if (!_settings.TrySave())
+                {
+                    _settings.LeagueAutoLoadoutDelayMs = previous;
+                    throw new InvalidOperationException("Loadout timing persistence failed.");
+                }
+            }
+            // Active writes keep their existing transaction fences. The next observation
+            // restarts only a pending stability window, never an already-consumed attempt.
+            Publish(LastStatus, null);
+        }
 
         internal LeagueChampionSpellPreset FindPreset(LeagueBuildAdvisorSnapshot snapshot)
         {
@@ -484,6 +535,8 @@ namespace FACM.League
             var plan = new LeagueBuildApplyPlan
             {
                 ChampionId = snapshot.ChampionId,
+                GameId = snapshot.GameId,
+                SelectionId = snapshot.SelectionId,
                 QueueId = snapshot.QueueId,
                 QueueType = snapshot.QueueType,
                 PresetGroup = group,
@@ -779,17 +832,14 @@ namespace FACM.League
                 return;
             }
 
-            var decision = _coordinator.Observe(snapshot, true, utcNow);
-            if (!decision.ShouldExecute) return;
-
+            LeagueAutoApplyDecision decision;
             CancellationTokenSource active;
             lock (_sync)
             {
-                if (!Enabled || !ShouldObserveForBudget(_budgets.Current))
-                {
-                    _coordinator.ReleaseAttempt(decision.Fingerprint);
-                    return;
-                }
+                if (!Enabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                decision = _coordinator.Observe(snapshot, true, DateTime.UtcNow,
+                    TimeSpan.FromMilliseconds(LoadoutDelayMs));
+                if (!decision.ShouldExecute) return;
                 active = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
                 _activeApply = active;
             }
@@ -846,14 +896,13 @@ namespace FACM.League
             var runePreset = FindRunePreset(snapshot);
             var plan = MakePresetPlan(snapshot, preset, runePreset);
             LeagueAutoApplyDecision decision;
-            lock (_sync)
-                decision = _presetCoordinator.Observe(snapshot, plan, true, utcNow);
-            if (!decision.ShouldExecute || plan == null) return;
-
             CancellationTokenSource active;
             lock (_sync)
             {
                 if (!PresetsEnabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                decision = _presetCoordinator.Observe(snapshot, plan, true, DateTime.UtcNow,
+                    TimeSpan.FromMilliseconds(LoadoutDelayMs));
+                if (!decision.ShouldExecute || plan == null) return;
                 active = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
                 _activeApply = active;
             }

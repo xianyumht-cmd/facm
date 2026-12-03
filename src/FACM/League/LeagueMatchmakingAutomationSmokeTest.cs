@@ -33,6 +33,7 @@ namespace FACM.League
             ValidateLobbyBlocks();
             ValidateTencentReadyCheckWithoutFingerprintFields();
             ValidateReadyCheckExactlyOnce();
+            LeagueReadyReminderController.ValidateForSmokeTestAsync().GetAwaiter().GetResult();
             ValidateAutoAcceptToggleKeepsSameReadyCheckExactlyOnce();
             ValidateFailedReadyCheckRetries();
             ValidateExplicitReadyResponseBlocks();
@@ -43,6 +44,9 @@ namespace FACM.League
         private static void ValidateSettings()
         {
             var settings = new AppSettings();
+            Require(!settings.LeagueReadyReminderEnabled, "Ready reminders must default off.");
+            AppSettings.ApplyLineForSmokeTest(settings, "LeagueReadyReminderEnabled=True");
+            Require(settings.LeagueReadyReminderEnabled, "Ready reminder setting did not parse.");
             Require(!settings.LeagueAutoMatchmakingEnabled && !settings.LeagueAutoAcceptEnabled,
                 "Legacy settings must default Gate 7 OFF.");
             Require(settings.LeagueAutoMatchmakingWaitForInvitees,
@@ -68,6 +72,7 @@ namespace FACM.League
             Require(serialized.Contains("LeagueAutoMatchmakingWaitForInvitees=False"), "Invitation-wait setting did not serialize.");
             Require(serialized.Contains("LeagueAutoMatchmakingRoomNotices=True"), "Room-notice setting did not serialize.");
             Require(serialized.Contains("LeagueAutoAcceptEnabled=True"), "Auto-accept setting did not serialize.");
+            Require(serialized.Contains("LeagueReadyReminderEnabled=True"), "Ready reminder setting did not serialize.");
             Require(serialized.Contains("LeagueAutoMatchmakingMinPartySize=4"), "Minimum-party setting did not serialize.");
             Require(serialized.Contains("LeagueAutoMatchmakingStartDelayMs=2500"), "Matchmaking delay setting did not serialize.");
             Require(serialized.Contains("LeagueAutoAcceptDelayMs=750"), "Accept delay setting did not serialize.");

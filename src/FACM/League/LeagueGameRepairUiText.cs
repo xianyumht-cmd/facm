@@ -31,6 +31,16 @@ namespace FACM.League
         public const string UxCollectionsOn = "开启收藏通知";
         public const string UxInvitesBlock = "屏蔽陌生人组队邀请";
         public const string UxInvitesAllow = "允许陌生人组队邀请";
+        public const string UxCommunicationHint = "当前账号的原生游戏聊天和表情偏好，仅在空闲大厅修改。";
+        public const string UxCommunicationStatus = "查询游戏聊天与表情设置";
+        public const string UxChatPremade = "聊天仅限开黑队伍";
+        public const string UxChatTeam = "聊天显示己方";
+        public const string UxChatAll = "聊天显示所有人";
+        public const string UxEmotesOn = "显示游戏表情";
+        public const string UxEmotesSilent = "游戏表情静音";
+        public const string UxEmotesOff = "关闭游戏表情显示";
+        public const string UxEnemyEmotesHide = "隐藏敌方表情";
+        public const string UxEnemyEmotesShow = "显示敌方表情";
         public const string QueueMinimize = "排队自动最小化";
         public const string QueueMinimizeDisable = "关闭排队自动最小化";
         public const string QueueMinimizeHint = "排队时最小化大厅，离开排队时恢复由本功能最小化的窗口，不抢占焦点。";
@@ -67,8 +77,8 @@ namespace FACM.League
         public const string FixAutoHint = "监听客户端窗口变化；仅在检测到异常后处理，不常驻轮询。";
         public const string SkipSettlement = "跳过卡结算";
         public const string SkipSettlementHint = "通过 GGman 当前客户端连接跳过卡住、持续转圈的结算页面。";
-        public const string RestartUx = "重启客户端界面";
-        public const string RestartUxHint = "重新加载 LeagueClient UX；不结束正在进行的游戏进程。";
+        public const string RestartUx = "恢复客户端界面";
+        public const string RestartUxHint = "在大厅或空闲时重新加载界面，并检查新进程。";
         public const string ExitGame = "一键结束游戏";
         public const string ExitGameHint = "结束当前英雄联盟游戏进程；与“跳过卡结算”是两个不同功能。";
         public const string Ready = "准备就绪 · 游戏修复已由 GGman 原生接管";

@@ -60,6 +60,7 @@ namespace FACM.League
             ValidateAutoBenchAsync().GetAwaiter().GetResult();
             ValidateAutoMasteryBenchAsync().GetAwaiter().GetResult();
             ValidateChampionTradesAsync().GetAwaiter().GetResult();
+            ValidateSharedSwapArbitration();
             ValidateFailureAndCancellationAsync().GetAwaiter().GetResult();
         }
 
@@ -139,6 +140,19 @@ namespace FACM.League
                     !LeagueAutoPickBanController.IsAvailable(Bytes("[1,67]"), 22) &&
                     !LeagueAutoPickBanController.IsAvailable(Bytes("{\"ids\":[22]}"), 22),
                 "Champion availability must use the validated LCU list.");
+            Require(!LeagueAutoPickBanController.IsAvailable(Bytes("[22,\"67\"]"), 22) &&
+                !LeagueAutoPickBanController.IsAvailable(Bytes("[22,null]"), 22),
+                "A partially malformed eligibility list must not authorize any write.");
+            Require(LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"actorCellId\":0", "\"actorCellId\":\"bad\""))) == null &&
+                LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"id\":0", "\"id\":false"))) == null &&
+                LeagueAutoPickBanController.ParseCurrentAction(Bytes(
+                Session("pick", 0, 0).Replace("\"completed\":false", "\"completed\":\"false\""))) == null,
+                "Malformed action scalars must not be coerced to player/action zero.");
+            Require(LeagueAutoPickBanController.ParsePickIntentAction(Bytes(
+                Planning(0, 0).Replace("\"championId\":0", "\"championId\":null"))) == null,
+                "Malformed pick-intent champion cannot be interpreted as an empty choice.");
         }
 
 
@@ -629,9 +643,28 @@ namespace FACM.League
             Require(LeagueAutoSelectContext.PhaseDelay(2000, true, timer, 50000) == 1900, "Second stage did not align with twice the configured offset.");
             timer["adjustedTimeLeftInPhase"] = -100;
             Require(LeagueAutoSelectContext.PhaseDelay(2000, false, timer, 50000) == 0, "Expired phase extended the delay.");
+            Require(!LeagueAutoSelectContext.HasActionTime(timer, 50000), "Expired finite phase must veto a write.");
+            timer["totalTimeInPhase"] = 3000;
+            timer["adjustedTimeLeftInPhase"] = 1500;
+            Require(LeagueAutoSelectContext.PhaseDelay(2000, true, timer, 50000) == 500 &&
+                LeagueAutoSelectContext.HasActionTime(timer, 50000) &&
+                !LeagueAutoSelectContext.HasActionTime(timer, 51500),
+                "A delayed stage must leave a scheduling reserve and recheck finite expiry.");
             timer["isInfinite"] = true;
             Require(LeagueAutoSelectContext.PhaseDelay(2000, false, timer, 50000) == 2000 &&
                 LeagueAutoSelectContext.PhaseDelay(2000, false, null, 50000) == 2000, "Non-authoritative timer changed the configured delay.");
+            var draft = "{\"gameId\":9000000001,\"id\":\"draft-a\"," + Session("pick", 0, 0).Substring(1);
+            var flow = "{\"phase\":\"ChampSelect\",\"gameData\":{\"gameId\":9000000001,\"queue\":{\"id\":420,\"gameMode\":\"CLASSIC\",\"type\":\"RANKED_SOLO_5x5\"}}}";
+            var first = LeagueAutoPickBanController.ParseCurrentAction(
+                LeagueAutoSelectContext.Bind(Bytes(draft), Bytes(flow)));
+            var different = LeagueAutoPickBanController.ParseCurrentAction(
+                LeagueAutoSelectContext.Bind(Bytes(draft.Replace("draft-a", "draft-b")), Bytes(flow)));
+            Require(first != null && different != null && first.ContextKey != different.ContextKey &&
+                LeagueAutoSelectContext.Bind(Bytes(draft), Bytes(flow.Replace("9000000001", "9000000002"))) == null,
+                "Queue identity alone cannot bind different drafts or conflicting 64-bit game IDs.");
+            var fallbackId = LeagueLiveDataService.ParseBenchPayload(LeagueAutoSelectContext.Bind(
+                Bytes(Session("pick", 0, 0)), Bytes(flow)));
+            Require(fallbackId.GameId == 9000000001L, "Verified Gameflow ID must reach swap arbitration.");
             var profiles = new List<LeagueAutoSelectProfile>();
             foreach (var mode in LeagueAutoSelectProfiles.Modes)
                 foreach (var role in mode == "ranked" || mode == "rift" || mode == "custom" ? LeagueAutoSelectProfiles.Roles : new[] { "default" })
@@ -1188,6 +1221,67 @@ namespace FACM.League
                         team.Paths.FindAll(x => x == LeagueLiveDataService.TeamBuilderChampSelectSessionPath).Count == 3,
                     "Tencent Mayhem must recover the bench via its Team Builder read/write route.");
             }
+
+            var inconsistentTeam = new FakeRead
+            {
+                SessionJson = "{\"gameId\":9000000001," + BenchSession(34, "[]", 3270, true).Substring(1),
+                TeamBuilderJson = "{\"gameId\":9000000002," + BenchSession(34, "[55]", 0, true).Substring(1)
+            };
+            var inconsistentWriter = new FakeBenchWrite();
+            using (var controller = new LeagueAutoPickBanController(
+                inconsistentTeam, new FakeWrite(), inconsistentWriter, new InstantClock()))
+            {
+                controller.Configure(true, 0, false, 0, teamProfiles);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(inconsistentWriter.Calls == 0,
+                    "A Team Builder companion response from another game must not authorize a bench swap.");
+            }
+        }
+
+        private static void ValidateSharedSwapArbitration()
+        {
+            var writer = new FakeTradeWrite();
+            var shared = LeagueDraftSwapArbiter.For(writer);
+            Require(ReferenceEquals(shared, LeagueDraftSwapArbiter.For(writer)) &&
+                !ReferenceEquals(shared, LeagueDraftSwapArbiter.For(new FakeTradeWrite())),
+                "Automatic and manual writers must share arbitration only for the same owner.");
+            var owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
+                "https", "smoke", "HN1", "TENCENT");
+            var draft = new LeagueBenchQuickPickState { SessionAvailable = true, ClientSession = owner,
+                GameId = 100, SelectionId = "draft", QueueId = 450, LocalPlayerCellId = 0 };
+            var auto = new object();
+            var manual = new object();
+            Require(shared.Gate.Wait(0), "Shared mutation gate must be available.");
+            try
+            {
+                Require(!LeagueDraftSwapArbiter.For(writer).Gate.Wait(0), "Shared gate must exclude concurrent transactions.");
+                Require(shared.TryClaimAnswer(draft, 73, auto, true) &&
+                    !shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "An in-flight or uncertain answer must not be duplicated by either consumer.");
+                shared.AllowServerRetry(draft, 73, auto, new LeagueClientWriteResponse { StatusCode = 503 });
+                Require(!shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    shared.TryClaimAnswer(draft, 73, auto, true) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "Only the original actor may consume its guarded explicit server-failure retry.");
+                shared.AllowServerRetry(draft, 73, auto, new LeagueClientWriteResponse { StatusCode = 503 });
+                Require(!shared.TryClaimAnswer(draft, 73, auto, true), "A second server failure must not extend retry budget.");
+                var revision = shared.ManualRevision;
+                shared.MarkManualMutation();
+                Require(shared.ManualRevision != revision, "Manual mutation must invalidate a delayed automatic observation.");
+                shared.ObserveEmpty(draft);
+                Require(!shared.TryClaimAnswer(draft, 73, manual, false),
+                    "Empty without a positively resolved answer must not rearm an uncertain write.");
+                shared.ObserveResolved(draft, 73);
+                shared.ObserveEmpty(draft);
+                Require(shared.TryClaimAnswer(draft, 73, manual, false) &&
+                    !shared.TryClaimAnswer(draft, 73, auto, true),
+                    "A resolved then empty ID is reusable, but remains mutually exclusive.");
+                var next = new LeagueBenchQuickPickState { SessionAvailable = true, ClientSession = owner,
+                    GameId = 101, SelectionId = "next", QueueId = 450, LocalPlayerCellId = 0 };
+                Require(shared.TryClaimAnswer(next, 73, auto, true), "Positive draft change must reset answer claims.");
+            }
+            finally { shared.Gate.Release(); }
         }
 
         private static async Task ValidateChampionTradesAsync()
@@ -1234,8 +1328,8 @@ namespace FACM.League
                 controller.Configure(true, 0, false, 0, profiles);
                 await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
                 Require(accepted.Calls == 1 && accepted.Id == 73 && accepted.Accept &&
-                        incoming.ActionPaths.Count == 6,
-                    "An offered higher-priority hero should be accepted after two guarded reads.");
+                        incoming.ActionPaths.Count == 7,
+                    "An offered higher-priority hero should be accepted only after the post-trade-read draft check.");
             }
 
             // Source trade handling is independent of the pick.enabled flag.
@@ -1341,6 +1435,25 @@ namespace FACM.League
                     "A changed incoming trade ID between plan and write must cancel automation.");
             }
 
+            var draftChanged = new FakeRead {
+                SessionJson = "{\"id\":\"old-draft\"," + BenchSession(34, "[]", 450, false).Substring(1),
+                ThirdSessionJson = "{\"id\":\"new-draft\"," + BenchSession(34, "[]", 450, false).Substring(1),
+                TradeJson = Trade(75, 55) };
+            var staleAnswer = new FakeTradeWrite();
+            using (var controller = new LeagueAutoPickBanController(
+                draftChanged, new FakeWrite(), null, staleAnswer, new InstantClock()))
+            {
+                controller.Configure(true, 0, false, 0, profiles);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(staleAnswer.Calls == 0,
+                    "A draft replaced after the trade GET must not receive the old answer.");
+            }
+            Require(LeagueAutoPickBanController.ParseIncomingChampionTrade(Bytes(
+                    Trade(73, 55).Replace("\"id\":73", "\"id\":\"73\""))) == null &&
+                LeagueAutoPickBanController.ParseIncomingChampionTrade(Bytes(
+                    Trade(73, 55).Replace("\"requesterChampionId\":55", "\"requesterChampionId\":true"))) == null,
+                "Trade identity must use typed integer ids.");
+
             // A server-side 503 must not consume the trade before a later guarded tick.
             var transientTrade = new FakeRead { SessionJson = BenchSession(34, "[]", 450, false),
                 TradeJson = Trade(78, 55) };
@@ -1378,6 +1491,7 @@ namespace FACM.League
             }
 
             Require(LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{}")) &&
+                    LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("null")) &&
                     LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{\"state\":\"DECLINED\"}")) &&
                     !LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("not-json")) &&
                     !LeagueAutoPickBanController.IsKnownInactiveTrade(Bytes("{\"state\":\"RECEIVED\"}")),
@@ -1451,6 +1565,28 @@ namespace FACM.League
                     "Pick write must only target the active local action.");
                 Require(pickRead.ActionPaths.Count == 4 && pickRead.ActionPaths[1] == LeagueAutoPickBanController.PickablePath,
                     "Pick must read active session, pickable list and live preflight.");
+            }
+
+            var expired = Session("pick", 0, 0).Replace("\"phase\":\"BAN_PICK\"",
+                "\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":0,\"internalNowInEpochMs\":" +
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var expiredWrite = new FakeWrite();
+            using (var controller = new LeagueAutoPickBanController(new FakeRead {
+                SessionJson = Session("pick", 0, 0), NextSessionJson = expired }, expiredWrite, new InstantClock()))
+            {
+                controller.Configure(true, 22, false, 0);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(expiredWrite.Calls.Count == 0, "Finite expiry during preflight must prevent the pick write.");
+            }
+            var differentDraftWrite = new FakeWrite();
+            using (var controller = new LeagueAutoPickBanController(new FakeRead {
+                SessionJson = "{\"gameId\":9000000001," + Session("pick", 0, 0).Substring(1),
+                NextSessionJson = "{\"gameId\":9000000002," + Session("pick", 0, 0).Substring(1) },
+                differentDraftWrite, new InstantClock()))
+            {
+                controller.Configure(true, 22, false, 0);
+                await controller.RunOnceForSmokeTestAsync(CancellationToken.None).ConfigureAwait(false);
+                Require(differentDraftWrite.Calls.Count == 0, "Consecutive drafts with the same action id must not share a write.");
             }
 
             var banRead = new FakeRead { SessionJson = Session("ban", 4, 0) };

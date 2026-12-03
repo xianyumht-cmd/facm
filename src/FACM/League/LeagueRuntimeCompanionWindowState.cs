@@ -52,7 +52,7 @@ namespace FACM.League
             _dragSurfaces = _header == null
                 ? new Control[0]
                 : new[] { (Control)_header }
-                    .Concat(_header.Controls.OfType<Label>().Cast<Control>())
+                    .Concat(_header.Controls.OfType<Label>().Where(label => label.Cursor != Cursors.Hand).Cast<Control>())
                     .ToArray();
 
             _form.Shown += HandleShown;

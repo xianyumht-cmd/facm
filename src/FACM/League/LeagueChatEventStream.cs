@@ -19,16 +19,20 @@ namespace FACM.League
         internal string ConversationId;
         internal string MessageId;
         internal long SenderId;
+        internal string Body;
         internal string Availability;
+        internal bool FriendsChanged;
     }
 
     internal static class LeagueChatEventStream
     {
+        private const int OrdinaryEventLimit = 65536;
+        private const int FriendEventLimit = 2 * 1024 * 1024;
         // net48 has no per-ClientWebSocket certificate callback. Keep the self-signed
         // certificate exception on this loopback TLS stream, never on the process.
         internal static async Task RunAsync(LeagueClientSession session,
             Func<LeagueChatMessageEvent, CancellationToken, Task> receive, CancellationToken token,
-            Func<CancellationToken, Task> ready = null)
+            Func<CancellationToken, Task> ready = null, Func<bool> allowLargeFriendEvents = null)
         {
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             using (var tcp = new TcpClient())
@@ -64,14 +68,15 @@ namespace FACM.League
                         var subscription = Encoding.UTF8.GetBytes("[5,\"OnJsonApiEvent\"]");
                         await socket.SendAsync(new ArraySegment<byte>(subscription), WebSocketMessageType.Text, true, token).ConfigureAwait(false);
                         if (ready != null) await ready(token).ConfigureAwait(false);
-                        await ReadMessagesAsync(socket, receive, token).ConfigureAwait(false);
+                        await ReadMessagesAsync(socket, receive, token, allowLargeFriendEvents).ConfigureAwait(false);
                     }
                 }
             }
         }
 
         internal static async Task ReadMessagesAsync(WebSocket socket,
-            Func<LeagueChatMessageEvent, CancellationToken, Task> receive, CancellationToken token)
+            Func<LeagueChatMessageEvent, CancellationToken, Task> receive, CancellationToken token,
+            Func<bool> allowLargeFriendEvents = null)
         {
             var buffer = new byte[4096];
             while (!token.IsCancellationRequested)
@@ -80,16 +85,24 @@ namespace FACM.League
                 {
                     WebSocketReceiveResult part;
                     var ignored = false;
+                    var largeFriendEvents = false;
+                    var maximum = 0;
                     do
                     {
                         part = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), token).ConfigureAwait(false);
                         if (part.MessageType == WebSocketMessageType.Close) return;
-                        if (part.MessageType != WebSocketMessageType.Text || message.Length + part.Count > 65536) ignored = true;
+                        if (maximum == 0)
+                        {
+                            largeFriendEvents = allowLargeFriendEvents?.Invoke() == true;
+                            maximum = largeFriendEvents ? FriendEventLimit : OrdinaryEventLimit;
+                        }
+                        if (part.MessageType != WebSocketMessageType.Text || message.Length + part.Count > maximum) ignored = true;
                         if (!ignored) message.Write(buffer, 0, part.Count);
                     } while (!part.EndOfMessage);
                     if (ignored) continue;
                     LeagueChatMessageEvent incoming;
-                    if (TryParse(Encoding.UTF8.GetString(message.ToArray()), out incoming))
+                    var ordinary = message.Length <= OrdinaryEventLimit;
+                    if (TryParse(Encoding.UTF8.GetString(message.ToArray()), out incoming, largeFriendEvents, ordinary))
                         await receive(incoming, token).ConfigureAwait(false);
                 }
             }
@@ -112,18 +125,30 @@ namespace FACM.League
                 fields.TryGetValue("Connection", out connection) && Array.Exists(connection.Split(','), value => value.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase));
         }
 
-        internal static bool TryParse(string json, out LeagueChatMessageEvent message)
+        internal static bool TryParse(string json, out LeagueChatMessageEvent message, bool allowLargeFriendEvents = false,
+            bool ordinaryBytes = true)
         {
             message = null;
-            if (string.IsNullOrEmpty(json) || json.Length > 65536) return false;
+            if (string.IsNullOrEmpty(json)) return false;
+            var large = !ordinaryBytes || json.Length > OrdinaryEventLimit;
+            if (large && (!allowLargeFriendEvents || json.Length > FriendEventLimit)) return false;
             try
             {
-                var envelope = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 20 }.DeserializeObject(json) as object[];
+                var envelope = new JavaScriptSerializer
+                    { MaxJsonLength = large ? FriendEventLimit : OrdinaryEventLimit, RecursionLimit = 20 }
+                    .DeserializeObject(json) as object[];
                 if (envelope == null || envelope.Length != 3 || Convert.ToString(envelope[0]) != "8" ||
                     Convert.ToString(envelope[1]) != "OnJsonApiEvent") return false;
                 var root = envelope[2] as Dictionary<string, object>;
                 var eventType = Text(root, "eventType");
                 var uri = Text(root, "uri");
+                if (uri == LeagueSocialManagementService.FriendsPath &&
+                    (eventType == "Create" || eventType == "Update" || eventType == "Delete"))
+                {
+                    message = new LeagueChatMessageEvent { FriendsChanged = true };
+                    return true;
+                }
+                if (large) return false;
                 object raw;
                 var data = root != null && root.TryGetValue("data", out raw) ? raw as Dictionary<string, object> : null;
                 if (uri == "/lol-chat/v1/me" && (eventType == "Create" || eventType == "Update" || eventType == "Delete"))
@@ -141,9 +166,14 @@ namespace FACM.League
                 var messageId = Uri.UnescapeDataString(parts[6]);
                 if (!SafeId(conversationId) || !SafeId(messageId)) return false;
                 long senderId;
-                if (Text(data, "type") != "chat" || Text(data, "isHistorical").Equals("True", StringComparison.OrdinalIgnoreCase) ||
+                if (Text(data, "type") != "chat" || !Text(data, "isHistorical").Equals("False", StringComparison.OrdinalIgnoreCase) ||
                     !long.TryParse(Text(data, "fromSummonerId"), out senderId) || senderId <= 0) return false;
-                message = new LeagueChatMessageEvent { ConversationId = conversationId, MessageId = messageId, SenderId = senderId };
+                var body = data.TryGetValue("body", out raw) ? raw as string : null;
+                message = new LeagueChatMessageEvent
+                {
+                    ConversationId = conversationId, MessageId = messageId, SenderId = senderId,
+                    Body = body?.Length <= 500 ? body : null
+                };
                 return true;
             }
             catch (Exception) { return false; }

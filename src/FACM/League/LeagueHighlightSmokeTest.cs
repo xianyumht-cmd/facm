@@ -1,0 +1,175 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FACM.League
+{
+    internal static class LeagueHighlightSmokeTest
+    {
+        private const LeagueHighlightOptions Enabled = LeagueHighlightOptions.FirstBlood | LeagueHighlightOptions.Ace |
+            LeagueHighlightOptions.Objective | LeagueHighlightOptions.Picture | LeagueHighlightOptions.Clip;
+
+        internal static void Validate()
+        {
+            Require(LeagueHighlightEvents.Valid(Enabled) && !LeagueHighlightEvents.Valid((LeagueHighlightOptions)32) &&
+                !LeagueHighlightEvents.Valid(LeagueHighlightOptions.Clip) && !LeagueHighlightEvents.Valid(LeagueHighlightOptions.FirstBlood),
+                "Highlight consent requires a supported event and media format.");
+            var feed = new LeagueHighlightEvents();
+            const string start = "{\"EventID\":0,\"EventTime\":0.25,\"EventName\":\"GameStart\"}";
+            const string blood = "{\"EventID\":1,\"EventTime\":250.25,\"EventName\":\"FirstBlood\"}";
+            const string baron = "{\"EventID\":2,\"EventTime\":1450.5,\"EventName\":\"BaronKill\"}";
+            const string ace = "{\"EventID\":3,\"EventTime\":1452.5,\"EventName\":\"Ace\"}";
+            const string end = "{\"EventID\":4,\"EventTime\":1453,\"EventName\":\"GameEnd\"}";
+            Require(feed.Observe(Bytes(start, blood), Enabled, out var result) == LeagueHighlightObservation.Live && result == null,
+                "An already observed first blood must be a baseline, even when enabled.");
+            Require(feed.Observe(Bytes(start, blood, baron, ace), Enabled, out result) == LeagueHighlightObservation.Live && result?.Id == 3,
+                "A batch of simultaneous highlights must yield one newest enabled trigger.");
+            Require(feed.Observe(Bytes(start, blood, baron, ace), Enabled, out result) == LeagueHighlightObservation.Live && result == null,
+                "Duplicate reads must never retrigger media capture.");
+            Require(feed.Observe(Bytes(start, blood, baron, ace, end), Enabled, out result) == LeagueHighlightObservation.Ended && result == null,
+                "Positive game end must stop capture before the postgame screen.");
+            Require(feed.Observe(Bytes(start, blood.Replace("250.25", "252")), Enabled, out result) == LeagueHighlightObservation.FeedChanged,
+                "Replaced endpoints must retire the armed event baseline.");
+            feed = new LeagueHighlightEvents();
+            Require(feed.Observe(Bytes(start), Enabled, out _) == LeagueHighlightObservation.Live &&
+                feed.Observe(new byte[] { 0xff, 0xfe }, Enabled, out _) == LeagueHighlightObservation.Unavailable &&
+                feed.Observe(Bytes(start, blood), Enabled, out result) == LeagueHighlightObservation.Live && result == null,
+                "Malformed bytes must not replay a missed trigger after recovery.");
+            Require(feed.Observe(Bytes(start, blood, blood), Enabled, out _) == LeagueHighlightObservation.Unavailable &&
+                feed.Observe(Bytes(blood), Enabled, out _) == LeagueHighlightObservation.Unavailable,
+                "Event IDs must be unique and the stream must identify a game start.");
+            feed = new LeagueHighlightEvents();
+            feed.Observe(Bytes(start, blood), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out _);
+            Require(feed.Observe(Bytes(start, blood, baron), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out result) == LeagueHighlightObservation.Live && result == null,
+                "An unselected objective must never be captured.");
+            ValidateStoreAndAvi();
+            ValidateWorkerAsync().GetAwaiter().GetResult();
+            ValidateCaptureLifecycleAsync().GetAwaiter().GetResult();
+        }
+
+        private static async Task ValidateCaptureLifecycleAsync()
+        {
+            var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var networkUsed = false;
+            using (var capture = new LeagueHighlightCapture(() => true, async token =>
+            {
+                entered.TrySetResult(true);
+                await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                return null;
+            }, _ => { networkUsed = true; return Task.FromResult(Array.Empty<byte>()); }))
+            {
+                capture.StateChanged += () => { if (capture.Current.Status == "off") stopped.TrySetResult(true); };
+                capture.Arm(Enabled);
+                Require(await Task.WhenAny(entered.Task, Task.Delay(3000)).ConfigureAwait(false) == entered.Task,
+                    "Opt-in capture must resolve the match before reading events.");
+                capture.Stop();
+                Require(await Task.WhenAny(stopped.Task, Task.Delay(3000)).ConfigureAwait(false) == stopped.Task &&
+                    !capture.Current.Running && !networkUsed,
+                    "Stopping during authorization must publish the retired capture state independently of any roster read.");
+            }
+        }
+
+        private static async Task ValidateWorkerAsync()
+        {
+            var png = new byte[] { 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10 };
+            var jpeg = new byte[] { 0xff, 0xd8, 0xff, 0xd9 };
+            using (var stream = Packet(960, 540, png.Length, jpeg.Length, png, jpeg))
+            {
+                var frame = await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false);
+                Require(frame != null && frame.Width == 960 && frame.Height == 540 && frame.Png.SequenceEqual(png) && frame.Jpeg.SequenceEqual(jpeg),
+                    "The frame worker must relay both encodings of the same sized capture.");
+            }
+            using (var stream = Packet(960, 540, png.Length, jpeg.Length, png, Array.Empty<byte>()))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false) == null,
+                    "Truncated worker packets must not publish a partial capture.");
+            using (var stream = Packet(960, 540, int.MaxValue, 0, Array.Empty<byte>(), Array.Empty<byte>()))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Picture).ConfigureAwait(false) == null && stream.Position == 16,
+                    "The worker packet length must be checked before allocating its payload.");
+            using (var stream = Packet(1920, 1080, 0, jpeg.Length, Array.Empty<byte>(), jpeg))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Clip).ConfigureAwait(false) == null,
+                    "A picture-sized packet must not escape the smaller clip bounds.");
+
+            var retired = 0;
+            var unresponsive = new TaskCompletionSource<int>();
+            var timeout = await LeagueHighlightWorker.AwaitDeadlineAsync(unresponsive.Task, 30, CancellationToken.None, () => retired++).ConfigureAwait(false);
+            Require(timeout == 0 && retired == 1 && !unresponsive.Task.IsCompleted, "An unresponsive frame must retire its owner at the deadline.");
+            using (var cancel = new CancellationTokenSource())
+            {
+                var pending = LeagueHighlightWorker.AwaitDeadlineAsync(unresponsive.Task, 30000, cancel.Token, () => retired++);
+                cancel.Cancel();
+                try { await pending.ConfigureAwait(false); throw new InvalidOperationException("The frame must be canceled."); }
+                catch (OperationCanceledException) { }
+            }
+            Require(retired == 2 && await LeagueHighlightWorker.AwaitDeadlineAsync(Task.FromResult(7), 1000, CancellationToken.None,
+                () => retired++).ConfigureAwait(false) == 7 && retired == 2, "Cancellation retires the worker while a completed frame keeps it alive.");
+
+            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+                Require(await LeagueHighlightWorker.VerifyTransportOnWindowsAsync().ConfigureAwait(false),
+                    "The Windows executable must start an owned capture worker, relay one request and exit cleanly without a game.");
+        }
+
+        private static MemoryStream Packet(int width, int height, int pictureLength, int clipLength, byte[] picture, byte[] clip)
+        {
+            var data = new MemoryStream();
+            using (var writer = new BinaryWriter(data, Encoding.ASCII, true))
+            {
+                writer.Write(width); writer.Write(height); writer.Write(pictureLength); writer.Write(clipLength);
+                writer.Write(picture); writer.Write(clip);
+            }
+            data.Position = 0;
+            return data;
+        }
+
+        private static byte[] Bytes(params string[] rows) => Encoding.UTF8.GetBytes("{\"Events\":[" + string.Join(",", rows) + "]}");
+
+        private static void ValidateStoreAndAvi()
+        {
+            var directory = Path.Combine(Path.GetTempPath(), "ggman-capture-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var store = new LeagueHighlightStore(directory);
+                var temporary = store.Begin();
+                var expired = Path.Combine(directory, "capture-20000101000000000-3-0-11111111111111111111111111111111.png");
+                var unrelated = Path.Combine(directory, "my-picture.png");
+                File.WriteAllBytes(expired, new byte[] { 1 });
+                File.WriteAllBytes(unrelated, new byte[] { 2 });
+                byte[] file;
+                // Structural fixture deliberately uses marker bytes. Playback is checked independently with real JPEGs.
+                using (var output = new MemoryStream())
+                {
+                    using (var writer = new LeagueHighlightAviWriter(output, 640, 360, 6))
+                    {
+                        writer.AddFrame(new byte[] { 0xff, 0xd8, 0xff, 0xd9 });
+                        writer.AddFrame(new byte[] { 0xff, 0xd8, 0, 0xff, 0xd9 });
+                        writer.Complete();
+                    }
+                    file = output.ToArray();
+                }
+                var tags = Encoding.ASCII.GetString(file);
+                Require(tags.StartsWith("RIFF", StringComparison.Ordinal) && tags.Contains("AVI ") && tags.Contains("MJPG") &&
+                    tags.Contains("movi") && tags.Contains("idx1") && BitConverter.ToInt32(file, 4) == file.Length - 8,
+                    "Single-stream AVI must finalize its RIFF sizes and frame index.");
+                File.WriteAllBytes(temporary, file);
+                using (var canceled = new CancellationTokenSource())
+                {
+                    canceled.Cancel();
+                    try { store.Commit(temporary, 9007199254740993L, 3, ".avi", canceled.Token); throw new InvalidOperationException("Canceled media was committed."); }
+                    catch (OperationCanceledException) { }
+                }
+                Require(!store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None, _ => false) &&
+                    File.Exists(temporary) && Directory.GetFiles(directory, "*.avi").Length == 0,
+                    "An inactive capture must block atomic publication even after retention is prepared.");
+                Require(store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None) && !File.Exists(temporary) &&
+                    !File.Exists(expired) && File.Exists(unrelated) && Directory.GetFiles(directory, "*.avi").Single().Contains("9007199254740993"),
+                    "Capture retention must commit the exact match's file and exclude unrelated user files from cleanup.");
+            }
+            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        }
+
+        private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    }
+}

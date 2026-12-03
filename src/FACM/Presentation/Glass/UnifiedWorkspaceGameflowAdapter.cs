@@ -17,7 +17,7 @@ namespace FACM.Presentation.Glass
         // changes and ranked-queue evidence remain available to other consumers.
         private struct StatusProjection
         {
-            internal bool Connected, Observed, ClientProcess, GameProcess;
+            internal bool Connected, Observed, ClientProcess, GameProcess, LaunchDelayed, RankedLoading;
             internal string Phase;
 
             internal static StatusProjection From(LeagueDashboardPhaseState state)
@@ -28,6 +28,9 @@ namespace FACM.Presentation.Glass
                     Connected = connected, Observed = state != null,
                     ClientProcess = state != null && state.ClientProcessDetected,
                     GameProcess = state != null && state.GameProcessDetected,
+                    LaunchDelayed = connected && state.LaunchStatus == LeagueGameLaunchStatus.ProcessMissing,
+                    RankedLoading = connected && string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase) &&
+                        state.IsRankedQueue == true,
                     Phase = connected ? (state.Phase ?? string.Empty) : string.Empty
                 };
             }
@@ -35,7 +38,8 @@ namespace FACM.Presentation.Glass
             internal bool SameAs(StatusProjection other)
             {
                 return Connected == other.Connected && Observed == other.Observed &&
-                    ClientProcess == other.ClientProcess && GameProcess == other.GameProcess &&
+                    ClientProcess == other.ClientProcess && GameProcess == other.GameProcess && LaunchDelayed == other.LaunchDelayed &&
+                    RankedLoading == other.RankedLoading &&
                     string.Equals(Phase, other.Phase, StringComparison.Ordinal);
             }
 
@@ -44,7 +48,8 @@ namespace FACM.Presentation.Glass
                 return new JavaScriptSerializer().Serialize(new
                 {
                     type = "status", connected = Connected, phase = Phase,
-                    observed = Observed, clientProcess = ClientProcess, gameProcess = GameProcess
+                    observed = Observed, clientProcess = ClientProcess, gameProcess = GameProcess,
+                    launchDelayed = LaunchDelayed, rankedLoading = RankedLoading
                 });
             }
         }

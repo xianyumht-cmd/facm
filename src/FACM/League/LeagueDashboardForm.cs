@@ -24,6 +24,10 @@ namespace FACM.League
         private readonly Label _respawnValue;
         private readonly FacmActionButton _refreshButton;
         private readonly FacmActionButton _closeButton;
+        private readonly FacmActionButton _startupButton;
+        private readonly Label _startupResult;
+        private readonly Func<CancellationToken, Task<LeagueStartupProbeResult>> _readStartupDiagnostic;
+        private CancellationTokenSource _startupRequest;
         private readonly Panel _scrollRoot;
         private readonly Label _titleLabel;
         private readonly Label _hintLabel;
@@ -32,7 +36,7 @@ namespace FACM.League
         private bool _arranging;
         private readonly System.Windows.Forms.Timer _timer;
         private readonly System.Windows.Forms.Timer _respawnTimer;
-        private readonly LeagueRespawnTimerReader _respawnReader = new LeagueRespawnTimerReader();
+        private readonly LeagueLivePlayerListReader _respawnReader = new LeagueLivePlayerListReader();
         private LeagueRespawnTimerSample _respawnSample;
         private string _respawnAccount;
         private bool _respawnRefreshing;
@@ -41,11 +45,13 @@ namespace FACM.League
         private DateTime _lastDetailsUtc = DateTime.MinValue;
         private bool _refreshing;
 
-        public LeagueDashboardForm(ILeagueClientApi client, PerformanceBudgetProvider budgets, UiTextCatalog ui)
+        public LeagueDashboardForm(ILeagueClientApi client, PerformanceBudgetProvider budgets, UiTextCatalog ui,
+            Func<CancellationToken, Task<LeagueStartupProbeResult>> readStartupDiagnostic)
         {
             if (client == null) throw new ArgumentNullException(nameof(client));
             if (budgets == null) throw new ArgumentNullException(nameof(budgets));
             _ui = ui ?? throw new ArgumentNullException(nameof(ui));
+            _readStartupDiagnostic = readStartupDiagnostic ?? throw new ArgumentNullException(nameof(readStartupDiagnostic));
             _phaseService = new LeagueDashboardPhaseService(client, budgets);
             _detailsService = new LeagueDashboardDetailsService(client, budgets);
 
@@ -122,6 +128,17 @@ namespace FACM.League
             _closeButton.Click += delegate { Close(); };
             Controls.Add(_refreshButton);
             Controls.Add(_closeButton);
+            _startupButton = CreateButton(UiTextKeys.LeagueStartupRun, Rectangle.Empty, FacmButtonTone.Secondary);
+            _startupButton.Click += async delegate { await CheckStartupAsync(); };
+            _startupResult = new Label
+            {
+                Visible = false,
+                UseMnemonic = false,
+                ForeColor = FacmDesignSystem.Text,
+                BackColor = Color.Transparent
+            };
+            Controls.Add(_startupButton);
+            Controls.Add(_startupResult);
 
             _scrollRoot = new Panel
             {
@@ -151,7 +168,20 @@ namespace FACM.League
                 await RefreshAsync(true);
                 if (!IsDisposed) _timer.Start();
             };
-            Disposed += delegate { FacmThemeRuntime.ThemeChanged -= RefreshPilotTheme; };
+            VisibleChanged += delegate
+            {
+                if (Visible || IsDisposed || Disposing) return;
+                CancelStartupCheck();
+                _startupResult.Hide();
+                _startupResult.Text = string.Empty;
+                _startupButton.Enabled = true;
+                LayoutDashboard();
+            };
+            Disposed += delegate
+            {
+                CancelStartupCheck();
+                FacmThemeRuntime.ThemeChanged -= RefreshPilotTheme;
+            };
             FormClosed += delegate
             {
                 _timer.Stop();
@@ -263,7 +293,8 @@ namespace FACM.League
                 var pad = _scrollRoot.ClientSize.Width < Unit(760) ? Unit(16) : Unit(24);
                 var width = Math.Min(Unit(880), Math.Max(Unit(240),
                     _scrollRoot.ClientSize.Width - pad * 2 - SystemInformation.VerticalScrollBarWidth));
-                var y = pad;
+                var scrollY = _scrollRoot.AutoScrollPosition.Y;
+                var y = pad + scrollY;
                 var titleHeight = LabelHeight(_titleLabel, width, Unit(28));
                 _titleLabel.SetBounds(pad, y, width, titleHeight);
                 y += titleHeight + Unit(8);
@@ -304,6 +335,19 @@ namespace FACM.League
                     _phaseValue.SetBounds(inset, secondTop + Unit(22), inner, phaseHeight);
                 }
                 y += overviewHeight + Unit(16);
+
+                var buttonHeight = Unit(32);
+                var startupWidth = TextRenderer.MeasureText(_startupButton.Text, _startupButton.Font).Width + Unit(24);
+                _startupButton.SetBounds(pad, y, Math.Min(width, startupWidth), buttonHeight);
+                y += buttonHeight + Unit(8);
+                // Use Text as the layout flag because the controls inherit the form's visibility.
+                if (_startupResult.Text.Length > 0)
+                {
+                    var resultHeight = LabelHeight(_startupResult, width, Unit(24));
+                    _startupResult.SetBounds(pad, y, width, resultHeight);
+                    y += resultHeight + Unit(12);
+                }
+
                 var detailsY = y;
                 var rowTop = Unit(8);
                 var narrow = inner < Unit(560);
@@ -350,7 +394,6 @@ namespace FACM.League
                     y += respawnHeight + Unit(8);
                 }
 
-                var buttonHeight = Unit(32);
                 var closeWidth = Math.Max(Unit(96),
                     TextRenderer.MeasureText(_closeButton.Text, _closeButton.Font).Width + Unit(24));
                 var refreshWidth = Math.Max(Unit(96),
@@ -367,7 +410,7 @@ namespace FACM.League
                     y += buttonHeight + Unit(8);
                     _closeButton.SetBounds(pad, y, Math.Min(width, closeWidth), buttonHeight);
                 }
-                _scrollRoot.AutoScrollMinSize = new Size(0, y + buttonHeight + pad);
+                _scrollRoot.AutoScrollMinSize = new Size(0, y - scrollY + buttonHeight + pad);
             }
             finally { _arranging = false; }
         }
@@ -414,9 +457,61 @@ namespace FACM.League
             FacmThemeRuntime.ReplaceFont(_respawnValue, fontName, 10F, FontStyle.Bold);
             FacmThemeRuntime.ReplaceFont(_refreshButton, fontName, 9.5F, FontStyle.Bold);
             FacmThemeRuntime.ReplaceFont(_closeButton, fontName, 9.5F, FontStyle.Bold);
+            FacmThemeRuntime.ReplaceFont(_startupButton, fontName, 9.5F, FontStyle.Bold);
+            _startupResult.ForeColor = FacmDesignSystem.Text;
             _connectionValue.ForeColor = _snapshot != null && _snapshot.Connected
                 ? FacmDesignSystem.Success : FacmDesignSystem.Warning;
             LayoutDashboard();
+        }
+
+        private async Task CheckStartupAsync()
+        {
+            if (_startupRequest != null || !Visible || IsDisposed) return;
+            using (var request = new CancellationTokenSource())
+            {
+                _startupRequest = request;
+                _startupButton.Enabled = false;
+                try
+                {
+                    ShowStartupResult(_ui.Get(UiTextKeys.LeagueStartupReading));
+                    var snapshot = await _readStartupDiagnostic(request.Token);
+                    if (_startupRequest != request || !Visible || IsDisposed) return;
+                    var result = new LeagueStartupDiagnosticUi(_ui, snapshot);
+                    var lines = new List<string> { result.Summary };
+                    lines.AddRange(result.Rows);
+                    ShowStartupResult(string.Join(Environment.NewLine, lines));
+                }
+                catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+                catch (Exception exception)
+                {
+                    AppLog.Info("League startup diagnosis skipped: " + exception.GetType().Name);
+                    if (_startupRequest == request && Visible && !IsDisposed)
+                        ShowStartupResult(_ui.Get(UiTextKeys.LeagueStartupUnavailable));
+                }
+                finally
+                {
+                    if (_startupRequest == request)
+                    {
+                        _startupRequest = null;
+                        if (!IsDisposed) _startupButton.Enabled = true;
+                    }
+                }
+            }
+        }
+
+        private void CancelStartupCheck()
+        {
+            var request = _startupRequest;
+            _startupRequest = null;
+            request?.Cancel();
+        }
+
+        private void ShowStartupResult(string text)
+        {
+            _startupResult.Text = text;
+            _startupResult.Show();
+            LayoutDashboard();
+            _scrollRoot.ScrollControlIntoView(_startupResult);
         }
 
         private async Task RefreshAsync(bool forceDetails)

@@ -218,7 +218,7 @@ namespace FACM.League
                 var orderedTags = BuildCombinedMatchTagEntries(player, detail.Participants, isCherry, t,
                     match.MapId, match.GameDurationSeconds);
                 tagStrip.SetTags(orderedTags.Select(tag => tag.Value));
-                var singleScore = SingleAkariScore(match, player, scores, isCherry);
+                var singleScore = LeagueHistoryAkariScore.CalculateSingle(match, player, scores, isCherry);
                 selectedDetails.Text = (singleScore == null ? string.Empty :
                     ui.Get(UiTextKeys.LeaguePlayerAnalysisAkariTitle) + " " +
                     singleScore.Total.ToString("0.0", CultureInfo.CurrentCulture) + "/17\r\n") +
@@ -810,20 +810,57 @@ namespace FACM.League
                 }
             }
 
-            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
+            var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5 };
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 122));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
             footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
             var replayStatus = new Label { Dock = DockStyle.Fill, AutoEllipsis = true,
                 TextAlign = ContentAlignment.MiddleLeft,
                 AccessibleName = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplay) };
             footer.Controls.Add(replayStatus, 0, 0);
+            var exportButton = new Button { Dock = DockStyle.Top, Height = 30,
+                Text = ui.Get(UiTextKeys.LeagueMatchExport), Enabled = LeagueMatchHistoryExport.CanExport(detail) };
+            var shareButton = new Button { Dock = DockStyle.Top, Height = 30,
+                Text = ui.Get(UiTextKeys.LeagueMatchShareImage), Enabled = LeagueMatchHistoryExport.CanShare(detail) };
+            Func<bool> exportCurrent = () => !IsDisposed && !_lifetime.IsCancellationRequested &&
+                detail.IsCurrentSession != null && detail.IsCurrentSession();
             var replayButton = new Button { Dock = DockStyle.Top, Height = 30,
                 Text = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplay), Enabled = replay != null };
+            var footerBusy = false;
+            Action<bool> setFooterBusy = busy =>
+            {
+                footerBusy = busy;
+                exportButton.Enabled = !busy && LeagueMatchHistoryExport.CanExport(detail);
+                shareButton.Enabled = !busy && LeagueMatchHistoryExport.CanShare(detail);
+                replayButton.Enabled = !busy && replay != null;
+            };
+            Func<bool, Task> saveMatch = async png =>
+            {
+                if (footerBusy) return;
+                setFooterBusy(true);
+                try
+                {
+                    var result = await LeagueMatchHistoryExport.SaveAsync(this, detail, png, exportCurrent,
+                        key => LeagueEfficiencyText.Get(ui, key));
+                    if (IsDisposed || _lifetime.IsCancellationRequested || result == "canceled") return;
+                    replayStatus.Text = ui.Get(result == "saved" ? UiTextKeys.LeagueMatchExportSaved :
+                        result == "unavailable" ? UiTextKeys.LeagueMatchExportUnavailable : UiTextKeys.LeagueMatchExportFailed);
+                }
+                finally
+                {
+                    if (!IsDisposed && !_lifetime.IsCancellationRequested) setFooterBusy(false);
+                }
+            };
+            exportButton.Click += async (sender, e) => await saveMatch(false);
+            shareButton.Click += async (sender, e) => await saveMatch(true);
+            footer.Controls.Add(exportButton, 1, 0);
+            footer.Controls.Add(shareButton, 2, 0);
             replayButton.Click += async (sender, e) =>
             {
-                if (replay == null || _lifetime.IsCancellationRequested) return;
-                replayButton.Enabled = false;
+                if (footerBusy || replay == null || _lifetime.IsCancellationRequested) return;
+                setFooterBusy(true);
                 replayStatus.Text = t(LeagueEfficiencyUiTextKeys.DynamicEncounterReplayChecking);
                 try
                 {
@@ -839,14 +876,14 @@ namespace FACM.League
                 }
                 finally
                 {
-                    if (!IsDisposed && !_lifetime.IsCancellationRequested) replayButton.Enabled = true;
+                    if (!IsDisposed && !_lifetime.IsCancellationRequested) setFooterBusy(false);
                 }
             };
-            footer.Controls.Add(replayButton, 1, 0);
+            footer.Controls.Add(replayButton, 3, 0);
             var close = new Button { Width = 90, Height = 30,
                 Text = t(LeagueEfficiencyUiTextKeys.DynamicTagCancel) };
             close.Click += (sender, e) => Close();
-            footer.Controls.Add(close, 2, 0);
+            footer.Controls.Add(close, 4, 0);
             layout.Controls.Add(footer, 0, 5);
             Controls.Add(layout);
             CancelButton = close;
@@ -1007,51 +1044,6 @@ namespace FACM.League
                 .Where(team => team != null && team.TeamId > 0)
                 .OrderBy(team => cherry ? team.SubteamPlacement ?? int.MaxValue : team.TeamId)
                 .ThenBy(team => team.TeamId).ToList();
-        }
-
-        // The pinned source scores each participant separately. Use the original
-        // nullable roster stats, not the scoreboard's display-zero fallbacks.
-        internal static LeagueHistoryAkariScore SingleAkariScore(
-            LeaguePlayerMatchSummary match, LeaguePlayerMatchParticipant player,
-            IEnumerable<LeagueMatchTeamScore> teams, bool cherry)
-        {
-            if (match == null || player == null || match.GameId <= 0 || match.GameDurationSeconds <= 0 ||
-                !string.Equals(match.GameType, "MATCHED_GAME", StringComparison.OrdinalIgnoreCase) ||
-                !match.RosterIdentitiesComplete || match.ParticipantRoster == null ||
-                match.ParticipantRoster.Length < 2 || match.ParticipantRoster.Length > 20 ||
-                player.ParticipantId <= 0) return null;
-            var members = match.ParticipantRoster.Where(p => p != null &&
-                p.ParticipantId == player.ParticipantId).Take(2).ToList();
-            if (members.Count != 1) return null;
-            var self = members[0];
-            if (!self.ParticipantResolved || !self.StatisticsAvailable ||
-                self.Kills < 0 || self.Deaths < 0 || self.Assists < 0 || self.CreepScore < 0 ||
-                self.TeamId != player.TeamId ||
-                (cherry && self.PlayerSubteamId != player.PlayerSubteamId) ||
-                (!string.IsNullOrWhiteSpace(self.PuuId) && !string.IsNullOrWhiteSpace(player.PuuId) &&
-                 !string.Equals(self.PuuId, player.PuuId, StringComparison.OrdinalIgnoreCase)))
-                return null;
-            var groupId = LeagueCherryTeams.GroupId(player, cherry);
-            var matching = (teams ?? Enumerable.Empty<LeagueMatchTeamScore>())
-                .Where(team => team != null && team.TeamId == groupId).Take(2).ToList();
-            if (groupId <= 0 || matching.Count != 1 || !matching[0].Win.HasValue)
-                return null;
-            var rosterOutcome = LeaguePlayerHistoryAnalysis.Outcome(self);
-            if (rosterOutcome != LeagueHistoryOutcome.Unknown &&
-                rosterOutcome != (matching[0].Win.Value
-                    ? LeagueHistoryOutcome.Win : LeagueHistoryOutcome.Loss))
-                return null;
-            var candidate = new LeaguePlayerMatchSummary {
-                GameId = match.GameId, GameType = match.GameType,
-                GameDurationSeconds = match.GameDurationSeconds,
-                ParticipantId = self.ParticipantId, TeamId = self.TeamId,
-                PlayerSubteamId = self.PlayerSubteamId,
-                ParticipantResolved = true, StatisticsAvailable = true,
-                WinResult = matching[0].Win.Value ? "win" : "loss",
-                Kills = self.Kills, Deaths = self.Deaths, Assists = self.Assists,
-                CreepScore = self.CreepScore, ParticipantRoster = match.ParticipantRoster
-            };
-            return LeagueHistoryAkariScore.Calculate(new[] { candidate });
         }
 
         // Pinned MatchCardDetailsTab's grouped stat matrix, limited to values

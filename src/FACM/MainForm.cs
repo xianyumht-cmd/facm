@@ -378,6 +378,42 @@ namespace FACM
             }
         }
 
+        internal void PostReadyReminder(Func<bool> guard)
+        {
+            if (IsDisposed || _exiting || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (IsDisposed || _exiting || guard == null || !guard()) return;
+                    try { _tray.ShowBalloonTip(2500, _ui.AppName, UiTextRuntime.Text(UiTextKeys.LeagueReadyReminderMessage), ToolTipIcon.Info); }
+                    catch (Exception error) { AppLog.Info("Ready reminder tray unavailable: " + error.GetType().Name); }
+                    if (!guard()) return;
+                    try { System.Media.SystemSounds.Exclamation.Play(); }
+                    catch (Exception error) { AppLog.Info("Ready reminder audio unavailable: " + error.GetType().Name); }
+                    if (!guard()) return;
+                    try { LeagueGameRepairService.RequestReadyWindowAttention(); }
+                    catch (Exception error) { AppLog.Info("Ready reminder window unavailable: " + error.GetType().Name); }
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
+        internal void PostFriendPresenceReminder(string message, Func<bool> guard)
+        {
+            if (IsDisposed || _exiting || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (IsDisposed || _exiting || guard == null || !guard()) return;
+                    try { _tray.ShowBalloonTip(2500, UiTextRuntime.Text(UiTextKeys.LeagueFriendPresenceTitle), message, ToolTipIcon.Info); }
+                    catch (Exception error) { AppLog.Info("Friend presence tray unavailable: " + error.GetType().Name); }
+                }));
+            }
+            catch (InvalidOperationException) { }
+        }
+
         public void ApplyGameflowState(LeagueDashboardPhaseState state)
         {
             if (IsDisposed || _exiting) return;
@@ -812,6 +848,19 @@ namespace FACM
                 delegate { OpenPanelThemeSelector(); });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.DesktopPet", _ui.Get(UiTextKeys.DesktopPet), 20,
                 delegate { OpenPetSelector(); });
+            ShellMenuGroups.AddMoreAction(menu, "FACM.More.QueueRestore", _ui.Get(UiTextKeys.LeagueQueueRestoreTitle), 25,
+                async delegate
+                {
+                    var service = LeagueHubUiBridge.UnifiedRepair;
+                    if (service == null || IsDisposed || _exiting) return;
+                    try
+                    {
+                        var result = await service.ManageWindowAsync("queue-restore", CancellationToken.None);
+                        if (!IsDisposed && !_exiting && result != null)
+                            _tray.ShowBalloonTip(2500, _ui.AppName, result.Message, result.Success ? ToolTipIcon.Info : ToolTipIcon.Warning);
+                    }
+                    catch (Exception error) { AppLog.Info("League queue restore unavailable: " + error.GetType().Name); }
+                });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.RestoreShell", _ui.Get(UiTextKeys.RestoreFloatingBall), 30,
                 delegate { RestoreDefaultBall(); });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.ResetDesktop", _ui.Get(UiTextKeys.PetReset), 40,

@@ -38,7 +38,8 @@ namespace FACM.League
         private string _benchSignature = string.Empty;
         private LeagueActivityLevel _lastActivity = LeagueActivityLevel.None;
 
-        public LeagueLiveForm(LeagueLiveDataService service, LeagueBenchQuickPickService benchQuickPick, UiTextCatalog ui)
+        public LeagueLiveForm(LeagueLiveDataService service, LeagueBenchQuickPickService benchQuickPick, UiTextCatalog ui,
+            LeagueHighlightCapture highlights)
         {
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _benchQuickPick = benchQuickPick ?? throw new ArgumentNullException(nameof(benchQuickPick));
@@ -154,10 +155,20 @@ namespace FACM.League
             Controls.Add(_statusLabel);
             Controls.Add(_benchCard);
             Controls.Add(_playersList);
+            if (highlights != null)
+            {
+                var capture = CreateButton(UiTextKeys.LeagueHighlightTitle, FacmButtonTone.Secondary);
+                capture.Location = new Point(28, 626);
+                capture.Width = 136;
+                capture.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                capture.Click += delegate { using (var dialog = new LeagueHighlightForm(highlights, _ui)) dialog.ShowDialog(this); };
+                Controls.Add(capture);
+            }
             Controls.Add(_refreshButton);
             Controls.Add(close);
 
             ApplyWaitingState();
+            VisibleChanged += delegate { if (!Visible && !Disposing && !IsDisposed) ApplyWaitingState(); };
             Shown += async delegate
             {
                 await Task.WhenAll(RunLoopAsync(), RunBenchLoopAsync());
@@ -230,15 +241,12 @@ namespace FACM.League
             _refreshButton.Enabled = false;
             try
             {
-                var snapshot = await _service.RefreshAsync(_lifetime.Token);
-                if (IsDisposed || _lifetime.IsCancellationRequested) return;
-                var sgpAttempted = includeSgp && snapshot != null &&
-                    snapshot.Activity == LeagueActivityLevel.InGame;
-                if (sgpAttempted)
-                    await _service.TryRefreshSgpTeamsAsync(snapshot, _lifetime.Token);
-                if (IsDisposed || _lifetime.IsCancellationRequested) return;
+                var snapshot = (!Visible || IsEffectivelyMinimized()) && !includeSgp
+                    ? await _service.RefreshAsync(_lifetime.Token, useDraftIdentityHint: false)
+                    : await _service.RefreshViewAsync(includeSgp, _lifetime.Token);
+                if (!Visible || IsDisposed || _lifetime.IsCancellationRequested) return;
                 ApplySnapshot(snapshot);
-                if (sgpAttempted && !snapshot.SgpEnriched)
+                if (includeSgp && snapshot?.Phase == "InProgress" && !snapshot.SgpEnriched)
                     _statusLabel.Text = _ui.Get(UiTextKeys.LeagueLiveReadOnly) + " · SGP " +
                         _ui.Get(UiTextKeys.LeagueLiveUnknown);
             }
@@ -249,7 +257,11 @@ namespace FACM.League
             catch (Exception exception)
             {
                 AppLog.Info("League Live refresh skipped: " + exception.Message);
-                if (!IsDisposed) _statusLabel.Text = _ui.Get(UiTextKeys.LeagueLiveUnknown);
+                if (!IsDisposed)
+                {
+                    ApplyWaitingState();
+                    _statusLabel.Text = _ui.Get(UiTextKeys.LeagueLiveUnknown);
+                }
             }
             finally
             {
@@ -531,13 +543,17 @@ namespace FACM.League
 
         private void ApplyPlayers(LeagueLiveSnapshot snapshot)
         {
+            var inProgress = snapshot.Phase == "InProgress";
+            _playersList.Columns[3].Text = _ui.Get(inProgress ? UiTextKeys.LeagueLiveChampionSpells : UiTextKeys.LeagueLiveChampion);
+            _playersList.Columns[4].Text = _ui.Get(inProgress ? UiTextKeys.LeagueLiveScoreCombat : UiTextKeys.LeagueLiveIntent);
+            _playersList.Columns[5].Text = _ui.Get(inProgress ? UiTextKeys.LeagueLiveScoreFarmVision : UiTextKeys.LeagueLiveSpells);
             _playersList.BeginUpdate();
             try
             {
                 _playersList.Items.Clear();
                 foreach (var row in snapshot.Players)
                 {
-                    var side = FormatSide(row.Side);
+                    var side = FormatSide(snapshot.PlayerSide(row));
                     var player = string.IsNullOrWhiteSpace(row.AccountName)
                         ? (row.CellId >= 0 ? "#" + row.CellId : _ui.Get(UiTextKeys.LeagueLiveUnknown))
                         : row.AccountName;
@@ -549,7 +565,13 @@ namespace FACM.League
                     var spells = row.Spell1Id > 0 || row.Spell2Id > 0
                         ? row.Spell1Id + " / " + row.Spell2Id
                         : _ui.Get(UiTextKeys.LeagueLiveUnknown);
-                    var item = new ListViewItem(new[] { side, player, position, champion, intent, spells });
+                    if (inProgress)
+                    {
+                        if (row.Spell1Id > 0 || row.Spell2Id > 0) champion += " · " + spells;
+                        intent = row.CurrentScore?.Combat(_ui.Get);
+                        spells = row.CurrentScore?.FarmAndVision(_ui.Get);
+                    }
+                    var item = new ListViewItem(new[] { side, player, position, champion, intent ?? string.Empty, spells ?? string.Empty });
                     if (row.IsLocalPlayer) item.ForeColor = FacmDesignSystem.Success;
                     _playersList.Items.Add(item);
                 }

@@ -28,6 +28,11 @@ SECRET_PATTERNS = (
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\bsk-(?:proj-|live-)[A-Za-z0-9_-]{35,}\b"),
 )
+REVIEW = LCU / "contracts" / "lobby-core-review.md"
+REVIEW_ANCHOR = re.compile(
+    r"^\| `(?P<member>rcp-[a-z0-9-]+\.js)` \| (?P<offset>[0-9]+) \| `(?P<literal>[^`]+)` \| "
+    r"\[text\]\(\.\./source-text/16\.23-tencent/(?P<part>[^#)]+)#L(?P<line>[0-9]+)\) \|$"
+)
 
 
 def encode_member(name, source):
@@ -87,6 +92,60 @@ def check(files):
             raise ValueError("Text source bytes mismatch: " + name)
 
 
+def code_point_offset(raw, source, offset, unit):
+    length = len(raw) if unit == "utf8-byte" else len(source)
+    if not 0 <= offset < length:
+        raise ValueError("Offset is outside the member")
+    if unit == "utf8-byte":
+        try:
+            return len(raw[:offset].decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            raise ValueError("UTF-8 byte offset splits a code point") from exc
+    return offset
+
+
+def part_location(name, offset):
+    stride = CHUNK_CHARS * LINES_PER_FILE
+    start = offset // stride * stride
+    return f"{name[:-3]}/{start:08d}.jsonl", (offset - start) // CHUNK_CHARS + 1
+
+
+def locate(members, name, offset, unit):
+    if name not in members:
+        raise ValueError("Unknown source member")
+    _, raw, source = members[name]
+    point = code_point_offset(raw, source, offset, unit)
+    part, line = part_location(name, point)
+    with (DEST / part).open(encoding="utf-8", newline="\n") as stream:
+        rows = stream.readlines()
+    start = point // CHUNK_CHARS * CHUNK_CHARS
+    if line > len(rows) or json.loads(rows[line - 1]) != source[start:start + CHUNK_CHARS]:
+        raise ValueError("Committed text row does not match the pinned member: " + part)
+    byte_offset = offset if unit == "utf8-byte" else len(source[:point].encode("utf-8"))
+    return {"member": name, "code_point_offset": point, "utf8_byte_offset": byte_offset, "part": part, "line": line}
+
+
+def check_review(members):
+    seen = set()
+    for row in REVIEW.read_text(encoding="utf-8").splitlines():
+        if not row.startswith("| `rcp-"):
+            continue
+        match = REVIEW_ANCHOR.fullmatch(row)
+        if match is None:
+            raise ValueError("Invalid reviewed source anchor row")
+        name, point, literal, part, line = match.groups()
+        offset = int(point)
+        location = locate(members, name, offset, "code-point")
+        if not members[name][2].startswith(literal, offset) or (part, int(line)) != (location["part"], location["line"]):
+            raise ValueError(f"Reviewed anchor mismatch: {name} at code point {offset}")
+        if (name, offset) in seen:
+            raise ValueError(f"Duplicate reviewed anchor: {name} at code point {offset}")
+        seen.add((name, offset))
+    if not seen:
+        raise ValueError("Reviewed source anchors are missing")
+    print(f"Verified {len(seen)} reviewed source anchors and text links")
+
+
 def self_test():
     sample = "中😀\r\n\t\0\"\\\u2028" + "A" * (CHUNK_CHARS * LINES_PER_FILE + 17)
     parts, locations = encode_member("rcp-fe-fixture.js", sample)
@@ -97,7 +156,18 @@ def self_test():
                             for line in parts[p["file"]].decode("utf-8").split("\n") if line)
     assert reconstructed == sample
     assert all(len(x) <= MAX_FILE_BYTES for x in parts.values())
-    print("HLMD source text round-trip self-test passed")
+    raw = sample.encode("utf-8")
+    assert code_point_offset(raw, sample, 7, "utf8-byte") == 2
+    assert code_point_offset(raw, sample, 2, "code-point") == 2
+    for offset, unit in ((1, "utf8-byte"), (4, "utf8-byte"), (len(raw), "utf8-byte"), (-1, "code-point")):
+        try:
+            code_point_offset(raw, sample, offset, unit)
+        except ValueError:
+            continue
+        raise AssertionError("Accepted an invalid source coordinate")
+    assert part_location("rcp-fe-fixture.js", 95999) == ("rcp-fe-fixture/00000000.jsonl", 4)
+    assert part_location("rcp-fe-fixture.js", 96000) == ("rcp-fe-fixture/00096000.jsonl", 1)
+    print("HLMD source text round-trip and coordinate self-tests passed")
 
 
 def main():
@@ -106,9 +176,23 @@ def main():
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--self-test", action="store_true")
+    mode.add_argument("--locate", nargs=2, metavar=("MEMBER", "OFFSET"))
+    mode.add_argument("--check-review", action="store_true")
+    parser.add_argument("--unit", choices=("code-point", "utf8-byte"),
+                        help="Input unit for --locate, default code-point")
     args = parser.parse_args()
+    if args.unit is not None and not args.locate:
+        parser.error("--unit requires --locate")
     if args.self_test:
         self_test()
+        return
+    if args.locate:
+        name, offset = args.locate
+        result = locate(INDEX.read_archive(), name, int(offset), args.unit or "code-point")
+        print(json.dumps(result, sort_keys=True))
+        return
+    if args.check_review:
+        check_review(INDEX.read_archive())
         return
     files, manifest = expected_files()
     if args.write:

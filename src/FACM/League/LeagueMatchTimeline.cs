@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Web.Script.Serialization;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -101,6 +102,35 @@ namespace FACM.League
             }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
+        }
+
+        // Pinned MatchCardEventsTab: display only known special-kill and plate fields.
+        // Never render unbounded event text from a timeline payload.
+        internal static string SpecialEventDetail(LeagueMatchTimelineEvent entry, Func<string, string> t)
+        {
+            if (entry == null || entry.Data == null || t == null) return null;
+            if (entry.Type == "CHAMPION_SPECIAL_KILL")
+            {
+                var kind = Text(entry.Data, "killType");
+                if (kind == "KILL_FIRST_BLOOD") return t(UiTextKeys.LeagueTimelineSpecialFirstBlood);
+                if (kind == "KILL_ACE") return t(UiTextKeys.LeagueTimelineSpecialAce);
+                if (kind == "KILL_MULTI")
+                {
+                    var count = Number(entry.Data, "multiKillLength");
+                    return count >= 2 && count <= 5
+                        ? t(UiTextKeys.LeagueTimelineSpecialMultiKill).Replace("{0}",
+                            count.Value.ToString(CultureInfo.InvariantCulture)) : null;
+                }
+            }
+            if (entry.Type == "TURRET_PLATE_DESTROYED")
+            {
+                var lane = Text(entry.Data, "laneType");
+                var label = t(UiTextKeys.LeagueTimelineTurretPlate);
+                return lane == "TOP_LANE" ? label + " · TOP" :
+                    lane == "MID_LANE" ? label + " · MID" :
+                    lane == "BOT_LANE" ? label + " · BOT" : label;
+            }
+            return null;
         }
 
         internal static string Time(long milliseconds)

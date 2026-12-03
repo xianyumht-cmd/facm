@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateExpandedChampionPresetCatalogs();
             ValidateAkariChampionPresetTransfer();
             ValidateStableExactlyOnceContract();
+            ValidateConfigurableLoadoutDelay();
             ValidateDisableAndPhaseContract();
             ValidateSharedPayloadCache();
             ValidateResultTruthfulness();
@@ -427,6 +428,56 @@ namespace FACM.League
                 "Recommendation change must establish a new stable fingerprint first.");
             Require(coordinator.Observe(changedRecommendation, true, t0.AddSeconds(14)).ShouldExecute,
                 "Changed recommendation content was not recognized as a new fingerprint.");
+            changedRecommendation.GameId = 9876543210L;
+            Require(!coordinator.Observe(changedRecommendation, true, t0.AddSeconds(15)).ShouldExecute &&
+                    coordinator.Observe(changedRecommendation, true, t0.AddSeconds(17)).ShouldExecute,
+                "The same champion and recommendation in a new draft must receive a new apply opportunity.");
+        }
+
+        private static void ValidateConfigurableLoadoutDelay()
+        {
+            var settings = AppSettings.ParseLines(new[] { "LeagueAutoLoadoutDelayMs=5000" });
+            Require(settings.LeagueAutoLoadoutDelayMs == 5000 &&
+                AppSettings.ParseLines(new[] { "LeagueAutoLoadoutDelayMs=-1" }).LeagueAutoLoadoutDelayMs == 1000 &&
+                AppSettings.ParseLines(new[] { "LeagueAutoLoadoutDelayMs=99999" }).LeagueAutoLoadoutDelayMs == 15000 &&
+                AppSettings.ParseLines(new string[0]).LeagueAutoLoadoutDelayMs == 1500,
+                "Loadout delay must persist with legacy default and bounded limits.");
+            var restored = new AppSettings();
+            CloudSettingsSnapshot.Capture(settings).ApplyTo(restored);
+            Require(restored.LeagueAutoLoadoutDelayMs == 5000, "Loadout delay must survive cloud roundtrip.");
+            new CloudSettingsSnapshot().ApplyTo(restored);
+            Require(restored.LeagueAutoLoadoutDelayMs == 5000, "Legacy cloud data must not reset a new delay preference.");
+            var now = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+            var snapshot = CreateSnapshot(157, "Yasuo");
+            var coordinator = new LeagueAutoApplyCoordinator();
+            var five = TimeSpan.FromSeconds(5);
+            Require(!coordinator.Observe(snapshot, true, now, five).ShouldExecute &&
+                !coordinator.Observe(snapshot, true, now.AddSeconds(4), five).ShouldExecute,
+                "Custom delay must not be bypassed by the default window.");
+            var two = TimeSpan.FromSeconds(2);
+            Require(!coordinator.Observe(snapshot, true, now.AddSeconds(5), two).ShouldExecute &&
+                coordinator.Observe(snapshot, true, now.AddSeconds(7), two).ShouldExecute &&
+                !coordinator.Observe(snapshot, true, now.AddSeconds(20), five).ShouldExecute,
+                "Changing delay restarts pending stability but never rearms consumed attempts.");
+            snapshot.GameId = 100;
+            snapshot.TimerPhase = "FINALIZATION";
+            snapshot.LoadoutDeadlineUtcMs = new DateTimeOffset(now.AddSeconds(4)).ToUnixTimeMilliseconds();
+            Require(!coordinator.Observe(snapshot, true, now, five).ShouldExecute &&
+                coordinator.Observe(snapshot, true, now.AddSeconds(3), five).Reason == "selection-closed",
+                "Known deadline must not be overridden by custom delay.");
+            var preset = new LeagueChampionSpellPresetCoordinator();
+            var plan = new LeagueBuildApplyPlan { ChampionId = snapshot.ChampionId, QueueId = snapshot.QueueId,
+                QueueType = snapshot.QueueType, Spell1Id = 4, Spell2Id = 14 };
+            Require(preset.Observe(snapshot, plan, true, now, five).Reason == "selection-closed",
+                "Preset automation must share the deadline policy.");
+            snapshot.LoadoutDeadlineUtcMs = null;
+            Require(!preset.Observe(snapshot, plan, true, now, five).ShouldExecute &&
+                !preset.Observe(snapshot, plan, true, now.AddSeconds(4), five).ShouldExecute &&
+                preset.Observe(snapshot, plan, true, now.AddSeconds(5), five).ShouldExecute,
+                "Preset automation must respect the same configurable delay.");
+            Require(!preset.Observe(null, null, true, now.AddSeconds(6), five).ShouldExecute &&
+                !preset.Observe(snapshot, plan, true, now.AddSeconds(12), five).ShouldExecute,
+                "A missing preset observation must not rearm an already attempted draft.");
         }
 
         private static void ValidateDisableAndPhaseContract()

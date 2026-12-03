@@ -9,6 +9,7 @@ namespace FACM.Presentation.Glass
     internal sealed class UnifiedMatchmakingChange
     {
         internal bool AutoSearch, AutoAccept, WaitForInvitees, RoomNotices;
+        internal bool? ReadyReminder;
         internal int MinParty, QueueDelayMs, AcceptDelayMs, StopAfterMs;
         internal string StopPolicy;
     }
@@ -23,6 +24,7 @@ namespace FACM.Presentation.Glass
     {
         internal bool AutoHonor, AutoReturn;
         internal string Strategy;
+        internal int? VoteLimit;
     }
 
     internal sealed class UnifiedRecommendationApplyChange
@@ -41,7 +43,14 @@ namespace FACM.Presentation.Glass
             {
                 var fields = new JavaScriptSerializer { MaxJsonLength = 2048 }
                     .Deserialize<Dictionary<string, object>>(json);
-                if (fields == null || fields.Count != 9) return false;
+                if (fields == null || (fields.Count != 9 && fields.Count != 10)) return false;
+                bool? readyReminder = null;
+                if (fields.Count == 10)
+                {
+                    bool reminder;
+                    if (!Bool(fields, "readyReminder", out reminder)) return false;
+                    readyReminder = reminder;
+                }
                 bool autoSearch, autoAccept, wait, notices;
                 int minParty, queueDelay, acceptDelay, stopAfter;
                 string stop;
@@ -60,7 +69,7 @@ namespace FACM.Presentation.Glass
                 result = new UnifiedMatchmakingChange
                 {
                     AutoSearch = autoSearch, AutoAccept = autoAccept,
-                    WaitForInvitees = wait, RoomNotices = notices,
+                    WaitForInvitees = wait, RoomNotices = notices, ReadyReminder = readyReminder,
                     MinParty = minParty, QueueDelayMs = queueDelay,
                     AcceptDelayMs = acceptDelay, StopAfterMs = stopAfter,
                     StopPolicy = stop
@@ -80,15 +89,18 @@ namespace FACM.Presentation.Glass
             {
                 var fields = new JavaScriptSerializer { MaxJsonLength = 1024 }
                     .Deserialize<Dictionary<string, object>>(json);
-                if (fields == null || fields.Count != 3) return false;
+                if (fields == null || fields.Count < 3 || fields.Count > 4) return false;
                 bool honor, returnLobby;
                 string strategy;
                 if (!Bool(fields, "autoHonor", out honor) ||
                     !Bool(fields, "autoReturn", out returnLobby) ||
                     !String(fields, "strategy", out strategy) ||
                     Array.IndexOf(LeagueHonorStrategy.Choices, strategy) < 0) return false;
+                int voteLimit = 0;
+                if (fields.Count == 4 && !Integer(fields, "voteLimit", 0, LeagueHonorStrategy.MaxVoteLimit, out voteLimit))
+                    return false;
                 result = new UnifiedPostgameChange
-                { AutoHonor = honor, AutoReturn = returnLobby, Strategy = strategy };
+                { AutoHonor = honor, AutoReturn = returnLobby, Strategy = strategy, VoteLimit = fields.Count == 4 ? voteLimit : (int?)null };
                 return true;
             }
             catch (ArgumentException) { return false; }
@@ -114,6 +126,25 @@ namespace FACM.Presentation.Glass
                 result = new UnifiedAutoSelectionChange
                 { AutoPick = autoPick, AutoBan = autoBan, PickId = pickId, BanId = banId };
                 return true;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            catch (InvalidCastException) { return false; }
+        }
+
+        internal static bool TryParseLoadoutDelay(string json, out int delay)
+        {
+            delay = 0;
+            if (string.IsNullOrWhiteSpace(json) || json.Length > 128) return false;
+            try
+            {
+                var fields = new JavaScriptSerializer { MaxJsonLength = 128 }
+                    .Deserialize<Dictionary<string, object>>(json);
+                object raw;
+                if (fields == null || fields.Count != 1 || !fields.TryGetValue("delayMs", out raw) || !(raw is int))
+                    return false;
+                delay = (int)raw;
+                return delay >= LeagueAutoApplyCoordinator.MinimumDelayMs && delay <= LeagueAutoApplyCoordinator.MaximumDelayMs;
             }
             catch (ArgumentException) { return false; }
             catch (InvalidOperationException) { return false; }
@@ -172,6 +203,13 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
+            int delay;
+            if (!TryParseLoadoutDelay("{\"delayMs\":1500}", out delay) || delay != 1500 ||
+                TryParseLoadoutDelay("{\"delayMs\":999}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":15001}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":\"1500\"}", out delay) ||
+                TryParseLoadoutDelay("{\"delayMs\":1500,\"extra\":true}", out delay))
+                throw new InvalidOperationException("Loadout timing must accept only the bounded typed setting.");
             UnifiedRecommendationApplyChange applySelection;
             if (!TryParseRecommendationApply("{\"runes\":true,\"spells\":false,\"items\":true}", out applySelection) ||
                 !applySelection.Runes || applySelection.Spells || !applySelection.Items ||
@@ -182,7 +220,12 @@ namespace FACM.Presentation.Glass
             UnifiedPostgameChange postgame;
             var validPostgame = "{\"autoHonor\":true,\"autoReturn\":false,\"strategy\":\"" +
                 LeagueHonorStrategy.Choices[0] + "\"}";
-            if (!TryParsePostgame(validPostgame, out postgame) || !postgame.AutoHonor ||
+            var limitedPostgame = validPostgame.Insert(validPostgame.Length - 1, ",\"voteLimit\":2");
+            if (!TryParsePostgame(validPostgame, out postgame) || !postgame.AutoHonor || postgame.VoteLimit.HasValue ||
+                !TryParsePostgame(limitedPostgame, out postgame) || postgame.VoteLimit != 2 ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"voteLimit\":\"2\""), out postgame) ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"voteLimit\":11"), out postgame) ||
+                TryParsePostgame(limitedPostgame.Replace("\"voteLimit\":2", "\"unexpected\":2"), out postgame) ||
                 TryParsePostgame(validPostgame.Replace(LeagueHonorStrategy.Choices[0], "invalid-policy"), out postgame) ||
                 TryParsePostgame(validPostgame.Replace("\"autoReturn\":false", "\"autoReturn\":\"false\""), out postgame))
                 throw new InvalidOperationException("Postgame bridge must preserve source honor strategy and typed settings.");
@@ -202,6 +245,11 @@ namespace FACM.Presentation.Glass
                 parsed.MinParty != 2 || parsed.QueueDelayMs != 3000 ||
                 parsed.AutoAccept || parsed.StopPolicy != LeagueMatchmakingStopPolicyCodec.Never)
                 throw new InvalidOperationException("Matchmaking bridge rejected valid saved settings.");
+            if (parsed.ReadyReminder.HasValue ||
+                !TryParseMatchmaking(sample.Insert(1, "\"readyReminder\":true,"), out parsed) || parsed.ReadyReminder != true ||
+                TryParseMatchmaking(sample.Insert(1, "\"readyReminder\":\"true\","), out parsed) ||
+                TryParseMatchmaking(sample.Insert(1, "\"unexpected\":true,"), out parsed))
+                throw new InvalidOperationException("Ready reminder bridge did not preserve typed or legacy settings.");
             foreach (var bad in new[]
             {
                 sample.Replace("\"minParty\":2", "\"minParty\":0"),

@@ -8,9 +8,10 @@ using FACM.Services;
 
 namespace FACM.AppHost.Modules
 {
-    internal sealed class LeagueClientModule : IFacmModule, ILeagueClientApi, ILeagueClientAssetSessionSource, ILeagueRiotAliasLookupApi, ILeagueSgpMatchHistoryApi, ILeagueSgpTaggedHistoryApi, ILeagueSgpPlayerChallengesApi, ILeagueSgpGsmApi, ILeagueSgpStatsEogApi, ILeagueMasteryReadApi, ILeagueClientWriteApi, ILeagueGameflowReconnectWriteApi, ILeagueChampSelectActionWriteApi, ILeagueScopedChampSelectActionWriteApi, ILeaguePostGameWriteApi, ILeagueScopedPostGameWriteApi, ILeagueReplayWriteApi, ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, ILeagueBenchSwapWriteApi, ILeagueScopedBenchSwapWriteApi, ILeagueAramRerollWriteApi, ILeagueChampionTradeWriteApi, ILeagueDraftSwapWriteApi, ILeagueChampSelectQuitWriteApi, ILeaguePresenceWriteApi, ILeagueScopedPresenceWriteApi, ILeagueProfileWriteApi, ILeagueRegaliaWriteApi, ILeagueChallengePreferencesWriteApi, ILeagueEmoteLoadoutWriteApi, ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, ILeagueChampSelectMuteWriteApi
+    internal sealed class LeagueClientModule : IFacmModule, ILeagueClientApi, ILeagueClientAssetSessionSource, ILeagueRiotAliasLookupApi, ILeagueSgpMatchHistoryApi, ILeagueSgpTaggedHistoryApi, ILeagueSgpPlayerChallengesApi, ILeagueSgpGsmApi, ILeagueSgpStatsEogApi, ILeagueMasteryReadApi, ILeagueClientWriteApi, ILeagueLobbyQuitApi, ILeagueGameflowReconnectWriteApi, ILeagueChampSelectActionWriteApi, ILeagueScopedChampSelectActionWriteApi, ILeaguePostGameWriteApi, ILeagueScopedPostGameWriteApi, ILeagueReplayWriteApi, ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueFriendConversationWriteApi, ILeaguePostgameSocialWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, ILeagueBenchSwapWriteApi, ILeagueScopedBenchSwapWriteApi, ILeagueAramRerollWriteApi, ILeagueChampionTradeWriteApi, ILeagueDraftSwapWriteApi, ILeagueChampSelectQuitWriteApi, ILeaguePresenceWriteApi, ILeagueScopedPresenceWriteApi, ILeagueProfileWriteApi, ILeagueRegaliaWriteApi, ILeagueChallengePreferencesWriteApi, ILeagueEmoteLoadoutWriteApi, ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, ILeagueChampSelectMuteWriteApi
     {
         private static readonly IReadOnlyList<string> NoDependencies = Array.Empty<string>();
+        internal SemaphoreSlim LobbyLifecycleGate { get; } = new SemaphoreSlim(1, 1);
         private readonly ILeagueClientSessionDiscovery _discovery;
         private LeagueClientSessionProvider _sessions;
         private LeagueClientApiClient _api;
@@ -66,8 +67,15 @@ namespace FACM.AppHost.Modules
             _regaliaWriter = new LeagueRegaliaWriteApiClient(_sessions);
             _challengePreferencesWriter = new LeagueChallengePreferencesWriteApiClient(_sessions);
             _emoteLoadoutWriter = new LeagueEmoteLoadoutWriteApiClient(_sessions);
-            _uxRepairWriter = new LeagueClientUxRepairWriteApiClient(_sessions);
+            _uxRepairWriter = new LeagueClientUxRepairWriteApiClient(_sessions, LobbyLifecycleGate);
             AppLog.Info("LeagueClient module initialized; local LCU session discovery is on-demand.");
+        }
+
+        internal Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            var api = _api;
+            return api == null ? Task.FromResult(new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Unavailable)) :
+                api.ReadStartupDiagnosticAsync(token);
         }
 
         internal async Task<LeagueInsightSnapshot> ReadInsightsAsync(string phase, CancellationToken token)
@@ -78,16 +86,38 @@ namespace FACM.AppHost.Modules
             if (owner == null || session == null) return null;
             var before = await ReadInsightAccountAsync(token).ConfigureAwait(false);
             if (!LeagueDynamicMessageService.SafePuuid(before) || !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
-            var snapshot = await owner.ReadAsync(phase, token).ConfigureAwait(false);
+            var snapshot = await owner.ReadAsync(phase, token, before).ConfigureAwait(false);
             var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(owner, _insights) || !string.Equals(before, after, StringComparison.Ordinal) ||
                 !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return null;
+            owner.RecordRankedProgress(snapshot, session, before);
+            owner.ProjectRankedProgress(snapshot, session, before);
+            if (snapshot != null) snapshot.PostgameReview = LeaguePostgameReviewContext.Create(session, before, snapshot.EndOfGame, phase);
             if (snapshot?.Rewards != null)
             {
                 snapshot.Rewards.Owner = session; snapshot.Rewards.Account = before; snapshot.Rewards.Phase = phase;
                 _lootActions?.MarkSpendingState(snapshot.Rewards);
             }
             return snapshot;
+        }
+
+        internal async Task<bool> ObserveRankedProgressAsync(LeagueClientSession session, CancellationToken token)
+        {
+            var owner = _insights;
+            if (owner == null || LeagueQueueHistory.Platform(session) == null ||
+                !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return false;
+            var before = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            if (!LeagueDynamicMessageService.SafePuuid(before) ||
+                !LeagueEncounterReplayService.SessionMatches(session, CurrentSession)) return false;
+            var snapshot = new LeagueInsightSnapshot();
+            await owner.ReadPostgameAsync(snapshot, true, token).ConfigureAwait(false);
+            if (snapshot.RankedReceipt == null) return false;
+            var after = await ReadInsightAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return ReferenceEquals(owner, _insights) && string.Equals(before, after, StringComparison.Ordinal) &&
+                LeagueEncounterReplayService.SessionMatches(session, CurrentSession) &&
+                owner.RecordRankedProgress(snapshot, session, before);
         }
 
         internal Task<LeagueLootActionResult> ApplyLootActionAsync(LeagueRewardsOverview expected, LeagueLootAction action,
@@ -99,7 +129,19 @@ namespace FACM.AppHost.Modules
                 owner.ApplyAsync(expected, action, selected, token, recipeIndex, repeat, materialSelection);
         }
 
-        private async Task<string> ReadInsightAccountAsync(CancellationToken token)
+        internal async Task<bool> IsCurrentPostgameReviewAsync(LeaguePostgameReviewContext context, CancellationToken token)
+        {
+            if (context == null || !LeagueEncounterReplayService.SessionMatches(context.Owner, CurrentSession)) return false;
+            var flow = LeagueInsightService.ReadGroupAsync(t => TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t), token);
+            var account = ReadInsightAccountAsync(token, context.SelfId);
+            await Task.WhenAll(flow, account).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return string.Equals(account.Result, context.Account, StringComparison.Ordinal) &&
+                LeagueInsightService.ParsePostgameScope(flow.Result, out _, "EndOfGame") == context.GameId &&
+                LeagueEncounterReplayService.SessionMatches(context.Owner, CurrentSession);
+        }
+
+        private async Task<string> ReadInsightAccountAsync(CancellationToken token, long expectedSummoner = 0)
         {
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -110,6 +152,7 @@ namespace FACM.AppHost.Modules
                     if (bytes == null || bytes.Length == 0) return null;
                     var root = new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(
                         System.Text.Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                    if (expectedSummoner > 0 && LeagueMatchTimelineParser.Number(root, "summonerId") != expectedSummoner) return null;
                     object value;
                     return root != null && root.TryGetValue("puuid", out value) ? value as string : null;
                 }
@@ -205,12 +248,20 @@ namespace FACM.AppHost.Modules
             return writer == null ? Task.FromResult<LeagueClientWriteResponse>(null) : writer.TrySendJsonAsync(method, path, json, cancellationToken);
         }
 
-        Task<LeagueClientWriteResponse> ILeagueGameflowReconnectWriteApi.TryReconnectAsync(CancellationToken cancellationToken)
+        Task<LeagueClientWriteResponse> ILeagueLobbyQuitApi.TryQuitLobbyAsync(
+            LeagueClientSession expected, CancellationToken token)
+        {
+            var writer = _writer;
+            return writer == null ? Task.FromResult<LeagueClientWriteResponse>(null) : writer.TryQuitLobbyAsync(expected, token);
+        }
+
+        Task<LeagueClientWriteResponse> ILeagueGameflowReconnectWriteApi.TryReconnectAsync(
+            LeagueClientSession expected, CancellationToken cancellationToken)
         {
             var writer = _writer;
             return writer == null
                 ? Task.FromResult<LeagueClientWriteResponse>(null)
-                : writer.TrySendJsonAsync("POST", LeagueClientWriteApiClient.ReconnectPath, null, cancellationToken);
+                : writer.TryReconnectAsync(expected, cancellationToken);
         }
 
         Task<LeagueClientWriteResponse> ILeaguePostGameWriteApi.TrySendAsync(string method, string path, string json, CancellationToken cancellationToken)
@@ -295,6 +346,21 @@ namespace FACM.AppHost.Modules
                 writer.TryApplyConversationAsync(expected, action, id, message, token);
         }
 
+        Task<LeagueClientWriteResponse> ILeaguePostgameSocialWriteApi.TryApplyPostgameSocialAsync(LeaguePostgameSocialSnapshot snapshot,
+            int index, LeaguePostgameSocialAction action, string[] categories, string comment, CancellationToken token)
+        {
+            return _matchmakingWriter?.TryApplyPostgameSocialAsync(snapshot, index, action, categories, comment, token)
+                ?? Task.FromResult<LeagueClientWriteResponse>(null);
+        }
+
+        Task<LeagueClientWriteResponse> ILeagueFriendConversationWriteApi.TryCreateFriendConversationAsync(
+            LeagueFriendConversation target, CancellationToken token)
+        {
+            var writer = _matchmakingWriter;
+            return writer == null ? Task.FromResult<LeagueClientWriteResponse>(null) :
+                writer.TryCreateFriendConversationAsync(target, token);
+        }
+
         Task<LeagueClientWriteResponse> ILeagueSocialWriteApi.TryApplySocialAsync(LeagueSocialSnapshot expected,
             LeagueSocialAction action, int index, int group, string text, CancellationToken token)
         {
@@ -318,6 +384,7 @@ namespace FACM.AppHost.Modules
         }
 
         internal LeagueClientSession CurrentSession { get { return _sessions?.GetSession(); } }
+        internal LeagueClientSession CachedSession { get { return _sessions?.TryGetCachedSession(); } }
         LeagueClientSession ILeagueClientAssetSessionSource.AssetSession => CurrentSession;
 
         Task<LeagueClientWriteResponse> ILeaguePrivateChatWriteApi.TryReplyAsync(LeagueClientSession session,
@@ -501,11 +568,11 @@ namespace FACM.AppHost.Modules
                 : writer.TryPatchEmotesAsync(loadoutId, json, cancellationToken);
         }
 
-        Task<LeagueClientWriteResponse> ILeagueClientUxRepairWriteApi.TryRestartUxAsync(CancellationToken cancellationToken)
+        Task<LeagueGameRepairResult> ILeagueClientUxRepairWriteApi.TryRestartUxAsync(CancellationToken cancellationToken)
         {
             var writer = _uxRepairWriter;
             return writer == null
-                ? Task.FromResult<LeagueClientWriteResponse>(null)
+                ? Task.FromResult(LeagueClientUxRecovery.Result("unavailable"))
                 : writer.TryRestartUxAsync(cancellationToken);
         }
 

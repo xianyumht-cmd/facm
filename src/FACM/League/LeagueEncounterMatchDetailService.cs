@@ -48,6 +48,18 @@ namespace FACM.League
             _session = session ?? throw new ArgumentNullException(nameof(session));
         }
 
+        internal async Task<LeaguePostgameReview> ReadPostgameReviewAsync(LeaguePostgameReviewContext context, CancellationToken token)
+        {
+            var match = new LeaguePlayerMatchSummary { GameId = context.GameId, DataSource = LeaguePlayerHistorySource.Lcu };
+            var timeline = await _players.LoadMatchTimelineAsync(context.Account, match, token, context.Owner).ConfigureAwait(false);
+            var breakdown = context.CanReadMatchDetails && IsSameSession(context.Owner)
+                ? await LeagueInsightService.ReadGroupAsync(t => _players.LoadMatchBreakdownAsync(
+                    new LeaguePlayerProfile { PuuId = context.Account }, context.GameId, t,
+                    allowSgpFallback: false, loadCatalogs: false), token).ConfigureAwait(false)
+                : null;
+            return LeaguePostgameReview.Project(context, timeline, breakdown);
+        }
+
         internal Task<LeagueEncounterMatchDetailResult> ReadHistoryAsync(LeagueClientSession expected,
             string selfPuuid, string targetPuuid, LeaguePlayerMatchSummary selected, CancellationToken token)
         {

@@ -58,6 +58,12 @@ namespace FACM.League
         private readonly UiTextCatalog _ui;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly System.Windows.Forms.Timer _pollTimer;
+        private readonly System.Windows.Forms.Timer _countdownTimer;
+        private LeagueRuntimeCompanionSnapshot _timerSnapshot;
+        private bool _countdownReleased;
+        private readonly AppSettings _voiceSettings;
+        private readonly LeagueChampSelectVoiceReminder _voice;
+        private readonly Func<bool> _isChampSelect;
         private readonly ToolTip _toolTip;
         private readonly Dictionary<int, Bitmap> _championIcons = new Dictionary<int, Bitmap>();
 
@@ -92,6 +98,9 @@ namespace FACM.League
         private readonly RecommendationSection _counters;
         private readonly RecommendationSection _allyTeam;
         private readonly RecommendationSection _enemyTeam;
+        private readonly RecommendationSection _composition;
+        private LeagueDraftComposition _renderedComposition;
+        private bool _renderedDraftWarning;
         private readonly Panel _aramBalanceSection;
         private readonly Label _aramBalanceText;
         private readonly Panel _aramBalanceRule;
@@ -118,6 +127,7 @@ namespace FACM.League
         private int _renderedGuideChampionId;
         private MayhemChampionResult _renderedGuide;
         private string _renderedBuildFingerprint;
+        private int _renderedBuildRevision;
         private Image _ownedGuideIcon;
         private bool _dragging;
         private Point _dragCursor;
@@ -162,12 +172,16 @@ namespace FACM.League
             LeagueBuildAdvisorDataService advisor = null,
             LeagueBuildApplyService apply = null,
             LeagueItemSetService itemSet = null,
-            LeaguePlayerDataService player = null)
+            LeaguePlayerDataService player = null, AppSettings voiceSettings = null,
+            LeagueChampSelectVoiceReminder voice = null, Func<bool> isChampSelect = null)
         {
             if (bench == null) throw new ArgumentNullException(nameof(bench));
             if (leagueClient == null) throw new ArgumentNullException(nameof(leagueClient));
-            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, itemSet, player);
+            _controller = new LeagueRuntimeCompanionController(bench, leagueClient, advisor, apply, itemSet, player, isChampSelect);
             _ui = UiTextCatalog.Load();
+            _voiceSettings = voiceSettings;
+            _voice = voice;
+            _isChampSelect = isChampSelect;
 
             Text = BuildWindowTitle();
             StartPosition = FormStartPosition.Manual;
@@ -397,6 +411,10 @@ namespace FACM.League
                 CompanionText(LeagueRuntimeCompanionUiTextKeys.EnemyTeam),
                 null);
 
+            _composition = CreateRecommendationSection("composition", CompanionText(LeagueRuntimeCompanionUiTextKeys.Composition), null);
+            _composition.Value.Height = 54;
+            _composition.Evidence.Top = 60;
+
             _runes.Action.Click += async delegate { await ApplyLoadoutAsync(LeagueRuntimeCompanionApplyTarget.Runes, _runes); };
             _spells.Action.Click += async delegate { await ApplyLoadoutAsync(LeagueRuntimeCompanionApplyTarget.SummonerSpells, _spells); };
             _core.Action.Click += async delegate { await ImportItemSetAsync(); };
@@ -406,6 +424,7 @@ namespace FACM.League
             foreach (var section in RecommendationSections()) _sections.Controls.Add(section.Host);
             _sections.Controls.Add(_allyTeam.Host);
             _sections.Controls.Add(_enemyTeam.Host);
+            _sections.Controls.Add(_composition.Host);
 
             _aramBalanceSection = new Panel
             {
@@ -551,11 +570,20 @@ namespace FACM.League
             _augmentNextButton.AccessibleName = CompanionText(LeagueRuntimeCompanionUiTextKeys.NextPage);
             _toolTip.SetToolTip(_pinButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Unpin));
             _toolTip.SetToolTip(_collapseButton, CompanionText(LeagueRuntimeCompanionUiTextKeys.Collapse));
+            if (_voice != null && _voiceSettings != null)
+            {
+                _timerLabel.Cursor = Cursors.Hand;
+                _timerLabel.AccessibleName = CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder);
+                _timerLabel.Click += delegate { _voice.ShowMenu(_timerLabel, new Point(0, _timerLabel.Height), _voiceSettings, _ui); };
+            }
+            _countdownTimer = new System.Windows.Forms.Timer { Interval = 100 };
+            _countdownTimer.Tick += delegate { RenderChampSelectTimer(_timerSnapshot); };
             _pollTimer = new System.Windows.Forms.Timer { Interval = 650 };
             _pollTimer.Tick += async delegate { await RefreshSnapshotAsync(); };
             _controller.SnapshotChanged += HandleSnapshotChanged;
             Shown += HandleShown;
             FormClosed += HandleClosed;
+            Disposed += delegate { ReleaseCountdown(); };
             ResetRecommendationSections();
             HideRecommendationSection(_recentUse);
         }
@@ -623,7 +651,9 @@ namespace FACM.League
             {
                 if (InvokeRequired)
                 {
-                    BeginInvoke(new Action(delegate { ApplySnapshot(snapshot); }));
+                    BeginInvoke(new Action(delegate {
+                        if (!IsDisposed && !_lifetime.IsCancellationRequested) ApplySnapshot(_controller.CurrentSnapshot);
+                    }));
                     return;
                 }
                 ApplySnapshot(snapshot);
@@ -640,8 +670,10 @@ namespace FACM.League
         {
             if (snapshot == null || IsDisposed) return;
 
+            _timerSnapshot = snapshot;
             RenderChampSelectTimer(snapshot);
             RenderDraftTeams(snapshot);
+            RenderComposition(snapshot);
             RenderRecentChampion(snapshot);
             var hasContext = snapshot.HasVisibleChampSelectContext;
             if (hasContext && !_surfaceConfirmed)
@@ -654,6 +686,15 @@ namespace FACM.League
             if (snapshot.HasBenchSurface) RenderBench(snapshot);
             else ClearBenchButtons();
 
+            _renderedBuildRevision = snapshot.BuildRevision;
+            if (snapshot.Build == null && _renderedBuildFingerprint != null)
+            {
+                _renderedBuildFingerprint = null;
+                foreach (var section in RecommendationSections()) HideRecommendationSection(section);
+                _championMeta.Text = string.Empty;
+                _championStats.Text = string.Empty;
+                _renderedGuide = null;
+            }
             if (snapshot.Build != null)
                 RenderBuild(snapshot.Build, snapshot.BuildLoading, snapshot.BuildError);
             else if (snapshot.BuildLoading)
@@ -699,22 +740,56 @@ namespace FACM.League
                 ClearGuidePresentation();
             }
 
-            if (!hasContext)
-                SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting), FacmDesignSystem.TextMuted);
+            var warning = CompanionText(LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted);
+            if (snapshot.DraftObservationInterrupted)
+            {
+                _renderedDraftWarning = true;
+                _contextStatus.Text = warning;
+                _contextStatus.ForeColor = FacmDesignSystem.Warning;
+                SetStatus(warning, FacmDesignSystem.Warning);
+            }
+            else
+            {
+                if (_renderedDraftWarning && string.Equals(_contextStatus.Text, warning, StringComparison.Ordinal))
+                {
+                    _contextStatus.Text = CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting);
+                    _contextStatus.ForeColor = FacmDesignSystem.TextMuted;
+                    SetStatus(_contextStatus.Text, FacmDesignSystem.TextMuted);
+                }
+                _renderedDraftWarning = false;
+                if (!hasContext)
+                    SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.BuildWaiting), FacmDesignSystem.TextMuted);
+            }
         }
 
         private void RenderChampSelectTimer(LeagueRuntimeCompanionSnapshot snapshot)
         {
-            if (snapshot == null || !snapshot.SessionAvailable || snapshot.TimerMillisecondsLeft <= 0)
+            if (_countdownReleased || IsDisposed) return;
+            var sample = snapshot?.SessionAvailable == true ? snapshot.TimerSample : null;
+            var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            var remaining = sample?.RemainingAt(stamp);
+            _voice?.Observe(snapshot, _voiceSettings, _isChampSelect, stamp);
+            if (!remaining.HasValue)
             {
-                _timerLabel.Text = string.Empty;
-                _toolTip.SetToolTip(_timerLabel, string.Empty);
+                _countdownTimer.Stop();
+                var empty = _voice != null && _voiceSettings != null ? "—" : string.Empty;
+                if (_timerLabel.Text != empty)
+                {
+                    _timerLabel.Text = empty;
+                    _toolTip.SetToolTip(_timerLabel, _voice != null && _voiceSettings != null ?
+                        CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder) : string.Empty);
+                }
                 return;
             }
-            var seconds = Math.Max(0, (int)Math.Ceiling(snapshot.TimerMillisecondsLeft / 1000d));
-            _timerLabel.Text = seconds.ToString(CultureInfo.InvariantCulture) + "s";
-            _timerLabel.ForeColor = seconds <= 5 ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted;
-            _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, _timerLabel.Text) + " · " + _timerLabel.Text);
+            if (!_countdownTimer.Enabled) _countdownTimer.Start();
+            var text = LeagueChampSelectTimerSample.Format(remaining.Value, sample.Precise);
+            if (_timerLabel.Text != text)
+            {
+                _timerLabel.Text = text;
+                _timerLabel.ForeColor = remaining.Value <= 5000 ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted;
+                _toolTip.SetToolTip(_timerLabel, FirstNonEmpty(snapshot.TimerPhase, text) + " · " + text +
+                    (_voice != null && _voiceSettings != null ? " · " + CompanionText(LeagueRuntimeCompanionUiTextKeys.VoiceReminder) : string.Empty));
+            }
         }
 
         private void RenderRecentChampion(LeagueRuntimeCompanionSnapshot snapshot)
@@ -822,6 +897,26 @@ namespace FACM.League
             HideNativeBodyScrollBars();
         }
 
+        private void RenderComposition(LeagueRuntimeCompanionSnapshot snapshot)
+        {
+            var value = snapshot.SessionAvailable ? snapshot.Composition : null;
+            if (ReferenceEquals(_renderedComposition, value)) return;
+            _renderedComposition = value;
+            if (value == null)
+            {
+                HideRecommendationSection(_composition);
+                return;
+            }
+            _composition.Host.Visible = true;
+            _composition.Host.Height = 84;
+            _composition.Rule.Top = 83;
+            _composition.Value.Visible = true;
+            _composition.Value.Text = value.Summary;
+            _composition.Evidence.Text = value.Warnings;
+            _toolTip.SetToolTip(_composition.Value, value.Summary + "\n" + value.Evidence);
+            _toolTip.SetToolTip(_composition.Evidence, value.Warnings + "\n" + value.Evidence);
+        }
+
         private async Task ShowDraftSwapsAsync()
         {
             if (_actionBusy || IsDisposed || !_controller.SupportsDraftSwaps) return;
@@ -848,8 +943,11 @@ namespace FACM.League
             {
                 var group = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapKindKey(item.Kind)) +
                     (item.Kind == LeagueDraftSwapKind.Champion && item.RequestedChampionId > 0
-                        ? " #" + item.RequestedChampionId.ToString(CultureInfo.InvariantCulture) : string.Empty));
-                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel })
+                        ? " #" + item.RequestedChampionId.ToString(CultureInfo.InvariantCulture) : string.Empty) +
+                    (item.IsProposal ? string.Format(CultureInfo.InvariantCulture,
+                        CompanionText(LeagueRuntimeCompanionUiTextKeys.SwapTargetFormat), item.TargetCellId + 1) +
+                        (string.IsNullOrWhiteSpace(item.TargetName) ? string.Empty : " · " + item.TargetName) : string.Empty));
+                foreach (var action in new[] { LeagueDraftSwapAction.Accept, LeagueDraftSwapAction.Decline, LeagueDraftSwapAction.Cancel, LeagueDraftSwapAction.Clear, LeagueDraftSwapAction.Request })
                 {
                     if (!item.Allows(action)) continue;
                     var choice = new ToolStripMenuItem(CompanionText(LeagueRuntimeCompanionText.SwapActionKey(action)));
@@ -1035,6 +1133,7 @@ namespace FACM.League
             {
                 _renderedBuildFingerprint = fingerprint;
                 ResetRecommendationSections();
+                _renderedGuide = null;
             }
 
             var championId = build.ChampionId > 0 ? build.ChampionId : 0;
@@ -1104,6 +1203,7 @@ namespace FACM.League
             RecommendationSection section)
         {
             if (_actionBusy || section == null || section.Action == null || IsDisposed || _lifetime.IsCancellationRequested) return;
+            var revision = _renderedBuildRevision;
             _actionBusy = true;
             SetActionButtonsEnabled(false);
             section.Evidence.ForeColor = FacmDesignSystem.Accent;
@@ -1111,39 +1211,12 @@ namespace FACM.League
             SetStatus(T(LeagueBuildApplyUiTextKeys.Preparing), FacmDesignSystem.Accent);
             try
             {
-                var preparation = await _controller.PrepareApplyAsync(target, _lifetime.Token);
+                var preparation = await _controller.PrepareApplyAsync(target, revision, _lifetime.Token);
                 if (preparation == null || !preparation.IsUsable)
                 {
                     section.Evidence.ForeColor = FacmDesignSystem.Warning;
                     section.Evidence.Text = T(LeagueBuildApplyUiTextKeys.NoLoadout);
                     SetStatus(T(LeagueBuildApplyUiTextKeys.NoLoadout), FacmDesignSystem.Warning);
-                    return;
-                }
-
-                var plan = preparation.Plan;
-                var skipped = LeagueRecommendationText.Get(_ui, LeagueRecommendationUiTextKeys.NotSelected);
-                var spellPreview = target == LeagueRuntimeCompanionApplyTarget.SummonerSpells
-                    ? FirstNonEmpty(plan.SpellPreview, plan.Spell1Id + " / " + plan.Spell2Id)
-                    : skipped;
-                var runePreview = target == LeagueRuntimeCompanionApplyTarget.Runes
-                    ? FirstNonEmpty(plan.RunePreview, plan.PrimaryStyleId + " / " + plan.SecondaryStyleId)
-                    : skipped;
-                var confirmation = string.Format(
-                    T(LeagueBuildApplyUiTextKeys.ConfirmFormat),
-                    BuildApplyContext(preparation.SourceSnapshot),
-                    spellPreview,
-                    runePreview);
-                var choice = MessageBox.Show(
-                    this,
-                    confirmation,
-                    T(LeagueBuildApplyUiTextKeys.ConfirmTitle),
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2);
-                if (choice != DialogResult.Yes)
-                {
-                    RestoreSectionEvidence(section);
-                    SetStatus(T(LeagueBuildApplyUiTextKeys.Ready), FacmDesignSystem.TextMuted);
                     return;
                 }
 
@@ -1258,6 +1331,7 @@ namespace FACM.League
         private async Task ImportItemSetAsync()
         {
             if (_actionBusy || IsDisposed || _lifetime.IsCancellationRequested || !_controller.SupportsItemSetApply) return;
+            var revision = _renderedBuildRevision;
             _actionBusy = true;
             SetActionButtonsEnabled(false);
             _core.Evidence.ForeColor = FacmDesignSystem.Accent;
@@ -1265,8 +1339,7 @@ namespace FACM.League
             SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.ItemSetPreparing), FacmDesignSystem.Accent);
             try
             {
-                var source = _controller.CurrentSnapshot.Build;
-                var plan = await _controller.PrepareItemSetAsync(_lifetime.Token);
+                var plan = await _controller.PrepareItemSetAsync(revision, _lifetime.Token);
                 if (plan == null || !plan.HasItems)
                 {
                     _core.Evidence.ForeColor = FacmDesignSystem.Warning;
@@ -1275,25 +1348,7 @@ namespace FACM.League
                     return;
                 }
 
-                var confirmation = string.Format(
-                    CompanionText(LeagueRuntimeCompanionUiTextKeys.ItemSetConfirmFormat),
-                    BuildApplyContext(source),
-                    plan.ItemCount.ToString(CultureInfo.InvariantCulture));
-                var choice = MessageBox.Show(
-                    this,
-                    confirmation,
-                    CompanionText(LeagueRuntimeCompanionUiTextKeys.ItemSetConfirmTitle),
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2);
-                if (choice != DialogResult.Yes)
-                {
-                    RestoreSectionEvidence(_core);
-                    SetStatus(LeagueRecommendationText.Get(_ui, LeagueRecommendationUiTextKeys.Ready), FacmDesignSystem.TextMuted);
-                    return;
-                }
-
-                var result = await _controller.ApplyItemSetAsync(plan, _lifetime.Token);
+                var result = await _controller.ApplyItemSetAsync(plan, revision, _lifetime.Token);
                 if (IsDisposed || _lifetime.IsCancellationRequested) return;
                 if (result != null && result.Succeeded)
                 {
@@ -1386,18 +1441,20 @@ namespace FACM.League
 
         private void SetActionButtonsEnabled(bool enabled)
         {
+            var build = _controller.CurrentSnapshot;
             if (_quitButton != null)
-                _quitButton.Enabled = enabled && _controller.SupportsChampSelectQuit && _controller.CurrentSnapshot.CanQuit;
+                _quitButton.Enabled = enabled && _controller.SupportsChampSelectQuit && build.CanQuit;
             if (_muteButton != null)
-                _muteButton.Enabled = enabled && _controller.SupportsChampSelectMute && _controller.CurrentSnapshot.SessionAvailable;
+                _muteButton.Enabled = enabled && _controller.SupportsChampSelectMute && build.SessionAvailable;
             if (_allyTeam.Action != null)
-                _allyTeam.Action.Enabled = enabled && _controller.SupportsDraftSwaps && _controller.CurrentSnapshot.SessionAvailable;
+                _allyTeam.Action.Enabled = enabled && _controller.SupportsDraftSwaps && build.SessionAvailable;
+            var canApply = enabled && build.CanApplyBuild && build.BuildRevision == _renderedBuildRevision;
             if (_runes.Action != null)
-                _runes.Action.Enabled = enabled && _controller.CurrentSnapshot.AllowsRunes && _controller.SupportsBuildApply && _runes.Host.Visible;
+                _runes.Action.Enabled = canApply && build.AllowsRunes && _controller.SupportsBuildApply && _runes.Host.Visible;
             if (_spells.Action != null)
-                _spells.Action.Enabled = enabled && _controller.SupportsBuildApply && _spells.Host.Visible;
+                _spells.Action.Enabled = canApply && _controller.SupportsBuildApply && _spells.Host.Visible;
             if (_core.Action != null)
-                _core.Action.Enabled = enabled && _controller.SupportsItemSetApply && _core.Host.Visible;
+                _core.Action.Enabled = canApply && _controller.SupportsItemSetApply && _core.Host.Visible;
         }
 
         private void RenderGuideFallbackAndAugments(MayhemChampionResult result, bool hasBuildContext)
@@ -2669,10 +2726,21 @@ namespace FACM.League
                 Math.Max(area.Top, Math.Min(Top, area.Bottom - Height)));
         }
 
+        private void ReleaseCountdown()
+        {
+            if (_countdownReleased) return;
+            _countdownReleased = true;
+            _countdownTimer.Stop();
+            _countdownTimer.Dispose();
+            _voice?.Suspend();
+            _timerSnapshot = null;
+        }
+
         private void HandleClosed(object sender, FormClosedEventArgs e)
         {
             _pollTimer.Stop();
             _pollTimer.Dispose();
+            ReleaseCountdown();
             _controller.SnapshotChanged -= HandleSnapshotChanged;
             try { _lifetime.Cancel(); }
             catch { }

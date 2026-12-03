@@ -76,7 +76,7 @@ namespace FACM.League
         private Control _owner;
         private System.Windows.Forms.Timer _timer;
         private LeagueRespawnOverlayForm _form;
-        private LeagueRespawnTimerReader _reader;
+        private LeagueLivePlayerListReader _reader;
         private LeagueRespawnTimerSample _sample;
         private LeagueClientSession _session;
         private LeagueClientSession _scopeSession;
@@ -277,7 +277,7 @@ namespace FACM.League
                     if (!string.IsNullOrEmpty(account)) _nextIdentityReadUtc = DateTime.UtcNow.AddSeconds(30);
                 }
                 if (string.IsNullOrEmpty(_account) || !IsCurrent(generation, session)) return;
-                if (_reader == null) _reader = new LeagueRespawnTimerReader();
+                if (_reader == null) _reader = new LeagueLivePlayerListReader();
                 var bytes = await _reader.ReadAsync(readToken).ConfigureAwait(true);
                 if (!IsCurrent(generation, session)) return;
                 _sample = LeagueRespawnTimerProjection.Project(bytes, _account, _sample, _internalName);

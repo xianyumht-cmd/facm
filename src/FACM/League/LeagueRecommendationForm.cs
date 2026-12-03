@@ -39,6 +39,8 @@ namespace FACM.League
         private readonly Panel _actionBar;
         private readonly Label _chooseCaption;
         private readonly Label _autoHint;
+        private readonly Label _autoDelayLabel;
+        private readonly NumericUpDown _autoDelay;
         private readonly Label _contextCaption;
         private readonly Label _runeLabel;
         private readonly Label _spellLabel;
@@ -48,6 +50,7 @@ namespace FACM.League
         private readonly Label _countersCaption;
 
         private LeagueBuildAdvisorSnapshot _snapshot;
+        private bool? _loadingGuidePhase;
         private bool _busy;
         private bool _syncingAutoToggle;
         private string _statusKey;
@@ -146,6 +149,20 @@ namespace FACM.League
                 Size = new Size(822, 22),
                 ForeColor = FACM.Theming.FacmDesignSystem.TextMuted,
                 AutoEllipsis = true
+            };
+            _autoDelayLabel = new Label { Text = LeagueAdvisorText.Get(_ui, LeagueAutoApplyUiTextKeys.Delay), AutoEllipsis = true };
+            _autoDelay = new NumericUpDown { Minimum = LeagueAutoApplyCoordinator.MinimumDelayMs,
+                Maximum = LeagueAutoApplyCoordinator.MaximumDelayMs, Increment = 500,
+                Value = _autoController.LoadoutDelayMs, AccessibleName = _autoDelayLabel.Text };
+            _autoDelay.Validated += delegate
+            {
+                try { _autoController.SetLoadoutDelayMs((int)_autoDelay.Value); }
+                catch (Exception exception)
+                {
+                    AppLog.Error("League auto loadout delay save failed", exception);
+                    _autoDelay.Value = _autoController.LoadoutDelayMs;
+                    UpdateAutoStatus("failed");
+                }
             };
             _autoToggle.CheckedChanged += HandleAutoToggleChanged;
             _autoController.StatusChanged += HandleAutoStatusChanged;
@@ -256,6 +273,8 @@ namespace FACM.League
             _contentPanel.Controls.Add(_runeLabel);
             _contentPanel.Controls.Add(_contextValue);
             _contentPanel.Controls.Add(_contextCaption);
+            _contentPanel.Controls.Add(_autoDelay);
+            _contentPanel.Controls.Add(_autoDelayLabel);
             _contentPanel.Controls.Add(_autoHint);
             _contentPanel.Controls.Add(_autoStatus);
             _contentPanel.Controls.Add(_autoToggle);
@@ -408,6 +427,10 @@ namespace FACM.League
                 }
                 _autoHint.SetBounds(inset, y, usable, 22);
                 y += 32;
+                var delayWidth = Math.Min(110, usable / 3);
+                _autoDelayLabel.SetBounds(inset, y + 3, usable - delayWidth - 8, 24);
+                _autoDelay.SetBounds(inset + usable - delayWidth, y, delayWidth, 26);
+                y += 34;
 
                 _contextCaption.SetBounds(inset, y, usable, 25);
                 y += 28;
@@ -535,7 +558,11 @@ namespace FACM.League
             }
 
             _syncingAutoToggle = true;
-            try { _autoToggle.Checked = _autoController.Enabled; }
+            try
+            {
+                _autoToggle.Checked = _autoController.Enabled;
+                if (!_autoDelay.ContainsFocus) _autoDelay.Value = _autoController.LoadoutDelayMs;
+            }
             finally { _syncingAutoToggle = false; }
             UpdateAutoStatus(e == null ? _autoController.LastStatus : e.Status);
         }
@@ -575,6 +602,11 @@ namespace FACM.League
             {
                 var snapshot = await _readService.RefreshAsync(force, _lifetime.Token);
                 if (IsDisposed || _lifetime.IsCancellationRequested) return;
+                if (snapshot?.Status == "loading-matchup" && _loadingGuidePhase == false)
+                {
+                    ApplyWaitingState();
+                    return;
+                }
                 _snapshot = snapshot;
                 ApplySnapshot(snapshot);
             }
@@ -643,7 +675,7 @@ namespace FACM.League
                 LeagueItemSetWriteResult itemResult = null;
                 if (canRunLoadout)
                     loadoutResult = await _applyService.ApplyAsync(scopedPlan, _lifetime.Token);
-                if (canRunItems)
+                if (canRunItems && (loadoutResult == null || loadoutResult.BlockReason == null))
                     itemResult = await _itemSetService.ApplyAsync(itemPlan, _lifetime.Token);
 
                 if (IsDisposed || _lifetime.IsCancellationRequested) return;
@@ -681,10 +713,21 @@ namespace FACM.League
             _spellPreview.Text = DisplayRecommendation(snapshot.Recommendation, "summoner-spells");
             _itemPreview.Text = BuildItemPreview(snapshot.Recommendation);
             _skillsValue.Text = DisplayRecommendation(snapshot.Recommendation, "skills");
-            _countersValue.Text = DisplayRecommendation(snapshot.Recommendation, "counters");
+            var matchup = snapshot.Recommendation?.Rows.FirstOrDefault(row => row.Category == "matchup");
+            _countersCaption.Text = T(matchup == null
+                ? LeagueRecommendationUiTextKeys.Counters : UiTextKeys.LeagueAdvisorMatchupOpponent);
+            _countersValue.Text = matchup == null ? DisplayRecommendation(snapshot.Recommendation, "counters")
+                : matchup.Recommendation + " · " + matchup.Evidence;
             SetRecommendationStatus(CanApply(snapshot)
                 ? LeagueRecommendationUiTextKeys.Ready
-                : LeagueRecommendationUiTextKeys.Waiting);
+                : matchup == null ? LeagueRecommendationUiTextKeys.Waiting : UiTextKeys.LeagueAdvisorLoadingMatchup);
+        }
+
+        internal void ObserveGameflow(LeagueDashboardPhaseState state)
+        {
+            _loadingGuidePhase = state?.Connected == true && LeagueBuildAdvisorDataService.IsLoadingGuidePhase(state.Phase);
+            if (_loadingGuidePhase == false && _snapshot?.Status == "loading-matchup")
+                ApplyWaitingState();
         }
 
         private void ApplyWaitingState()
@@ -695,6 +738,7 @@ namespace FACM.League
             _spellPreview.Text = string.Empty;
             _itemPreview.Text = string.Empty;
             _skillsValue.Text = string.Empty;
+            _countersCaption.Text = T(LeagueRecommendationUiTextKeys.Counters);
             _countersValue.Text = string.Empty;
             SetRecommendationStatus(LeagueRecommendationUiTextKeys.Waiting);
             _applyButton.Enabled = false;
@@ -785,6 +829,11 @@ namespace FACM.League
             {
                 ChampionId = source.ChampionId,
                 ChampionName = source.ChampionName,
+                GameId = source.GameId,
+                SelectionId = source.SelectionId,
+                QueueType = source.QueueType,
+                PresetGroup = source.PresetGroup,
+                TraceId = source.TraceId,
                 QueueId = source.QueueId,
                 Mode = source.Mode,
                 Position = source.Position,
@@ -802,6 +851,7 @@ namespace FACM.League
             {
                 plan.PrimaryStyleId = source.PrimaryStyleId;
                 plan.SecondaryStyleId = source.SecondaryStyleId;
+                plan.PresetPerkIds.AddRange(source.PresetPerkIds);
                 plan.PrimaryRuneIds.AddRange(source.PrimaryRuneIds);
                 plan.SecondaryRuneIds.AddRange(source.SecondaryRuneIds);
                 plan.StatModIds.AddRange(source.StatModIds);

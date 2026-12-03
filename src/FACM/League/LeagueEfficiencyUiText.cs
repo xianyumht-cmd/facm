@@ -20,6 +20,7 @@ namespace FACM.League
         public const string InsightLoading = "LeagueEfficiencyInsightLoading";
         public const string InsightPenalty = "LeagueEfficiencyInsightPenalty";
         public const string InsightQueue = "LeagueEfficiencyInsightQueue";
+        public const string InsightServer = "LeagueEfficiencyInsightServer";
         public const string InsightFriends = "LeagueEfficiencyInsightFriends";
         public const string InsightRewards = "LeagueEfficiencyInsightRewards";
         public const string AssetOverview = "LeagueEfficiencyAssetOverview";
@@ -109,6 +110,7 @@ namespace FACM.League
         public const string AutoHonor = "LeagueEfficiencyAutoHonor";
         public const string AutoHonorHint = "LeagueEfficiencyAutoHonorHint";
         public const string HonorStrategyTitle = "LeagueEfficiencyHonorStrategyTitle";
+        public const string HonorVoteLimit = "LeagueEfficiencyHonorVoteLimit";
         public const string HonorPreferParty = "LeagueEfficiencyHonorPreferParty";
         public const string HonorOnlyParty = "LeagueEfficiencyHonorOnlyParty";
         public const string HonorAnyAlly = "LeagueEfficiencyHonorAnyAlly";
@@ -618,6 +620,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.InsightLoading, "读取中…" },
             { LeagueEfficiencyUiTextKeys.InsightPenalty, "排队限制" },
             { LeagueEfficiencyUiTextKeys.InsightQueue, "排队时间" },
+            { LeagueEfficiencyUiTextKeys.InsightServer, "服务公告" },
             { LeagueEfficiencyUiTextKeys.InsightFriends, "好友动态" },
             { LeagueEfficiencyUiTextKeys.InsightRewards, "奖励" },
             { LeagueEfficiencyUiTextKeys.AssetOverview, "资产总览" },
@@ -693,7 +696,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.ExitGame, "一键结束游戏" },
             { LeagueEfficiencyUiTextKeys.ExitGameHint, "立即结束当前英雄联盟游戏进程；与“跳过卡结算”是两个不同功能。" },
             { LeagueEfficiencyUiTextKeys.CloseLobby, "快速关闭大厅" },
-            { LeagueEfficiencyUiTextKeys.CloseLobbyHint, "直接关闭英雄联盟大厅进程；游戏正在运行时也可以执行。" },
+            { LeagueEfficiencyUiTextKeys.CloseLobbyHint, "关闭英雄联盟大厅，并检查大厅进程是否已退出。" },
             { LeagueEfficiencyUiTextKeys.Capture, "设置" },
             { LeagueEfficiencyUiTextKeys.Clear, "清除" },
             { LeagueEfficiencyUiTextKeys.Save, "保存快捷键" },
@@ -707,6 +710,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.AutoHonor, "赛后自动点赞" },
             { LeagueEfficiencyUiTextKeys.AutoHonorHint, "按右侧策略选择点赞对象，读取新版结算名单并验证写入；无法确认时不会盲目重复点赞。" },
             { LeagueEfficiencyUiTextKeys.HonorStrategyTitle, "点赞对象策略" },
+            { LeagueEfficiencyUiTextKeys.HonorVoteLimit, "每局点赞上限（含已选，0 为全部）" },
             { LeagueEfficiencyUiTextKeys.HonorPreferParty, "优先组队成员" },
             { LeagueEfficiencyUiTextKeys.HonorOnlyParty, "仅组队成员" },
             { LeagueEfficiencyUiTextKeys.HonorAnyAlly, "随机队友" },
@@ -718,7 +722,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.HonorLastUnknown, "上局点赞：已提交，未确认 · {0}" },
             { LeagueEfficiencyUiTextKeys.HonorLastFailed, "上局点赞：失败 · {0}" },
             { LeagueEfficiencyUiTextKeys.AutoReturn, "自动回大厅" },
-            { LeagueEfficiencyUiTextKeys.AutoReturnHint, "结算时先给点赞流程留出机会，再自动返回大厅；点赞失败也不会一直卡住。" },
+            { LeagueEfficiencyUiTextKeys.AutoReturnHint, "结算后尝试返回大厅；若客户端不支持返回且已处理点赞，则尝试关闭结算页。" },
             { LeagueEfficiencyUiTextKeys.PostGameSaved, "赛后处理设置已保存。" },
             { LeagueEfficiencyUiTextKeys.NextGameSection, "下一局" },
             { LeagueEfficiencyUiTextKeys.AutoMatchmaking, "自动开始排队" },
@@ -778,7 +782,7 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.LoginRankDivisionHint, "选择 I / II / III / IV；大师、宗师与王者不会发送小段。" },
             { LeagueEfficiencyUiTextKeys.LoginRankSaved, "登录展示段位设置已保存。" },
             { LeagueEfficiencyUiTextKeys.AutoReply, "私聊自动回复" },
-            { LeagueEfficiencyUiTextKeys.AutoReplyHint, "收到新的私聊时发送已保存的回复，默认关闭；离开输入框后保存，最多500字。" },
+            { LeagueEfficiencyUiTextKeys.AutoReplyHint, "收到新的私聊时发送已保存的回复，默认关闭。同一会话每分钟最多回复 1 次，账号最多 4 次。离开输入框后保存，最多 500 字。" },
             { LeagueEfficiencyUiTextKeys.ReplyAway, "仅离开时回复" },
             { LeagueEfficiencyUiTextKeys.ReplyAwayHint, "开启后，只有大厅当前状态为离开时才自动回复。" },
             { LeagueEfficiencyUiTextKeys.ReplyText, "自动回复内容" },

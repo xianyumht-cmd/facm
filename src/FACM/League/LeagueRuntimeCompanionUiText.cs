@@ -19,6 +19,8 @@ namespace FACM.League
         public const string MayhemAugmentsLimited = "LeagueRuntimeCompanionMayhemAugmentsLimited";
         public const string Pin = "LeagueRuntimeCompanionPin";
         public const string Unpin = "LeagueRuntimeCompanionUnpin";
+        public const string VoiceReminder = "LeagueRuntimeCompanionVoiceReminder";
+        public const string VoiceReminderSecond = "LeagueRuntimeCompanionVoiceReminderSecond";
         public const string Collapse = "LeagueRuntimeCompanionCollapse";
         public const string Expand = "LeagueRuntimeCompanionExpand";
         public const string ShowMore = "LeagueRuntimeCompanionShowMore";
@@ -44,6 +46,9 @@ namespace FACM.League
         public const string SwapAccept = "LeagueRuntimeCompanionSwapAccept";
         public const string SwapDecline = "LeagueRuntimeCompanionSwapDecline";
         public const string SwapCancel = "LeagueRuntimeCompanionSwapCancel";
+        public const string SwapClear = "LeagueRuntimeCompanionSwapClear";
+        public const string SwapRequest = "LeagueRuntimeCompanionSwapRequest";
+        public const string SwapTargetFormat = "LeagueRuntimeCompanionSwapTargetFormat";
         public const string SwapNone = "LeagueRuntimeCompanionSwapNone";
         public const string SwapConfirmed = "LeagueRuntimeCompanionSwapConfirmed";
         public const string SwapUnverified = "LeagueRuntimeCompanionSwapUnverified";
@@ -68,6 +73,8 @@ namespace FACM.League
         public const string ItemSetConfirmFormat = "LeagueRuntimeCompanionItemSetConfirmFormat";
         public const string AllyTeam = "LeagueRuntimeCompanionAllyTeam";
         public const string EnemyTeam = "LeagueRuntimeCompanionEnemyTeam";
+        public const string Composition = "LeagueRuntimeCompanionComposition";
+        public const string DraftObservationInterrupted = "LeagueRuntimeCompanionDraftObservationInterrupted";
         public const string DraftPickedShort = "LeagueRuntimeCompanionDraftPickedShort";
         public const string DraftUnknownPosition = "LeagueRuntimeCompanionDraftUnknownPosition";
         public const string LocalPlayer = "LeagueRuntimeCompanionLocalPlayer";
@@ -112,6 +119,8 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.MayhemAugmentsLimited, "海克斯强化 · 数据不足" },
             { LeagueRuntimeCompanionUiTextKeys.Pin, "保持置顶" },
             { LeagueRuntimeCompanionUiTextKeys.Unpin, "取消置顶" },
+            { LeagueRuntimeCompanionUiTextKeys.VoiceReminder, "倒计时语音提醒" },
+            { LeagueRuntimeCompanionUiTextKeys.VoiceReminderSecond, "{0} 秒" },
             { LeagueRuntimeCompanionUiTextKeys.Collapse, "收起" },
             { LeagueRuntimeCompanionUiTextKeys.Expand, "展开" },
             { LeagueRuntimeCompanionUiTextKeys.ShowMore, "更多" },
@@ -137,6 +146,9 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.SwapAccept, "接受" },
             { LeagueRuntimeCompanionUiTextKeys.SwapDecline, "拒绝" },
             { LeagueRuntimeCompanionUiTextKeys.SwapCancel, "取消" },
+            { LeagueRuntimeCompanionUiTextKeys.SwapClear, "清除记录" },
+            { LeagueRuntimeCompanionUiTextKeys.SwapRequest, "发起交换" },
+            { LeagueRuntimeCompanionUiTextKeys.SwapTargetFormat, " · {0}号位" },
             { LeagueRuntimeCompanionUiTextKeys.SwapNone, "暂无可处理的交换请求" },
             { LeagueRuntimeCompanionUiTextKeys.SwapConfirmed, "交换操作已确认" },
             { LeagueRuntimeCompanionUiTextKeys.SwapUnverified, "交换未确认，请查看客户端" },
@@ -161,6 +173,8 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.ItemSetConfirmFormat, "{0}\n\n将导入 {1} 件推荐装备到英雄联盟推荐装备目录。\n仅写入 GGman 自有方案，是否继续？" },
             { LeagueRuntimeCompanionUiTextKeys.AllyTeam, "我方阵容" },
             { LeagueRuntimeCompanionUiTextKeys.EnemyTeam, "对方阵容" },
+            { LeagueRuntimeCompanionUiTextKeys.Composition, "阵容分析" },
+            { LeagueRuntimeCompanionUiTextKeys.DraftObservationInterrupted, "选人数据中断，连接状态未确认" },
             { LeagueRuntimeCompanionUiTextKeys.DraftPickedShort, "已选" },
             { LeagueRuntimeCompanionUiTextKeys.DraftUnknownPosition, "?" },
             { LeagueRuntimeCompanionUiTextKeys.LocalPlayer, "你" },
@@ -199,6 +213,8 @@ namespace FACM.League
         {
             return action == LeagueDraftSwapAction.Accept ? LeagueRuntimeCompanionUiTextKeys.SwapAccept :
                 action == LeagueDraftSwapAction.Decline ? LeagueRuntimeCompanionUiTextKeys.SwapDecline :
+                action == LeagueDraftSwapAction.Clear ? LeagueRuntimeCompanionUiTextKeys.SwapClear :
+                action == LeagueDraftSwapAction.Request ? LeagueRuntimeCompanionUiTextKeys.SwapRequest :
                 LeagueRuntimeCompanionUiTextKeys.SwapCancel;
         }
 

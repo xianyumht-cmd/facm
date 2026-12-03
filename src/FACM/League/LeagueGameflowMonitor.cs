@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using FACM.Performance;
@@ -48,6 +49,7 @@ namespace FACM.League
                 ClientProcessDetected = state.ClientProcessDetected,
                 GameProcessDetected = state.GameProcessDetected,
                 GameProcessObserved = state.GameProcessObserved,
+                LaunchStatus = state.LaunchStatus,
                 Phase = state.Phase,
                 IsRankedQueue = state.IsRankedQueue,
                 Activity = state.Activity,
@@ -70,19 +72,30 @@ namespace FACM.League
         private readonly Func<CancellationToken, Task<LeagueDashboardPhaseState>> _refresh;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly CancellationToken _token;
+        private readonly LeagueQueueHistoryObserver _queueHistory;
+        private readonly Func<LeagueClientSession, CancellationToken, Task<bool>> _observeRankedProgress;
+        private readonly LeagueGameLaunchObservation _launch = new LeagueGameLaunchObservation();
+        private LeagueClientSession _rankedOwner;
+        private int _rankedPreEndAttempts, _rankedEndAttempts;
+        private bool _rankedObserved;
         private LeagueDashboardPhaseState _current;
         private Task _worker;
         private Task _retirement;
         private bool _disposed;
 
-        public LeagueGameflowMonitor(ILeagueClientApi client, PerformanceBudgetProvider budgets)
-            : this(new LeagueDashboardPhaseService(client, budgets, true).RefreshAsync)
+        public LeagueGameflowMonitor(ILeagueClientApi client, PerformanceBudgetProvider budgets,
+            Func<LeagueClientSession, CancellationToken, Task<bool>> observeRankedProgress = null)
+            : this(new LeagueDashboardPhaseService(client, budgets, true).RefreshAsync, observeRankedProgress)
         {
+            if (client is ILeagueClientAssetSessionSource)
+                _queueHistory = new LeagueQueueHistoryObserver(client, null);
         }
 
-        private LeagueGameflowMonitor(Func<CancellationToken, Task<LeagueDashboardPhaseState>> refresh)
+        private LeagueGameflowMonitor(Func<CancellationToken, Task<LeagueDashboardPhaseState>> refresh,
+            Func<LeagueClientSession, CancellationToken, Task<bool>> observeRankedProgress = null)
         {
             _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
+            _observeRankedProgress = observeRankedProgress;
             _token = _lifetime.Token;
         }
 
@@ -108,11 +121,15 @@ namespace FACM.League
 
         private async Task RunAsync()
         {
+            var clock = Stopwatch.StartNew();
             while (!_token.IsCancellationRequested)
             {
                 LeagueDashboardPhaseState next = null;
+                LeagueClientSession queueOwner = null;
                 try
                 {
+                    try { queueOwner = _queueHistory?.Owner; }
+                    catch (Exception error) { AppLog.Info("Queue history owner unavailable: " + error.GetType().Name); }
                     next = await _refresh(_token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
@@ -125,8 +142,25 @@ namespace FACM.League
                 }
 
                 if (_token.IsCancellationRequested) return;
+                var launchOwner = queueOwner;
+                if (next != null && next.Connected && string.Equals(next.Phase, "GameStart", StringComparison.OrdinalIgnoreCase) &&
+                    launchOwner != null)
+                {
+                    try
+                    {
+                        if (!LeagueMatchmakingAutomationController.SameOwner(launchOwner, _queueHistory.Owner))
+                            launchOwner = null;
+                    }
+                    catch (Exception error)
+                    {
+                        launchOwner = null;
+                        AppLog.Info("Game launch owner unavailable: " + error.GetType().Name);
+                    }
+                }
+                var launchStatus = _launch.Observe(next, launchOwner, clock.Elapsed);
                 if (next != null)
                 {
+                    next.LaunchStatus = launchStatus;
                     bool changed;
                     lock (_sync)
                     {
@@ -136,25 +170,74 @@ namespace FACM.League
                             !string.Equals(_current.Phase, next.Phase, StringComparison.OrdinalIgnoreCase) ||
                             _current.ClientProcessDetected != next.ClientProcessDetected ||
                             _current.GameProcessDetected != next.GameProcessDetected ||
-                            _current.GameProcessObserved != next.GameProcessObserved;
+                            _current.GameProcessObserved != next.GameProcessObserved ||
+                            _current.LaunchStatus != next.LaunchStatus;
                         _current = LeagueGameflowEventDispatcher.Clone(next);
                     }
                     if (changed)
                         AppLog.Info("Gameflow health; connected=" + next.Connected +
                             "; phase=" + next.Phase + "; activity=" + next.Activity + "; clientProcess=" + next.ClientProcessDetected +
-                            "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown"));
+                            "; gameProcess=" + (next.GameProcessObserved.HasValue ? next.GameProcessObserved.Value.ToString() : "unknown") +
+                            "; launch=" + next.LaunchStatus);
                     if (_token.IsCancellationRequested) return;
                     LeagueGameflowEventDispatcher.DispatchSafely(StateChanged, next, "monitor", _token);
+                    if (_queueHistory != null && !_token.IsCancellationRequested)
+                    {
+                        try { await _queueHistory.ObserveAsync(next, queueOwner, _token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (_token.IsCancellationRequested) { return; }
+                        catch (Exception error) { AppLog.Info("Queue history observation skipped: " + error.GetType().Name); }
+                    }
+                }
+                else if (_queueHistory != null)
+                {
+                    try { _queueHistory.Observe(null, null, null); }
+                    catch (Exception error) { AppLog.Info("Queue history retirement skipped: " + error.GetType().Name); }
                 }
 
                 try
                 {
-                    await Task.Delay(ResolveDelay(next), _token).ConfigureAwait(false);
+                    var delay = Task.Delay(ResolveDelay(next), _token);
+                    if (_observeRankedProgress == null || next == null || _token.IsCancellationRequested)
+                        await delay.ConfigureAwait(false);
+                    else
+                        await Task.WhenAll(delay, ObserveRankedProgressAsync(next, queueOwner)).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                     return;
                 }
+            }
+        }
+
+        private async Task ObserveRankedProgressAsync(LeagueDashboardPhaseState state, LeagueClientSession owner)
+        {
+            if (!state.Connected || owner == null || _token.IsCancellationRequested) return;
+            if (!LeagueMatchmakingAutomationController.SameOwner(_rankedOwner, owner) ||
+                LeaguePostGameAutomationController.IsKnownPostGameExit(state.Phase))
+            {
+                _rankedOwner = owner;
+                _rankedObserved = false;
+                _rankedPreEndAttempts = _rankedEndAttempts = 0;
+            }
+            if (_rankedObserved || state.IsRankedQueue == false) return;
+            if (string.Equals(state.Phase, "PreEndOfGame", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_rankedPreEndAttempts >= 1) return;
+                _rankedPreEndAttempts++;
+            }
+            else if (string.Equals(state.Phase, "EndOfGame", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_rankedEndAttempts >= 2) return;
+                _rankedEndAttempts++;
+            }
+            else return;
+
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(_token))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                try { _rankedObserved = await _observeRankedProgress(owner, deadline.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception error) { AppLog.Info("Ranked progress observation unavailable: " + error.GetType().Name); }
             }
         }
 
@@ -269,6 +352,41 @@ namespace FACM.League
                     throw new InvalidOperationException("Gameflow continued dispatch after reentrant disposal.");
             }
             finally { reentrant.Dispose(); }
+
+            await ValidateRankedObservationForSmokeTestAsync().ConfigureAwait(false);
+        }
+
+        private static async Task ValidateRankedObservationForSmokeTestAsync()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 1, 51001, "fixture", "https", "test", "HN1");
+            var replacement = new LeagueClientSession("LeagueClientUx", 2, 51001, "fixture", "https", "test", "HN1");
+            var attempts = 0;
+            var accept = false;
+            using (var monitor = new LeagueGameflowMonitor(token => Task.FromResult<LeagueDashboardPhaseState>(null),
+                (session, token) => { attempts++; return Task.FromResult(accept); }))
+            {
+                var state = new LeagueDashboardPhaseState { Connected = true, Phase = "PreEndOfGame", IsRankedQueue = false };
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                state.IsRankedQueue = true;
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                state.Phase = "EndOfGame";
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                state.Connected = false;
+                await monitor.ObserveRankedProgressAsync(state, null).ConfigureAwait(false);
+                state.Connected = true;
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                if (attempts != 3) throw new InvalidOperationException("Ranked observation escaped its episode budget.");
+                state.Phase = "Lobby";
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                accept = true;
+                state.Phase = "EndOfGame";
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                await monitor.ObserveRankedProgressAsync(state, owner).ConfigureAwait(false);
+                await monitor.ObserveRankedProgressAsync(state, replacement).ConfigureAwait(false);
+                if (attempts != 5) throw new InvalidOperationException("Verified ranked observations were repeated or not rearmed.");
+            }
         }
 
         private static async Task RequireCompletion(Task task)

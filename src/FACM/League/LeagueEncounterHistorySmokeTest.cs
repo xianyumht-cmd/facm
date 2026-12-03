@@ -184,31 +184,31 @@ namespace FACM.League
                 ParticipantId = 1, TeamId = 100, PuuId = "first"
             };
             var teams = new[] { new LeagueMatchTeamScore { TeamId = 100, Win = true } };
-            var score = LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false);
+            var score = LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false);
             Require(score != null && score.Games == 1 && score.Total > 0 && score.Total <= 17,
                 "Per-match Akari score must use complete source participant and team evidence.");
             first.ParticipantResolved = false;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Unresolved participant identity cannot inherit an Akari score.");
             first.ParticipantResolved = true;
             first.WinResult = "loss";
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Conflicting participant and team outcomes must not produce a single-match score.");
             first.WinResult = null;
             first.VisionScore = null;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Missing vision data cannot become a zero-valued per-match score.");
             first.VisionScore = 20;
             player.PuuId = "other";
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "A different participant identity must not inherit the selected player's score.");
             player.PuuId = "first";
             match.RosterIdentitiesComplete = false;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "An incomplete roster must not receive a synthetic per-match score.");
             match.RosterIdentitiesComplete = true;
             teams[0].Win = null;
-            Require(LeagueEncounterMatchScoreboardDialog.SingleAkariScore(match, player, teams, false) == null,
+            Require(LeagueHistoryAkariScore.CalculateSingle(match, player, teams, false) == null,
                 "Unknown team outcome must not become a loss or a per-match score.");
         }
 
@@ -1824,6 +1824,19 @@ namespace FACM.League
                     LeagueCherryTeams.GroupId(cherry.Participants.Single(player => player.IsTarget), true) == 2 &&
                     LeagueCherryTeams.GroupId(cherry.Participants.Single(player => player.IsTarget), false) == 100,
                     "Cherry scoreboard and timeline team comparisons must use the same verified group keys.");
+                api.ReturnCompactCherry = true;
+                var compactCherry = await reader.ReadAsync(record, token.Token);
+                Require(compactCherry.Match?.PlayerSubteamId == 2 && compactCherry.Match.SubteamPlacement == 2 &&
+                    compactCherry.Participants.Single(player => player.IsTarget).PlayerSubteamId == 2,
+                    "Arena match history must accept the source's participant-level subteam fields.");
+                api.ReturnCompactCherry = false;
+                api.ReturnDisagreeingCherry = true;
+                var disagreeingCherry = await reader.ReadAsync(record, token.Token);
+                Require(disagreeingCherry.Match != null && disagreeingCherry.Match.PlayerSubteamId == null &&
+                    disagreeingCherry.Match.SubteamPlacement == null &&
+                    disagreeingCherry.Participants.Single(player => player.IsTarget).PlayerSubteamId == null,
+                    "Contradictory participant and nested Arena fields must remain unresolved.");
+                api.ReturnDisagreeingCherry = false;
                 api.ReturnCherryConflict = true;
                 var ambiguousCherry = await reader.ReadAsync(record, token.Token);
                 Require(ambiguousCherry.Teams.Count == 2 && ambiguousCherry.Teams[1].SubteamPlacement == null &&
@@ -2004,6 +2017,7 @@ namespace FACM.League
             internal bool ReturnCherry;
             internal bool ReturnCherryUnknown;
             internal bool ReturnCherryConflict;
+            internal bool ReturnCompactCherry, ReturnDisagreeingCherry;
             internal bool ReturnNoAugments;
             internal Action AfterProfileRead;
             internal Action AfterMatchRead;
@@ -2081,7 +2095,9 @@ namespace FACM.League
                         ? ",\"totalDamageDealtToChampions\":0,\"goldEarned\":0"
                         : ReturnInvalidTeamMetrics ? ",\"totalDamageDealtToChampions\":null,\"goldEarned\":\"invalid\"" : "";
                     var cherryMode = ReturnCherry ? "CHERRY" : "ARAM";
-                    var cherryFirst = ReturnCherry && !ReturnCherryUnknown
+                    var topLevelCherry = ReturnCompactCherry ? "\"playerSubteamId\":2,\"subteamPlacement\":2," :
+                        ReturnDisagreeingCherry ? "\"playerSubteamId\":3,\"subteamPlacement\":1," : "";
+                    var cherryFirst = ReturnCherry && !ReturnCherryUnknown && !ReturnCompactCherry
                         ? "\"playerSubteamId\":2,\"subteamPlacement\":2," : "";
                     var cherrySecond = ReturnCherry ? "\"playerSubteamId\":1,\"subteamPlacement\":1," : "";
                     var cherryThird = ReturnCherry && !ReturnCherryUnknown
@@ -2093,7 +2109,7 @@ namespace FACM.League
                         "{\"participantId\":2,\"player\":{\"puuid\":\"ally\"}}," +
                         "{\"participantId\":3,\"player\":{\"puuid\":\"self\"}}],\"participants\":[{" +
                         "\"participantId\":1,\"teamId\":100,\"championId\":22," +
-                        "\"spell1Id\":4,\"spell2Id\":7,\"stats\":{" +
+                        "\"spell1Id\":4,\"spell2Id\":7," + topLevelCherry + "\"stats\":{" +
                         cherryFirst + "\"win\":true,\"kills\":5,\"deaths\":2,\"assists\":9," +
                         "\"doubleKills\":6,\"tripleKills\":3,\"quadraKills\":2,\"pentaKills\":1," +
                         "\"totalMinionsKilled\":100,\"neutralMinionsKilled\":3," +

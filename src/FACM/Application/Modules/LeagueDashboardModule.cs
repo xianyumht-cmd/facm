@@ -40,7 +40,7 @@ namespace FACM.AppHost.Modules
 
         public void Initialize()
         {
-            _monitor = new LeagueGameflowMonitor(_leagueClient, _performance.Budgets);
+            _monitor = new LeagueGameflowMonitor(_leagueClient, _performance.Budgets, _leagueClient.ObserveRankedProgressAsync);
             _dodgeProbe = new LeagueDodgeProbeService(_leagueClient);
             _monitor.StateChanged += ForwardGameflowState;
             LeaguePresenceUiBridge.Install(this);
@@ -67,6 +67,11 @@ namespace FACM.AppHost.Modules
             // Share one transition-only notification with open Player details dialogs.
             LeaguePlayerPostgameRefreshBridge.Observe(state);
             LeagueGameflowEventDispatcher.DispatchSafely(GameflowStateChanged, state, "dashboard-module");
+        }
+
+        internal Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
+        {
+            return _leagueClient.ReadStartupDiagnosticAsync(token);
         }
 
         internal async Task<LeagueDashboardSnapshot> ReadUnifiedDashboardAsync(CancellationToken cancellationToken)
@@ -105,7 +110,7 @@ namespace FACM.AppHost.Modules
                 string.IsNullOrWhiteSpace(snapshot.AccountName) ||
                 !LeagueEncounterReplayService.SessionMatches(session, _leagueClient.CurrentSession))
                 return null;
-            using (var reader = new LeagueRespawnTimerReader())
+            using (var reader = new LeagueLivePlayerListReader())
             {
                 var payload = await reader.ReadAsync(cancellationToken);
                 if (cancellationToken.IsCancellationRequested ||
@@ -119,7 +124,7 @@ namespace FACM.AppHost.Modules
 
         public Form CreateDashboardForm(UiTextCatalog ui)
         {
-            return new LeagueDashboardForm(_leagueClient, _performance.Budgets, ui);
+            return new LeagueDashboardForm(_leagueClient, _performance.Budgets, ui, ReadStartupDiagnosticAsync);
         }
 
         internal LeagueClientSession UnifiedPresenceSession { get { return _leagueClient.CurrentSession; } }

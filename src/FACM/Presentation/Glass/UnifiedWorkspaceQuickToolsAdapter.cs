@@ -1,6 +1,7 @@
 using System;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using FACM.League;
@@ -18,6 +19,9 @@ namespace FACM.Presentation.Glass
         private bool _insightsOpen;
         private string _insightPhase;
         private CancellationTokenSource _insightCancellation;
+        private CancellationTokenSource _postgameReviewCancellation;
+        private LeaguePostgameReview _postgameReviewResult;
+        private int _postgameReviewRevision;
         private LeagueInsightSnapshot _insightSnapshot;
         private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
@@ -27,6 +31,7 @@ namespace FACM.Presentation.Glass
         private CancellationTokenSource _socialCancellation;
         private int _socialRevision;
         private readonly UnifiedWorkspaceConversationAdapter _conversation;
+        private readonly UnifiedWorkspacePostgameSocialAdapter _postgameSocial;
 
         internal UnifiedWorkspaceQuickToolsAdapter(Func<bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner)
@@ -35,6 +40,7 @@ namespace FACM.Presentation.Glass
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
             _conversation = new UnifiedWorkspaceConversationAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
+            _postgameSocial = new UnifiedWorkspacePostgameSocialAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
         }
 
         internal void Apply(string request)
@@ -61,9 +67,12 @@ namespace FACM.Presentation.Glass
                         module.AutoMatchmakingRoomNotices);
                 else if (key == "autoReconnect") module.UpdateReconnectSetting(enabled);
                 else if (key == "autoHonor" || key == "autoReturn")
-                    module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
+                {
+                    var saved = module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
                         key == "autoReturn" ? enabled : module.AutoReturnLobbyEnabled,
                         module.AutoHonorStrategy);
+                    if (!saved) _publish("{\"type\":\"tool-error\"}");
+                }
                 Sync();
             }
             catch (Exception exception)
@@ -88,7 +97,8 @@ namespace FACM.Presentation.Glass
                 var result = await module.RunCloseLobbyAsync();
                 if (_canPublish())
                     _publish(new JavaScriptSerializer().Serialize(new {
-                        type = "quick-action-result", status = result == null ? "failed" : result.Status
+                        type = "quick-action-result", status = result == null ? "failed" : result.Status,
+                        message = result?.LobbyMessage
                     }));
             }
             catch (Exception exception)
@@ -163,6 +173,7 @@ namespace FACM.Presentation.Glass
         {
             if (!_canPublish()) return;
             _insightsOpen = true;
+            _postgameSocial.ObservePhase(_owner()?.InsightPhase);
             RefreshInsights();
         }
 
@@ -179,6 +190,7 @@ namespace FACM.Presentation.Glass
                 if (social != null) social.Cancel();
                 _publish("{\"type\":\"social-reset\"}");
                 _conversation.Cancel(true);
+                _postgameSocial.ObservePhase(phase);
                 RefreshInsights();
             }
         }
@@ -195,12 +207,22 @@ namespace FACM.Presentation.Glass
             _socialCancellation = null; _socialSnapshot = null; _socialRevision++;
             if (social != null) social.Cancel();
             _conversation.Cancel(false);
+            _postgameSocial.Cancel();
             CancelInsightRequest();
             _insightPhase = null;
         }
 
+        private void CancelPostgameReview()
+        {
+            var review = _postgameReviewCancellation;
+            _postgameReviewCancellation = null;
+            _postgameReviewResult = null;
+            review?.Cancel();
+        }
+
         private void CancelInsightRequest()
         {
+            CancelPostgameReview();
             var previous = _insightCancellation;
             _insightCancellation = null;
             _insightSnapshot = null; _rewardRevision++;
@@ -251,10 +273,12 @@ namespace FACM.Presentation.Glass
         private void PublishInsights(LeagueInsightSnapshot data, string phase, string lootStatus = null)
         {
             if (!_canPublish() || !_insightsOpen) return;
+            CancelPostgameReview();
             _insightSnapshot = data; _rewardRevision++;
             var values = LeagueInsightPresentation.Project(data, phase).ToDictionary(x => x.Key, x => (object)x.Value, StringComparer.Ordinal);
             values.Add("lootStatus", lootStatus);
             values.Add("type", "quick-insights");
+            values.Add("canReviewPostgame", data?.PostgameReview != null);
             var rewards = phase == "None" || phase == "Lobby" ? data?.Rewards : null;
             values.Add("rewardDetails", rewards == null || !rewards.Available && !rewards.CanRefresh ? null : new
             {
@@ -633,9 +657,74 @@ namespace FACM.Presentation.Glass
             return TryParseCustomRoomCommand(request, out revision, out action, out value, out options);
         }
 
+        internal static bool TryParsePostgameReviewPage(string request, out int revision, out int page)
+        {
+            revision = 0;
+            page = 0;
+            const string prefix = "room:review:page:";
+            if (string.IsNullOrEmpty(request) || request.Length > prefix.Length + 21 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var parts = request.Substring(prefix.Length).Split(':');
+            return parts.Length == 2 && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out revision) &&
+                revision > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
+        }
+
+        private async void ReadPostgameReview()
+        {
+            var expected = _insightSnapshot?.PostgameReview;
+            var module = _owner();
+            if (!_insightsOpen || !_canPublish() || expected == null || module == null || _postgameReviewCancellation != null) return;
+            var source = new CancellationTokenSource();
+            _postgameReviewCancellation = source;
+            _postgameReviewResult = null;
+            _postgameReviewRevision++;
+            try
+            {
+                var review = await module.ReadPostgameReviewAsync(expected, source.Token);
+                if (PostgameReviewCurrent(module, source, expected))
+                {
+                    _postgameReviewResult = review;
+                    PublishPostgameReviewPage(1);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Postgame review unavailable: " + error.GetType().Name);
+                if (PostgameReviewCurrent(module, source, expected)) PublishPostgameReviewPage(1);
+            }
+            finally
+            {
+                if (ReferenceEquals(_postgameReviewCancellation, source)) _postgameReviewCancellation = null;
+                source.Dispose();
+            }
+        }
+
+        private bool PostgameReviewCurrent(LeagueEfficiencyModule module, CancellationTokenSource source, LeaguePostgameReviewContext expected) =>
+            _insightsOpen && _canPublish() && ReferenceEquals(module, _owner()) && ReferenceEquals(_postgameReviewCancellation, source) &&
+            ReferenceEquals(_insightSnapshot?.PostgameReview, expected) && !source.IsCancellationRequested;
+
+        private void PublishPostgameReviewPage(int page)
+        {
+            var review = _postgameReviewResult;
+            _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", revision = _postgameReviewRevision,
+                page, pages = review?.PageCount ?? 1, events = review?.EventsAtPage(page), rating = review?.Rating,
+                status = review?.PageStatus(page) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
+        }
+
         internal async void HandleRoom(string request)
         {
+            if (request == "room:review:read") { ReadPostgameReview(); return; }
+            if (TryParsePostgameReviewPage(request, out var reviewRevision, out var reviewPage))
+            {
+                if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
+                    reviewRevision == _postgameReviewRevision && _postgameReviewResult != null &&
+                    reviewPage <= _postgameReviewResult.PageCount && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                    PublishPostgameReviewPage(reviewPage);
+                return;
+            }
             if (RecognizesLootCommand(request)) { HandleLoot(request); return; }
+            if (UnifiedWorkspacePostgameSocialAdapter.Recognizes(request))
+            { _postgameSocial.Handle(request); return; }
             if (UnifiedWorkspaceConversationAdapter.Recognizes(request))
             { _conversation.Handle(request); return; }
             if (request != null && request.StartsWith("room:social:", StringComparison.Ordinal))
@@ -704,7 +793,31 @@ namespace FACM.Presentation.Glass
             var request = message.Substring(prefix.Length);
             SocialCommand command;
             LeagueSocialAction action;
-            return request == "read" || TryParseSocialCommand(request, out command, out action);
+            return request == "read" || TryParseSocialCommand(request, out command, out action) ||
+                TryParseFriendRemoval(request, out _, out _);
+        }
+
+        private static bool TryParseFriendRemoval(string request, out int revision, out int[] indices)
+        {
+            revision = 0;
+            indices = null;
+            const string prefix = "remove:";
+            if (request == null || request.Length > 512 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            try
+            {
+                var body = new JavaScriptSerializer { MaxJsonLength = 512 }
+                    .DeserializeObject(request.Substring(prefix.Length)) as Dictionary<string, object>;
+                if (body == null || body.Count != 2 || !body.TryGetValue("Revision", out var version) ||
+                    !(version is int current) || current <= 0 || !body.TryGetValue("Indices", out var raw) ||
+                    !(raw is object[] items) || items.Length == 0 || items.Length > LeagueSocialManagementService.MaximumBatchRemoval ||
+                    !items.All(item => item is int index && index > 0 && index <= 3000))
+                    return false;
+                revision = current;
+                indices = items.Cast<int>().ToArray();
+                return indices.Distinct().Count() == indices.Length;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
         }
 
         private static bool TryParseSocialCommand(string request, out SocialCommand command, out LeagueSocialAction action)
@@ -728,16 +841,32 @@ namespace FACM.Presentation.Glass
             var module = _owner();
             if (module == null) { PublishSocial(null, "社交状态不可用"); return; }
             var read = request == "read";
+            var batch = TryParseFriendRemoval(request, out var batchRevision, out var batchIndices);
             SocialCommand command = null;
             LeagueSocialAction action = LeagueSocialAction.Request;
-            if (!read)
+            if (batch && batchRevision != _socialRevision)
+            {
+                PublishSocial(null, LeagueSocialManagementService.Status("stale"));
+                return;
+            }
+            if (!read && !batch)
             {
                 if (!TryParseSocialCommand(request, out command, out action)) return;
                 string method, path, body;
                 if (command.Revision != _socialRevision ||
-                    !LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
-                        command.Text, out method, out path, out body))
+                    !(action == LeagueSocialAction.OpenFriendChat
+                        ? command.Text.Length == 0 && LeagueFriendConversation.From(_socialSnapshot, command.Index, command.Group) != null
+                        : LeagueSocialManagementService.IsPresenceAction(action)
+                        ? command.Group == -1 && command.Text.Length == 0 &&
+                            LeagueSocialManagementService.CanSetPresence(_socialSnapshot?.At(command.Index), action)
+                        : LeagueSocialManagementService.TryBuild(_socialSnapshot, action, command.Index, command.Group,
+                            command.Text, out method, out path, out body)))
                 { PublishSocial(null, "社交状态已变化，请刷新"); return; }
+                if (action == LeagueSocialAction.OpenFriendChat && !_conversation.CanPresentFriend)
+                {
+                    PublishSocial(_socialSnapshot, UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy), command.Index, command.Group);
+                    return;
+                }
             }
             var expected = _socialSnapshot;
             var source = new CancellationTokenSource(); _socialCancellation = source;
@@ -749,10 +878,23 @@ namespace FACM.Presentation.Glass
                     var snapshot = await module.ReadSocialAsync(source.Token);
                     if (SocialCurrent(module, source)) PublishSocial(snapshot, null);
                 }
+                else if (batch)
+                {
+                    var result = await module.RemoveFriendsAsync(expected, batchIndices, source.Token);
+                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, result.Status());
+                }
                 else
                 {
                     var result = await module.ApplySocialAsync(expected, action, command.Index, command.Group, command.Text, source.Token);
-                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, LeagueSocialManagementService.Status(result.State));
+                    if (SocialCurrent(module, source))
+                    {
+                        var openingChat = action == LeagueSocialAction.OpenFriendChat;
+                        var row = openingChat || LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
+                        var selected = row == null ? 0 : result.Snapshot?.Friends?.FindIndex(x => x.Id == row.Id && x.Puuid == row.Puuid) + 1 ?? 0;
+                        var status = result.Conversation != null && !_conversation.PresentFriend(module, result.Conversation)
+                            ? UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy) : LeagueSocialManagementService.Status(result.State);
+                        PublishSocial(result.Snapshot, status, selected, openingChat ? (int?)command.Group : null);
+                    }
                 }
             }
             catch (OperationCanceledException) { }
@@ -770,20 +912,40 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
         }
 
-        private void PublishSocial(LeagueSocialSnapshot snapshot, string status)
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0, int? filter = null)
         {
             if (!_insightsOpen || !_canPublish()) return;
+            var sameOwner = _socialSnapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
+            if (!sameOwner && (!filter.HasValue || snapshot?.Friends == null)) filter = -1;
             _socialSnapshot = snapshot;
             _socialRevision++;
+            var friendKeys = new HashSet<string>(snapshot?.Friends?.GroupBy(x => x.Puuid, StringComparer.Ordinal)
+                .Where(x => x.Count() == 1).Select(x => x.Key) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+            var blockedChatKeys = new HashSet<string>(snapshot?.Blocked?.SelectMany(x => new[] { x.Id, x.Puuid }) ??
+                Enumerable.Empty<string>(), StringComparer.Ordinal);
+            var roster = new LeagueFriendRosterView(snapshot);
+            var friendCount = snapshot?.Friends?.Count ?? 0;
             _publish(new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(new
             {
-                type = "social-state", revision = _socialRevision, available = snapshot != null,
+                type = "social-state", revision = _socialRevision, available = snapshot != null, selected, filter,
+                sameOwner, hasFriends = snapshot?.Friends != null,
+                maxRemoval = LeagueSocialManagementService.MaximumBatchRemoval,
+                friendOrders = new[] { roster.Order(LeagueFriendRosterSort.Name).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.Presence).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray() },
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
-                    group = x.Group, note = x.Note,
+                    group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
+                    activity = x.Activity?.Describe(x.Availability),
+                    canQueueRemoval = LeagueSocialManagementService.HasRemovalIdentity(snapshot, x) &&
+                        friendKeys.Contains(x.Puuid),
+                    canOpenChat = x.Kind == "friend" && x.Id != snapshot.Self && x.Puuid != snapshot.Self &&
+                        LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
+                        friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&
+                        !blockedChatKeys.Contains(x.Id) && !blockedChatKeys.Contains(x.Puuid),
                     canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
                     canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
                         !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),
@@ -879,6 +1041,13 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
+            UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
+            if (!TryParsePostgameReviewPage("room:review:page:7:2", out var reviewRevision, out var reviewPage) ||
+                reviewRevision != 7 || reviewPage != 2 || TryParsePostgameReviewPage("room:review:page:0:2", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:0", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:+2", out _, out _) ||
+                TryParsePostgameReviewPage("room:review:page:7:2:1", out _, out _))
+                throw new InvalidOperationException("Postgame review page commands escaped their revision and page contract.");
             int revision;
             LeagueLobbyRoomAction action;
             long value;
@@ -1058,7 +1227,11 @@ namespace FACM.Presentation.Glass
                 RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||
                 RecognizesSocialCommand(social.Replace("\"Revision\":3", "\"Revision\":0")) ||
                 RecognizesSocialCommand(social.Replace("\"Index\":1", "\"Index\":-1")) ||
-                RecognizesSocialCommand("room:social:apply:{broken"))
+                RecognizesSocialCommand("room:social:apply:{broken") ||
+                !RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[2,1]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[1,1]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[\"1\"]}") ||
+                RecognizesSocialCommand("room:social:remove:{\"Revision\":3,\"Indices\":[1,2,3,4,5,6,7,8,9]}"))
                 throw new InvalidOperationException("Social commands escaped their revision or action contract.");
             string key;
             bool enabled;

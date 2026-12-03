@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using FACM.AppHost.Modules;
 using FACM.Services;
@@ -15,9 +17,14 @@ namespace FACM.League
             ValidateSettings();
             ValidateAkariGameflowTransfer();
             ValidateProcessActions();
+            ValidateLobbyClose();
             ValidateUiContract();
             ValidateScrollContract();
             ValidateReadableSettingRows();
+            Require(LeagueEfficiencyForm.ResolveInsightLabelWidth(400, 48, 17, 14) == 321 &&
+                LeagueEfficiencyForm.ResolveInsightLabelWidth(800, 48, 17, 14) == 721 &&
+                LeagueEfficiencyForm.ResolveInsightLabelWidth(20, 48, 17, 14) == 1,
+                "Insight labels must wrap within the available client width without imposing a minimum horizontal extent.");
             Require(LeagueEfficiencyForm.RankedDisplayCoverageForSmokeTest(),
                 "Ranked choices must have localized presentation without changing saved API values.");
             LeaguePostGameAutomationSmokeTest.Validate();
@@ -147,22 +154,173 @@ namespace FACM.League
 
         private static void ValidateProcessActions()
         {
+            using (var current = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                var process = new WindowsLeagueDesktopPlatform().GetProcesses(new[] { current.ProcessName })
+                    ?.SingleOrDefault(row => row.Id == current.Id);
+                Require(process != null && process.StartedUtcTicks == current.StartTime.ToUniversalTime().Ticks,
+                    "The Windows inventory must report a stable process identity for the current desktop session.");
+            }
+
             var platform = new FakeDesktopPlatform();
             platform.AddProcess(10, "League of Legends(TM)");
             platform.AddProcess(20, "LeagueClient");
             platform.AddProcess(21, "LeagueClientUx");
             platform.AddProcess(30, "notepad");
-            var service = new LeagueEfficiencyActionService(platform);
+            using (var service = new LeagueEfficiencyActionService(platform, waitForObservation: _ => Task.CompletedTask))
+            {
+                var lobby = service.CloseLobbyAsync().GetAwaiter().GetResult();
+                Require(lobby.Status == "success" && !platform.IsProcessAlive(20) && !platform.IsProcessAlive(21),
+                    "Close-lobby hotkey must close the League lobby even while the game is running.");
+                Require(platform.IsProcessAlive(10), "Close-lobby hotkey must not close the game process.");
 
-            var lobby = service.CloseLobbyAsync().GetAwaiter().GetResult();
-            Require(lobby.Status == "success" && !platform.IsProcessAlive(20) && !platform.IsProcessAlive(21),
-                "Close-lobby hotkey must close the League lobby even while the game is running.");
-            Require(platform.IsProcessAlive(10), "Close-lobby hotkey must not close the game process.");
+                var exit = service.ExitGameAsync().GetAwaiter().GetResult();
+                Require(exit.Status == "success" && !platform.IsProcessAlive(10),
+                    "Exit-game hotkey must kill Tencent League of Legends(TM).");
+                Require(platform.IsProcessAlive(30), "Efficiency process actions touched an unrelated process.");
+            }
+        }
 
-            var exit = service.ExitGameAsync().GetAwaiter().GetResult();
-            Require(exit.Status == "success" && !platform.IsProcessAlive(10),
-                "Exit-game hotkey must kill Tencent League of Legends(TM).");
-            Require(platform.IsProcessAlive(30), "Efficiency process actions touched an unrelated process.");
+        private static void ValidateLobbyClose()
+        {
+            var owner = new LeagueClientSession("LeagueClient", 20, 3010, "fixture", "https", "fixture");
+            FakeDesktopPlatform Desktop()
+            {
+                var desktop = new FakeDesktopPlatform();
+                desktop.AddProcess(20, "LeagueClient");
+                desktop.AddProcess(21, "LeagueClientUx");
+                return desktop;
+            }
+            LeagueEfficiencyActionResult Close(FakeDesktopPlatform desktop, FakeQuit writer,
+                Func<LeagueClientSession> session = null)
+            {
+                using (var service = new LeagueEfficiencyActionService(desktop, writer,
+                    session ?? (() => owner), _ => Task.CompletedTask))
+                    return service.CloseLobbyAsync().GetAwaiter().GetResult();
+            }
+
+            var platform = Desktop();
+            var quit = new FakeQuit { OnSend = () => { platform.Remove(20); platform.Remove(21); } };
+            var result = Close(platform, quit);
+            Require(result.Status == "success" && result.AffectedProcesses == 2 &&
+                ReferenceEquals(quit.Owner, owner) && quit.Calls == 1 && platform.Kills.Count == 0,
+                "Scoped graceful close must observe the whole lobby exit.");
+
+            platform = Desktop();
+            platform.AddProcess(30, "League of Legends");
+            quit = new FakeQuit();
+            result = Close(platform, quit);
+            Require(result.Status == "success" && platform.IsProcessAlive(30) && quit.Calls == 0 &&
+                platform.Kills.SequenceEqual(new[] { 20, 21 }),
+                "An active game must keep the existing lobby-only process close independent from the client quit endpoint.");
+
+            platform = Desktop();
+            platform.KeepRunning = true;
+            result = Close(platform, new FakeQuit());
+            Require(result.Status == "still-running" && platform.Kills.SequenceEqual(new[] { 20, 21 }),
+                "A successful HTTP receipt is not proof of process exit.");
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { StatusCode = 403 });
+            Require(result.Status == "rejected" && platform.Kills.Count == 0,
+                "An explicit rejection must not trigger process fallback.");
+            result = Close(platform, new FakeQuit { StatusCode = 404 });
+            Require(result.Status == "rejected" && platform.Kills.Count == 0,
+                "An ambiguous not-found status must not authorize fallback.");
+            result = Close(platform, new FakeQuit { StatusCode = 0 });
+            Require(result.Status == "still-running" && platform.Kills.Count == 0,
+                "A disconnected response alone must not repeat the action with process termination.");
+
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { StatusCode = 0,
+                OnSend = () => { platform.Remove(20); platform.Remove(21); } });
+            Require(result.Status == "success" && platform.Kills.Count == 0,
+                "Loss of the HTTP receipt is compatible with a verified process exit.");
+
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { StatusCode = 0, OnSend = () => platform.Remove(21) });
+            Require(result.Status == "partial" && result.AffectedProcesses == 1 && platform.Kills.Count == 0,
+                "A renderer-only exit with an uncertain receipt must not trigger fallback or confirm full closure.");
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { OnSend = () => platform.Remove(21) });
+            Require(result.Status == "success" && result.AffectedProcesses == 2 && platform.Kills.SequenceEqual(new[] { 20 }),
+                "An accepted partial exit can close only the verified original survivors.");
+
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { StatusCode = 405 });
+            Require(result.Status == "success" && platform.Kills.SequenceEqual(new[] { 20, 21 }),
+                "A positively unsupported method can use only the observed lobby processes.");
+
+            platform = Desktop();
+            result = Close(platform, new FakeQuit { StatusCode = 405, OnSend = () => platform.AddProcess(20, "LeagueClient") });
+            Require(result.Status == "changed" && platform.Kills.Count == 0,
+                "A reused process ID must invalidate the captured fallback target.");
+            result = Close(platform, new FakeQuit { OnSend = () => platform.AddProcess(20, "LeagueClient") });
+            Require(result.Status == "restarted" && platform.Kills.Count == 0,
+                "A replacement process during verification must remain running.");
+
+            platform = Desktop();
+            var replacement = new LeagueClientSession("LeagueClient", 20, 3011, "fixture-next", "https", "fixture");
+            var session = owner;
+            result = Close(platform, new FakeQuit { StatusCode = 405, OnSend = () => session = replacement }, () => session);
+            Require(result.Status == "changed" && platform.Kills.Count == 0,
+                "A replacement LCU owner must invalidate the fallback.");
+            platform.Unobservable = true;
+            Require(Close(platform, new FakeQuit()).Status == "unavailable",
+                "An unreachable process inventory must not confirm an empty lobby.");
+
+            platform = Desktop();
+            var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task Wait(CancellationToken token)
+            {
+                var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (token.Register(() => release.TrySetCanceled()))
+                {
+                    waiting.TrySetResult(true);
+                    await release.Task.ConfigureAwait(false);
+                }
+            }
+            quit = new FakeQuit();
+            using (var service = new LeagueEfficiencyActionService(platform, quit, () => owner, Wait))
+            {
+                var running = service.CloseLobbyAsync();
+                Require(waiting.Task.Wait(TimeSpan.FromSeconds(5)), "Lobby close did not enter observation.");
+                Require(service.CloseLobbyAsync().GetAwaiter().GetResult().Status == "busy" && quit.Calls == 1,
+                    "The button and shortcut share a single active close operation.");
+                service.Dispose();
+                Require(running.GetAwaiter().GetResult().Status == "unavailable" && platform.Kills.Count == 0,
+                    "Disposal must cancel active observation without dispatching a fallback.");
+            }
+
+            platform = Desktop();
+            quit = new FakeQuit();
+            using (var lifecycle = new SemaphoreSlim(1, 1))
+            using (var service = new LeagueEfficiencyActionService(platform, quit, () => owner, Wait,
+                lobbyLifecycleGate: lifecycle))
+            using (var recovery = new LeagueClientUxRepairWriteApiClient(
+                new LeagueClientSessionProvider(new ResilientLeagueClientSessionDiscovery()), lifecycle))
+            {
+                lifecycle.Wait();
+                try
+                {
+                    Require(service.CloseLobbyAsync().GetAwaiter().GetResult().Status == "busy" && quit.Calls == 0 && platform.Kills.Count == 0,
+                        "Lobby close dispatched while a recovery owned the lifecycle gate.");
+                }
+                finally { lifecycle.Release(); }
+
+                waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var closing = service.CloseLobbyAsync();
+                Require(waiting.Task.Wait(TimeSpan.FromSeconds(5)), "Shared lifecycle gate fixture did not reach close readback.");
+                Require(recovery.TryRestartUxAsync(CancellationToken.None).GetAwaiter().GetResult().State == "busy" && quit.Calls == 1,
+                    "Interface recovery bypassed a lobby close waiting for process readback.");
+                service.Dispose();
+                Require(closing.GetAwaiter().GetResult().Status == "unavailable" && lifecycle.CurrentCount == 1,
+                    "Cancellation did not return the shared lifecycle gate.");
+                Require(recovery.TryRestartUxAsync(CancellationToken.None).GetAwaiter().GetResult().State == "unavailable" && lifecycle.CurrentCount == 1,
+                    "Unavailable recovery did not return the lifecycle gate.");
+            }
+
+            Require(!LeagueClientWriteApiClient.IsAllowedTargetForSmokeTest("POST", "/process-control/v1/process/quit"),
+                "Only the typed session-bound path may request a lobby exit.");
         }
 
         private static void ValidateUiContract()
@@ -259,14 +417,38 @@ namespace FACM.League
 
         private sealed class FakeDesktopPlatform : ILeagueDesktopPlatform
         {
-            private readonly Dictionary<int, string> _alive = new Dictionary<int, string>();
-            public void AddProcess(int id, string name) { _alive[id] = name; }
-            public IReadOnlyList<LeagueProcessSnapshot> GetProcesses()
+            private readonly Dictionary<int, LeagueProcessSnapshot> _alive = new Dictionary<int, LeagueProcessSnapshot>();
+            private long _start;
+            internal bool Unobservable, KeepRunning;
+            internal readonly List<int> Kills = new List<int>();
+            public void AddProcess(int id, string name)
             {
-                return _alive.Select(pair => new LeagueProcessSnapshot { Id = pair.Key, Name = pair.Value }).ToArray();
+                _alive[id] = new LeagueProcessSnapshot { Id = id, Name = name, StartedUtcTicks = ++_start };
             }
+            public IReadOnlyList<LeagueProcessSnapshot> GetProcesses(IReadOnlyCollection<string> names)
+                => Unobservable ? null : _alive.Values.Where(process => names.Contains(process.Name)).ToArray();
             public bool IsProcessAlive(int processId) { return _alive.ContainsKey(processId); }
-            public bool Kill(int processId) { return _alive.Remove(processId); }
+            internal void Remove(int id) { _alive.Remove(id); }
+            public bool Kill(LeagueProcessSnapshot target)
+            {
+                Kills.Add(target.Id);
+                return !KeepRunning && _alive.TryGetValue(target.Id, out var current) && target.Matches(current) && _alive.Remove(target.Id);
+            }
+        }
+
+        private sealed class FakeQuit : ILeagueLobbyQuitApi
+        {
+            internal int StatusCode = 204, Calls;
+            internal LeagueClientSession Owner;
+            internal Action OnSend;
+            public Task<LeagueClientWriteResponse> TryQuitLobbyAsync(LeagueClientSession expected, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                Owner = expected;
+                Calls++;
+                OnSend?.Invoke();
+                return Task.FromResult(StatusCode == 0 ? null : new LeagueClientWriteResponse { StatusCode = StatusCode });
+            }
         }
     }
 }
