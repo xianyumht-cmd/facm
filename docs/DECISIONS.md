@@ -1,3 +1,7 @@
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
+
 ## 2026-12-03 — UI integration before further feature growth
 
 Keep the compact home and existing Shard architecture. Maintain [UI integration ledger](UI-INTEGRATION-LEDGER.md); business code or an existing Native dialog does not establish Glass delivery. More indexes existing routes; missing business pages and configuration parity remain queued. No new scope exclusions.

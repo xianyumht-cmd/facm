@@ -32,3 +32,8 @@ Initial PR #376 Glass job 47048000482 failed at the former fixed 12-card count. 
 ## Batch 1 release request
 
 3.5.95 is requested as a nonforced signed release, scoped to UI-08, the advanced selection editor (UI-01), and companion recovery (UI-05). Publication is conditional on exact-head CI, review and the existing signed publisher; this request is not evidence of publication or real Windows/Tencent acceptance. Remaining tasks stay in this ledger. UI-02/UI-03 must preserve the default LocalOnlyMode and explicit cloud opt-in; do not enable cloud services implicitly to make an entry usable.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
+

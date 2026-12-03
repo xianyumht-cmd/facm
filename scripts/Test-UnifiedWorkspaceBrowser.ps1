@@ -4,11 +4,12 @@ $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
 $tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
 $homeSource = [regex]::Match($source, '<section id="home">[\s\S]*?</section>').Value
-$moreSource = [regex]::Match($source, '<section id="other">[\s\S]*?</section>').Value
+$moreSource = [regex]::Match($source, '<section id="other"[^>]*>[\s\S]*?</section>').Value
 $homeTiles = @([regex]::Matches($homeSource, '<button class="tile"'))
 $moreRoutes = @([regex]::Matches($moreSource, '<button class="tile" data-route="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
 if ($homeTiles.Count -ne 4 -or $moreRoutes.Count -ne 23 -or @($moreRoutes | Sort-Object -Unique).Count -ne 23 -or
-    $tiles.Count -ne ($homeTiles.Count + $moreRoutes.Count) -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
+    @([regex]::Matches($moreSource, '<button class="tile subroute"')).Count -ne 14 -or
+    $tiles.Count -ne 41 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
@@ -1270,7 +1271,7 @@ sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixt
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
 sendFixture('home');
 var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
-var actualRoutes=Array.from(document.querySelectorAll('#other .tile')).map(x=>x.dataset.route);
+var actualRoutes=Array.from(document.querySelectorAll('#other .tile:not(.subroute)')).map(x=>x.dataset.route);
 var indexPass=actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
 sendFixture('more');
 var search=document.querySelector('#toolSearch');search.value='自动选禁';search.dispatchEvent(new Event('input',{bubbles:true}));
@@ -1308,7 +1309,18 @@ reopenPass=reopenPass&&!reopen.disabled&&document.querySelector('#companionReope
 sendFixture({type:'status',connected:true,phase:'InProgress',gameProcess:true});
 reopenPass=reopenPass&&reopen.disabled&&!document.querySelector('#companionReopenResult').textContent;
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass];
+sendFixture('home');sendFixture('sidebar:open');
+var sidebarPass=!document.querySelector('#other').hidden&&document.querySelectorAll('#other .tile').length===37&&
+ !document.querySelector('.brand-name')&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='true';
+document.querySelector('#other [data-section="room"]').click();
+sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='open-section:efficiency#room';
+sendFixture('detail:efficiency');sendFixture('section:efficiency#room');
+sidebarPass=sidebarPass&&window.__sceneCommands.includes('insight:open')&&window.__sceneCommands.at(-1)==='room:read';
+sendFixture('detail:live');sendFixture('section:live#highlight');
+sidebarPass=sidebarPass&&document.querySelector('#liveHighlightPanel').open;
+sendFixture('home');sendFixture('sidebar:close');
+sidebarPass=sidebarPass&&document.querySelector('#other').hidden&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='false';
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1348,7 +1360,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

@@ -56,6 +56,7 @@ namespace FACM.Presentation.Glass
         private bool _browserUnavailable;
         private bool _userMovedWindow;
         private Size _roundedRegionSize;
+        private bool _sidebarOpen = true;
         private int _roundedRegionArc;
         private readonly UnifiedWorkspaceIdleBrowser _idleBrowser = new UnifiedWorkspaceIdleBrowser();
         internal event Action BrowserUnavailable;
@@ -77,7 +78,7 @@ namespace FACM.Presentation.Glass
             Font = new Font("Microsoft YaHei UI", 9F);
             TopMost = true;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = UnifiedWorkspaceNavigation.ResolveClientSize(Screen.PrimaryScreen.WorkingArea, false);
+            ClientSize = UnifiedWorkspaceNavigation.ResolveSidebarSize(Screen.PrimaryScreen.WorkingArea, string.Empty, 1F, _sidebarOpen);
 
             var palette = FacmThemeRuntime.Current;
             _browser = new WebView2
@@ -524,6 +525,24 @@ namespace FACM.Presentation.Glass
                 message != "updates-install" && message != "updates-stop" && message != "updates-exit" &&
                 message != "updates-link") return;
             // Required updates own the interaction even if a previous page was still active.
+            if (message == "sidebar:open" || message == "sidebar:close")
+            {
+                if (HasActiveCleanup || OnlineInstalling) return;
+                _sidebarOpen = message == "sidebar:open";
+                ResizeForRoute(!_navigation.IsHome);
+                SyncSidebarState();
+                return;
+            }
+            if (message != null && message.StartsWith("open-section:", StringComparison.Ordinal))
+            {
+                if (HasActiveCleanup || OnlineInstalling) return;
+                var destination = message.Substring("open-section:".Length);
+                if (!UnifiedWorkspaceNavigation.TryResolveSection(destination, out var route)) return;
+                OpenRoute(route);
+                if (_navigation.Current == route && CanPublishOnRoute(route))
+                    _browser.CoreWebView2.PostWebMessageAsString("section:" + destination);
+                return;
+            }
             var activeRoute = RequiresForcedOnlineUpdate ? "updates" : _navigation.Current;
             if (UnifiedWorkspaceShardCatalog.TryHandle(this, activeRoute, message)) return;
             if (message == "back")
@@ -594,9 +613,9 @@ namespace FACM.Presentation.Glass
         {
             if (IsDisposed) return;
             var area = Screen.FromControl(this).WorkingArea;
-            var size = UnifiedWorkspaceNavigation.ResolveClientSize(area,
+            var size = UnifiedWorkspaceNavigation.ResolveSidebarSize(area,
                 detail ? _navigation.Current : string.Empty,
-                Math.Max(1F, DeviceDpi / 96F));
+                Math.Max(1F, DeviceDpi / 96F), _sidebarOpen && !RequiresForcedOnlineUpdate);
             var original = Location;
             MinimumSize = Size.Empty;
             ClientSize = size;
@@ -640,11 +659,18 @@ namespace FACM.Presentation.Glass
             }
         }
 
+        private void SyncSidebarState()
+        {
+            if (!Visible || !_ready || IsDisposed || _browser.CoreWebView2 == null) return;
+            _browser.CoreWebView2.PostWebMessageAsString(_sidebarOpen && !RequiresForcedOnlineUpdate ? "sidebar:open" : "sidebar:close");
+        }
+
         private void SyncWebNavigation()
         {
             if (!Visible || !_ready || IsDisposed || _browser.CoreWebView2 == null) return;
             _browser.CoreWebView2.PostWebMessageAsString(
                 _navigation.IsHome ? "home" : "detail:" + _navigation.Current);
+            SyncSidebarState();
         }
 
         private void HandleClosing(object sender, FormClosingEventArgs e)

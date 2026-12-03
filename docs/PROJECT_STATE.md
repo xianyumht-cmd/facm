@@ -1,3 +1,7 @@
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
+
 ## 2026-12-03 — UI integration and reachability
 
 Owner-approved [UI integration ledger](UI-INTEGRATION-LEDGER.md) tracks the twelve gaps. PR #376 candidate expands More to all 23 existing routes, preserves the compact home, adds the structured advanced selection editor and a phase-fenced manual companion reopen. Initial Glass job failed at the old 12-card count; the updated test preserves four home tiles, 23 unique index routes and no subcaptions. Exact-head CI and field acceptance pending. Further Native/Glass parity and lifecycle work remains open; v3.5.94 is production until a new signed manifest is enabled.
