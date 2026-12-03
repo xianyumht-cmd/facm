@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.94",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.94/FACM.exe",
   "sha256": "4022B50B7CD77894DAFB89A02BC2ED3FEDA1076D5B015FE713E3F3196CD242CF",
   "release_notes": "GGman 3.5.94 非强制更新。修复大规模扫描影响清理范围的问题。清理确认只显示数量和预计释放空间，确认与取消紧邻汇总。清理结果按实际删除数量统计，诊断减少逐项路径信息。",
-  "published_at": "2026-12-03T05:27:22.2301292+00:00"
+  "published_at": "2026-12-03T05:27:31.1512369+00:00"
 }

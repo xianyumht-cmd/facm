@@ -2589,15 +2589,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.93
-- GitHub Release：v3.5.93
+- 版本：GGman 3.5.94
+- GitHub Release：v3.5.94
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：1baa1d08ee32e43ce0ac851ac24df4747d3b52ad
-- 发布元数据提交：b3e634c592bc7595b02c2015ce735a21ad97f399
-- Release GGman.exe SHA-256：C537FA09D9766818237D878521DF4C4D7C145F71721FBC26B7BAEBC53729B4AD
-- release_notes：GGman 3.5.93 阶段性非强制在线更新。改进排队状态和大厅恢复、选人倒计时与交换、赛后统计与战绩导出、好友管理和自愿开启的高光捕获。新增客户端就绪检查及 Windows 崩溃诊断信息。部分国服实机验收和大厅内嵌功能仍在推进。
+- 发布基础 main：495c080451bd2f53a940718aa6b6a51ab4047366
+- 发布元数据提交：0bce5cd9038d503ecb081c26cd23bc04c97c5897
+- Release GGman.exe SHA-256：4022B50B7CD77894DAFB89A02BC2ED3FEDA1076D5B015FE713E3F3196CD242CF
+- release_notes：GGman 3.5.94 非强制更新。修复大规模扫描影响清理范围的问题。清理确认只显示数量和预计释放空间，确认与取消紧邻汇总。清理结果按实际删除数量统计，诊断减少逐项路径信息。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
