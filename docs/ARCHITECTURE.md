@@ -1,3 +1,7 @@
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
 ## 2026-12-03 — UI integration first slice
 
 The AutoSelectionShard owns the advanced editor and routes typed profile read/save/import/export to the existing settings owner and Akari codec. Profile reads reuse the existing throttled group directory, are cancellable, and persist only after explicit save with a baseline check. The Live shard requests companion recovery through the existing LeagueHubModule; it does not create a parallel owner. See [UI integration ledger](UI-INTEGRATION-LEDGER.md).

@@ -56,6 +56,7 @@ namespace FACM.Presentation.Glass
         private bool _browserUnavailable;
         private bool _userMovedWindow;
         private Size _roundedRegionSize;
+        private bool _sidebarOpen = true;
         private int _roundedRegionArc;
         private readonly UnifiedWorkspaceIdleBrowser _idleBrowser = new UnifiedWorkspaceIdleBrowser();
         internal event Action BrowserUnavailable;
@@ -77,7 +78,7 @@ namespace FACM.Presentation.Glass
             Font = new Font("Microsoft YaHei UI", 9F);
             TopMost = true;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = UnifiedWorkspaceNavigation.ResolveClientSize(Screen.PrimaryScreen.WorkingArea, false);
+            ClientSize = UnifiedWorkspaceNavigation.ResolveSidebarSize(Screen.PrimaryScreen.WorkingArea, string.Empty, 1F, _sidebarOpen);
 
             var palette = FacmThemeRuntime.Current;
             _browser = new WebView2
@@ -524,6 +525,36 @@ namespace FACM.Presentation.Glass
                 message != "updates-install" && message != "updates-stop" && message != "updates-exit" &&
                 message != "updates-link") return;
             // Required updates own the interaction even if a previous page was still active.
+            if (message == "sidebar:open" || message == "sidebar:close")
+            {
+                if (HasActiveCleanup || OnlineInstalling) return;
+                _sidebarOpen = message == "sidebar:open";
+                ResizeForRoute(!_navigation.IsHome);
+                SyncSidebarState();
+                return;
+            }
+            if (message != null && message.StartsWith("open-section:", StringComparison.Ordinal))
+            {
+                if (HasActiveCleanup || OnlineInstalling) return;
+                var destination = message.Substring("open-section:".Length);
+                if (!UnifiedWorkspaceNavigation.TryResolveSection(destination, out var route)) return;
+                OpenRoute(route);
+                if (_navigation.Current == route && CanPublishOnRoute(route))
+                    _browser.CoreWebView2.PostWebMessageAsString("section:" + destination);
+                return;
+            }
+            if (_navigation.IsHome && !RequiresForcedOnlineUpdate && !HasActiveCleanup && !OnlineInstalling)
+            {
+                if (message != null && message.StartsWith("toggle:", StringComparison.Ordinal))
+                {
+                    var request = message.Substring("toggle:".Length);
+                    if (UnifiedWorkspaceQuickToolsAdapter.IsHomeSetting(request)) ApplyQuickSetting(request);
+                    return;
+                }
+                if (message == "quick-action:close-lobby") { CloseQuickLobby(); return; }
+                if (message == "repair-action:window" || message == "repair-action:restart")
+                { ApplyRepairAction(message.Substring("repair-action:".Length)); return; }
+            }
             var activeRoute = RequiresForcedOnlineUpdate ? "updates" : _navigation.Current;
             if (UnifiedWorkspaceShardCatalog.TryHandle(this, activeRoute, message)) return;
             if (message == "back")
@@ -555,8 +586,10 @@ namespace FACM.Presentation.Glass
         private void OpenNativeRoute(string route, bool pushHistory)
         {
             if (!UnifiedWorkspaceNavigation.IsAllowed(route)) return;
-            if (!IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route)) return;
+            if (!IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route) || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
+            if (_navigation.Current == LeagueHubNavigation.Efficiency && route == LeagueHubNavigation.Efficiency)
+                CancelQuickInsights();
             UnifiedWorkspaceShardCatalog.CancelOutside(this, route);
             if (UnifiedWorkspaceShardCatalog.TryOpen(this, route, pushHistory)) return;
             // An allowed but unregistered route is a contract failure, never a native dialog.
@@ -565,7 +598,7 @@ namespace FACM.Presentation.Glass
 
         private void NavigateBack()
         {
-            if (RequiresForcedOnlineUpdate) return;
+            if (RequiresForcedOnlineUpdate || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
             if (_navigation.IsHome) return;
             UnifiedWorkspaceShardCatalog.CancelOutside(this, null);
@@ -576,7 +609,7 @@ namespace FACM.Presentation.Glass
 
         private void ReturnHome()
         {
-            if (RequiresForcedOnlineUpdate) return;
+            if (RequiresForcedOnlineUpdate || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
             UnifiedWorkspaceShardCatalog.CancelOutside(this, null);
             _navigation.Home();
@@ -594,9 +627,9 @@ namespace FACM.Presentation.Glass
         {
             if (IsDisposed) return;
             var area = Screen.FromControl(this).WorkingArea;
-            var size = UnifiedWorkspaceNavigation.ResolveClientSize(area,
+            var size = UnifiedWorkspaceNavigation.ResolveSidebarSize(area,
                 detail ? _navigation.Current : string.Empty,
-                Math.Max(1F, DeviceDpi / 96F));
+                Math.Max(1F, DeviceDpi / 96F), _sidebarOpen && !RequiresForcedOnlineUpdate);
             var original = Location;
             MinimumSize = Size.Empty;
             ClientSize = size;
@@ -640,11 +673,19 @@ namespace FACM.Presentation.Glass
             }
         }
 
+        private void SyncSidebarState()
+        {
+            if (!Visible || !_ready || IsDisposed || _browser.CoreWebView2 == null) return;
+            _browser.CoreWebView2.PostWebMessageAsString(_sidebarOpen && !RequiresForcedOnlineUpdate ? "sidebar:open" : "sidebar:close");
+        }
+
         private void SyncWebNavigation()
         {
             if (!Visible || !_ready || IsDisposed || _browser.CoreWebView2 == null) return;
             _browser.CoreWebView2.PostWebMessageAsString(
                 _navigation.IsHome ? "home" : "detail:" + _navigation.Current);
+            SyncSidebarState();
+            if (_navigation.IsHome) { SyncQuickSettings(); SyncRepairState(); }
         }
 
         private void HandleClosing(object sender, FormClosingEventArgs e)
@@ -793,13 +834,32 @@ namespace FACM.Presentation.Glass
                 !html.Contains("data-action=\"updates-install\"") ||
                 !html.Contains("data-force-update"))
                 throw new InvalidOperationException("Unified online page lacks force, download cancel or announcement controls.");
+            // V2 replaces the former branded card launcher with a persistent sidebar.
+            var homeMarkup = System.Text.RegularExpressions.Regex.Match(html, @"<section id=""home"">[\s\S]*?</section>").Value;
+            var sidebarMarkup = System.Text.RegularExpressions.Regex.Match(html, @"<section id=""other""[^>]*>[\s\S]*?</section>").Value;
+            var primaryEntries = System.Text.RegularExpressions.Regex.Matches(sidebarMarkup, @"<button class=""tile"" data-route=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+            var sectionEntries = System.Text.RegularExpressions.Regex.Matches(sidebarMarkup, @"<button class=""tile subroute"" data-route=""([^""]+)"" data-section=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value + "#" + m.Groups[2].Value).ToArray();
+            var compactEntries = System.Text.RegularExpressions.Regex.Matches(homeMarkup, @"<button class=""tile"" data-route=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+            var homeSettings = System.Text.RegularExpressions.Regex.Matches(homeMarkup, @"data-setting=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
             if (!html.Contains("Microsoft YaHei UI") ||
-                !html.Contains("class=\"status status-home\"") ||
+                html.Contains("class=\"brand-name\"") || html.Contains("class=\"brand-icon\"") ||
                 html.Contains("class=\"section-caption\"") ||
-                !html.Contains("#home .tile{min-height:70px") ||
-                !html.Contains("#other .tile{min-height:67px") ||
-                !html.Contains("data-mode=\"home\""))
-                throw new InvalidOperationException("Unified workbench visual hierarchy or compact home is missing.");
+                !html.Contains("id=\"sidebarToggle\"") || !html.Contains("data-action=\"sidebar-toggle\"") ||
+                !html.Contains("id=\"toolSearch\"") || !html.Contains("id=\"sidebarList\"") ||
+                !html.Contains("data-sidebar=\"open\"") || !html.Contains("data-mode=\"home\"") ||
+                !homeMarkup.Contains("id=\"homeSessionTitle\"") || !homeMarkup.Contains("id=\"homeAutomation\"") ||
+                !homeMarkup.Contains("id=\"homeQuickActions\"") || !homeMarkup.Contains("id=\"homeActionResult\"") ||
+                !compactEntries.SequenceEqual(new[] { "live", "player", "mayhem", "cleanup" }) ||
+                !homeSettings.SequenceEqual(new[] { "autoAccept", "autoPick", "autoHonor", "autoReturn" }) ||
+                primaryEntries.Length != 23 || primaryEntries.Distinct(StringComparer.Ordinal).Count() != 23 ||
+                primaryEntries.Any(route => !UnifiedWorkspaceNavigation.IsAllowed(route)) ||
+                sectionEntries.Length != 14 || sectionEntries.Distinct(StringComparer.Ordinal).Count() != 14 ||
+                sectionEntries.Any(destination => !UnifiedWorkspaceNavigation.TryResolveSection(destination, out _)))
+                throw new InvalidOperationException("Unified V2 sidebar, live dashboard or compact shortcuts contract is missing.");
             if (!html.Contains("data-quick-action=\"close-lobby\"") ||
                 !html.Contains("id=\"exitGameHotkey\"") || !html.Contains("id=\"closeLobbyHotkey\"") ||
                 !html.Contains("data-action=\"hotkeys-save\"") ||

@@ -32,3 +32,16 @@ Initial PR #376 Glass job 47048000482 failed at the former fixed 12-card count. 
 ## Batch 1 release request
 
 3.5.95 is requested as a nonforced signed release, scoped to UI-08, the advanced selection editor (UI-01), and companion recovery (UI-05). Publication is conditional on exact-head CI, review and the existing signed publisher; this request is not evidence of publication or real Windows/Tencent acceptance. Remaining tasks stay in this ledger. UI-02/UI-03 must preserve the default LocalOnlyMode and explicit cloud opt-in; do not enable cloud services implicitly to make an entry usable.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
+
+
+## Sidebar V2 follow-through
+
+The 14 section entries locate/read existing business UI; they do not imply separate Shards or full UI-09/11 completion. Other ledger tasks remain open. Verify both sizes, all routes, phase, theme, forced-update and cleanup fences.
+
+V2 lifecycle review: same-route efficiency navigation cancels the old insight owner before re-entry; the shell resets prior subpage state. Navigation and sidebar resize are fenced during active cleanup or update install. Expanded shell has independent sidebar scroll and original page scroll; narrow view uses overlay, with compact shortcuts restored on collapse. Auto-pick rejects missing hero configuration using the existing settings owner.
+
+PR #377 initial exact-head CI `7d8781d5`: Windows Build, UI Text, Mayhem passed; Glass job 144256912962 failed at the old visual-hierarchy smoke, which required the removed `status-home` markup and previous tile heights. V2 replaces that assertion with actual home structure, all 23 unique allowed primary routes, 14 unique allowed section destinations, four compact shortcuts and four persisted toggles, plus geometry regression at collapsed/expanded and DPI sizes. Existing functional, security, and navigation checks remain intact. New exact-head CI pending.

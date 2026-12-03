@@ -1,3 +1,7 @@
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
 ## 2026-12-03 — UI integration regression
 
 For PR #376 verify the unchanged four home tiles and complete 23-route index, search click and navigation, advanced selection list ordering and explicit save, malformed/stale profiles and clipboard import/export, and phase-scoped companion reopening. Run existing Windows host / Glass browser / UI text / source gates. The initial Glass run failed at its obsolete 12-card count; do not waive the revised count or the full fixture. Real Windows and Tencent interaction remain separate acceptance.

@@ -1,3 +1,7 @@
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
 ## 2026-12-03 — UI integration before further feature growth
 
 Keep the compact home and existing Shard architecture. Maintain [UI integration ledger](UI-INTEGRATION-LEDGER.md); business code or an existing Native dialog does not establish Glass delivery. More indexes existing routes; missing business pages and configuration parity remain queued. No new scope exclusions.
