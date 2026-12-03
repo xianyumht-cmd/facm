@@ -76,6 +76,14 @@ namespace FACM.Presentation.Glass
                 }
                 Sync();
             }
+            catch (ArgumentException) when (key == "autoPick")
+            {
+                if (_canPublish())
+                {
+                    Sync();
+                    _publish(new JavaScriptSerializer().Serialize(new { type = "tool-error", message = UiTextRuntime.Text(UiTextKeys.UnifiedSelectionMissingChampion) }));
+                }
+            }
             catch (Exception exception)
             {
                 AppLog.Error("Unified workspace quick setting update failed", exception);

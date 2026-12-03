@@ -41,3 +41,5 @@ Owner approved V2: no brand header, persistent collapsible/searchable 37-entry n
 ## Sidebar V2 follow-through
 
 The 14 section entries locate/read existing business UI; they do not imply separate Shards or full UI-09/11 completion. Other ledger tasks remain open. Verify both sizes, all routes, phase, theme, forced-update and cleanup fences.
+
+V2 lifecycle review: same-route efficiency navigation cancels the old insight owner before re-entry; the shell resets prior subpage state. Navigation and sidebar resize are fenced during active cleanup or update install. Expanded shell has independent sidebar scroll and original page scroll; narrow view uses overlay, with compact shortcuts restored on collapse. Auto-pick rejects missing hero configuration using the existing settings owner.

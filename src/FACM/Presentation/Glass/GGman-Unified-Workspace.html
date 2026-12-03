@@ -664,6 +664,14 @@ body[data-mode][data-sidebar="open"] #other:not([hidden]){display:flex!important
 #other .tile:hover{border-color:var(--accent)}
 body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarToggle{display:none!important}
 #directEntryStatus{margin:5px 0;color:var(--muted);font-size:12px}
+@media(min-width:651px){
+ body[data-mode][data-sidebar="open"] #shell{display:grid;grid-template-columns:minmax(0,min(420px,55%)) minmax(0,1fr);grid-template-rows:34px minmax(0,1fr);column-gap:12px;row-gap:8px}
+ body[data-sidebar="open"] #workspaceBody{display:contents}
+ body[data-sidebar="open"] #other{grid-column:1;grid-row:1/3;align-self:stretch}
+ body[data-sidebar="open"] .header{grid-column:2;grid-row:1;min-width:0}
+ body[data-sidebar="open"] #pages{grid-column:2;grid-row:2;min-height:0}
+ #other .tile{min-height:23px;padding:3px 4px}#other .tool-section{margin:5px 0 6px}
+}
 @media(max-width:850px){#other .tile .glyph{display:none}#other .tile{justify-content:center;text-align:center}}
 @media(max-width:650px){body[data-mode][data-sidebar="open"] #other:not([hidden]){position:absolute;inset:0;z-index:5;width:100%;padding:9px}body[data-sidebar="open"] #pages{visibility:hidden}#other .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#other .tile{min-height:32px}}
 #homeTopStatus{display:none;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;text-align:left;align-items:center;gap:7px}
@@ -2436,6 +2444,7 @@ function setMode(next,title){
   if(updateForced)setSidebar(false);
   document.getElementById("home").style.display=mode==="home"?"block":"none";
   document.getElementById("routeTitle").textContent=mode==="more"?"全部功能":(titles[title]||"LOL 工作台");
+  if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
@@ -2790,8 +2799,8 @@ document.addEventListener("click",function(event){
     return;
   }
   if(mode==="quicktools"&&["insight-open","insight-close","insight-refresh"].includes(target.dataset.action)){
-    if(target.dataset.action==="insight-open")resetQuickInsights(true);
-    else if(target.dataset.action==="insight-close")resetQuickInsights(false);
+    if(target.dataset.action==="insight-open"){activeSection="";pendingRewardEntry="";markSidebar();resetQuickInsights(true);}
+    else if(target.dataset.action==="insight-close"){activeSection="";pendingRewardEntry="";markSidebar();get("directEntryStatus").hidden=true;resetQuickInsights(false);}
     post("insight:"+target.dataset.action.substring(8));return;
   }
   if(target.dataset.action==="hotkeys-save"){
@@ -3230,17 +3239,17 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="conversation-state"||e.data.type==="conversation-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="conversation-loading")conversationLoading();else renderConversation(e.data);
+      if(e.data.type==="conversation-loading")conversationLoading();else {renderConversation(e.data);if(activeSection==="chat")scrollToControl(get("conversationPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="social-state"||e.data.type==="social-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="social-loading")socialLoading();else renderSocial(e.data);
+      if(e.data.type==="social-loading")socialLoading();else {renderSocial(e.data);if(activeSection==="social")scrollToControl(get("socialPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="room-state"||e.data.type==="room-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="room-loading")roomLoading();else renderRoom(e.data);
+      if(e.data.type==="room-loading")roomLoading();else {renderRoom(e.data);if(activeSection==="room")scrollToControl(get("roomPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="loot-loading"){

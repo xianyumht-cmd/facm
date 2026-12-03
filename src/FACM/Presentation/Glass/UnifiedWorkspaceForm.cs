@@ -586,8 +586,10 @@ namespace FACM.Presentation.Glass
         private void OpenNativeRoute(string route, bool pushHistory)
         {
             if (!UnifiedWorkspaceNavigation.IsAllowed(route)) return;
-            if (!IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route)) return;
+            if (!IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route) || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
+            if (_navigation.Current == LeagueHubNavigation.Efficiency && route == LeagueHubNavigation.Efficiency)
+                CancelQuickInsights();
             UnifiedWorkspaceShardCatalog.CancelOutside(this, route);
             if (UnifiedWorkspaceShardCatalog.TryOpen(this, route, pushHistory)) return;
             // An allowed but unregistered route is a contract failure, never a native dialog.
@@ -596,7 +598,7 @@ namespace FACM.Presentation.Glass
 
         private void NavigateBack()
         {
-            if (RequiresForcedOnlineUpdate) return;
+            if (RequiresForcedOnlineUpdate || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
             if (_navigation.IsHome) return;
             UnifiedWorkspaceShardCatalog.CancelOutside(this, null);
@@ -607,7 +609,7 @@ namespace FACM.Presentation.Glass
 
         private void ReturnHome()
         {
-            if (RequiresForcedOnlineUpdate) return;
+            if (RequiresForcedOnlineUpdate || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
             UnifiedWorkspaceShardCatalog.CancelOutside(this, null);
             _navigation.Home();

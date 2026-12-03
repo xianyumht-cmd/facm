@@ -36,6 +36,7 @@ Add-Type -AssemblyName System.Drawing
 $cases = @(
   @{ Mode='home'; Width=420; Height=400 },
   @{ Mode='more'; Width=440; Height=560; Tag='browse-compact' },
+  @{ Mode='more'; Width=762; Height=510; Tag='sidebar-expanded' },
   @{ Mode='client-status'; Width=440; Height=370; Tag='status-compact' },
   @{ Mode='repair'; Width=520; Height=530; Tag='repair-compact' },
   @{ Mode='postgame-settings'; Width=490; Height=450; Tag='postgame-compact' },
@@ -1325,6 +1326,12 @@ document.querySelector('#home [data-setting="autoPick"]').click();
 sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='toggle:autoPick:true';
 sendFixture({type:'quick-tools',values:{autoAccept:false,autoPick:true,autoHonor:true,autoReturn:false}});
 sidebarPass=sidebarPass&&document.querySelector('#home [data-setting="autoPick"]').getAttribute('aria-pressed')==='true';
+sendFixture('sidebar:open');sendFixture('detail:efficiency');sendFixture('section:efficiency#store');
+sendFixture({type:'quick-insights',rewardDetails:null});
+sidebarPass=sidebarPass&&!document.querySelector('#directEntryStatus').hidden&&document.querySelector('#directEntryStatus').textContent.includes('不可用');
+sendFixture('detail:efficiency');
+sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
+sendFixture('sidebar:close');sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
