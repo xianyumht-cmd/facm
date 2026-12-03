@@ -413,6 +413,14 @@ namespace FACM.Services
         public const string LeagueDashboardPerformance = "LeagueDashboardPerformance";
         public const string LeagueDashboardRefresh = "LeagueDashboardRefresh";
         public const string LeagueStartupRun = "LeagueStartupRun";
+        public const string LeagueFieldCaptureRun = "LeagueFieldCaptureRun";
+        public const string LeagueFieldCapturePending = "LeagueFieldCapturePending";
+        public const string LeagueFieldCaptureSaved = "LeagueFieldCaptureSaved";
+        public const string LeagueFieldCaptureFailed = "LeagueFieldCaptureFailed";
+        public const string LeagueDraftEvidenceStart = "LeagueDraftEvidenceStart";
+        public const string LeagueDraftEvidenceUnavailable = "LeagueDraftEvidenceUnavailable";
+        public const string LeagueDraftEvidenceStop = "LeagueDraftEvidenceStop";
+        public const string LeagueDraftEvidenceConsent = "LeagueDraftEvidenceConsent";
         public const string LeagueUxRecoveryStarted = "LeagueUxRecoveryStarted";
         public const string LeagueUxRecoveryRestarted = "LeagueUxRecoveryRestarted";
         public const string LeagueUxRecoveryProtected = "LeagueUxRecoveryProtected";

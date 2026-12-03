@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows.Forms;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,7 @@ namespace FACM.AppHost.Modules
         private readonly PerformanceModule _performance;
         private LeagueGameflowMonitor _monitor;
         private LeagueDodgeProbeService _dodgeProbe;
+        private LeagueDraftEvidenceCollector _draftEvidence;
 
         public LeagueDashboardModule(LeagueClientModule leagueClient, PerformanceModule performance)
         {
@@ -42,6 +44,11 @@ namespace FACM.AppHost.Modules
         {
             _monitor = new LeagueGameflowMonitor(_leagueClient, _performance.Budgets, _leagueClient.ObserveRankedProgressAsync);
             _dodgeProbe = new LeagueDodgeProbeService(_leagueClient);
+            _draftEvidence = new LeagueDraftEvidenceCollector(_leagueClient, () => _leagueClient.CurrentSession,
+                new LeagueLiveDataService(_leagueClient, _performance.Budgets, session: () => _leagueClient.CurrentSession),
+                new LeaguePlayerDataService(_leagueClient, _performance.Budgets),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "GGman", "DraftEvidence", "draft.jsonl"));
             _monitor.StateChanged += ForwardGameflowState;
             LeaguePresenceUiBridge.Install(this);
             Application.Idle += StartMonitor;
@@ -64,10 +71,27 @@ namespace FACM.AppHost.Modules
                 catch (Exception exception) { AppLog.Info("League Dodge Probe observe skipped: " + exception.Message); }
             }
 
+            _draftEvidence?.Observe(state);
+
             // Share one transition-only notification with open Player details dialogs.
             LeaguePlayerPostgameRefreshBridge.Observe(state);
             LeagueGameflowEventDispatcher.DispatchSafely(GameflowStateChanged, state, "dashboard-module");
         }
+
+        internal async Task<string> ReadLobbyFieldEvidenceAsync()
+        {
+            var lobby = await new LeagueLobbyFieldEvidence(_leagueClient, () => _leagueClient.CurrentSession,
+                () =>
+                {
+                    var state = CurrentGameflowState;
+                    return state?.Connected == true && (state.Phase == "None" || state.Phase == "Lobby");
+                }, new LeaguePlayerDataService(_leagueClient, _performance.Budgets)).CaptureAsync().ConfigureAwait(false);
+            return lobby + Environment.NewLine + (_draftEvidence?.Describe() ?? "DraftEvidenceCollection=unavailable");
+        }
+
+        internal bool DraftEvidenceEnabled => _draftEvidence?.Enabled == true;
+        internal Task<bool> EnableDraftEvidenceAsync() => _draftEvidence?.EnableAsync() ?? Task.FromResult(false);
+        internal void DisableDraftEvidence() => _draftEvidence?.Disable();
 
         internal Task<LeagueStartupProbeResult> ReadStartupDiagnosticAsync(CancellationToken token)
         {
@@ -175,6 +199,8 @@ namespace FACM.AppHost.Modules
                 _monitor.StateChanged -= ForwardGameflowState;
                 _monitor.Dispose();
             }
+            _draftEvidence?.Dispose();
+            _draftEvidence = null;
             if (_dodgeProbe != null) _dodgeProbe.Dispose();
             _dodgeProbe = null;
             _monitor = null;

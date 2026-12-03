@@ -87,3 +87,6 @@ Coordinates are zero-based Unicode code points in the exact UTF-8-decoded member
 | `rcp-fe-lol-champion-details.js` | 235511 | `updateActiveSkin(e,t){` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00192000.jsonl#L2) |
 | `rcp-fe-lol-champion-details.js` | 245049 | `uikit-background-switcher` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00192000.jsonl#L3) |
 | `rcp-fe-lol-skins-picker.js` | 33201 | `t.UNOWNED_SKIN_FILTER=e` | [text](../source-text/16.23-tencent/rcp-fe-lol-skins-picker/00000000.jsonl#L2) |
+| `rcp-fe-lol-champ-select.js` | 920629 | `s.db.get("/system/v1/builds")` | [text](../source-text/16.23-tencent/rcp-fe-lol-champ-select/00864000.jsonl#L3) |
+| `rcp-fe-lol-champion-details.js` | 226967 | `disabledChampionSkins:"/lol-platform-config/v1/namespaces/DisabledChampionSkins/DisabledChampionSkins"` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00192000.jsonl#L2) |
+| `rcp-fe-lol-champion-details.js` | 307086 | `summonerChampion:"/lol-champions/v1/inventories/` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00288000.jsonl#L1) |

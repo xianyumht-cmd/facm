@@ -2,6 +2,8 @@
 
 Use one normal Windows Tencent installation with the same suspended/active applications, display mode, account, region, launcher and build for any comparison. Record the exact Tencent build, authorized mechanism, local time, cue expected, cue observed, and `pass`, `fail`, or `unavailable` for each applicable row. Screenshots or traces should contain only the relevant UI region and aggregate results. Keep raw files local and share a redacted summary. Initiate no purchase, gameplay mutation or protected-component change for this checklist.
 
+In the follow-up candidate, open **Client status → 导出实机验收诊断**. The native **More** menu offers the same one-click export. The ZIP includes process and startup evidence plus brief, source-backed B1/I8 observations when the account and idle lobby stay stable throughout the probe. It omits application logs, LCU connection details and player identities. In B1, the event submenu config is separate from actual visibility and resource loading. In I8, the probe counts owned rows and unowned rows referencing splash art in the official Ashe inventory, plus disabled/unknown evidence. It does not render a preview or certify that a reference loads in the official UI. Complete the applicable visual rows of the checklist on the real client.
+
 [Accepted source evidence](contracts/lobby-core-review.md) establishes the expected behavior. Use a single pass through the relevant pages for B1 and I8, and reuse the approved test host for I2, I3, B4 and I7 if one is available. Payloads, credentials, account/participant identifiers, URL queries and original unredacted captures are outside the result.
 
 | Stage | Minimal experiment | Acceptance evidence |
@@ -34,6 +36,8 @@ $sample = @{ TrialId = $trial; ClientBuild = $build; Surface = 'landing'; Second
 The comparator validates capture compatibility and reports both deltas relative to baseline. Record first usable frame with a timer from the same launch cue. Record resource loading only when an authorized diagnostic interface or trace confirms it. If the restored measure has drifted materially, repeat the trial under stable conditions. Metrics alone do not certify visual, load or navigation acceptance.
 
 ## D4 offline calibration study
+
+In the follow-up WebUI, **Client status → 开启选人样本采集** asks for explicit consent for the current game-client account and GGman run. Collection is off at startup and stops on account/session changes or when manually disabled. Use normal play; the existing Gameflow observer schedules bounded reads. Pending samples are held in memory and are written only when a matching verified, completed result is available. If the scoreboard is skipped, one exact local match-history lookup is allowed after an observed match returns to the lobby. The private JSONL is at `%LOCALAPPDATA%\GGman\DraftEvidence\draft.jsonl`. It retains up to 1,024 phase rows, discards private pairing identifiers before writing, and is accepted directly by the evaluator below without a separate outcome directory. Unsupported/masked observations, remakes or unproven pairs are skipped. No sample rows are included in the field ZIP.
 
 Run `python scripts/Test-HlmdDraftCalibration.py --self-test` to check fixtures. For real data place one UTF-8 JSON object per line in a local file and keep that file outside the repository. For manually verified outcome pairs, use the strict fields below.
 

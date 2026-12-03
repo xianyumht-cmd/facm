@@ -670,6 +670,9 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="actions"><button id="startupDiagnosticCheck" data-action="startup-diagnostics" aria-controls="startupDiagnosticResult startupDiagnosticRows" disabled>检查启动就绪状态</button></div>
     <p id="startupDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <ul id="startupDiagnosticRows" hidden></ul>
+    <div class="actions"><button id="fieldDiagnosticExport" data-action="field-diagnostics" aria-controls="fieldDiagnosticResult" disabled></button>
+      <button id="draftEvidenceToggle" data-action="draft-evidence-toggle" aria-pressed="false" disabled></button></div>
+    <p id="fieldDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <div class="actions"><button data-route="dashboard">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
   </section>
   <section id="quicktools">
@@ -2282,7 +2285,11 @@ function setMode(next,title){
       recommendationCanApply=false;updateRecommendationControls();
     }
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
-    if(previous==="client-status"||mode==="client-status")renderStartupDiagnostic({busy:true});
+    if(previous==="client-status"||mode==="client-status"){
+      renderStartupDiagnostic({busy:true});
+      get("fieldDiagnosticExport").disabled=true;
+      get("draftEvidenceToggle").disabled=true;
+    }
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
     else if(mode==="home")requestAnimationFrame(function(){get("clientConnection").closest("button").focus();});
@@ -2293,6 +2300,13 @@ document.addEventListener("click",function(event){
   var target=event.target.closest("button");
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
+  if(target.dataset.action==="field-diagnostics"||target.dataset.action==="draft-evidence-toggle"){
+    if(mode==="client-status"&&!target.disabled){
+      target.disabled=true;
+      post(target.dataset.action);
+    }
+    return;
+  }
   if(target.dataset.action==="startup-diagnostics"){
     if(mode==="client-status"&&!target.disabled){target.disabled=true;post("startup-diagnostics");}
     return;
@@ -3105,6 +3119,19 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="startup-diagnostic"){
     if(mode==="client-status")renderStartupDiagnostic(e.data);
+    return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="field-diagnostic"){
+    if(mode==="client-status"){
+      var fieldButton=get("fieldDiagnosticExport"),collectionButton=get("draftEvidenceToggle"),fieldResult=get("fieldDiagnosticResult");
+      fieldButton.textContent=e.data.action;
+      fieldButton.disabled=e.data.busy===true;
+      collectionButton.textContent=e.data.collectionAction;
+      collectionButton.disabled=e.data.collectionBusy===true;
+      collectionButton.setAttribute("aria-pressed",e.data.collectionEnabled===true?"true":"false");
+      fieldResult.textContent=e.data.summary||"";
+      fieldResult.hidden=!e.data.summary;
+    }
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){

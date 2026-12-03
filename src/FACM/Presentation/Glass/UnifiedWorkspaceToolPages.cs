@@ -14,6 +14,8 @@ namespace FACM.Presentation.Glass
         private UnifiedWorkspaceQuickToolsAdapter _quickToolsAdapter;
         private UnifiedWorkspaceSkinAdapter _skinAdapter;
         private CancellationTokenSource _startupDiagnosticRequest;
+        private bool _fieldDiagnosticBusy;
+        private bool _draftConsentPending;
 
         private UnifiedWorkspaceQuickToolsAdapter QuickToolsAdapter
         {
@@ -76,6 +78,7 @@ namespace FACM.Presentation.Glass
         {
             if (CanPublishOnRoute("client-status") && _startupDiagnosticRequest == null)
                 PostStartupDiagnostic(false, string.Empty);
+            PostFieldDiagnostic(string.Empty);
         }
 
         internal async void CheckStartupDiagnostic()
@@ -105,6 +108,99 @@ namespace FACM.Presentation.Glass
                 {
                     if (_startupDiagnosticRequest == request) _startupDiagnosticRequest = null;
                 }
+            }
+        }
+
+        internal async void ExportFieldDiagnostic()
+        {
+            if (!CanPublishOnRoute("client-status") || _fieldDiagnosticBusy) return;
+            _fieldDiagnosticBusy = true;
+            PostFieldDiagnostic(_ui.Get(UiTextKeys.LeagueFieldCapturePending));
+            var message = UiTextKeys.LeagueFieldCaptureFailed;
+            try
+            {
+                var report = await DiagnosticsShellAction.ExportFieldAsync();
+                if (report == null)
+                {
+                    message = UiTextKeys.LeagueFieldCapturePending;
+                    return;
+                }
+                if (CanPublishOnRoute("client-status"))
+                    DiagnosticsShellAction.RevealInExplorer(report.BundlePath);
+                message = UiTextKeys.LeagueFieldCaptureSaved;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("League field evidence export failed: " + exception.GetType().Name);
+            }
+            finally
+            {
+                _fieldDiagnosticBusy = false;
+                PostFieldDiagnostic(_ui.Get(message));
+            }
+        }
+
+        private void PostFieldDiagnostic(string summary)
+        {
+            if (!CanPublishOnRoute("client-status")) return;
+            try
+            {
+                _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new
+                {
+                    type = "field-diagnostic",
+                    action = _ui.Get(UiTextKeys.LeagueFieldCaptureRun),
+                    busy = _fieldDiagnosticBusy,
+                    summary,
+                    collectionBusy = _draftConsentPending,
+                    collectionEnabled = LeagueHubUiBridge.UnifiedDashboard?.DraftEvidenceEnabled == true,
+                    collectionAction = _ui.Get(LeagueHubUiBridge.UnifiedDashboard?.DraftEvidenceEnabled == true
+                        ? UiTextKeys.LeagueDraftEvidenceStop : UiTextKeys.LeagueDraftEvidenceStart)
+                }));
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is COMException)
+            {
+                AppLog.Info("Unified workspace field evidence publication skipped: " + exception.GetType().Name);
+            }
+        }
+
+        internal void ToggleDraftEvidence()
+        {
+            var dashboard = LeagueHubUiBridge.UnifiedDashboard;
+            if (dashboard == null || !CanPublishOnRoute("client-status") || _draftConsentPending) return;
+            if (dashboard.DraftEvidenceEnabled)
+            {
+                dashboard.DisableDraftEvidence();
+                PostFieldDiagnostic(string.Empty);
+                return;
+            }
+            _draftConsentPending = true;
+            try { BeginInvoke(new Action(ConfirmDraftEvidenceAsync)); }
+            catch (InvalidOperationException) { _draftConsentPending = false; }
+        }
+
+        private async void ConfirmDraftEvidenceAsync()
+        {
+            var message = string.Empty;
+            try
+            {
+                if (!CanPublishOnRoute("client-status")) return;
+                if (MessageBox.Show(this, _ui.Get(UiTextKeys.LeagueDraftEvidenceConsent),
+                    _ui.Get(UiTextKeys.LeagueDraftEvidenceStart), MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes ||
+                    !CanPublishOnRoute("client-status")) return;
+                var dashboard = LeagueHubUiBridge.UnifiedDashboard;
+                if (dashboard == null || !await dashboard.EnableDraftEvidenceAsync())
+                    message = _ui.Get(UiTextKeys.LeagueDraftEvidenceUnavailable);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Draft evidence consent unavailable: " + exception.GetType().Name);
+                message = _ui.Get(UiTextKeys.LeagueDraftEvidenceUnavailable);
+            }
+            finally
+            {
+                _draftConsentPending = false;
+                PostFieldDiagnostic(message);
             }
         }
 

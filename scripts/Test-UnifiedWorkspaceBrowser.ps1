@@ -1248,6 +1248,20 @@ sendFixture('detail:client-status');
 startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+var fieldButton=document.querySelector('#fieldDiagnosticExport');
+var draftConsentButton=document.querySelector('#draftEvidenceToggle');
+var fieldResult=document.querySelector('#fieldDiagnosticResult');
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled;
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:false});
+var fieldCommands=window.__sceneCommands.length;
+fieldButton.click();fieldButton.click();draftConsentButton.click();
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled&&
+ window.__sceneCommands.slice(fieldCommands).join(',')==='field-diagnostics,draft-evidence-toggle';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Stop fixture',
+  busy:false,collectionEnabled:true,summary:'<b>Saved fixture</b>'});
+startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
+ draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
+ !fieldResult.querySelector('b');
 sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass];
 pass=checks.every(Boolean);

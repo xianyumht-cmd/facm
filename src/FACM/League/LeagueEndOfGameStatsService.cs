@@ -43,6 +43,7 @@ namespace FACM.League
         public int QueueId { get; set; }
         public string QueueType { get; set; }
         public bool? RankedResultWon { get; set; }
+        internal bool? VerifiedTeamResultWon { get; set; }
         public IReadOnlyList<LeagueEndOfGamePlayerLine> Players { get; set; }
         internal bool CanCompareTeams, CanCompareArena;
 
@@ -239,6 +240,9 @@ namespace FACM.League
             long gameId;
             if (!TryReadNonnegativeLong(root, "gameId", out gameId) || gameId == 0 || players.Count == 0)
                 return LeagueEndOfGameSummary.Unavailable;
+            var verifiedResult = playerTeams == 1 && players.Count(player => player.IsLocalPlayer) == 1 &&
+                ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") == false
+                ? rankedResultWon : null;
             var summary = new LeagueEndOfGameSummary
             {
                 Available = true,
@@ -247,9 +251,8 @@ namespace FACM.League
                 GameMode = mode,
                 QueueId = (int)ReadDouble(root, "queueId"),
                 QueueType = ReadString(root, "queueType"),
-                RankedResultWon = playerTeams == 1 && players.FindAll(player => player.IsLocalPlayer).Count == 1 &&
-                    ReadBool(root, "ranked") == true && ReadBool(root, "invalid") == false &&
-                    ReadBool(root, "gameEndedInEarlySurrender") == false ? rankedResultWon : null,
+                RankedResultWon = ReadBool(root, "ranked") == true ? verifiedResult : null,
+                VerifiedTeamResultWon = verifiedResult,
                 Players = players,
                 CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam,
                 CanCompareArena = mode == "CHERRY" && ReadBool(root, "invalid") != true && ReadBool(root, "gameEndedInEarlySurrender") != true

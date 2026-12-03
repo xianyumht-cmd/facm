@@ -1,3 +1,13 @@
+## 2026-12-03 — Published 3.5.93 and HLMD field evidence follow-up
+
+[The approved publisher run](https://github.com/xianyumht-cmd/facm/actions/runs/47032217855) published 3.5.93 from merged PR #371. Formal release contracts, signing, both downloaded public binaries and signer verification passed before updater activation. Independent public readback confirmed the enabled nonforced manifest with minimum 3.0.0 and two identical 9,622,936-byte assets with the manifest SHA-256. This is an interim release for field acceptance.
+
+The follow-up adds a one-click redacted field ZIP in Glass Client status and the native More menu. It reuses Windows diagnostics and reads the actual event-hub submenu flag and official Collections inventory/disabled list while the lobby account is stable. These results establish configuration and inventory evidence. B1 loading/visibility, landing support and I8 actual in-page preview still need Tencent field results. I2, I3, B4 and I7 retain their separate authorized interface dependencies.
+
+The follow-up draft capture is off at startup. An explicit confirmation binds collection to the current account and app run. The existing dashboard observations schedule bounded reads of the shared draft and end-of-game services. Pending in-memory data joins only when game, queue, account and supported mode agree. The local capped JSONL uses opaque episode IDs, keeps available champion/role evidence and excludes account and match IDs. It directly feeds the existing calibration script. Synthetic tests do not establish field coverage, calibrated win prediction or true lobby placement.
+
+WP9 traceability covers all 61 matrix IDs (53 retained, eight excluded), 29 numbered playbook sections, two unnumbered operations and six L1 groups. Operation acceptance still requires live evidence per the existing ledger.
+
 ## 2026-12-03 — 3.5.93 staged release review and F1 scope (PR #371)
 
 The owner authorized one ordinary signed, nonforced online update for 3.5.93 through the existing main-only publisher. The pre-staging baseline `b078f599` contains 91 commits relative to production main `8f46734c`. Actual jobs passed on that exact head, including Windows history and host/response/performance/update contracts, Glass default candidate compile and isolated package verification, UI text, public source probe and both HLMD jobs. Five live CloudBase authorization probes were skipped by PR environment gates and provide no new live evidence. The prior updater manifest and mirrors are unchanged in the candidate. The publisher rebuilds, runs the required contracts, signs, verifies both publicly downloaded compatibility binaries and then enables the manifest.
