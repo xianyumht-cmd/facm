@@ -146,6 +146,11 @@ namespace FACM.Presentation.Glass
                 var size = ResolveSidebarSize(area, "player-advanced", scale, true);
                 if (size.Width > 696 || size.Height > 556) throw new InvalidOperationException("Expanded sidebar exceeds work area.");
             }
+            var desktop = new Rectangle(0, 0, 1920, 1080);
+            if (ResolveSidebarSize(desktop, "", 1F, true) != new Size(762, 510) ||
+                ResolveSidebarSize(desktop, "", 1F, false) != new Size(342, 410) ||
+                ResolveSidebarSize(desktop, "", 2F, false) != new Size(684, 820))
+                throw new InvalidOperationException("Approved V2 home geometry is not stable.");
             var router = new UnifiedWorkspaceNavigation();
             if (!router.IsHome || router.Back() || router.Open(null) || router.Open("shell-exec"))
                 throw new InvalidOperationException("Unified shell must reject unknown navigation.");

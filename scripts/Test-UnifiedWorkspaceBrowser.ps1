@@ -34,9 +34,11 @@ if (-not $edge) { throw 'Edge missing from Windows visual runner.' }
 $target = New-Item -ItemType Directory -Path 'artifacts/Visual-Checks' -Force
 Add-Type -AssemblyName System.Drawing
 $cases = @(
+  @{ Mode='home'; Width=342; Height=410; Tag='home-v2-collapsed' },
   @{ Mode='home'; Width=420; Height=400 },
   @{ Mode='more'; Width=440; Height=560; Tag='browse-compact' },
   @{ Mode='more'; Width=762; Height=510; Tag='sidebar-expanded' },
+  @{ Mode='more'; Width=1143; Height=765; Dpi=1.5; Tag='sidebar-dpi150' },
   @{ Mode='client-status'; Width=440; Height=370; Tag='status-compact' },
   @{ Mode='repair'; Width=520; Height=530; Tag='repair-compact' },
   @{ Mode='postgame-settings'; Width=490; Height=450; Tag='postgame-compact' },

@@ -1,3 +1,7 @@
+## Approved UI redesign must update native and browser contracts together (2026-12-04)
+
+PR #377 initial exact-head CI `7d8781d5`: Windows Build, UI Text, Mayhem passed; Glass job 144256912962 failed at the old visual-hierarchy smoke, which required the removed `status-home` markup and previous tile heights. V2 replaces that assertion with actual home structure, all 23 unique allowed primary routes, 14 unique allowed section destinations, four compact shortcuts and four persisted toggles, plus geometry regression at collapsed/expanded and DPI sizes. Existing functional, security, and navigation checks remain intact. New exact-head CI pending.
+
 ## Synchronous window capture can outlive a preflight (2026-12-02)
 
 `PrintWindow` is a blocking Win32 call. A responsive-window check before it does not bound the call itself. F2 puts frame capture in the app-owned child-process job, limits the parent's packet wait and retires the helper when cancellation or timeout wins. Keep capture state independent of roster availability and verify the actual Windows subprocess handshake alongside the stalled-packet regression.

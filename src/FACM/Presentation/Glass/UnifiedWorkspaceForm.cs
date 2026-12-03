@@ -834,13 +834,32 @@ namespace FACM.Presentation.Glass
                 !html.Contains("data-action=\"updates-install\"") ||
                 !html.Contains("data-force-update"))
                 throw new InvalidOperationException("Unified online page lacks force, download cancel or announcement controls.");
+            // V2 replaces the former branded card launcher with a persistent sidebar.
+            var homeMarkup = System.Text.RegularExpressions.Regex.Match(html, @"<section id=""home"">[\s\S]*?</section>").Value;
+            var sidebarMarkup = System.Text.RegularExpressions.Regex.Match(html, @"<section id=""other""[^>]*>[\s\S]*?</section>").Value;
+            var primaryEntries = System.Text.RegularExpressions.Regex.Matches(sidebarMarkup, @"<button class=""tile"" data-route=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+            var sectionEntries = System.Text.RegularExpressions.Regex.Matches(sidebarMarkup, @"<button class=""tile subroute"" data-route=""([^""]+)"" data-section=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value + "#" + m.Groups[2].Value).ToArray();
+            var compactEntries = System.Text.RegularExpressions.Regex.Matches(homeMarkup, @"<button class=""tile"" data-route=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
+            var homeSettings = System.Text.RegularExpressions.Regex.Matches(homeMarkup, @"data-setting=""([^""]+)""")
+                .Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToArray();
             if (!html.Contains("Microsoft YaHei UI") ||
-                !html.Contains("class=\"status status-home\"") ||
+                html.Contains("class=\"brand-name\"") || html.Contains("class=\"brand-icon\"") ||
                 html.Contains("class=\"section-caption\"") ||
-                !html.Contains("#home .tile{min-height:70px") ||
-                !html.Contains("#other .tile{min-height:67px") ||
-                !html.Contains("data-mode=\"home\""))
-                throw new InvalidOperationException("Unified workbench visual hierarchy or compact home is missing.");
+                !html.Contains("id=\"sidebarToggle\"") || !html.Contains("data-action=\"sidebar-toggle\"") ||
+                !html.Contains("id=\"toolSearch\"") || !html.Contains("id=\"sidebarList\"") ||
+                !html.Contains("data-sidebar=\"open\"") || !html.Contains("data-mode=\"home\"") ||
+                !homeMarkup.Contains("id=\"homeSessionTitle\"") || !homeMarkup.Contains("id=\"homeAutomation\"") ||
+                !homeMarkup.Contains("id=\"homeQuickActions\"") || !homeMarkup.Contains("id=\"homeActionResult\"") ||
+                !compactEntries.SequenceEqual(new[] { "live", "player", "mayhem", "cleanup" }) ||
+                !homeSettings.SequenceEqual(new[] { "autoAccept", "autoPick", "autoHonor", "autoReturn" }) ||
+                primaryEntries.Length != 23 || primaryEntries.Distinct(StringComparer.Ordinal).Count() != 23 ||
+                primaryEntries.Any(route => !UnifiedWorkspaceNavigation.IsAllowed(route)) ||
+                sectionEntries.Length != 14 || sectionEntries.Distinct(StringComparer.Ordinal).Count() != 14 ||
+                sectionEntries.Any(destination => !UnifiedWorkspaceNavigation.TryResolveSection(destination, out _)))
+                throw new InvalidOperationException("Unified V2 sidebar, live dashboard or compact shortcuts contract is missing.");
             if (!html.Contains("data-quick-action=\"close-lobby\"") ||
                 !html.Contains("id=\"exitGameHotkey\"") || !html.Contains("id=\"closeLobbyHotkey\"") ||
                 !html.Contains("data-action=\"hotkeys-save\"") ||
