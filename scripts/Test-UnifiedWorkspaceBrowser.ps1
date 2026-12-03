@@ -1290,7 +1290,20 @@ profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles
 sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
 profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass];
+sendFixture('detail:live');
+var reopen=document.querySelector('#companionReopen');
+sendFixture({type:'status',connected:true,phase:'Lobby',gameProcess:false});
+var reopenPass=reopen.disabled;
+sendFixture({type:'status',connected:true,phase:'ChampSelect',gameProcess:false});
+reopenPass=reopenPass&&!reopen.disabled;
+reopen.click();
+reopenPass=reopenPass&&window.__sceneCommands.at(-1)==='live-companion-open';
+sendFixture({type:'companion-reopen-result',opened:true});
+reopenPass=reopenPass&&!reopen.disabled&&document.querySelector('#companionReopenResult').textContent==='已打开选人助手';
+sendFixture({type:'status',connected:true,phase:'InProgress',gameProcess:true});
+reopenPass=reopenPass&&reopen.disabled&&!document.querySelector('#companionReopenResult').textContent;
+sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1330,7 +1343,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

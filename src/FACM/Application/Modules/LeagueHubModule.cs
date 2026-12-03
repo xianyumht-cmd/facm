@@ -42,6 +42,7 @@ namespace FACM.AppHost.Modules
         private bool _champSelectEpisode;
         private bool _surfacePresentedForEpisode;
         private bool _dismissedForEpisode;
+        private bool _failedForEpisode;
         private bool _closingAutomaticPopup;
         private DateTime? _champSelectDisconnectedUtc;
         internal static readonly TimeSpan ChampSelectDisconnectGrace = TimeSpan.FromSeconds(12);
@@ -226,6 +227,7 @@ namespace FACM.AppHost.Modules
                     _live.ResetCompanionVoice();
                 _surfacePresentedForEpisode = false;
                 _dismissedForEpisode = false;
+                _failedForEpisode = false;
                 CloseAutomaticLivePopup();
                 return;
             }
@@ -237,6 +239,7 @@ namespace FACM.AppHost.Modules
                 _champSelectEpisode = true;
                 _surfacePresentedForEpisode = false;
                 _dismissedForEpisode = false;
+                _failedForEpisode = false;
             }
 
             if (_hubForm != null && !_hubForm.IsDisposed &&
@@ -253,7 +256,7 @@ namespace FACM.AppHost.Modules
                 return;
             }
 
-            if (_dismissedForEpisode || _automaticLivePopup != null || _surfacePresentedForEpisode) return;
+            if (_dismissedForEpisode || _failedForEpisode || _automaticLivePopup != null || _surfacePresentedForEpisode) return;
             ShowAutomaticLivePopup(unifiedWorkspaceActive);
         }
 
@@ -281,6 +284,31 @@ namespace FACM.AppHost.Modules
         {
             // The desktop workbench does not replace the transient Champion Select overlay.
             return state != null && state.Connected && state.Activity == LeagueActivityLevel.ChampSelect;
+        }
+
+        internal static bool CanReopenRuntimeCompanion(LeagueDashboardPhaseState state)
+        {
+            return state != null && state.Connected && !state.GameProcessDetected &&
+                state.Activity == LeagueActivityLevel.ChampSelect && state.Phase == "ChampSelect";
+        }
+
+        internal bool TryReopenRuntimeCompanion()
+        {
+            if (!CanReopenRuntimeCompanion(_dashboard.CurrentGameflowState)) return false;
+            if (_automaticLivePopup != null && !_automaticLivePopup.IsDisposed)
+            {
+                if (!_automaticLivePopup.Visible) _automaticLivePopup.Show();
+                _automaticLivePopup.BringToFront();
+                return _automaticLivePopup.Visible;
+            }
+            _automaticLivePopup = null;
+            _dismissedForEpisode = false;
+            _failedForEpisode = false;
+            _surfacePresentedForEpisode = false;
+            HandleChampSelectPopupTick(null, EventArgs.Empty);
+            return (_automaticLivePopup != null && !_automaticLivePopup.IsDisposed && _automaticLivePopup.Visible) ||
+                (_hubForm != null && !_hubForm.IsDisposed && _hubForm.Visible &&
+                 _hubForm.CurrentViewIdForSmokeTest == LeagueHubNavigation.Live);
         }
 
         private void ShowAutomaticLivePopup(bool preferWebView2)
@@ -326,11 +354,23 @@ namespace FACM.AppHost.Modules
             }
             catch (Exception exception)
             {
-                if (form != null && !form.IsDisposed) form.Dispose();
+                if (form != null)
+                {
+                    form.FormClosed -= HandleAutomaticLivePopupClosed;
+                    if (!form.IsDisposed) form.Dispose();
+                }
+                // A browser failure can already have transferred ownership to Native.
+                if (_automaticLivePopup != null && !ReferenceEquals(_automaticLivePopup, form) &&
+                    !_automaticLivePopup.IsDisposed) return;
                 _automaticLivePopup = null;
                 _surfacePresentedForEpisode = false;
-                _dismissedForEpisode = true;
-                AppLog.Info("Runtime Companion skipped: " + exception.Message);
+                _failedForEpisode = true;
+                AppLog.Info("Runtime Companion skipped: " + exception.GetType().Name);
+                if (preferWebView2 && CanReopenRuntimeCompanion(_dashboard.CurrentGameflowState))
+                {
+                    _failedForEpisode = false;
+                    ShowAutomaticLivePopup(false);
+                }
             }
         }
 

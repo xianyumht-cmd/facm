@@ -1028,6 +1028,8 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="live-roster" id="livePlayers" aria-label="当前对局玩家"></div>
     <div class="save-row">
       <button id="liveRefresh" data-action="live-refresh">读取当前阵容</button>
+      <button id="companionReopen" data-action="companion-reopen" disabled>打开本局选人助手</button>
+      <span id="companionReopenResult" role="status" aria-live="polite"></span>
       <button id="liveSgpRefresh" disabled data-action="live-sgp">补全区域阵容</button>
     </div>
     <div class="actions"><button data-route="live-advanced">替补席</button><button data-route="player">查看历史战绩</button></div>
@@ -2349,6 +2351,7 @@ function setMode(next,title){
       recommendationCanApply=false;updateRecommendationControls();
     }
     if(previous==="auto-selection"&&mode!=="auto-selection")closeSelectionProfiles();
+    if(previous==="live"||mode==="live"){get("companionReopenResult").textContent="";updateCompanionReopen();}
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     if(previous==="client-status"||mode==="client-status")renderStartupDiagnostic({busy:true});
     get("pages").scrollTop=0;
@@ -2595,6 +2598,10 @@ document.addEventListener("click",function(event){
       target.disabled=true;
       post("live-highlight-arm:"+highlightOptions());
     }else{post("live-"+action);}
+    return;
+  }
+  if(target.dataset.action==="companion-reopen"&&mode==="live"){
+    if(!target.disabled){target.disabled=true;get("companionReopenResult").textContent="正在打开";post("live-companion-open");}
     return;
   }
   if(target.dataset.action==="live-refresh"||target.dataset.action==="live-sgp"){
@@ -2920,6 +2927,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("benchActionStatus").textContent=result[e.data.status]||"交换结果待确认";
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="companion-reopen-result"){
+    if(mode==="live"){
+      updateCompanionReopen();
+      get("companionReopenResult").textContent=e.data.opened?"已打开选人助手":"当前无法打开选人助手";
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="highlight-status"){renderHighlightStatus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){renderLive(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-loading"){
@@ -3221,7 +3235,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("statusHint").textContent=e.data.connected&&e.data.phase==="GameStart"&&e.data.launchDelayed===true?
       "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
     document.getElementById("clientPhase").textContent=secondary;
-    sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
+    sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
     updateHighlightControls();
@@ -4219,6 +4233,11 @@ var highlightState=null;
 function highlightOptions(){
   return Array.from(get("liveHighlightPanel").querySelectorAll("[data-highlight-option]:checked"))
     .reduce(function(mask,item){return mask|Number(item.dataset.highlightOption);},0);
+}
+function updateCompanionReopen(){
+  var eligible=!!(sceneState&&sceneState.connected&&sceneState.phase==="ChampSelect"&&!sceneState.gameProcess);
+  get("companionReopen").disabled=!eligible;
+  if(!eligible)get("companionReopenResult").textContent="";
 }
 function updateHighlightControls(){
   var running=!!(highlightState&&highlightState.Running);

@@ -149,6 +149,8 @@ namespace FACM.Presentation.Glass
                 !Routes[LeagueHubNavigation.Recommendation].Recognizes("recommendation-apply:{}") ||
                 Routes[LeagueHubNavigation.Recommendation].Recognizes("mayhem-query:test") ||
                 !Routes[LeagueHubNavigation.Live].Recognizes("live-sgp") ||
+                !Routes[LeagueHubNavigation.Live].Recognizes("live-companion-open") ||
+                Routes[LeagueHubNavigation.Player].Recognizes("live-companion-open") ||
                 Routes[LeagueHubNavigation.Live].Recognizes("bench-refresh") ||
                 !Routes["live-advanced"].Recognizes("bench-swap:1") ||
                 Routes["live-advanced"].Recognizes("live-refresh") ||

@@ -14,7 +14,7 @@ Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f78
 | UI-02 | P0 | LeaguePersonalStatsForm vs LocalProfileShard (refresh only) | Open: account, privacy, ranking, local ESC backup/restore and text customization. |
 | UI-03 | P0 | CloudSyncShard lacks login command | Open: login/session prerequisite and local-only/conflict UX; provider availability separate. |
 | UI-04 | P1 | LeaguePlayerForm, LeaguePlayerProfileDialog vs HistoryAdapter (100 loaded cap) | Open: time/multi-select filters, profile/rank/mastery/challenges; evaluate query limit separately from render limit. |
-| UI-05 | P0 | LeagueHubModule dismissal after creation failure; no manual reopen | Open: phase-fenced manual recovery, distinguish explicit close from failure. |
+| UI-05 | P0 | LeagueHubModule dismissal after creation failure; no manual reopen | Candidate: Live page manual reopen through existing hub owner, positive ChampSelect/no-game guard, single existing surface, explicit close distinct from creation failure, one Native fallback on WebView2 creation failure. Runtime acceptance and CI pending. |
 | UI-06 | P1 | LeagueFriendInvitationForm vs AdvancedToolsAdapter | Open: scheduled invitation configuration. |
 | UI-07 | P1 | LeagueOngoingPlayerHistoryDialog; Akari source audit | Open: player-card navigation, advanced jungle analysis, existing service reuse. |
 | UI-08 | P0 | More previously eight tiles | Candidate: searchable grouped index of all 23 existing routes; unchanged compact home; browser fixture pending. |
