@@ -92,7 +92,7 @@ LeagueInsightService scopes the ranked notification to the scoreboard and two Ga
 
 ## 2026-12-03 — Aggregate cleanup confirmation (#372)
 
-One internal plan owns the full deduplicated scan. Its fixed-shape summary feeds both the Native confirmation and the scoped WebView2 route. Only the host retains the plan, and confirmation consumes the matching two-minute token. The managed executor revalidates scope and filesystem attributes before removal and reports observed deletion counts independently from scan estimates. Candidate collapse uses indexed directory ancestry. Path-bearing legacy diagnostic records are filtered at export.
+One internal plan owns the full deduplicated scan. Its fixed-shape summary feeds both the Native confirmation and the scoped WebView2 route. A cleanup review session in the service layer retains the plan. Native and Glass receive a summary receipt, and confirmation consumes the matching two-minute token. The managed executor revalidates scope and filesystem attributes before removal and reports observed deletion counts independently from scan estimates. Candidate collapse uses indexed directory ancestry. Path-bearing legacy diagnostic records are filtered at export.
 
 ## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
 

@@ -620,26 +620,28 @@ namespace FACM
                 }
 
                 SetStatus("正在生成清理预览...");
-                var plan = _cleanup.CreatePlan(_settings.GamePath);
-                using (var review = new CleanupReviewForm(plan.Summary))
+                var session = _cleanup.CreateReviewSession();
+                var receipt = session.Prepare(_settings.GamePath, session.Reset());
+                using (var review = new CleanupReviewForm(receipt.Summary))
                 {
                     if (review.ShowDialog(this) != DialogResult.OK || !review.Confirmed)
                     {
-                        SetStatus(review.Expired ? CleanupRepairUiText.ReviewExpired :
-                            plan.Summary.EligibleCount == 0 ? CleanupRepairUiText.NoTargets : CleanupRepairUiText.ReviewCanceled);
+                        session.Reset();
+                        SetStatus(receipt.Summary.EligibleCount == 0 ? CleanupRepairUiText.NoTargets : CleanupRepairUiText.ReviewCanceled);
                         return;
                     }
                 }
 
-                if (!_cleanup.IsAdministrator || !_cleanup.MatchesSelection(plan, _settings.GamePath) ||
-                    _cleanup.GetRunningRelatedProcesses().Count > 0)
+                SetStatus(CleanupRepairUiText.Deleting);
+                var confirmation = session.Confirm(receipt.Token, _settings.GamePath);
+                if (confirmation.Rejection != null)
                 {
-                    SetStatus(CleanupRepairUiText.ContextChanged);
+                    SetStatus(confirmation.Rejection == CleanupConfirmation.Expired ?
+                        CleanupRepairUiText.ReviewExpired : CleanupRepairUiText.ContextChanged);
                     return;
                 }
 
-                SetStatus(CleanupRepairUiText.Deleting);
-                var result = _cleanup.Execute(plan);
+                var result = confirmation.Result;
                 var summary = string.Format(CleanupRepairUiText.ResultSummary, result.DeletedFiles, result.DeletedDirectories,
                     result.ProtectedTargets, result.MissingTargets, result.FailedTargets);
                 SetStatus(result.IsPartial ? CleanupRepairUiText.DeletionPartial : CleanupRepairUiText.DeletionComplete);

@@ -16,10 +16,8 @@ namespace FACM.Presentation.Glass
         private readonly CleanupModule _cleanup;
         private readonly Action _runDriver;
         private readonly Action _exit;
-        private CleanupPlan _cleanupPreview;
+        private readonly CleanupReviewSession _review;
         private bool _cleanupReviewVisible;
-        private string _cleanupReviewToken;
-        private DateTime _cleanupReviewExpiresUtc;
         private int _cleanupGeneration;
         private bool _cleanupBusy;
         private bool _cleanupExecuting;
@@ -41,6 +39,7 @@ namespace FACM.Presentation.Glass
             _cleanup = cleanup ?? throw new ArgumentNullException(nameof(cleanup));
             _runDriver = runDriver ?? throw new ArgumentNullException(nameof(runDriver));
             _exit = exit ?? throw new ArgumentNullException(nameof(exit));
+            _review = _cleanup.CreateReviewSession();
         }
 
         internal void Sync()
@@ -51,7 +50,7 @@ namespace FACM.Presentation.Glass
             {
                 type = "cleanup-state",
                 configured = _cleanup.IsConfigured,
-                path = valid ? _settings.GamePath : null,
+                path = valid && !_cleanupReviewVisible ? _settings.GamePath : null,
                 valid,
                 administrator = _cleanup.IsAdministrator,
                 busy = _cleanupBusy,
@@ -63,11 +62,8 @@ namespace FACM.Presentation.Glass
 
         internal void ResetPreview()
         {
-            _cleanupGeneration++;
-            _cleanupPreview = null;
+            _cleanupGeneration = _review.Reset();
             _cleanupReviewVisible = false;
-            _cleanupReviewToken = null;
-            _cleanupReviewExpiresUtc = DateTime.MinValue;
         }
 
         internal async void DetectDirectory()
@@ -160,18 +156,18 @@ namespace FACM.Presentation.Glass
             {
                 // The original cleanup engine uses its own WinForms modal progress window
                 // on the UI thread; do not open it inside the unified HTML workspace.
-                var plan = await Task.Run(() => _cleanup.CreatePlan(root));
+                var receipt = await Task.Run(() => _review.Prepare(root, generation));
                 if (!_canPublish() || _cleanupGeneration != generation) return;
-                if (plan == null)
+                if (receipt == null)
                 {
                     AppLog.Info("Unified cleanup preview unavailable: missing plan");
                     PostStatus("failed"); return;
                 }
-                var summary = plan.Summary;
+                var summary = receipt.Summary;
                 AppLog.Info("Cleanup scan completed; eligible=" + summary.EligibleCount + "; protected=" +
                     summary.ProtectedCount + "; files=" + summary.FileCount + "; directories=" + summary.DirectoryCount +
                     "; bytes=" + summary.EstimatedBytes);
-                PublishReview(plan);
+                PublishReview(receipt);
             }
             catch (Exception exception)
             {
@@ -189,27 +185,21 @@ namespace FACM.Presentation.Glass
         internal async void Confirm(string token)
         {
             if (!_canPublish() || _cleanupBusy || _cleanupExecuting) return;
-            var plan = ConsumeReview(token);
-            if (plan == null)
-            {
-                RejectConfirmation("preview-expired"); return;
-            }
-            if (!_cleanup.IsAdministrator || !_cleanup.MatchesSelection(plan, _settings.GamePath))
-            {
-                RejectConfirmation("context-changed"); return;
-            }
-            var running = _cleanup.GetRunningRelatedProcesses();
-            if (running != null && running.Count > 0)
-            {
-                RejectConfirmation("game-running"); return;
-            }
+            var root = _settings.GamePath;
+            _cleanupReviewVisible = false;
             _cleanupBusy = true;
             _cleanupExecuting = true;
             PostStatus("deleting");
             Sync();
             try
             {
-                var result = await Task.Run(() => _cleanup.Execute(plan));
+                var confirmation = await Task.Run(() => _review.Confirm(token, root));
+                if (confirmation.Rejection != null)
+                {
+                    RejectConfirmation(confirmation.Rejection);
+                    return;
+                }
+                var result = confirmation.Result;
                 if (result == null)
                 {
                     PostStatus("failed");
@@ -242,33 +232,21 @@ namespace FACM.Presentation.Glass
             }
         }
 
-        private void PublishReview(CleanupPlan plan)
+        private void PublishReview(CleanupReviewReceipt receipt)
         {
-            var summary = plan.Summary;
-            var token = summary.EligibleCount > 0 ? Guid.NewGuid().ToString("N") : null;
+            var summary = receipt.Summary;
             var message = new JavaScriptSerializer().Serialize(new
             {
                 type = "cleanup-preview",
-                token,
+                token = receipt.Token,
                 count = summary.EligibleCount,
                 blocked = summary.ProtectedCount,
                 files = summary.FileCount,
                 directories = summary.DirectoryCount,
                 bytes = summary.EstimatedBytes
             });
-            _cleanupPreview = token != null ? plan : null;
             _cleanupReviewVisible = true;
-            _cleanupReviewToken = token;
-            _cleanupReviewExpiresUtc = DateTime.UtcNow.Add(SafeCleanupService.ReviewLifetime);
             _publish(message);
-        }
-
-        private CleanupPlan ConsumeReview(string token)
-        {
-            var plan = IsValidReviewToken(token, _cleanupReviewToken, _cleanupReviewExpiresUtc)
-                ? _cleanupPreview : null;
-            ResetPreview();
-            return plan;
         }
 
         private void RejectConfirmation(string reason)
@@ -296,13 +274,6 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
-            var token = Guid.NewGuid().ToString("N");
-            if (!IsValidReviewToken(token, token, DateTime.UtcNow.AddSeconds(5)) ||
-                IsValidReviewToken(token, "different", DateTime.UtcNow.AddSeconds(5)) ||
-                IsValidReviewToken(token, token, DateTime.UtcNow.AddSeconds(-1)) ||
-                IsValidReviewToken("short", "short", DateTime.UtcNow.AddSeconds(5)))
-                throw new InvalidOperationException("Cleanup one-use confirmation token bounds changed.");
-
             string published = null;
             var adapter = new UnifiedWorkspaceCleanupAdapter(() => true, value => published = value,
                 new AppSettings(), new CleanupModule(), () => { }, () => { });
@@ -319,7 +290,14 @@ namespace FACM.Presentation.Glass
                     Blocked = id % 10 == 1
                 }).ToArray();
                 var plan = new CleanupPlan("private-root", targets);
-                adapter.PublishReview(plan);
+                var now = DateTime.UtcNow;
+                var administrator = true;
+                var gameRunning = false;
+                CleanupPlan executed = null;
+                var review = new CleanupReviewSession(_ => plan, path => path, () => administrator, () => gameRunning,
+                    received => { executed = received; return new CleanupResult(); }, () => now);
+                var receipt = review.Prepare(plan.GameRoot, review.Reset());
+                adapter.PublishReview(receipt);
                 var payload = new JavaScriptSerializer().DeserializeObject(published) as System.Collections.Generic.Dictionary<string, object>;
                 var expected = new[] { "type", "token", "count", "blocked", "files", "directories", "bytes" };
                 var eligible = targets.Count(t => !t.Blocked);
@@ -328,32 +306,36 @@ namespace FACM.Presentation.Glass
                     (int)payload["files"] != eligible || (int)payload["directories"] != targets.Count(t => !t.Blocked && t.Kind == CleanupTargetKind.Directory) ||
                     Convert.ToInt64(payload["bytes"]) != eligible * 100L || published.Contains("private"))
                     throw new InvalidOperationException("Cleanup summary did not retain aggregate counts in a constant-shaped payload.");
-                var reviewToken = adapter._cleanupReviewToken;
                 if (eligible == 0)
                 {
-                    if (payload["token"] != null || adapter._cleanupPreview != null || adapter.ConsumeReview(null) != null)
+                    if (payload["token"] != null || review.Confirm(null, plan.GameRoot).Result != null)
                         throw new InvalidOperationException("An empty cleanup review became executable.");
                     continue;
                 }
 
-                if (!ReferenceEquals(adapter.ConsumeReview(reviewToken), plan) || adapter.ConsumeReview(reviewToken) != null)
+                if (review.Confirm(receipt.Token, plan.GameRoot).Result == null || !ReferenceEquals(executed, plan) ||
+                    review.Confirm(receipt.Token, plan.GameRoot).Result != null)
                     throw new InvalidOperationException("Cleanup confirmation lost the full plan or allowed replay.");
-                adapter.PublishReview(plan);
-                var canceledToken = adapter._cleanupReviewToken;
-                adapter.ResetPreview();
-                if (adapter.ConsumeReview(canceledToken) != null)
+                receipt = review.Prepare(plan.GameRoot, review.Reset());
+                var staleRevision = review.Reset();
+                review.Reset();
+                if (review.Prepare(plan.GameRoot, staleRevision) != null ||
+                    review.Confirm(receipt.Token, plan.GameRoot).Result != null)
                     throw new InvalidOperationException("Cancellation left the plan executable.");
-                adapter.PublishReview(plan);
-                adapter._cleanupReviewExpiresUtc = DateTime.UtcNow.AddSeconds(-1);
-                if (adapter.ConsumeReview(adapter._cleanupReviewToken) != null)
+                receipt = review.Prepare(plan.GameRoot, review.Reset());
+                now = now.Add(SafeCleanupService.ReviewLifetime);
+                if (review.Confirm(receipt.Token, plan.GameRoot).Rejection != CleanupConfirmation.Expired)
                     throw new InvalidOperationException("An expired confirmation left the plan executable.");
+                receipt = review.Prepare(plan.GameRoot, review.Reset());
+                administrator = false;
+                if (review.Confirm(receipt.Token, plan.GameRoot).Rejection != CleanupConfirmation.ContextChanged)
+                    throw new InvalidOperationException("A changed administrator context was accepted.");
+                administrator = true;
+                gameRunning = true;
+                receipt = review.Prepare(plan.GameRoot, review.Reset());
+                if (review.Confirm(receipt.Token, plan.GameRoot).Rejection != CleanupConfirmation.GameRunning)
+                    throw new InvalidOperationException("A related process did not block confirmation.");
             }
-        }
-
-        private static bool IsValidReviewToken(string token, string expected, DateTime expiresUtc)
-        {
-            return !string.IsNullOrEmpty(token) && token.Length == 32 &&
-                string.Equals(token, expected, StringComparison.Ordinal) && DateTime.UtcNow < expiresUtc;
         }
     }
 }

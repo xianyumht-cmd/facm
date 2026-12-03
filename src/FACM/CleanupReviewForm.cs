@@ -8,18 +8,15 @@ namespace FACM
 {
     internal sealed class CleanupReviewForm : Form
     {
-        private readonly DateTime _expiresUtc;
         private readonly Button _execute;
         private readonly Button _cancel;
 
         public bool Confirmed { get; private set; }
-        public bool Expired { get; private set; }
 
         public CleanupReviewForm(CleanupSummary summary)
         {
             if (summary == null) throw new ArgumentNullException(nameof(summary));
 
-            _expiresUtc = DateTime.UtcNow.Add(SafeCleanupService.ReviewLifetime);
             Text = CleanupRepairUiText.ReviewTitle;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
@@ -61,9 +58,8 @@ namespace FACM
             };
             _execute.Click += delegate
             {
-                Expired = DateTime.UtcNow >= _expiresUtc;
-                Confirmed = !Expired;
-                DialogResult = Confirmed ? DialogResult.OK : DialogResult.Cancel;
+                Confirmed = true;
+                DialogResult = DialogResult.OK;
             };
             _cancel = new FacmActionButton
             {

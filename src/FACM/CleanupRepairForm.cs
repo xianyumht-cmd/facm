@@ -339,16 +339,16 @@ namespace FACM
                     return;
                 }
 
-                var plan = _cleanup.CreatePlan(_settings.GamePath);
-                using (var review = new CleanupReviewForm(plan.Summary))
+                var session = _cleanup.CreateReviewSession();
+                var receipt = session.Prepare(_settings.GamePath, session.Reset());
+                using (var review = new CleanupReviewForm(receipt.Summary))
                 {
                     review.TopMost = true;
                     review.ShowDialog(this);
                     if (!review.Confirmed)
                     {
-                        if (review.Expired)
-                            MessageBox.Show(CleanupRepairUiText.ReviewExpired, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        if (plan.Summary.EligibleCount == 0)
+                        session.Reset();
+                        if (receipt.Summary.EligibleCount == 0)
                         {
                             _cleanupCompleted = true;
                             _cleanupPartial = false;
@@ -358,14 +358,16 @@ namespace FACM
                     }
                 }
 
-                if (!_cleanup.IsAdministrator || !_cleanup.MatchesSelection(plan, _settings.GamePath) ||
-                    _cleanup.GetRunningRelatedProcesses().Count > 0)
+                var confirmation = session.Confirm(receipt.Token, _settings.GamePath);
+                if (confirmation.Rejection != null)
                 {
-                    MessageBox.Show(CleanupRepairUiText.ContextChanged, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    var reason = confirmation.Rejection == CleanupConfirmation.Expired ?
+                        CleanupRepairUiText.ReviewExpired : CleanupRepairUiText.ContextChanged;
+                    MessageBox.Show(reason, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                var result = _cleanup.Execute(plan);
+                var result = confirmation.Result;
                 _cleanupPartial = result.IsPartial;
                 _cleanupCompleted = !_cleanupPartial;
                 RefreshState();

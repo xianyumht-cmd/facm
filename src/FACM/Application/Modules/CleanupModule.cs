@@ -61,20 +61,11 @@ namespace FACM.AppHost.Modules
             return GameLocator.IsValidGameRoot(path);
         }
 
-        public CleanupPlan CreatePlan(string gameRoot)
+        internal CleanupReviewSession CreateReviewSession()
         {
-            return SafeCleanupService.CreatePlan(gameRoot);
-        }
-
-        internal bool MatchesSelection(CleanupPlan plan, string selectedPath)
-        {
-            return plan != null && IsValidGameRoot(selectedPath) &&
-                string.Equals(ResolveGameRoot(selectedPath), plan.GameRoot, StringComparison.OrdinalIgnoreCase);
-        }
-
-        public CleanupResult Execute(CleanupPlan plan)
-        {
-            return SafeCleanupService.Execute(plan);
+            return new CleanupReviewSession(SafeCleanupService.CreatePlan,
+                path => IsValidGameRoot(path) ? ResolveGameRoot(path) : null,
+                () => IsAdministrator, () => GetRunningRelatedProcesses().Count > 0, SafeCleanupService.Execute);
         }
 
         public void Dispose()

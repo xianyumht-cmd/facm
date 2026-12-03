@@ -3304,7 +3304,7 @@ function clearCleanupReview(){
   get("cleanupConfirm").disabled=true;
 }
 function renderCleanupState(data){
-  get("cleanupPath").textContent=data.valid?data.path:"尚未设置有效的游戏安装目录";
+  get("cleanupPath").textContent=data.previewActive?"":data.valid?data.path:"尚未设置有效的游戏安装目录";
   get("cleanupPrivilege").textContent=data.administrator?"已获得管理员权限":"普通用户，清理需管理员权限";
   get("cleanupElevation").hidden=!!data.administrator;
   ["cleanupDetect","cleanupSelect","cleanupDriver","cleanupPreviewButton","cleanupRefresh"].forEach(function(id){
