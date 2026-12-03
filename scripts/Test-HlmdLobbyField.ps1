@@ -129,24 +129,29 @@ function New-Aggregate {
 }
 
 function Convert-Metrics($Aggregate, [int]$Intervals) {
-    return [ordered]@{
+    $metrics = [ordered]@{
         cpuSamples = $Aggregate.CpuSamples
         memorySamples = $Aggregate.MemorySamples
-        minProcesses = if ($Aggregate.MinProcesses -ne [int]::MaxValue) { $Aggregate.MinProcesses }
-        maxProcesses = if ($Aggregate.MinProcesses -ne [int]::MaxValue) { $Aggregate.MaxProcesses }
-        cpuPercentOneCore = if ($Aggregate.CpuSamples / $Intervals -ge $MinCoverage) {
-            [Math]::Round(100 * $Aggregate.CpuMs / $Aggregate.ObservedMs, 2)
-        }
-        averageWorkingSetMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
-            [Math]::Round($Aggregate.WorkingSum / $Aggregate.MemorySamples / 1MB, 2)
-        }
-        averagePrivateMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
-            [Math]::Round($Aggregate.PrivateSum / $Aggregate.MemorySamples / 1MB, 2)
-        }
-        peakWorkingSetMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
-            [Math]::Round($Aggregate.PeakWorking / 1MB, 2)
-        }
+        minProcesses = $null
+        maxProcesses = $null
+        cpuPercentOneCore = $null
+        averageWorkingSetMiB = $null
+        averagePrivateMiB = $null
+        peakWorkingSetMiB = $null
     }
+    if ($Aggregate.MinProcesses -ne [int]::MaxValue) {
+        $metrics.minProcesses = $Aggregate.MinProcesses
+        $metrics.maxProcesses = $Aggregate.MaxProcesses
+    }
+    if ($Aggregate.CpuSamples / $Intervals -ge $MinCoverage) {
+        $metrics.cpuPercentOneCore = [Math]::Round(100 * $Aggregate.CpuMs / $Aggregate.ObservedMs, 2)
+    }
+    if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
+        $metrics.averageWorkingSetMiB = [Math]::Round($Aggregate.WorkingSum / $Aggregate.MemorySamples / 1MB, 2)
+        $metrics.averagePrivateMiB = [Math]::Round($Aggregate.PrivateSum / $Aggregate.MemorySamples / 1MB, 2)
+        $metrics.peakWorkingSetMiB = [Math]::Round($Aggregate.PeakWorking / 1MB, 2)
+    }
+    return $metrics
 }
 
 function Get-DesktopTotal($Sample) {
@@ -244,7 +249,7 @@ function Compare-FieldCaptures($Captures) {
                 $used = if ($metric -eq 'cpuPercentOneCore') { $row.cpuSamples } else { $row.memorySamples }
                 $value = $row.$metric
                 if ($used -isnot [ValueType] -or $used -is [bool] -or $used -lt 0 -or
-                    $used -gt $capture.intervals -or $used -ne [Math]::Floor($used)) { throw 'Invalid capture sample count.' }
+                    $used -gt $capture.intervals -or $used -ne [Math]::Floor([double]$used)) { throw 'Invalid capture sample count.' }
                 if ($null -ne $value) {
                     if ($value -isnot [ValueType] -or $value -is [bool] -or
                         [double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -lt 0 -or
@@ -259,12 +264,14 @@ function Compare-FieldCaptures($Captures) {
                 baseline = $first
                 changed = $changed
                 restored = $restored
-                changedMinusBaseline = if ($null -ne $first -and $null -ne $changed) {
-                    [Math]::Round($changed - $first, 2)
-                }
-                restoredMinusBaseline = if ($null -ne $first -and $null -ne $restored) {
-                    [Math]::Round($restored - $first, 2)
-                }
+                changedMinusBaseline = $null
+                restoredMinusBaseline = $null
+            }
+            if ($null -ne $first -and $null -ne $changed) {
+                $changes[$metric].changedMinusBaseline = [Math]::Round($changed - $first, 2)
+            }
+            if ($null -ne $first -and $null -ne $restored) {
+                $changes[$metric].restoredMinusBaseline = [Math]::Round($restored - $first, 2)
             }
         }
         $result[$group] = $changes
