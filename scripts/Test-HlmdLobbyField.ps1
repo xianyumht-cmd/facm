@@ -1,0 +1,351 @@
+<#
+.SYNOPSIS
+Collects or compares desktop-session League Client process metrics for B1 field trials.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Capture')]
+param(
+    [Parameter(ParameterSetName = 'Capture', Mandatory)]
+    [ValidateSet('baseline', 'changed', 'restored')]
+    [string]$Stage,
+
+    [Parameter(ParameterSetName = 'Capture', Mandatory)]
+    [guid]$TrialId,
+
+    [Parameter(ParameterSetName = 'Capture', Mandatory)]
+    [ValidatePattern('^[0-9]+(\.[0-9]+){1,4}$')]
+    [string]$ClientBuild,
+
+    [Parameter(ParameterSetName = 'Capture', Mandatory)]
+    [ValidateSet('landing', 'activity', 'esports', 'skin-recommendations', 'livestream', 'store')]
+    [string]$Surface,
+
+    [Parameter(ParameterSetName = 'Capture')]
+    [ValidateRange(10, 120)]
+    [int]$Seconds = 30,
+
+    [Parameter(ParameterSetName = 'Capture')]
+    [ValidateRange(0, 60)]
+    [int]$SettleSeconds = 5,
+
+    [Parameter(ParameterSetName = 'Compare', Mandatory)]
+    [string[]]$Compare,
+
+    [Parameter(ParameterSetName = 'Test', Mandatory)]
+    [switch]$SelfTest
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$Groups = @('LeagueClient', 'LeagueClientUx', 'LeagueClientUxRender')
+$MinCoverage = 0.8
+
+function Get-DesktopSample([int]$SessionId) {
+    $rows = @{}
+    foreach ($group in $Groups) {
+        $processes = @(Get-Process -Name $group -ErrorAction SilentlyContinue)
+        $entries = @{}
+        $complete = $true
+        try {
+            foreach ($process in $processes) {
+                try {
+                    if ($process.SessionId -ne $SessionId) { continue }
+                    $created = $process.StartTime.ToUniversalTime().Ticks
+                    $cpu = $process.TotalProcessorTime.TotalMilliseconds
+                    $working = $process.WorkingSet64
+                    $private = $process.PrivateMemorySize64
+                    if ($process.HasExited) {
+                        $complete = $false
+                        continue
+                    }
+                    $entries["$($process.Id)/$created"] = @{
+                        Cpu = $cpu
+                        Working = $working
+                        Private = $private
+                    }
+                }
+                catch [System.ComponentModel.Win32Exception] { $complete = $false }
+                catch [System.InvalidOperationException] { $complete = $false }
+            }
+        }
+        finally {
+            foreach ($process in $processes) { $process.Dispose() }
+        }
+        $rows[$group] = @{ Entries = $entries; Complete = $complete }
+    }
+    return $rows
+}
+
+function Get-CpuDelta($Before, $After, [double]$ElapsedMs) {
+    if (!$Before.Complete -or !$After.Complete -or $ElapsedMs -le 0) { return $null }
+    if ($Before.Entries.Count -eq 0 -or $Before.Entries.Count -ne $After.Entries.Count) { return $null }
+    $delta = 0.0
+    foreach ($key in $Before.Entries.Keys) {
+        if (!$After.Entries.ContainsKey($key)) { return $null }
+        $change = $After.Entries[$key].Cpu - $Before.Entries[$key].Cpu
+        if ($change -lt 0) { return $null }
+        $delta += $change
+    }
+    return $delta
+}
+
+function Add-Observation($Aggregate, $Before, $After, [double]$ElapsedMs) {
+    if ($After.Complete -and $After.Entries.Count -gt 0) {
+        $working = 0L
+        $private = 0L
+        foreach ($entry in $After.Entries.Values) {
+            $working += $entry.Working
+            $private += $entry.Private
+        }
+        $Aggregate.MemorySamples++
+        $Aggregate.WorkingSum += $working
+        $Aggregate.PrivateSum += $private
+        $Aggregate.PeakWorking = [Math]::Max($Aggregate.PeakWorking, $working)
+    }
+    if ($After.Complete) {
+        $Aggregate.MinProcesses = [Math]::Min($Aggregate.MinProcesses, $After.Entries.Count)
+        $Aggregate.MaxProcesses = [Math]::Max($Aggregate.MaxProcesses, $After.Entries.Count)
+    }
+    $cpu = Get-CpuDelta $Before $After $ElapsedMs
+    if ($null -ne $cpu) {
+        $Aggregate.CpuSamples++
+        $Aggregate.CpuMs += $cpu
+        $Aggregate.ObservedMs += $ElapsedMs
+    }
+    return $cpu
+}
+
+function New-Aggregate {
+    return @{
+        CpuSamples = 0
+        MemorySamples = 0
+        CpuMs = 0.0
+        ObservedMs = 0.0
+        WorkingSum = 0L
+        PrivateSum = 0L
+        PeakWorking = 0L
+        MinProcesses = [int]::MaxValue
+        MaxProcesses = 0
+    }
+}
+
+function Convert-Metrics($Aggregate, [int]$Intervals) {
+    return [ordered]@{
+        cpuSamples = $Aggregate.CpuSamples
+        memorySamples = $Aggregate.MemorySamples
+        minProcesses = if ($Aggregate.MinProcesses -ne [int]::MaxValue) { $Aggregate.MinProcesses }
+        maxProcesses = if ($Aggregate.MinProcesses -ne [int]::MaxValue) { $Aggregate.MaxProcesses }
+        cpuPercentOneCore = if ($Aggregate.CpuSamples / $Intervals -ge $MinCoverage) {
+            [Math]::Round(100 * $Aggregate.CpuMs / $Aggregate.ObservedMs, 2)
+        }
+        averageWorkingSetMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
+            [Math]::Round($Aggregate.WorkingSum / $Aggregate.MemorySamples / 1MB, 2)
+        }
+        averagePrivateMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
+            [Math]::Round($Aggregate.PrivateSum / $Aggregate.MemorySamples / 1MB, 2)
+        }
+        peakWorkingSetMiB = if ($Aggregate.MemorySamples / $Intervals -ge $MinCoverage) {
+            [Math]::Round($Aggregate.PeakWorking / 1MB, 2)
+        }
+    }
+}
+
+function Get-DesktopTotal($Sample) {
+    $total = @{ Entries = @{}; Complete = $true }
+    foreach ($group in $Groups) {
+        $row = $Sample[$group]
+        if (!$row.Complete -or $row.Entries.Count -eq 0 -or
+            ($group -ne 'LeagueClientUxRender' -and $row.Entries.Count -ne 1)) {
+            $total.Complete = $false
+            return $total
+        }
+        foreach ($key in $row.Entries.Keys) { $total.Entries["$group/$key"] = $row.Entries[$key] }
+    }
+    return $total
+}
+
+function Get-FieldCapture {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        throw 'Capture requires Windows. Compare and SelfTest can run with PowerShell on another OS.'
+    }
+    if ($TrialId -eq [guid]::Empty) { throw 'Use a nonempty trial ID.' }
+    $current = Get-Process -Id $PID
+    try { $session = $current.SessionId }
+    finally { $current.Dispose() }
+    if ($session -le 0) { throw 'Run in the interactive Windows session that owns the client.' }
+    Start-Sleep -Seconds $SettleSeconds
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $before = Get-DesktopSample $session
+    $beforeTotal = Get-DesktopTotal $before
+    $last = $clock.Elapsed.TotalMilliseconds
+    $aggregate = @{}
+    foreach ($group in ($Groups + 'desktopClientTotal')) { $aggregate[$group] = New-Aggregate }
+    for ($i = 0; $i -lt $Seconds; $i++) {
+        Start-Sleep -Milliseconds 1000
+        $after = Get-DesktopSample $session
+        $now = $clock.Elapsed.TotalMilliseconds
+        $elapsed = $now - $last
+        foreach ($group in $Groups) {
+            $null = Add-Observation $aggregate[$group] $before[$group] $after[$group] $elapsed
+        }
+        $afterTotal = Get-DesktopTotal $after
+        $null = Add-Observation $aggregate.desktopClientTotal $beforeTotal $afterTotal $elapsed
+        $beforeTotal = $afterTotal
+        $before = $after
+        $last = $now
+    }
+    $metrics = [ordered]@{}
+    foreach ($group in ($Groups + 'desktopClientTotal')) { $metrics[$group] = Convert-Metrics $aggregate[$group] $Seconds }
+    return [ordered]@{
+        schema = 'hlmd-lobby-field-v1'
+        stage = $Stage.ToLowerInvariant()
+        trialId = $TrialId.ToString()
+        clientBuild = $ClientBuild
+        surface = $Surface.ToLowerInvariant()
+        sampledAtUtc = [DateTime]::UtcNow.ToString('o')
+        intervals = $Seconds
+        settleSeconds = $SettleSeconds
+        metrics = $metrics
+    }
+}
+
+function Compare-FieldCaptures($Captures) {
+    if ($Captures.Count -ne 3) { throw 'Provide exactly three captures.' }
+    $byStage = @{}
+    foreach ($capture in $Captures) {
+        if ($capture.schema -cne 'hlmd-lobby-field-v1' -or
+            $capture.stage -cnotin @('baseline', 'changed', 'restored') -or
+            $byStage.ContainsKey($capture.stage)) { throw 'Expected one v1 capture per stage.' }
+        if ($capture.trialId -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
+            [guid]$capture.trialId -eq [guid]::Empty -or $capture.clientBuild -notmatch '^[0-9]+(\.[0-9]+){1,4}$' -or
+            $capture.surface -cnotin @('landing', 'activity', 'esports', 'skin-recommendations', 'livestream', 'store') -or
+            $capture.intervals -lt 10 -or $capture.intervals -gt 120 -or
+            $capture.settleSeconds -lt 0 -or $capture.settleSeconds -gt 60) {
+            throw 'Invalid capture metadata.'
+        }
+        $byStage[$capture.stage] = $capture
+    }
+    $baseline = $byStage.baseline
+    foreach ($capture in @($byStage.changed, $byStage.restored)) {
+        foreach ($key in @('trialId', 'clientBuild', 'surface', 'intervals', 'settleSeconds')) {
+            if ($capture.$key -cne $baseline.$key) { throw "Capture metadata differs: $key." }
+        }
+    }
+    if (([DateTimeOffset]$baseline.sampledAtUtc) -ge ([DateTimeOffset]$byStage.changed.sampledAtUtc) -or
+        ([DateTimeOffset]$byStage.changed.sampledAtUtc) -ge ([DateTimeOffset]$byStage.restored.sampledAtUtc)) {
+        throw 'Capture timestamps must be in baseline, changed, restored order.'
+    }
+    $result = [ordered]@{}
+    foreach ($group in ($Groups + 'desktopClientTotal')) {
+        $changes = [ordered]@{}
+        foreach ($metric in @('cpuPercentOneCore', 'averageWorkingSetMiB', 'averagePrivateMiB', 'peakWorkingSetMiB')) {
+            $values = @{}
+            foreach ($capture in @($baseline, $byStage.changed, $byStage.restored)) {
+                $row = $capture.metrics.$group
+                $used = if ($metric -eq 'cpuPercentOneCore') { $row.cpuSamples } else { $row.memorySamples }
+                $value = $row.$metric
+                if ($used -isnot [ValueType] -or $used -is [bool] -or $used -lt 0 -or
+                    $used -gt $capture.intervals -or $used -ne [Math]::Floor($used)) { throw 'Invalid capture sample count.' }
+                if ($null -ne $value) {
+                    if ($value -isnot [ValueType] -or $value -is [bool] -or
+                        [double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -lt 0 -or
+                        $used / $capture.intervals -lt $MinCoverage) { throw 'Invalid or under-sampled metric.' }
+                }
+                $values[$capture.stage] = $value
+            }
+            $first = $values.baseline
+            $changed = $values.changed
+            $restored = $values.restored
+            $changes[$metric] = [ordered]@{
+                baseline = $first
+                changed = $changed
+                restored = $restored
+                changedMinusBaseline = if ($null -ne $first -and $null -ne $changed) {
+                    [Math]::Round($changed - $first, 2)
+                }
+                restoredMinusBaseline = if ($null -ne $first -and $null -ne $restored) {
+                    [Math]::Round($restored - $first, 2)
+                }
+            }
+        }
+        $result[$group] = $changes
+    }
+    return [ordered]@{
+        schema = 'hlmd-lobby-field-comparison-v1'
+        trialId = $baseline.trialId
+        clientBuild = $baseline.clientBuild
+        surface = $baseline.surface
+        metrics = $result
+    }
+}
+
+function Test-FieldCapture {
+    $before = @{ Complete = $true; Entries = @{ '12/1000' = @{ Cpu = 25 } } }
+    $after = @{ Complete = $true; Entries = @{ '12/1000' = @{ Cpu = 525; Working = 2MB; Private = 1MB } } }
+    $stats = New-Aggregate
+    $null = Add-Observation $stats $before $after 1000
+    $metrics = Convert-Metrics $stats 1
+    if ($metrics.cpuPercentOneCore -ne 50 -or $metrics.peakWorkingSetMiB -ne 2) { throw 'Canonical sample failed.' }
+    if ($null -ne (Convert-Metrics $stats 2).cpuPercentOneCore) { throw 'Insufficient samples produced an estimate.' }
+    $reusedId = @{ Complete = $true; Entries = @{ '12/2000' = @{ Cpu = 900 } } }
+    if ($null -ne (Get-CpuDelta $before $reusedId 1000)) { throw 'A replaced process contributed to CPU.' }
+    $empty = @{ Complete = $true; Entries = @{} }
+    if ($null -ne (Get-CpuDelta $empty $empty 1000)) { throw 'Absent processes were counted as a zero CPU sample.' }
+    $sample = @{ LeagueClient = $after; LeagueClientUx = $after; LeagueClientUxRender = $after }
+    $total = Get-DesktopTotal $sample
+    if (!$total.Complete -or $total.Entries.Count -ne 3) { throw 'Process groups were lost from the desktop total.' }
+    $sample.LeagueClientUxRender = $empty
+    if ((Get-DesktopTotal $sample).Complete) { throw 'A desktop total hid the missing renderer group.' }
+
+    $captures = @()
+    $stamp = [DateTimeOffset]::UtcNow
+    foreach ($stageName in @('baseline', 'changed', 'restored')) {
+        $rows = @{}
+        foreach ($group in ($Groups + 'desktopClientTotal')) { $rows[$group] = Convert-Metrics $stats 1 }
+        $captures += [pscustomobject]@{
+            schema = 'hlmd-lobby-field-v1'; stage = $stageName; trialId = '00000000-0000-0000-0000-000000000001'
+            clientBuild = '16.23'; surface = 'landing'; intervals = 30; settleSeconds = 5
+            sampledAtUtc = $stamp.AddMinutes($captures.Count).ToString('o'); metrics = $rows
+        }
+    }
+    foreach ($capture in $captures) {
+        foreach ($row in $capture.metrics.Values) { $row.cpuSamples = 30; $row.memorySamples = 30 }
+    }
+    $captures[1].metrics.desktopClientTotal.cpuPercentOneCore = 35
+    $captures[1].metrics.LeagueClient.cpuPercentOneCore = $null
+    $captures[1].metrics.LeagueClient.cpuSamples = 0
+    $comparison = Compare-FieldCaptures @(ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $captures -Depth 8))
+    if ($comparison.metrics.desktopClientTotal.cpuPercentOneCore.changedMinusBaseline -ne -15 -or
+        $comparison.metrics.desktopClientTotal.cpuPercentOneCore.restoredMinusBaseline -ne 0 -or
+        $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {
+        throw 'Comparison lost stage direction, restored evidence, or missingness.'
+    }
+    $captures[1].metrics.desktopClientTotal.cpuSamples = 1
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Invalid or under-sampled metric.' }
+    if (!$rejected) { throw 'An under-sampled comparison was accepted.' }
+    $captures[1].metrics.desktopClientTotal.cpuSamples = 30
+    $captures[1].clientBuild = '16.24'
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Capture metadata differs: clientBuild.' }
+    if (!$rejected) { throw 'Cross-build comparison was accepted.' }
+    Write-Output 'HLMD lobby field diagnostic self-test passed.'
+}
+
+if ($SelfTest) {
+    Test-FieldCapture
+}
+elseif ($PSCmdlet.ParameterSetName -eq 'Compare') {
+    $captures = @(
+        foreach ($path in $Compare) {
+            $file = Get-Item -LiteralPath $path
+            if ($file -isnot [IO.FileInfo] -or $file.Length -gt 65536) { throw 'Invalid capture file.' }
+            Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        }
+    )
+    Compare-FieldCaptures $captures | ConvertTo-Json -Depth 8
+}
+else {
+    Get-FieldCapture | ConvertTo-Json -Depth 8
+}

@@ -1,6 +1,8 @@
 # HLMD reviewed operation contracts
 
-Read alongside the [source locator](../source-index/README.md), [feature playbook](../FEATURE-PLAYBOOK.md) and [capability ledger](../CAPABILITY-LEDGER.md). Distilled from existing research, not a new claim of direct source inspection. New findings must name the archive version, member, exact symbol or character offset, route/method, body, eligibility, response, readback, event/lifecycle and uncertainty. Source semantics, implementation CI and live Tencent behavior are separate evidence states.
+Read alongside the [source locator](../source-index/README.md), [feature playbook](../FEATURE-PLAYBOOK.md) and [capability ledger](../CAPABILITY-LEDGER.md). New findings must name the archive version, member, exact symbol or zero-based Unicode code-point offset, route/method, body, eligibility, response, readback, event/lifecycle and uncertainty. Historical prose coordinates require verification against the source before reuse. Source semantics, implementation CI and live Tencent behavior are separate evidence states.
+
+The [accepted lobby-core review](lobby-core-review.md) is the durable source contract and development baseline for B1, B4, D4, I2, I3, I7 and I8. Use its verified anchors, historical boundaries and [consolidated field checklist](../WINDOWS-FIELD-VALIDATION.md).
 
 | Domain | Entry |
 |---|---|

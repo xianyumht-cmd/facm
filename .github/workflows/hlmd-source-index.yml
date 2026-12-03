@@ -7,10 +7,13 @@ on:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
       - 'docs/lcu/source-text/**'
+      - 'docs/lcu/contracts/lobby-core-review.md'
       - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
+      - 'scripts/Test-HlmdDraftCalibration.py'
+      - 'scripts/Test-HlmdLobbyField.ps1'
       - '.github/workflows/hlmd-source-index.yml'
   push:
     branches: [main]
@@ -18,10 +21,13 @@ on:
       - 'docs/lcu/bundles/**'
       - 'docs/lcu/source-index/**'
       - 'docs/lcu/source-text/**'
+      - 'docs/lcu/contracts/lobby-core-review.md'
       - 'docs/lcu/tools-hlmd-source-text.py'
       - 'docs/lcu/PLUGIN-BUNDLE-INDEX.md'
       - 'docs/lcu/PLUGIN-CAPABILITIES.md'
       - 'docs/lcu/tools-hlmd-index.py'
+      - 'scripts/Test-HlmdDraftCalibration.py'
+      - 'scripts/Test-HlmdLobbyField.ps1'
       - '.github/workflows/hlmd-source-index.yml'
   workflow_dispatch:
 
@@ -51,3 +57,19 @@ jobs:
         run: |
           python3 docs/lcu/tools-hlmd-source-text.py --self-test
           python3 docs/lcu/tools-hlmd-source-text.py --check
+          python3 docs/lcu/tools-hlmd-source-text.py --check-review
+      - name: Verify draft calibration and lobby comparison tools
+        run: |
+          python3 scripts/Test-HlmdDraftCalibration.py --self-test
+          pwsh -NoProfile -File scripts/Test-HlmdLobbyField.ps1 -SelfTest
+  field-tool-windows:
+    name: Verify field tool on Windows PowerShell
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify field comparison and sampling fixtures
+        shell: powershell
+        run: .\scripts\Test-HlmdLobbyField.ps1 -SelfTest
