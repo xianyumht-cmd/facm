@@ -15,6 +15,8 @@ MAX_LINE_BYTES = 2_048
 MAX_EXPORT_BYTES = 128 * 1024
 MAX_EXPORT_FILES = 20_000
 FIELDS = {"episode", "patch", "queueId", "phase", "observedAtMs", "outcomeAtMs", "ally", "enemy", "won"}
+ROLE_FIELDS = {"allyRoles", "enemyRoles"}
+ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
 MAX_EPOCH_MS = 253402300799999
 
 
@@ -28,6 +30,8 @@ class Draft:
     outcome: int
     ally: tuple
     enemy: tuple
+    ally_roles: tuple
+    enemy_roles: tuple
     won: bool
 
     @property
@@ -52,8 +56,16 @@ def read_team(team):
     return heroes
 
 
+def read_roles(team, roles):
+    if not isinstance(roles, list) or len(roles) != len(team):
+        raise ValueError("role arrays must align with the five draft slots")
+    if any(role is not None and role not in ROLES for role in roles):
+        raise ValueError("invalid assigned draft role")
+    return tuple((hero, role) for hero, role in zip(team, roles) if hero is not None and role is not None)
+
+
 def read_draft(row):
-    if not isinstance(row, dict) or set(row) != FIELDS:
+    if not isinstance(row, dict) or set(row) - ROLE_FIELDS != FIELDS:
         raise ValueError("unexpected columns in v1 draft row")
     if not isinstance(row["episode"], str) or not re.fullmatch("[0-9a-f]{32}", row["episode"]):
         raise ValueError("episode must be a locally generated opaque key")
@@ -65,8 +77,11 @@ def read_draft(row):
         raise ValueError("invalid UTC epoch timestamp")
     if row["observedAtMs"] >= row["outcomeAtMs"] or type(row["won"]) is not bool:
         raise ValueError("need a draft preceding a known binary outcome")
+    ally, enemy = read_team(row["ally"]), read_team(row["enemy"])
+    ally_roles = read_roles(row["ally"], row["allyRoles"]) if "allyRoles" in row else ()
+    enemy_roles = read_roles(row["enemy"], row["enemyRoles"]) if "enemyRoles" in row else ()
     return Draft(row["episode"], row["patch"], row["queueId"], row["phase"], row["observedAtMs"],
-                 row["outcomeAtMs"], read_team(row["ally"]), read_team(row["enemy"]), row["won"])
+                 row["outcomeAtMs"], ally, enemy, ally_roles, enemy_roles, row["won"])
 
 
 def unique_json_object(items):
@@ -116,13 +131,13 @@ def load_outcome_exports(directory):
 
 
 def pair_outcome(row, outcomes):
-    if (not isinstance(row, dict) or set(row) != ((FIELDS - {"won"}) | {"gameId", "selfChampion"})
+    if (not isinstance(row, dict) or set(row) - ROLE_FIELDS != ((FIELDS - {"won"}) | {"gameId", "selfChampion"})
             or not game_id(row["gameId"]) or not valid_int(row["selfChampion"], 1, 65535)):
         raise ValueError("unexpected fields for local export pairing")
     match = outcomes.get(row["gameId"])
     if match is None or (row["queueId"], row["selfChampion"]) != match[:2] or row["selfChampion"] not in read_team(row["ally"]):
         raise ValueError("no outcome matches the draft's game, queue and local champion")
-    return {key: row[key] for key in FIELDS - {"won"}} | {"won": match[2]}
+    return {key: value for key, value in row.items() if key not in ("gameId", "selfChampion")} | {"won": match[2]}
 
 
 def split_drafts(path, calibration_start, evaluation_start, outcomes=None):
@@ -182,20 +197,35 @@ def rate(wins, count):
 def train(rows, minimum):
     baseline = rate(sum(row.won for row in rows), len(rows))
     stats = defaultdict(lambda: [0, 0])
+    role_stats = defaultdict(lambda: [0, 0])
     for row in rows:
         for side, heroes in (("ally", row.ally), ("enemy", row.enemy)):
             for hero in heroes:
                 stats[side, hero][0] += row.won
                 stats[side, hero][1] += 1
+        for side, pairs in (("ally", row.ally_roles), ("enemy", row.enemy_roles)):
+            for hero, role in pairs:
+                role_stats[side, hero, role][0] += row.won
+                role_stats[side, hero, role][1] += 1
     # Shrink sparse single-champion rates toward the training stratum baseline.
     effects = {key: (wins + minimum * baseline) / (count + minimum) - baseline
                for key, (wins, count) in stats.items() if count >= minimum}
+    for (side, hero, role), (wins, count) in role_stats.items():
+        if count >= minimum:
+            prior = baseline + effects[side, hero]
+            effects[side, hero, role] = (wins + minimum * prior) / (count + minimum) - baseline
     return baseline, effects
 
 
+def team_effects(side, heroes, observed_roles, effects):
+    roles = dict(observed_roles)
+    return [effects.get((side, hero, roles.get(hero)), effects[side, hero])
+            for hero in heroes if (side, hero) in effects]
+
+
 def score(row, baseline, effects, use_enemy):
-    allies = [effects["ally", hero] for hero in row.ally if ("ally", hero) in effects]
-    enemies = [effects["enemy", hero] for hero in row.enemy if ("enemy", hero) in effects] if use_enemy else []
+    allies = team_effects("ally", row.ally, row.ally_roles, effects)
+    enemies = team_effects("enemy", row.enemy, row.enemy_roles, effects) if use_enemy else []
     if not allies or (use_enemy and not enemies):
         return None
     mean_ally = sum(allies) / len(allies)
@@ -330,6 +360,13 @@ def self_test():
         assert both["predicted"] == 50 and both["abstainedInsufficientFeatures"] == 1
         assert report["matchedBothVisible"]["count"] == 50
         assert evaluate(strata, dropped, first, second, 120)["strata"][0]["status"] == "insufficient-cohorts"
+        alternate_roles = [read_draft(dict(record, ally=[1, None, None, None, None],
+                                           allyRoles=["TOP" if record["won"] else "MIDDLE", None, None, None, None]))
+                           for record in records[:100]]
+        prior, effects = train(alternate_roles, 20)
+        assert score(alternate_roles[0], prior, effects, False) > prior
+        assert score(alternate_roles[25], prior, effects, False) < prior
+        assert score(read_draft(records[0]), prior, effects, False) == prior
         write(records + [records[0]])
         try:
             split_drafts(path, first, second)
