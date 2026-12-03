@@ -2593,15 +2593,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.94
-- GitHub Release：v3.5.94
+- 版本：GGman 3.5.95
+- GitHub Release：v3.5.95
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：495c080451bd2f53a940718aa6b6a51ab4047366
-- 发布元数据提交：0bce5cd9038d503ecb081c26cd23bc04c97c5897
-- Release GGman.exe SHA-256：4022B50B7CD77894DAFB89A02BC2ED3FEDA1076D5B015FE713E3F3196CD242CF
-- release_notes：GGman 3.5.94 非强制更新。修复大规模扫描影响清理范围的问题。清理确认只显示数量和预计释放空间，确认与取消紧邻汇总。清理结果按实际删除数量统计，诊断减少逐项路径信息。
+- 发布基础 main：af42b972c0782143633c5daee4dc156eca998501
+- 发布元数据提交：c35dd68433e98f7f0bd1b4f4b3677ed3fc1287b3
+- Release GGman.exe SHA-256：0A3D6981196E3F570B7A3AD307F76619137A67AE8FA5CBB211B7E162CF225BD1
+- release_notes：GGman 3.5.95 非强制更新。全部功能按业务分组，支持搜索并直达23个已有页面；修复高级自动选禁入口，支持优先列表、策略、延迟、替补及熟练度等配置和 Akari 配置导入导出；选人期间可从实时对局手动恢复本局助手。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair

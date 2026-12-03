@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.95",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.95/FACM.exe",
   "sha256": "0A3D6981196E3F570B7A3AD307F76619137A67AE8FA5CBB211B7E162CF225BD1",
   "release_notes": "GGman 3.5.95 非强制更新。全部功能按业务分组，支持搜索并直达23个已有页面；修复高级自动选禁入口，支持优先列表、策略、延迟、替补及熟练度等配置和 Akari 配置导入导出；选人期间可从实时对局手动恢复本局助手。",
-  "published_at": "2026-12-03T06:45:51.5565996+00:00"
+  "published_at": "2026-12-03T06:46:01.6152630+00:00"
 }
