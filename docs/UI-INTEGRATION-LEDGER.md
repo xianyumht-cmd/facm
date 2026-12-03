@@ -28,3 +28,7 @@ Maintain product feature -> source asset -> business owner -> Native / Glass -> 
 Next: UI-01 and UI-05, UI-02/UI-03, UI-09, UI-04/06/07/10/11/12. PR #374 remains separate.
 
 Initial PR #376 Glass job 47048000482 failed at the former fixed 12-card count. Replaced that stale count with separate home=4 and More=23 unique-route checks; the no-subcaption constraint remains. Actual browser fixtures and build still must pass.
+
+## Batch 1 release request
+
+3.5.95 is requested as a nonforced signed release, scoped to UI-08, the advanced selection editor (UI-01), and companion recovery (UI-05). Publication is conditional on exact-head CI, review and the existing signed publisher; this request is not evidence of publication or real Windows/Tencent acceptance. Remaining tasks stay in this ledger. UI-02/UI-03 must preserve the default LocalOnlyMode and explicit cloud opt-in; do not enable cloud services implicitly to make an entry usable.
