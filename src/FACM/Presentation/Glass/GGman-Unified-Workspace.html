@@ -1281,7 +1281,41 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     </div>
     <div class="save-row"><button data-save="auto-selection" id="saveAutoSelection">保存自动选禁</button><span class="muted" id="selectionResult" role="status" aria-live="polite"></span></div>
     
-    <div class="actions"><button data-route="efficiency-advanced">编辑高级优先级</button></div>
+    <div class="actions"><button data-action="selection-profiles-open" id="openSelectionProfiles">编辑高级优先级</button></div>
+    <div id="selectionProfiles" hidden>
+      <h3>高级选禁配置</h3>
+      <fieldset id="selectionProfileFields" disabled>
+        <div class="setting-grid">
+          <label>游戏模式<select id="selectionProfileMode"></select></label>
+          <label>分路<select id="selectionProfileRole"></select></label>
+          <label>操作<select id="selectionProfileAction"><option value="pick">选择英雄</option><option value="ban">禁用英雄</option></select></label>
+          <label>策略<select id="selectionProfileStrategy"><option value="lock-in-immediately">立即锁定</option><option value="show-and-lock-in">预选后锁定</option><option value="just-show">仅预选</option></select></label>
+          <label>延迟（毫秒）<input id="selectionProfileDelay" type="number" min="0" max="15000" step="1"></label>
+          <label><input id="selectionProfileEnabled" type="checkbox"> 启用当前配置</label>
+        </div>
+        <div class="setting-grid">
+          <label>英雄目录<select id="selectionProfileChampion"></select></label>
+          <label>当前优先级<select id="selectionProfilePriority" size="5"></select></label>
+        </div>
+        <div class="actions"><button data-profile-edit="add">添加</button><button data-profile-edit="remove">移除</button><button data-profile-edit="up">上移</button><button data-profile-edit="down">下移</button></div>
+        <div id="selectionProfileIntent" class="setting-checks">
+          <label><input id="selectionProfileShowIntent" type="checkbox"> 展示预选意向</label>
+          <label><input id="selectionProfileIgnoreIntent" type="checkbox"> 忽略队友意向</label>
+        </div>
+        <div id="selectionProfileBench" class="setting-checks">
+          <label><input id="selectionProfileSwap" type="checkbox"> 自动替补席交换</label>
+          <label><input id="selectionProfileUpgrade" type="checkbox"> 优先级更高时交换</label>
+          <label><input id="selectionProfileTrade" type="checkbox"> 自动处理交换请求</label>
+          <label>交换延迟（毫秒）<input id="selectionProfileBenchDelay" type="number" min="0" max="15000" step="1"></label>
+          <label><input id="selectionProfileMastery" type="checkbox"> 按熟练度选择</label>
+          <label>最低熟练度<input id="selectionProfileMinMastery" type="number" min="0" max="2147483647" step="1"></label>
+        </div>
+        <div class="actions"><button data-profile-edit="import">导入 Akari 配置</button><button data-profile-edit="export">导出 Akari 配置</button></div>
+        <div class="save-row"><button data-profile-edit="save">保存高级配置</button></div>
+      </fieldset>
+      <button data-profile-edit="cancel">取消</button>
+      <p id="selectionProfileResult" role="status" aria-live="polite"></p>
+    </div>
   </section>
   <section id="quickMessagePage">
     <h2>快捷消息与热键</h2>
@@ -2314,6 +2348,7 @@ function setMode(next,title){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
+    if(previous==="auto-selection"&&mode!=="auto-selection")closeSelectionProfiles();
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     if(previous==="client-status"||mode==="client-status")renderStartupDiagnostic({busy:true});
     get("pages").scrollTop=0;
@@ -2674,6 +2709,8 @@ document.addEventListener("click",function(event){
     post("dashboard-refresh");return;
   }
   if(target.dataset.save==="matchmaking"){saveMatchmaking();return;}
+  if(target.dataset.action==="selection-profiles-open"&&mode==="auto-selection"){openSelectionProfiles();return;}
+  if(target.dataset.profileEdit&&mode==="auto-selection"){editSelectionProfiles(target.dataset.profileEdit);return;}
   if(target.dataset.save==="auto-selection"){saveAutoSelection();return;}
   if(target.dataset.save==="postgame"){savePostgame();return;}
   if(target.dataset.petId!==undefined){
@@ -3028,6 +3065,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("savePostgame").disabled=false;
     document.getElementById("postgameResult").textContent=String(e.data.message||"");return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="selection-profiles"){
+    if(mode==="auto-selection"&&!get("selectionProfiles").hidden)renderSelectionProfiles(e.data);
+    return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="selection-profiles-result"){
+    if(mode==="auto-selection"&&!get("selectionProfiles").hidden){
+      get("selectionProfileFields").disabled=false;
+      get("selectionProfileResult").textContent=String(e.data.message||"");
+      if(e.data.ok&&e.data.saved){get("selectionResult").textContent=String(e.data.message||"");closeSelectionProfiles();}
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="auto-selection"){
     document.getElementById("selectionPickEnabled").checked=!!e.data.autoPick;
     document.getElementById("selectionBanEnabled").checked=!!e.data.autoBan;
@@ -3037,6 +3086,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("selectionResult").textContent="";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="auto-selection-catalog"){
+    profileChampions=Array.isArray(e.data.champions)?e.data.champions:[];
+    if(!get("selectionProfiles").hidden&&profileDraft)renderProfileControls();
     renderChampionChoices(e.data.champions||[], Number(document.getElementById("selectionPickChampion").value)||0,
       Number(document.getElementById("selectionBanChampion").value)||0);return;
   }
@@ -4325,6 +4376,128 @@ function renderChampionChoices(champions,pickId,banId){
       previous.value=String(selected);previous.textContent="#"+selected+"（已保存）";select.appendChild(previous);}
     select.value=String(selected);
   });
+}
+var profileDraft=null,profileModes=[],profileChampions=[],profileContext=null;
+var profileRoleLabels={"default":"默认",top:"上路",jungle:"打野",middle:"中路",bottom:"下路",support:"辅助"};
+function profileOption(select,value,label){
+  var option=document.createElement("option");option.value=String(value);option.textContent=String(label);select.appendChild(option);
+}
+function closeSelectionProfiles(){
+  get("selectionProfiles").hidden=true;get("openSelectionProfiles").disabled=false;
+  get("selectionProfileFields").disabled=true;profileDraft=null;profileContext=null;
+}
+function openSelectionProfiles(){
+  get("openSelectionProfiles").disabled=true;get("selectionProfiles").hidden=false;
+  get("selectionProfileFields").disabled=true;get("selectionProfileResult").textContent="正在读取";
+  profileDraft=null;profileContext=null;post("selection-profiles-read");
+}
+function renderSelectionProfiles(data){
+  profileDraft=Array.isArray(data.profiles)?data.profiles:[];profileModes=Array.isArray(data.modes)?data.modes:[];
+  var select=get("selectionProfileMode"),previous=select.value;
+  select.replaceChildren();
+  profileModes.forEach(function(item){profileOption(select,item.id,item.label);});
+  profileDraft.forEach(function(p){if(!profileModes.some(function(m){return m.id===p.Mode;})){
+    profileModes.push({id:p.Mode,label:p.Mode,roles:true,bench:false,noBan:false,bravery:false});profileOption(select,p.Mode,p.Mode);
+  }});
+  if(Array.from(select.options).some(function(o){return o.value===previous;}))select.value=previous;
+  get("selectionProfileFields").disabled=false;
+  get("selectionProfileResult").textContent=data.imported?"导入待保存":"";
+  profileContext=null;renderProfileControls();
+}
+function profileDefault(mode,role){
+  return {Mode:mode,Role:role,PickEnabled:true,BanEnabled:true,Picks:[],Bans:[],
+    PickStrategy:"lock-in-immediately",BanStrategy:"lock-in-immediately",PickDelayMs:0,BanDelayMs:0,
+    ShowPickIntent:false,IgnoreTeammateIntent:false,BenchAutoSwapEnabled:false,BenchPreferHigherPriority:false,
+    BenchHandleTradeEnabled:false,BenchSwapDelayMs:2900,BenchUseMastery:false,BenchMinMasteryPoints:0,
+    AkariExactPickRoles:false,AkariExactBanRoles:false};
+}
+function currentProfile(create){
+  if(!profileDraft||!profileContext)return null;
+  var p=profileDraft.find(function(x){return x.Mode===profileContext.mode&&x.Role===profileContext.role;});
+  if(!p){p=profileDefault(profileContext.mode,profileContext.role);if(create)profileDraft.push(p);}
+  return p;
+}
+function profileName(id){
+  if(id===-1)return "不禁用英雄";if(id===-3)return "随机英雄";
+  var champion=profileChampions.find(function(c){return c.id===id;});
+  return champion?champion.name+" (#"+id+")":"#"+id;
+}
+function renderProfileControls(){
+  if(!profileDraft)return;
+  var modeId=get("selectionProfileMode").value,meta=profileModes.find(function(m){return m.id===modeId;});
+  if(!meta)return;
+  var role=get("selectionProfileRole"),oldRole=role.value||"default";
+  role.replaceChildren();
+  Object.keys(profileRoleLabels).filter(function(k){return k==="default"||meta.roles;}).forEach(function(k){profileOption(role,k,profileRoleLabels[k]);});
+  if(Array.from(role.options).some(function(o){return o.value===oldRole;}))role.value=oldRole;
+  role.disabled=!meta.roles;
+  var pick=get("selectionProfileAction").value==="pick";
+  profileContext={mode:modeId,role:role.value,pick:pick};
+  var p=currentProfile(false),prefix=pick?"Pick":"Ban",priority=get("selectionProfilePriority"),selected=priority.value;
+  get("selectionProfileEnabled").checked=p[prefix+"Enabled"];
+  get("selectionProfileStrategy").value=p[prefix+"Strategy"];
+  get("selectionProfileDelay").value=p[prefix+"DelayMs"];
+  get("selectionProfileShowIntent").checked=p.ShowPickIntent;
+  get("selectionProfileIgnoreIntent").checked=p.IgnoreTeammateIntent;
+  get("selectionProfileIntent").hidden=!pick;
+  get("selectionProfileIgnoreIntent").disabled=!p.ShowPickIntent;
+  get("selectionProfileBench").hidden=!pick||!meta.bench;
+  get("selectionProfileSwap").checked=p.BenchAutoSwapEnabled;
+  get("selectionProfileUpgrade").checked=p.BenchPreferHigherPriority;
+  get("selectionProfileTrade").checked=p.BenchHandleTradeEnabled;
+  get("selectionProfileBenchDelay").value=p.BenchSwapDelayMs;
+  get("selectionProfileMastery").checked=p.BenchUseMastery;
+  get("selectionProfileMinMastery").value=p.BenchMinMasteryPoints;
+  ["selectionProfileUpgrade","selectionProfileBenchDelay","selectionProfileMastery"].forEach(function(id){get(id).disabled=!p.BenchAutoSwapEnabled;});
+  get("selectionProfileMinMastery").disabled=!p.BenchAutoSwapEnabled||!p.BenchUseMastery;
+  priority.replaceChildren();(pick?p.Picks:p.Bans).forEach(function(id){profileOption(priority,id,profileName(id));});
+  if(Array.from(priority.options).some(function(o){return o.value===selected;}))priority.value=selected;
+  var catalog=get("selectionProfileChampion"),oldChampion=catalog.value;
+  catalog.replaceChildren();
+  if(pick?meta.bravery:meta.noBan){var special=pick?-3:-1;profileOption(catalog,special,profileName(special));}
+  profileChampions.forEach(function(c){profileOption(catalog,c.id,profileName(c.id));});
+  if(Array.from(catalog.options).some(function(o){return o.value===oldChampion;}))catalog.value=oldChampion;
+}
+function captureProfileControls(id){
+  if(!profileContext||!profileDraft)return;
+  var prefix=profileContext.pick?"Pick":"Ban";
+  var fields={selectionProfileEnabled:[prefix+"Enabled","checked"],selectionProfileStrategy:[prefix+"Strategy","value"],
+    selectionProfileDelay:[prefix+"DelayMs","valueAsNumber"],selectionProfileShowIntent:["ShowPickIntent","checked"],
+    selectionProfileIgnoreIntent:["IgnoreTeammateIntent","checked"],selectionProfileSwap:["BenchAutoSwapEnabled","checked"],
+    selectionProfileUpgrade:["BenchPreferHigherPriority","checked"],selectionProfileTrade:["BenchHandleTradeEnabled","checked"],
+    selectionProfileBenchDelay:["BenchSwapDelayMs","valueAsNumber"],selectionProfileMastery:["BenchUseMastery","checked"],
+    selectionProfileMinMastery:["BenchMinMasteryPoints","valueAsNumber"]};
+  if(!fields[id])return;
+  var input=get(id),field=fields[id],value=input[field[1]],p=currentProfile(false);
+  if(field[1]==="valueAsNumber"&&(!Number.isInteger(value)||!input.validity.valid)){input.value=p[field[0]];return;}
+  currentProfile(true)[field[0]]=value;
+  if(input.type==="checkbox")renderProfileControls();
+}
+["selectionProfileMode","selectionProfileRole","selectionProfileAction"].forEach(function(id){
+  get(id).addEventListener("change",renderProfileControls);
+});
+get("selectionProfileFields").addEventListener("change",function(e){captureProfileControls(e.target.id);});
+function editSelectionProfiles(action){
+  if(action==="cancel"){post("selection-profiles-cancel");closeSelectionProfiles();return;}
+  if(!profileDraft||!profileContext||get("selectionProfileFields").disabled)return;
+  if(["save","import","export"].includes(action)){
+    get("selectionProfileFields").disabled=true;
+    get("selectionProfileResult").textContent="正在处理";
+    post("selection-profiles-"+action+":"+JSON.stringify(profileDraft));return;
+  }
+  var p=currentProfile(false),list=profileContext.pick?p.Picks:p.Bans;
+  var priority=get("selectionProfilePriority"),index=priority.selectedIndex;
+  if(action==="add"){
+    var id=Number(get("selectionProfileChampion").value);
+    if(id===0||!Number.isInteger(id)||list.includes(id)||list.length>=20)return;
+    list=profileContext.pick?currentProfile(true).Picks:currentProfile(true).Bans;list.push(id);
+  }else if(index>=0&&index<list.length){
+    if(action==="remove")list.splice(index,1);
+    if(action==="up"&&index>0){var v=list[index-1];list[index-1]=list[index];list[index]=v;}
+    if(action==="down"&&index+1<list.length){var v=list[index+1];list[index+1]=list[index];list[index]=v;}
+  }
+  var moved=action==="up"?Math.max(0,index-1):action==="down"?Math.min(list.length-1,index+1):action==="add"?list.length-1:Math.min(index,list.length-1);
+  renderProfileControls();if(moved>=0)priority.selectedIndex=moved;
 }
 function saveAutoSelection(){
   var get=function(id){return document.getElementById(id);};

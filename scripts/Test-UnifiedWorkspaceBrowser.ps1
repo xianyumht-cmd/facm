@@ -1273,7 +1273,24 @@ var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hid
 indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
 if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass];
+sendFixture('detail:auto-selection');
+document.querySelector('#openSelectionProfiles').click();
+var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
+sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'默认',roles:false,bench:true,noBan:true,bravery:false}]});
+sendFixture({type:'auto-selection-catalog',champions:[{id:22,name:'Ashe'},{id:51,name:'Caitlyn'}]});
+document.querySelector('#selectionProfileChampion').value='22';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('#selectionProfileChampion').value='51';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('[data-profile-edit="up"]').click();
+document.querySelector('[data-profile-edit="save"]').click();
+var draftCommand=window.__sceneCommands.at(-1);
+profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles-save:')&&
+ JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
+sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
+profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
+sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1313,7 +1330,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

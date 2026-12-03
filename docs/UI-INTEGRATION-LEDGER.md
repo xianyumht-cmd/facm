@@ -10,7 +10,7 @@ Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f78
 
 | ID | Priority | Source evidence and defect | Candidate / next acceptance |
 |---|---|---|---|
-| UI-01 | P0 | LeagueAutoSelectProfilesForm vs AutomationAdapter; misleading advanced-priority route | Open: mode/role, ordered lists, strategies, delays, intent, bench/trade/mastery and Akari transfer. |
+| UI-01 | P0 | LeagueAutoSelectProfilesForm vs AutomationAdapter; misleading advanced-priority route | Candidate: structured inline advanced editor, mode/role, ordered lists, strategy/delay, intent, bench/trade/mastery and clipboard Akari transfer; explicit save and baseline fence. Dynamic group refresh parity and real Windows acceptance still open; CI pending. |
 | UI-02 | P0 | LeaguePersonalStatsForm vs LocalProfileShard (refresh only) | Open: account, privacy, ranking, local ESC backup/restore and text customization. |
 | UI-03 | P0 | CloudSyncShard lacks login command | Open: login/session prerequisite and local-only/conflict UX; provider availability separate. |
 | UI-04 | P1 | LeaguePlayerForm, LeaguePlayerProfileDialog vs HistoryAdapter (100 loaded cap) | Open: time/multi-select filters, profile/rank/mastery/challenges; evaluate query limit separately from render limit. |
@@ -21,7 +21,7 @@ Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f78
 | UI-09 | P0 | EfficiencyShard/QuickToolsAdapter: room/social/chat/rewards nested | Open: distinct discoverable business pages preserving phase and write guards. |
 | UI-10 | P1 | RepairShard / 55 buttons | Open: separate window, performance, settings, recovery groups. |
 | UI-11 | P1 | Reward projection restricted to None/Lobby; hidden details | Open: visibility separate from eligibility and verified action results. |
-| UI-12 | P1 | Browser and host contracts test individual behaviors | Candidate: all-route index + search test; complete per-feature traceability still open. |
+| UI-12 | P1 | Browser and host contracts test individual behaviors | Candidate: all-route index, search, advanced editor order/save browser fixture and profile round-trip / malformed-input smoke; complete per-feature traceability still open. |
 
 Maintain product feature -> source asset -> business owner -> Native / Glass -> route -> command -> verified result -> test -> release / field evidence. Preserve existing shared session, polling, cache and lifecycle ownership. No placeholder buttons or weakening authorization. Keep manual field acceptance separate from deterministic fixtures. Candidate changes do not count as production until signed publisher enables the manifest.
 

@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.Windows.Forms;
 using System.Threading;
 using System.Web.Script.Serialization;
 using FACM.AppHost.Modules;
@@ -16,6 +18,8 @@ namespace FACM.Presentation.Glass
         private readonly UiTextCatalog _ui;
         private CancellationTokenSource _championCancellation;
         private int _championGeneration;
+        private string _profileBaseline;
+        private bool _profileReviewActive;
 
         internal UnifiedWorkspaceAutomationAdapter(Func<string, bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner, UiTextCatalog ui)
@@ -150,6 +154,94 @@ namespace FACM.Presentation.Glass
             if (source != null && !source.IsCancellationRequested) source.Cancel();
         }
 
+        internal void ClearProfileReview() { _profileReviewActive = false; _profileBaseline = null; }
+
+        internal void ReadProfiles()
+        {
+            if (!_canPublish("auto-selection")) return;
+            var module = _owner();
+            if (module == null) return;
+            _profileBaseline = module.AutoSelectProfilesJson;
+            _profileReviewActive = true;
+            PublishProfiles(module, LeagueAutoSelectProfiles.Parse(_profileBaseline), false);
+        }
+
+        private void PublishProfiles(LeagueEfficiencyModule module, IEnumerable<LeagueAutoSelectProfile> profiles, bool imported)
+        {
+            if (!_canPublish("auto-selection")) return;
+            var labels = new[] { "默认", "召唤师峡谷", "极地大乱斗", "海克斯大乱斗", "排位", "匹配",
+                "斗魂竞技场", "无限火力", "克隆", "终极魔典", "人机", "自定义" };
+            var modes = LeagueAutoSelectProfiles.Modes.Select((id, index) => Tuple.Create(id, labels[index]))
+                .Concat(LeagueAutoSelectGroupCatalog.RemoteGroups).GroupBy(x => x.Item1).Select(g => g.First());
+            _publish(new JavaScriptSerializer().Serialize(new
+            {
+                type = "selection-profiles", profiles = profiles.ToArray(), imported,
+                modes = modes.Select(m => new
+                {
+                    id = m.Item1, label = m.Item2,
+                    roles = m.Item1 == "rift" || m.Item1 == "ranked" || m.Item1 == "custom" ||
+                        LeagueAutoSelectGroupCatalog.SupportsRoles(m.Item1),
+                    bench = m.Item1 == "default" || m.Item1 == "aram" || m.Item1 == "mayhem" ||
+                        LeagueAutoSelectGroupCatalog.SupportsBench(m.Item1),
+                    noBan = LeagueAutoSelectGroupCatalog.SpecialAllowed(m.Item1, module.AutoSelectServerId, false, -1),
+                    bravery = LeagueAutoSelectGroupCatalog.SpecialAllowed(m.Item1, module.AutoSelectServerId, true, -3)
+                }).ToArray()
+            }));
+        }
+
+        internal static string ValidateProfileDraft(string json)
+        {
+            if (string.IsNullOrEmpty(json) || json.Length > LeagueAutoSelectProfiles.MaxSerializedLength)
+                throw new ArgumentException("Invalid profile draft.");
+            var raw = new JavaScriptSerializer { MaxJsonLength = LeagueAutoSelectProfiles.MaxSerializedLength }
+                .DeserializeObject(json) as object[];
+            var parsed = LeagueAutoSelectProfiles.Parse(json);
+            if (raw == null || raw.Length != parsed.Count)
+                throw new ArgumentException("Invalid profile draft.");
+            return LeagueAutoSelectProfiles.Serialize(parsed);
+        }
+
+        internal void EditProfiles(string action, string json)
+        {
+            if (!_canPublish("auto-selection")) return;
+            var module = _owner();
+            if (module == null) return;
+            try
+            {
+                if (!_profileReviewActive || !string.Equals(_profileBaseline, module.AutoSelectProfilesJson, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Profile settings changed during review.");
+                var canonical = ValidateProfileDraft(json);
+                var profiles = LeagueAutoSelectProfiles.Parse(canonical);
+                if (action == "import")
+                {
+                    var incoming = LeagueAkariAutoSelectTransfer.Import(Clipboard.GetText(), profiles);
+                    PublishProfiles(module, incoming, true);
+                    return;
+                }
+                if (action == "export")
+                {
+                    Clipboard.SetText(LeagueAkariAutoSelectTransfer.Export(profiles));
+                    PostProfileResult(true, false, LeagueEfficiencyText.Get(_ui, LeagueEfficiencyUiTextKeys.AdvancedExportReady));
+                    return;
+                }
+                if (action != "save") return;
+                module.UpdateAutoSelectProfiles(canonical);
+                ClearProfileReview();
+                PostProfileResult(true, true, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionSaved));
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Advanced selection profile operation rejected: " + exception.GetType().Name);
+                PostProfileResult(false, false, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionFailed));
+            }
+        }
+
+        private void PostProfileResult(bool ok, bool saved, string message)
+        {
+            if (_canPublish("auto-selection"))
+                _publish(new JavaScriptSerializer().Serialize(new { type = "selection-profiles-result", ok, saved, message }));
+        }
+
         internal void ApplyAutoSelection(string json)
         {
             if (!_canPublish("auto-selection")) return;
@@ -248,6 +340,16 @@ namespace FACM.Presentation.Glass
 
         internal static void ValidateForSmokeTest()
         {
+            var sample = LeagueAutoSelectProfiles.Serialize(new[] { new LeagueAutoSelectProfile { Picks = new List<int> { 22, 51 } } });
+            if (ValidateProfileDraft(sample) != sample || ValidateProfileDraft("[]") != "[]")
+                throw new InvalidOperationException("Advanced selection profile round trip failed.");
+            foreach (var invalid in new[] { "{}", "null", "[{} , {}]", "[{\"Mode\":\"invalid\"}]", "[{\"Picks\":[22,22]}]" })
+            {
+                var rejected = false;
+                try { ValidateProfileDraft(invalid); }
+                catch (ArgumentException) { rejected = true; }
+                if (!rejected) throw new InvalidOperationException("Invalid selection profile was accepted.");
+            }
             var posts = 0;
             var adapter = new UnifiedWorkspaceAutomationAdapter(
                 delegate(string route) { return route == "auto-selection"; },
