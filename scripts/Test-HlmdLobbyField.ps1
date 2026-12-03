@@ -313,7 +313,12 @@ function Test-FieldCapture {
     $captures[1].metrics.desktopClientTotal.cpuPercentOneCore = 35
     $captures[1].metrics.LeagueClient.cpuPercentOneCore = $null
     $captures[1].metrics.LeagueClient.cpuSamples = 0
-    $comparison = Compare-FieldCaptures @(ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject $captures -Depth 8))
+    $decoded = @(
+        foreach ($capture in $captures) {
+            ConvertTo-Json -InputObject $capture -Depth 8 | ConvertFrom-Json
+        }
+    )
+    $comparison = Compare-FieldCaptures $decoded
     if ($comparison.metrics.desktopClientTotal.cpuPercentOneCore.changedMinusBaseline -ne -15 -or
         $comparison.metrics.desktopClientTotal.cpuPercentOneCore.restoredMinusBaseline -ne 0 -or
         $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {

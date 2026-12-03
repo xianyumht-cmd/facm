@@ -72,4 +72,11 @@ jobs:
           persist-credentials: false
       - name: Verify field comparison and sampling fixtures
         shell: powershell
-        run: .\scripts\Test-HlmdLobbyField.ps1 -SelfTest
+        run: |
+          try {
+            .\scripts\Test-HlmdLobbyField.ps1 -SelfTest
+          } catch {
+            $message = $_.Exception.Message -replace '[\r\n]+', ' '
+            Write-Output "::error file=scripts/Test-HlmdLobbyField.ps1::$message"
+            throw
+          }
