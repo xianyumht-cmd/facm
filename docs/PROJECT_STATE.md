@@ -2584,15 +2584,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.92
-- GitHub Release：v3.5.92
+- 版本：GGman 3.5.93
+- GitHub Release：v3.5.93
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：80c9034d50181e76f838e8a6ee492933735ae9ff
-- 发布元数据提交：0cdb81ca1f79a3f65b2f55a4baf84bf9f6fd0da5
-- Release GGman.exe SHA-256：A59646FE07A205276B329566419987E44BDCD79B1B8147994BC2AFDE031A0B4E
-- release_notes：GGman 3.5.92：阶段性正式更新。新增与改进选人助手、房间和好友管理、资产及任务奖励、客户端窗口与性能设置；优化战绩、海斗攻略、多来源数据、缓存和 WebView2 生命周期；加强请求取消、异常恢复和诊断。部分 HLMD 大厅内嵌目标仍在开发。非强制在线更新。
+- 发布基础 main：1baa1d08ee32e43ce0ac851ac24df4747d3b52ad
+- 发布元数据提交：b3e634c592bc7595b02c2015ce735a21ad97f399
+- Release GGman.exe SHA-256：C537FA09D9766818237D878521DF4C4D7C145F71721FBC26B7BAEBC53729B4AD
+- release_notes：GGman 3.5.93 阶段性非强制在线更新。改进排队状态和大厅恢复、选人倒计时与交换、赛后统计与战绩导出、好友管理和自愿开启的高光捕获。新增客户端就绪检查及 Windows 崩溃诊断信息。部分国服实机验收和大厅内嵌功能仍在推进。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
