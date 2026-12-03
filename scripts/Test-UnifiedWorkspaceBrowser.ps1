@@ -3,7 +3,12 @@ $asset = 'src/FACM/Presentation/Glass/GGman-Unified-Workspace.html'
 $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
 $tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
-if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
+$homeSource = [regex]::Match($source, '<section id="home">[\s\S]*?</section>').Value
+$moreSource = [regex]::Match($source, '<section id="other">[\s\S]*?</section>').Value
+$homeTiles = @([regex]::Matches($homeSource, '<button class="tile"'))
+$moreRoutes = @([regex]::Matches($moreSource, '<button class="tile" data-route="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+if ($homeTiles.Count -ne 4 -or $moreRoutes.Count -ne 23 -or @($moreRoutes | Sort-Object -Unique).Count -ne 23 -or
+    $tiles.Count -ne ($homeTiles.Count + $moreRoutes.Count) -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })

@@ -1,6 +1,6 @@
 ## 2026-12-03 — UI integration and reachability
 
-Owner-approved [UI integration ledger](UI-INTEGRATION-LEDGER.md) tracks the twelve gaps. Candidate first slice expands the searchable More index to all 23 existing routes without changing the compact home, and labels the bench route accurately. CI and actual Windows acceptance pending. Further Native/Glass parity and lifecycle work remains open; v3.5.94 is production until a new signed manifest is enabled.
+Owner-approved [UI integration ledger](UI-INTEGRATION-LEDGER.md) tracks the twelve gaps. PR #376 candidate expands More to all 23 existing routes, preserves the compact home, adds the structured advanced selection editor and a phase-fenced manual companion reopen. Initial Glass job failed at the old 12-card count; the updated test preserves four home tiles, 23 unique index routes and no subcaptions. Exact-head CI and field acceptance pending. Further Native/Glass parity and lifecycle work remains open; v3.5.94 is production until a new signed manifest is enabled.
 
 ## 2026-12-03 — 3.5.93 staged release review and F1 scope (PR #371)
 

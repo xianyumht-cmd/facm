@@ -20,6 +20,7 @@ namespace FACM.Presentation.Glass
         private int _championGeneration;
         private string _profileBaseline;
         private bool _profileReviewActive;
+        private CancellationTokenSource _profileReadCancellation;
 
         internal UnifiedWorkspaceAutomationAdapter(Func<string, bool> canPublish,
             Action<string> publish, Func<LeagueEfficiencyModule> owner, UiTextCatalog ui)
@@ -154,24 +155,75 @@ namespace FACM.Presentation.Glass
             if (source != null && !source.IsCancellationRequested) source.Cancel();
         }
 
-        internal void ClearProfileReview() { _profileReviewActive = false; _profileBaseline = null; }
-
-        internal void ReadProfiles()
+        internal void ClearProfileReview()
         {
+            _profileReviewActive = false;
+            _profileBaseline = null;
+            var previous = _profileReadCancellation;
+            _profileReadCancellation = null;
+            previous?.Cancel();
+        }
+
+        internal async void ReadProfiles()
+        {
+            ClearProfileReview();
             if (!_canPublish("auto-selection")) return;
             var module = _owner();
-            if (module == null) return;
-            _profileBaseline = module.AutoSelectProfilesJson;
-            _profileReviewActive = true;
-            PublishProfiles(module, LeagueAutoSelectProfiles.Parse(_profileBaseline), false);
+            if (module == null)
+            {
+                PostProfileResult(false, false, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionFailed));
+                return;
+            }
+            var source = new CancellationTokenSource();
+            _profileReadCancellation = source;
+            try
+            {
+                try { await LeagueAutoSelectGroupCatalog.TryRefreshAsync(source.Token); }
+                catch (OperationCanceledException) when (source.IsCancellationRequested) { return; }
+                catch (Exception exception)
+                { AppLog.Info("Auto-select group directory unavailable: " + exception.GetType().Name); }
+                if (source.IsCancellationRequested || !ReferenceEquals(_profileReadCancellation, source) ||
+                    !_canPublish("auto-selection") || !ReferenceEquals(module, _owner())) return;
+                var baseline = module.AutoSelectProfilesJson;
+                var profiles = LeagueAutoSelectProfiles.Parse(baseline);
+                if (!string.IsNullOrWhiteSpace(baseline))
+                {
+                    var raw = new JavaScriptSerializer { MaxJsonLength = LeagueAutoSelectProfiles.MaxSerializedLength }
+                        .DeserializeObject(baseline) as object[];
+                    if (raw == null || raw.Length != profiles.Count)
+                        throw new ArgumentException("Existing selection profiles are not readable.");
+                }
+                _profileBaseline = baseline;
+                _profileReviewActive = true;
+                PublishProfiles(module, profiles, false);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Advanced selection profile read rejected: " + exception.GetType().Name);
+                if (ReferenceEquals(_profileReadCancellation, source))
+                {
+                    _profileReviewActive = false;
+                    PostProfileResult(false, false, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionFailed));
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_profileReadCancellation, source)) _profileReadCancellation = null;
+                source.Dispose();
+            }
         }
 
         private void PublishProfiles(LeagueEfficiencyModule module, IEnumerable<LeagueAutoSelectProfile> profiles, bool imported)
         {
             if (!_canPublish("auto-selection")) return;
-            var labels = new[] { "默认", "召唤师峡谷", "极地大乱斗", "海克斯大乱斗", "排位", "匹配",
-                "斗魂竞技场", "无限火力", "克隆", "终极魔典", "人机", "自定义" };
-            var modes = LeagueAutoSelectProfiles.Modes.Select((id, index) => Tuple.Create(id, labels[index]))
+            var keys = new[] { LeagueEfficiencyUiTextKeys.ProfileModeDefault, LeagueEfficiencyUiTextKeys.ProfileModeRift,
+                LeagueEfficiencyUiTextKeys.ProfileModeAram, LeagueEfficiencyUiTextKeys.ProfileModeMayhem,
+                LeagueEfficiencyUiTextKeys.ProfileModeRanked, LeagueEfficiencyUiTextKeys.ProfileModeNormal,
+                LeagueEfficiencyUiTextKeys.ProfileModeCherry, LeagueEfficiencyUiTextKeys.ProfileModeUrf,
+                LeagueEfficiencyUiTextKeys.ProfileModeOneForAll, LeagueEfficiencyUiTextKeys.ProfileModeUltbook,
+                LeagueEfficiencyUiTextKeys.ProfileModeBot, LeagueEfficiencyUiTextKeys.ProfileModeCustom };
+            var modes = LeagueAutoSelectProfiles.Modes.Select((id, index) =>
+                Tuple.Create(id, LeagueEfficiencyText.Get(_ui, keys[index])))
                 .Concat(LeagueAutoSelectGroupCatalog.RemoteGroups).GroupBy(x => x.Item1).Select(g => g.First());
             _publish(new JavaScriptSerializer().Serialize(new
             {
@@ -198,6 +250,25 @@ namespace FACM.Presentation.Glass
             var parsed = LeagueAutoSelectProfiles.Parse(json);
             if (raw == null || raw.Length != parsed.Count)
                 throw new ArgumentException("Invalid profile draft.");
+            var properties = typeof(LeagueAutoSelectProfile).GetProperties();
+            foreach (var item in raw)
+            {
+                var fields = item as Dictionary<string, object>;
+                if (fields == null || fields.Count != properties.Length)
+                    throw new ArgumentException("Invalid profile fields.");
+                foreach (var property in properties)
+                {
+                    if (!fields.TryGetValue(property.Name, out var value) || value == null)
+                        throw new ArgumentException("Missing profile field.");
+                    if (property.PropertyType == typeof(List<int>))
+                    {
+                        if (!(value is object[] list) || list.Any(x => !(x is int)))
+                            throw new ArgumentException("Invalid priority list.");
+                    }
+                    else if (value.GetType() != property.PropertyType)
+                        throw new ArgumentException("Invalid profile field type.");
+                }
+            }
             return LeagueAutoSelectProfiles.Serialize(parsed);
         }
 
@@ -343,7 +414,7 @@ namespace FACM.Presentation.Glass
             var sample = LeagueAutoSelectProfiles.Serialize(new[] { new LeagueAutoSelectProfile { Picks = new List<int> { 22, 51 } } });
             if (ValidateProfileDraft(sample) != sample || ValidateProfileDraft("[]") != "[]")
                 throw new InvalidOperationException("Advanced selection profile round trip failed.");
-            foreach (var invalid in new[] { "{}", "null", "[{} , {}]", "[{\"Mode\":\"invalid\"}]", "[{\"Picks\":[22,22]}]" })
+            foreach (var invalid in new[] { "{}", "null", "[{}]", "[{} , {}]", "[{\"Mode\":\"invalid\"}]", "[{\"Picks\":[22,22]}]", sample.Replace("\"PickEnabled\":true", "\"PickEnabled\":\"true\"") })
             {
                 var rejected = false;
                 try { ValidateProfileDraft(invalid); }

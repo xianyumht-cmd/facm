@@ -170,6 +170,16 @@ namespace FACM.Presentation.Glass
                 TryHandle(null, "updates", "cloud-publish") ||
                 TryHandle(null, "cleanup", "updates-install"))
                 throw new InvalidOperationException("Workspace shard routing or command isolation changed.");
+            var draft = new LeagueDashboardPhaseState
+            {
+                Connected = true, Phase = "ChampSelect", Activity = FACM.Performance.LeagueActivityLevel.ChampSelect
+            };
+            if (!FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(draft))
+                throw new InvalidOperationException("A verified draft must permit manual companion recovery.");
+            draft.GameProcessDetected = true;
+            if (FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(draft) ||
+                FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(null))
+                throw new InvalidOperationException("Manual companion recovery escaped its phase boundary.");
             var duplicate = new Dictionary<string, IUnifiedWorkspaceShard>(StringComparer.Ordinal);
             Register(duplicate, new QuickMessagesShard());
             try

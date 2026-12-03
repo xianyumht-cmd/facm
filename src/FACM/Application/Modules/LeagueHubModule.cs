@@ -333,7 +333,7 @@ namespace FACM.AppHost.Modules
                     browserOverlay.BrowserUnavailable += delegate
                     {
                         if (!ReferenceEquals(_automaticLivePopup, browserOverlay) ||
-                            !_champSelectEpisode) return;
+                            !_champSelectEpisode || !CanReopenRuntimeCompanion(_dashboard.CurrentGameflowState)) return;
                         CloseAutomaticLivePopup();
                         _surfacePresentedForEpisode = false;
                         ShowAutomaticLivePopup(false);

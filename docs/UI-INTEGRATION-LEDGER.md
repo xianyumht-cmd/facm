@@ -10,7 +10,7 @@ Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f78
 
 | ID | Priority | Source evidence and defect | Candidate / next acceptance |
 |---|---|---|---|
-| UI-01 | P0 | LeagueAutoSelectProfilesForm vs AutomationAdapter; misleading advanced-priority route | Candidate: structured inline advanced editor, mode/role, ordered lists, strategy/delay, intent, bench/trade/mastery and clipboard Akari transfer; explicit save and baseline fence. Dynamic group refresh parity and real Windows acceptance still open; CI pending. |
+| UI-01 | P0 | LeagueAutoSelectProfilesForm vs AutomationAdapter; misleading advanced-priority route | Candidate: structured inline advanced editor, mode/role, ordered lists, strategy/delay, intent, bench/trade/mastery and clipboard Akari transfer; explicit save and baseline fence. Uses the same throttled dynamic group catalog and cancels on exit; validates full typed draft and protects invalid/stale persisted config. Real Windows acceptance and exact-head CI pending. |
 | UI-02 | P0 | LeaguePersonalStatsForm vs LocalProfileShard (refresh only) | Open: account, privacy, ranking, local ESC backup/restore and text customization. |
 | UI-03 | P0 | CloudSyncShard lacks login command | Open: login/session prerequisite and local-only/conflict UX; provider availability separate. |
 | UI-04 | P1 | LeaguePlayerForm, LeaguePlayerProfileDialog vs HistoryAdapter (100 loaded cap) | Open: time/multi-select filters, profile/rank/mastery/challenges; evaluate query limit separately from render limit. |
@@ -26,3 +26,5 @@ Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f78
 Maintain product feature -> source asset -> business owner -> Native / Glass -> route -> command -> verified result -> test -> release / field evidence. Preserve existing shared session, polling, cache and lifecycle ownership. No placeholder buttons or weakening authorization. Keep manual field acceptance separate from deterministic fixtures. Candidate changes do not count as production until signed publisher enables the manifest.
 
 Next: UI-01 and UI-05, UI-02/UI-03, UI-09, UI-04/06/07/10/11/12. PR #374 remains separate.
+
+Initial PR #376 Glass job 47048000482 failed at the former fixed 12-card count. Replaced that stale count with separate home=4 and More=23 unique-route checks; the no-subcaption constraint remains. Actual browser fixtures and build still must pass.
