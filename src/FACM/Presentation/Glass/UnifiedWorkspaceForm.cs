@@ -543,6 +543,18 @@ namespace FACM.Presentation.Glass
                     _browser.CoreWebView2.PostWebMessageAsString("section:" + destination);
                 return;
             }
+            if (_navigation.IsHome && !RequiresForcedOnlineUpdate && !HasActiveCleanup && !OnlineInstalling)
+            {
+                if (message != null && message.StartsWith("toggle:", StringComparison.Ordinal))
+                {
+                    var request = message.Substring("toggle:".Length);
+                    if (UnifiedWorkspaceQuickToolsAdapter.IsHomeSetting(request)) ApplyQuickSetting(request);
+                    return;
+                }
+                if (message == "quick-action:close-lobby") { CloseQuickLobby(); return; }
+                if (message == "repair-action:window" || message == "repair-action:restart")
+                { ApplyRepairAction(message.Substring("repair-action:".Length)); return; }
+            }
             var activeRoute = RequiresForcedOnlineUpdate ? "updates" : _navigation.Current;
             if (UnifiedWorkspaceShardCatalog.TryHandle(this, activeRoute, message)) return;
             if (message == "back")
@@ -671,6 +683,7 @@ namespace FACM.Presentation.Glass
             _browser.CoreWebView2.PostWebMessageAsString(
                 _navigation.IsHome ? "home" : "detail:" + _navigation.Current);
             SyncSidebarState();
+            if (_navigation.IsHome) { SyncQuickSettings(); SyncRepairState(); }
         }
 
         private void HandleClosing(object sender, FormClosingEventArgs e)

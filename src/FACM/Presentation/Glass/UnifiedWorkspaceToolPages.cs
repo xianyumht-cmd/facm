@@ -21,7 +21,7 @@ namespace FACM.Presentation.Glass
             {
                 if (_quickToolsAdapter == null)
                     _quickToolsAdapter = new UnifiedWorkspaceQuickToolsAdapter(
-                        delegate { return CanPublishOnRoute(LeagueHubNavigation.Efficiency); },
+                        delegate { return CanPublishOnRoute(LeagueHubNavigation.Efficiency) || CanPublishOnRoute(string.Empty); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         delegate { return LeagueHubUiBridge.UnifiedEfficiency; });
                 return _quickToolsAdapter;

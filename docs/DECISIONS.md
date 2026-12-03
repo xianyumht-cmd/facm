@@ -1,6 +1,6 @@
 ## 2026-12-03 — Approved sidebar V2
 
-Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
 
 ## 2026-12-03 — UI integration before further feature growth
 

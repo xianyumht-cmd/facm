@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $asset = 'src/FACM/Presentation/Glass/GGman-Unified-Workspace.html'
 $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
-$tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
+$tiles = @([regex]::Matches($source, '<button class="tile(?: subroute)?"[\s\S]*?</button>'))
 $homeSource = [regex]::Match($source, '<section id="home">[\s\S]*?</section>').Value
 $moreSource = [regex]::Match($source, '<section id="other"[^>]*>[\s\S]*?</section>').Value
 $homeTiles = @([regex]::Matches($homeSource, '<button class="tile"'))
@@ -361,9 +361,9 @@ var pass=document.body.dataset.mode==='home' &&
  document.getElementById('themeResult').textContent.indexOf('当前皮肤：')===0;
 var sendFixture=function(data){window.__skinReceive({data:data});};
 var tiles=Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',');
-var scenePass=tiles==='live,player,mayhem,efficiency';
-var cases=[['Lobby','matchmaking-settings'],['Matchmaking','efficiency'],['ReadyCheck','efficiency'],
- ['ChampSelect','recommendation'],['InProgress','live'],['EndOfGame','player']];
+var scenePass=tiles==='live,player,mayhem,cleanup';
+var cases=[['Lobby','matchmaking-settings'],['Matchmaking','matchmaking-settings'],['ReadyCheck','matchmaking-settings'],
+ ['ChampSelect','live'],['InProgress','live'],['EndOfGame','postgame-settings']];
 cases.forEach(function(pair){
  sendFixture({type:'status',connected:true,phase:pair[0]});
  scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route===pair[1]&&
@@ -1320,6 +1320,11 @@ sendFixture('detail:live');sendFixture('section:live#highlight');
 sidebarPass=sidebarPass&&document.querySelector('#liveHighlightPanel').open;
 sendFixture('home');sendFixture('sidebar:close');
 sidebarPass=sidebarPass&&document.querySelector('#other').hidden&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='false';
+sendFixture({type:'quick-tools',values:{autoAccept:false,autoPick:false,autoHonor:true,autoReturn:false}});
+document.querySelector('#home [data-setting="autoPick"]').click();
+sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='toggle:autoPick:true';
+sendFixture({type:'quick-tools',values:{autoAccept:false,autoPick:true,autoHonor:true,autoReturn:false}});
+sidebarPass=sidebarPass&&document.querySelector('#home [data-setting="autoPick"]').getAttribute('aria-pressed')==='true';
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){

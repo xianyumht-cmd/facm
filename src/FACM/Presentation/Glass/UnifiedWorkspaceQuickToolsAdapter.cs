@@ -65,6 +65,7 @@ namespace FACM.Presentation.Glass
                         module.AutoAcceptDelayMs, module.AutoMatchmakingStopPolicy,
                         module.AutoMatchmakingStopAfterMs, module.AutoMatchmakingWaitForInvitees,
                         module.AutoMatchmakingRoomNotices);
+                else if (key == "autoPick") module.UpdateAutoSelectSettings(enabled, module.AutoPickChampionId, module.AutoBanEnabled, module.AutoBanChampionId);
                 else if (key == "autoReconnect") module.UpdateReconnectSetting(enabled);
                 else if (key == "autoHonor" || key == "autoReturn")
                 {
@@ -160,6 +161,7 @@ namespace FACM.Presentation.Glass
                 {
                     autoSearch = module.AutoMatchmakingEnabled,
                     autoAccept = module.AutoAcceptEnabled,
+                    autoPick = module.AutoPickEnabled,
                     autoReconnect = module.AutoReconnectEnabled,
                     autoHonor = module.AutoHonorEnabled,
                     autoReturn = module.AutoReturnLobbyEnabled
@@ -1022,6 +1024,12 @@ namespace FACM.Presentation.Glass
             }));
         }
 
+        internal static bool IsHomeSetting(string request)
+        {
+            return TryParseSetting(request, out var key, out _) &&
+                (key == "autoAccept" || key == "autoPick" || key == "autoHonor" || key == "autoReturn");
+        }
+
         private static bool TryParseSetting(string request, out string key, out bool enabled)
         {
             key = null;
@@ -1033,13 +1041,15 @@ namespace FACM.Presentation.Glass
             var value = request.Substring(divider + 1);
             if (value != "true" && value != "false") return false;
             if (key != "autoSearch" && key != "autoAccept" && key != "autoReconnect" &&
-                key != "autoHonor" && key != "autoReturn") return false;
+                key != "autoHonor" && key != "autoReturn" && key != "autoPick") return false;
             enabled = value == "true";
             return true;
         }
 
         internal static void ValidateForSmokeTest()
         {
+            if (!IsHomeSetting("autoPick:true") || !IsHomeSetting("autoAccept:false") || IsHomeSetting("autoSearch:true") || IsHomeSetting("unknown:true"))
+                throw new InvalidOperationException("Home settings allowlist regression.");
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
             UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
             if (!TryParsePostgameReviewPage("room:review:page:7:2", out var reviewRevision, out var reviewPage) ||
@@ -1235,7 +1245,7 @@ namespace FACM.Presentation.Glass
                 throw new InvalidOperationException("Social commands escaped their revision or action contract.");
             string key;
             bool enabled;
-            foreach (var name in new[] { "autoSearch", "autoAccept", "autoReconnect", "autoHonor", "autoReturn" })
+            foreach (var name in new[] { "autoSearch", "autoAccept", "autoReconnect", "autoHonor", "autoReturn", "autoPick" })
             {
                 if (!TryParseSetting(name + ":true", out key, out enabled) || key != name || !enabled ||
                     !TryParseSetting(name + ":false", out key, out enabled) || enabled)

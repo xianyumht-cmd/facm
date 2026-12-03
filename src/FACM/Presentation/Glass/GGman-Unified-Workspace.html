@@ -666,12 +666,43 @@ body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarTog
 #directEntryStatus{margin:5px 0;color:var(--muted);font-size:12px}
 @media(max-width:850px){#other .tile .glyph{display:none}#other .tile{justify-content:center;text-align:center}}
 @media(max-width:650px){body[data-mode][data-sidebar="open"] #other:not([hidden]){position:absolute;inset:0;z-index:5;width:100%;padding:9px}body[data-sidebar="open"] #pages{visibility:hidden}#other .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#other .tile{min-height:32px}}
+#homeTopStatus{display:none;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;text-align:left;align-items:center;gap:7px}
+body[data-mode="home"] #homeTopStatus{display:flex}
+#homeTopStatus b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-mode="home"] #detail{display:none}
+#home .home-session{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(135deg,var(--card2),var(--card));margin-bottom:10px}
+.session-kicker{color:var(--muted);font-size:10.5px;margin-bottom:4px}
+#homeSessionTitle{font-size:20px;display:block;line-height:1.3}
+.session-meta{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin:5px 0}
+#home #sceneShortcut{width:100%;min-height:32px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 16%,var(--card2));border-radius:7px;text-align:left;padding:5px 10px}
+#home #sceneShortcut::after{content:"›";float:right}
+.home-block{margin-bottom:9px}
+.home-block-title{display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px;font-size:12px}
+.home-block-title button{background:transparent;color:var(--muted);font-size:11px;padding:3px}
+#homeAutomation{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.home-toggle-row{display:flex;align-items:center;justify-content:space-between;min-height:34px;padding:5px 10px;font-size:12px;gap:5px}
+.home-toggle-row+.home-toggle-row{border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+#home .toggle{flex:none}
+#homeQuickActions .actions{margin-top:5px;gap:5px}
+#homeQuickActions button{border:1px solid var(--line);background:var(--card);color:var(--text);font-size:11px;padding:4px}
+#homeActionResult{font-size:11px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
+#homeActionResult:empty{display:none}
+body[data-sidebar="open"] #home .tiles,body[data-sidebar="open"] #home .compact-label{display:none}
+body:not([data-sidebar="open"]) #homeQuickActions{display:none}
+body:not([data-sidebar="open"]) #home .session-kicker{display:none}
+body:not([data-sidebar="open"]) #home .tile{min-height:30px;flex-direction:row;padding:4px;gap:6px}
+body:not([data-sidebar="open"]) #home .tile .glyph{width:17px;height:17px;flex:0 0 17px}
+body:not([data-sidebar="open"]) #home .tile svg{width:16px;height:16px}
+body:not([data-sidebar="open"]) #home .home-session{margin-bottom:6px;padding:8px 10px}
+body:not([data-sidebar="open"]) #home .home-toggle-row{min-height:30px}
+body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 </style>
 </head>
 <body data-mode="home">
 <div id="shell">
 <header class="header" id="dragHandle">
   <button id="sidebarToggle" class="shell-icon" data-action="sidebar-toggle" aria-label="展开侧栏" aria-expanded="false" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <button id="homeTopStatus" class="status-heading" data-route="client-status"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b></button>
   <button id="homeTop" class="shell-icon" data-action="home" aria-label="首页" title="首页">⌂</button>
   <div id="detail"><button class="back" aria-label="返回上一页" title="返回上一页" data-action="back">‹</button><span class="title" id="routeTitle" tabindex="-1">LOL 工作台</span><button class="home" aria-label="返回控制中心" title="返回控制中心" data-action="home">⌂</button></div>
   <button class="close" aria-label="关闭控制中心" data-action="close">×</button>
@@ -717,23 +748,15 @@ body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarTog
 <button class="tile" data-route="cloud-sync"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18H6a4 4 0 0 1-.5-8A7 7 0 0 1 19 12a3 3 0 0 1-1 6h-2M12 12v10m-4-4 4 4-4M12 12v10m-4-4 4 4 4-4"/></svg></span><span class="tile-copy"><strong>云同步</strong></span></button>
 <button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button></div></div><p id="searchMessage" role="status" aria-live="polite"></p></div></section><main id="pages">
   <section id="home">
-    <div class="home-context"><button class="status status-home" data-route="client-status" aria-label="查看英雄联盟客户端状态">
-      <span class="status-heading"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b><span class="status-chevron" aria-hidden="true">›</span></span>
-      <span id="clientPhase"></span>
-    </button><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
-    
-    <div class="tiles">
+<div class="home-session"><div class="session-kicker">当前状态</div><strong id="homeSessionTitle">检测中</strong><div class="session-meta"><span id="clientPhase"></span><span id="homeGameState">—</span></div><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
+<div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">详细设置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
+<div id="homeQuickActions" class="home-block"><div class="home-block-title"><strong>常用操作</strong></div><div class="actions"><button data-repair-action="window" disabled>恢复窗口</button><button data-repair-action="restart" disabled>恢复大厅界面</button><button data-quick-action="close-lobby" disabled>关闭大厅</button></div></div>
+<p id="homeActionResult" role="status" aria-live="polite"></p><div class="home-block-title compact-label"><strong>快捷入口</strong></div><div class="tiles">
       <button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
       <button class="tile" data-route="player"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V5m6 12V9"/><path d="M4 9l5-3 4 2 6-5"/></svg></span><span class="tile-copy"><strong>我的战绩</strong></span></button>
       <button class="tile" data-route="mayhem"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 2.1 6.5L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.5Z"/><path d="m19 17 1 2.5 2 1-2 .7-.7 2-1-2-.8-.7"/></svg></span><span class="tile-copy"><strong>海斗攻略</strong></span></button>
-      <button class="tile" data-route="efficiency"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" fill="var(--card2)"/><circle cx="16" cy="12" r="2.2" fill="var(--card2)"/><circle cx="10" cy="18" r="2.2" fill="var(--card2)"/></svg></span><span class="tile-copy"><strong>快捷工具</strong></span></button>
-    </div>
-    <div class="actions">
-      <button data-route="cleanup">清理修复</button>
-      <button data-route="appearance">皮肤</button>
-      <button data-action="more">全部功能</button>
-    </div>
-  </section>
+      <button class="tile" data-route="cleanup"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></span><span class="tile-copy"><strong>清理修复</strong></span></button>
+    </div></section>
   <section id="clientStatus">
     <h2>LOL 客户端状态</h2>
     
@@ -2679,12 +2702,14 @@ document.addEventListener("click",function(event){
   if(target.dataset.repairAction){
     if(target.disabled)return;
     if(mode==="quicktools")get("toolResult").textContent="正在执行";
+    else if(mode==="home")get("homeActionResult").textContent="正在执行";
     else get("repairResult").textContent="正在执行";
     post("repair-action:"+target.dataset.repairAction);return;
   }
   if(target.dataset.quickAction==="close-lobby"){
     if(target.disabled)return;
     get("toolResult").textContent="正在关闭大厅";
+    if(mode==="home")get("homeActionResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
   }
   if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
@@ -3038,6 +3063,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     var statusText=e.data.message||labels[e.data.status]||"操作未完成";
     get("repairResult").textContent=statusText;
     if(mode==="quicktools")get("toolResult").textContent=statusText;
+    if(mode==="home")get("homeActionResult").textContent=statusText;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="presence-state"){renderPresence(e.data);return;}
@@ -3258,10 +3284,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-tools"){
     Object.keys(e.data.values||{}).forEach(function(key){
-      var button=document.querySelector("[data-setting=\""+key+"\"]");
-      if(button){button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;}
+      document.querySelectorAll("[data-setting=\""+key+"\"]").forEach(function(button){
+        button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;
+      });
     });
     quickSettingsState=e.data.values||{};renderAutomationPhaseNotes();
+    get("homeActionResult").textContent=e.data.message||"";
+    document.querySelector("#home [data-quick-action]").disabled=false;
     savedHotkeys={exitGameHotkey:e.data.exitHotkey||"",closeLobbyHotkey:e.data.lobbyHotkey||""};
     Object.keys(savedHotkeys).forEach(function(id){if(!hotkeyDirty.has(id)&&document.activeElement!==get(id))get(id).value=savedHotkeys[id];});
     document.getElementById("toolResult").textContent=e.data.message||"";
@@ -3274,6 +3303,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-action-result"){
     get("toolResult").textContent=e.data.message||(e.data.status==="unavailable"?"功能暂不可用":"未能确认大厅已关闭");
+    if(mode==="home")get("homeActionResult").textContent=get("toolResult").textContent;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="startup-diagnostic"){
@@ -3282,7 +3312,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){
     document.querySelectorAll("[data-setting]").forEach(function(button){button.disabled=false;});
-    document.getElementById("toolResult").textContent="保存失败，请检查程序日志";return;
+    document.getElementById("toolResult").textContent="保存失败，请检查程序日志";
+    get("homeActionResult").textContent=e.data.message||"保存失败，请检查配置";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="pets"){renderPetChoices(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="pet-result"){
@@ -3310,6 +3341,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
+    renderHomeSession(e.data);
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
     updateHighlightControls();
@@ -4675,6 +4707,22 @@ function updateSceneShortcut(state){
     else {route="dashboard";label="LOL 工作台";}
   }else if(state.clientProcess&&!state.gameProcess){route="repair";label="游戏修复";}
   var button=get("sceneShortcut");button.dataset.route=route;button.textContent=label;
+}
+function renderHomeSession(state){
+  var phase=String(state.phase||""),title=state.connected?phaseLabel(phase):state.gameProcess?"对局进行中":state.observed===false?"检测中":"等待客户端";
+  if(state.connected&&phase==="None")title="当前空闲";
+  if(state.connected&&phase==="ChampSelect")title="英雄选择阶段";
+  if(state.connected&&phase==="InProgress")title="对局进行中";
+  if(state.connected&&["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase))title="对局已结束";
+  get("homeSessionTitle").textContent=title;
+  get("clientConnection").textContent="LOL · "+(state.connected?"已连接":state.observed===false?"检测中":"未连接");
+  get("clientPhase").textContent=state.connected?"已连接":"未连接";
+  get("homeGameState").textContent=state.gameProcess?"游戏运行中":"游戏未启动";
+  var b=get("sceneShortcut");delete b.dataset.section;
+  if(state.connected&&phase==="None"){b.dataset.route="efficiency";b.dataset.section="room";b.textContent="房间管理";}
+  else if(state.connected&&["Matchmaking","ReadyCheck"].includes(phase)){b.dataset.route="matchmaking-settings";b.textContent="排队设置";}
+  else if(state.connected&&phase==="ChampSelect"){b.dataset.route="live";b.dataset.section="companion";b.textContent="打开本局选人助手";}
+  else if(state.connected&&["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase)){b.dataset.route="postgame-settings";b.textContent="赛后工具";}
 }
 function phaseLabel(phase){
   var labels={None:"空闲",Disconnected:"未连接",Lobby:"组队大厅",Matchmaking:"正在匹配",ReadyCheck:"确认对局",ChampSelect:"选择英雄",InProgress:"游戏中",GameStart:"准备进入游戏",FailedToLaunch:"游戏启动失败",WaitingForStats:"结算中",PreEndOfGame:"赛后结算",EndOfGame:"赛后大厅",Reconnect:"等待重连",TerminatedInError:"客户端异常"};

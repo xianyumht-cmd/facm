@@ -15,7 +15,7 @@ namespace FACM.Presentation.Glass
                 if (_repairAdapter == null)
                     _repairAdapter = new UnifiedWorkspaceRepairAdapter(
                         delegate { return CanPublishOnRoute(LeagueHubNavigation.Repair) ||
-                            CanPublishOnRoute(LeagueHubNavigation.Efficiency); },
+                            CanPublishOnRoute(LeagueHubNavigation.Efficiency) || CanPublishOnRoute(string.Empty); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         delegate { return LeagueHubUiBridge.UnifiedRepair; },
                         delegate { return LeagueHubUiBridge.UnifiedEfficiency; });

@@ -127,7 +127,7 @@ namespace FACM.Presentation.Glass
             var scale = Math.Max(1F, Math.Min(2.5F, dpiScale));
             var baseSize = ResolveClientSize(workArea, route, scale);
             var home = string.IsNullOrEmpty(route);
-            var width = home ? (open ? 762 : 400) : baseSize.Width / scale + (open ? 420 : 0);
+            var width = home ? (open ? 762 : 342) : baseSize.Width / scale + (open ? 420 : 0);
             var height = home ? (open ? 510 : 410) : Math.Max(baseSize.Height / scale, open ? 510 : 0);
             return new Size(Math.Min((int)Math.Round(width * scale), Math.Max(260, workArea.Width - 24)),
                 Math.Min((int)Math.Round(height * scale), Math.Max(260, workArea.Height - 24)));

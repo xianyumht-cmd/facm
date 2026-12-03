@@ -37,3 +37,7 @@ Initial PR #376 Glass job 47048000482 failed at the former fixed 12-card count. 
 
 Owner approved V2: no brand header, persistent collapsible/searchable 37-entry navigation (23 existing Shards + 14 exact section destinations), and live session dashboard. Keep existing WebView2 host, skin, business contracts, cleanup and forced-update guards. First candidate commit implements sidebar and native size/route handshake. Home dashboard and validation are next; no release request until integrated.
 
+
+## Sidebar V2 follow-through
+
+The 14 section entries locate/read existing business UI; they do not imply separate Shards or full UI-09/11 completion. Other ledger tasks remain open. Verify both sizes, all routes, phase, theme, forced-update and cleanup fences.
