@@ -220,7 +220,7 @@ namespace FACM.Services
             Pair(UiTextKeys.SelectDirectory, "选择目录"),
             Pair(UiTextKeys.RulesConfigured, "规则已配置"),
             Pair(UiTextKeys.WaitingConfiguration, "等待配置"),
-            Pair(UiTextKeys.CleanupHint, "先预览路径，再确认执行"),
+            Pair(UiTextKeys.CleanupHint, "先查看清理汇总，再确认执行"),
             Pair(UiTextKeys.StartCleanup, "开始清理"),
             Pair(UiTextKeys.UpdateAndAnnouncements, "更新与公告"),
             Pair(UiTextKeys.OnlineDownloadProgressFormat, "正在下载更新：{0}%"),

@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using FACM.Services;
 using FACM.Theming;
@@ -9,276 +8,122 @@ namespace FACM
 {
     internal sealed class CleanupReviewForm : Form
     {
-        private static Color Surface { get { return FacmDesignSystem.Canvas; } }
-        private static Color PanelColor { get { return FacmDesignSystem.Surface; } }
-        private static Color Border { get { return FacmDesignSystem.BorderSoft; } }
-        private static Color TextPrimary { get { return FacmDesignSystem.Text; } }
-        private static Color TextMuted { get { return FacmDesignSystem.TextMuted; } }
-        private static Color Accent { get { return FacmDesignSystem.Accent; } }
-        private static Color Danger { get { return FacmDesignSystem.Error; } }
-
-        private Point _dragStart;
-        private bool _dragging;
+        private readonly DateTime _expiresUtc;
+        private readonly Button _execute;
+        private readonly Button _cancel;
 
         public bool Confirmed { get; private set; }
+        public bool Expired { get; private set; }
 
-        public CleanupReviewForm(CleanupPlan plan)
+        public CleanupReviewForm(CleanupSummary summary)
         {
-            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (summary == null) throw new ArgumentNullException(nameof(summary));
 
-            Text = "GGman 清理预览"; // ui-text-contract: allow - native cleanup review title
-            FormBorderStyle = FormBorderStyle.None;
+            _expiresUtc = DateTime.UtcNow.Add(SafeCleanupService.ReviewLifetime);
+            Text = CleanupRepairUiText.ReviewTitle;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            ClientSize = new Size(720, 540);
-            MinimumSize = MaximumSize = Size;
-            BackColor = Surface;
-            ForeColor = TextPrimary;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(316, 196);
+            BackColor = FacmDesignSystem.Canvas;
+            ForeColor = FacmDesignSystem.Text;
             Font = new Font(FacmThemeRuntime.Current.FontName, 9.5F);
             DoubleBuffered = true;
 
-            var header = new Panel { Dock = DockStyle.Top, Height = 76, BackColor = Surface };
-            header.MouseDown += HeaderMouseDown;
-            header.MouseMove += HeaderMouseMove;
-            header.MouseUp += HeaderMouseUp;
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(12, 10, 12, 10)
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            AddMetric(layout, 0, 0, CleanupRepairUiText.EligibleItems, summary.EligibleCount.ToString());
+            AddMetric(layout, 1, 0, CleanupRepairUiText.ProtectedItems, summary.ProtectedCount.ToString());
+            AddMetric(layout, 0, 1, CleanupRepairUiText.SpaceEstimate, SafeCleanupService.FormatBytes(summary.EstimatedBytes));
+            AddMetric(layout, 1, 1, CleanupRepairUiText.FilesAndDirectories,
+                string.Format(CleanupRepairUiText.EntryCounts, summary.FileCount, summary.DirectoryCount));
 
-            var title = new Label
+            var actions = new FlowLayoutPanel
             {
-                Text = "确认清理范围",
-                AutoSize = true,
-                Location = new Point(24, 15),
-                ForeColor = TextPrimary,
-                Font = new Font("Microsoft YaHei UI", 15F, FontStyle.Bold),
-                BackColor = Color.Transparent
+                Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false,
+                Padding = new Padding(0, 6, 0, 0), Margin = Padding.Empty
             };
-            var subtitle = new Label
+            _execute = new FacmActionButton
             {
-                Text = "只会处理下方列出的精确路径；保留目录不会出现在删除列表中。",
-                AutoSize = true,
-                Location = new Point(25, 46),
-                ForeColor = TextMuted,
-                Font = new Font(FacmThemeRuntime.Current.FontName, 9F),
-                BackColor = Color.Transparent
+                Text = CleanupRepairUiText.ConfirmCleanup, Size = new Size(100, 32),
+                Tone = FacmButtonTone.Danger, Enabled = summary.EligibleCount > 0, TabIndex = 1
             };
-            var close = new Button
+            _execute.Click += delegate
             {
-                Text = "×",
-                FlatStyle = FlatStyle.Flat,
-                TabStop = true,
-                AccessibleName = UiTextRuntime.Text(UiTextKeys.Close),
-                Size = new Size(42, 42),
-                Location = new Point(666, 9),
-                TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = TextMuted,
-                Font = new Font("Segoe UI", 20F),
-                Cursor = Cursors.Hand,
-                BackColor = Color.Transparent
+                Expired = DateTime.UtcNow >= _expiresUtc;
+                Confirmed = !Expired;
+                DialogResult = Confirmed ? DialogResult.OK : DialogResult.Cancel;
             };
-            close.FlatAppearance.BorderSize = 0;
-            close.Click += delegate { Close(); };
-            close.MouseEnter += delegate { close.ForeColor = TextPrimary; };
-            close.MouseLeave += delegate { close.ForeColor = TextMuted; };
-            header.Controls.Add(title);
-            header.Controls.Add(subtitle);
-            header.Controls.Add(close);
+            _cancel = new FacmActionButton
+            {
+                Text = CleanupRepairUiText.CancelReview, Size = new Size(88, 32), Tone = FacmButtonTone.Secondary,
+                TabIndex = 0, DialogResult = DialogResult.Cancel
+            };
+            actions.Controls.Add(_execute);
+            actions.Controls.Add(_cancel);
+            layout.Controls.Add(actions, 0, 2);
+            layout.SetColumnSpan(actions, 2);
+            Controls.Add(layout);
+            CancelButton = _cancel;
+            ActiveControl = _cancel;
+        }
 
-            var summary = new Panel
+        private static void AddMetric(TableLayoutPanel layout, int column, int row, string name, string value)
+        {
+            var pair = new TableLayoutPanel
             {
-                Location = new Point(20, 78),
-                Size = new Size(680, 78),
-                BackColor = PanelColor
+                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+                BackColor = FacmDesignSystem.Surface, Padding = new Padding(8, 5, 8, 5)
             };
-            var countValue = new Label
+            pair.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+            pair.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+            pair.Controls.Add(new Label
             {
-                Text = plan.DeletableTargets.Count.ToString(),
-                Location = new Point(20, 14),
-                Size = new Size(110, 32),
-                ForeColor = TextPrimary,
-                Font = new Font("Segoe UI", 20F, FontStyle.Bold),
-                BackColor = Color.Transparent
-            };
-            var countText = new Label
+                Text = name, Dock = DockStyle.Fill, ForeColor = FacmDesignSystem.TextMuted, Margin = Padding.Empty
+            }, 0, 0);
+            pair.Controls.Add(new Label
             {
-                Text = "个清理目标",
-                Location = new Point(21, 48),
-                Size = new Size(110, 20),
-                ForeColor = TextMuted,
-                BackColor = Color.Transparent
-            };
-            var sizeValue = new Label
-            {
-                Text = SafeCleanupService.FormatBytes(plan.EstimatedBytes),
-                Location = new Point(180, 16),
-                Size = new Size(160, 28),
-                ForeColor = TextPrimary,
-                Font = new Font("Microsoft YaHei UI", 14F, FontStyle.Bold),
-                BackColor = Color.Transparent
-            };
-            var sizeText = new Label
-            {
-                Text = plan.FileCount + " 个文件  ·  " + plan.DirectoryCount + " 个文件夹",
-                Location = new Point(181, 48),
-                Size = new Size(230, 20),
-                ForeColor = TextMuted,
-                BackColor = Color.Transparent
-            };
-            var blocked = new Label
-            {
-                Text = plan.BlockedCount == 0 ? "安全检查通过" : plan.BlockedCount + " 项已自动阻止",
-                Location = new Point(470, 22),
-                Size = new Size(185, 34),
-                TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = plan.BlockedCount == 0 ? FacmDesignSystem.Success : Danger,
-                BackColor = FacmDesignSystem.SurfaceRaised,
-                Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold)
-            };
-            summary.Controls.Add(countValue);
-            summary.Controls.Add(countText);
-            summary.Controls.Add(sizeValue);
-            summary.Controls.Add(sizeText);
-            summary.Controls.Add(blocked);
+                Text = value, Dock = DockStyle.Fill, ForeColor = FacmDesignSystem.Text, Margin = Padding.Empty
+            }, 0, 1);
+            layout.Controls.Add(pair, column, row);
+        }
 
-            var grid = new DataGridView
+        internal static void ValidateLayoutForSmokeTest()
+        {
+            foreach (var scale in new[] { 1F, 1.5F, 2F })
             {
-                Location = new Point(20, 168),
-                Size = new Size(680, 285),
-                BackgroundColor = PanelColor,
-                BorderStyle = BorderStyle.None,
-                GridColor = FacmDesignSystem.BorderSoft,
-                EnableHeadersVisualStyles = false,
-                RowHeadersVisible = false,
-                ColumnHeadersHeight = 38,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                AllowUserToResizeRows = false,
-                ReadOnly = true,
-                MultiSelect = false,
-                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                AutoGenerateColumns = false,
-                ScrollBars = ScrollBars.Vertical
-            };
-            grid.RowTemplate.Height = 34;
-            grid.ColumnHeadersDefaultCellStyle.BackColor = FacmDesignSystem.CanvasRaised;
-            grid.ColumnHeadersDefaultCellStyle.ForeColor = TextMuted;
-            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = FacmDesignSystem.CanvasRaised;
-            grid.ColumnHeadersDefaultCellStyle.Font = new Font(FacmThemeRuntime.Current.FontName, 9F, FontStyle.Bold);
-            grid.DefaultCellStyle.BackColor = PanelColor;
-            grid.DefaultCellStyle.ForeColor = TextPrimary;
-            grid.DefaultCellStyle.SelectionBackColor = FacmDesignSystem.SurfaceHover;
-            grid.DefaultCellStyle.SelectionForeColor = TextPrimary;
-            grid.DefaultCellStyle.Font = new Font(FacmThemeRuntime.Current.FontName, 9F);
-
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "类别", Width = 105 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "状态", Width = 96 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "大小", Width = 88 });
-            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "完整路径", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-
-            foreach (var target in plan.Targets)
-            {
-                var rowIndex = grid.Rows.Add(
-                    target.Group,
-                    target.Blocked ? "已阻止" : "将删除",
-                    SafeCleanupService.FormatBytes(target.EstimatedBytes),
-                    target.Path);
-                if (target.Blocked)
+                var summary = new CleanupSummary(new[]
                 {
-                    grid.Rows[rowIndex].DefaultCellStyle.ForeColor = Danger;
-                    grid.Rows[rowIndex].Cells[1].ToolTipText = target.Detail;
-                }
-                else
+                    new CleanupTarget { FileCount = 10000, DirectoryCount = 423, EstimatedBytes = 1820000000 }
+                }, 10000);
+                using (var review = new CleanupReviewForm(summary))
                 {
-                    grid.Rows[rowIndex].Cells[1].Style.ForeColor = FacmDesignSystem.Success;
+                    review.Scale(new SizeF(scale, scale));
+                    review.PerformLayout();
+                    foreach (var button in new[] { review._execute, review._cancel })
+                    {
+                        var flow = button.Parent;
+                        var layout = flow.Parent;
+                        flow.PerformLayout();
+                        var absolute = new Rectangle(layout.Left + flow.Left + button.Left,
+                            layout.Top + flow.Top + button.Top, button.Width, button.Height);
+                        if (!button.Enabled || !flow.ClientRectangle.Contains(button.Bounds) ||
+                            !review.ClientRectangle.Contains(absolute))
+                            throw new InvalidOperationException("Cleanup confirmation buttons clipped at the tested DPI scale.");
+                    }
                 }
             }
-
-            var hint = new Label
-            {
-                Text = "删除不可撤销。执行前会再次校验每个路径与规则。",
-                AutoSize = true,
-                Location = new Point(24, 472),
-                ForeColor = TextMuted,
-                Font = new Font(FacmThemeRuntime.Current.FontName, 9F)
-            };
-
-            var cancel = CreateButton("取消", new Point(492, 468), new Size(92, 42), Color.FromArgb(39, 49, 69), TextPrimary);
-            cancel.Click += delegate { Close(); };
-            var execute = CreateButton("开始清理", new Point(592, 468), new Size(108, 42), Accent, Color.White);
-            execute.Enabled = plan.DeletableTargets.Count > 0;
-            execute.Click += delegate
-            {
-                Confirmed = true;
-                DialogResult = DialogResult.OK;
-                Close();
-            };
-
-            Controls.Add(header);
-            Controls.Add(summary);
-            Controls.Add(grid);
-            Controls.Add(hint);
-            Controls.Add(cancel);
-            Controls.Add(execute);
-            CancelButton = cancel;
-
-            Shown += delegate { ApplyRoundedRegion(); };
-            Resize += delegate { ApplyRoundedRegion(); };
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var pen = new Pen(Border, 1F))
-            {
-                e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            }
-        }
-
-        private static Button CreateButton(string text, Point location, Size size, Color backColor, Color foreColor)
-        {
-            return new FacmActionButton
-            {
-                Text = text,
-                Location = location,
-                Size = size,
-                Tone = backColor == Accent ? FacmButtonTone.Danger : FacmButtonTone.Secondary,
-                Cursor = Cursors.Hand,
-                Font = new Font(FacmThemeRuntime.Current.FontName, 9.5F, FontStyle.Bold),
-                TabStop = true
-            };
-        }
-
-        private void ApplyRoundedRegion()
-        {
-            using (var path = new GraphicsPath())
-            {
-                const int radius = 22;
-                path.AddArc(0, 0, radius, radius, 180, 90);
-                path.AddArc(Width - radius, 0, radius, radius, 270, 90);
-                path.AddArc(Width - radius, Height - radius, radius, radius, 0, 90);
-                path.AddArc(0, Height - radius, radius, radius, 90, 90);
-                path.CloseFigure();
-                var previous = Region;
-                Region = new Region(path);
-                if (previous != null) previous.Dispose();
-            }
-        }
-
-        private void HeaderMouseDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left) return;
-            _dragging = true;
-            _dragStart = e.Location;
-        }
-
-        private void HeaderMouseMove(object sender, MouseEventArgs e)
-        {
-            if (!_dragging) return;
-            Location = new Point(Left + e.X - _dragStart.X, Top + e.Y - _dragStart.Y);
-        }
-
-        private void HeaderMouseUp(object sender, MouseEventArgs e)
-        {
-            _dragging = false;
         }
     }
 }

@@ -391,13 +391,13 @@ body[data-mode="cleanup"] #cleanupPage,body[data-mode="cleanup"] main{display:bl
 #cleanupPage .cleanup-buttons{display:flex;gap:8px;flex-wrap:wrap}
 #cleanupPage .cleanup-buttons button{min-height:38px;padding:9px 12px;background:var(--card2);border:1px solid var(--line);border-radius:9px}
 #cleanupPath{overflow-wrap:anywhere}
-.cleanup-targets{display:grid;gap:7px;list-style:none;padding:0;margin:10px 0}
-.cleanup-targets li{padding:9px 11px;border:1px solid var(--line);background:var(--card2);border-radius:8px;min-width:0}
-.cleanup-targets strong{font-size:11px;display:block;overflow-wrap:anywhere}
-.cleanup-targets small{font-size:10px;line-height:1.6;color:var(--muted);display:block;overflow-wrap:anywhere}
-.cleanup-targets li[data-blocked="true"]{opacity:.75;border-style:dashed}
-#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
-#cleanupReview .guide-confirm{border-color:#e5b97f}
+#cleanupSetup[hidden],#cleanupStatus[hidden],#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
+#cleanupReview{display:grid;gap:8px;margin:0;padding:8px 2px}
+#cleanupReview h3{font-size:15px;margin:0}
+.cleanup-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+.cleanup-metrics>div{min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card2)}
+.cleanup-metrics dt{font-size:11px;color:var(--muted)}
+.cleanup-metrics dd{font-size:13px;margin:3px 0 0;overflow-wrap:anywhere}
 
 /* Local profile: no cloud login, timer or external metrics. */
 #profilePage{display:none;padding:4px 2px}
@@ -1163,7 +1163,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
   </section>
   <section id="cleanupPage">
     <h2>清理与修复</h2>
-    
+    <div id="cleanupSetup">
     <div class="guide-results">
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
       <div class="guide-card"><strong>当前权限</strong><small id="cleanupPrivilege">正在检测</small></div>
@@ -1176,14 +1176,17 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="tool-row"><button id="cleanupDriver" data-action="cleanup-driver" title="通过已有系统工具执行，不新增安装器">启动驱动修复</button></div>
     <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览清理范围，游戏进程运行时不可执行。">扫描清理范围</button></div>
     <div class="tool-row" id="cleanupElevation" hidden><button data-action="cleanup-elevate" title="清理系统目录需要 Windows 管理员授权">管理员模式重启</button></div>
+    </div>
     <p id="cleanupStatus" role="status" aria-live="polite">等待检查本地游戏环境</p>
-    <section id="cleanupReview" class="guide-results" hidden>
-      <div class="guide-card"><strong>清理确认预览</strong><small id="cleanupPlanSummary"></small></div>
-      <ul id="cleanupTargets" class="cleanup-targets" aria-label="已审阅的清理范围"></ul>
-      <div class="guide-card">
-        <p id="cleanupReviewNotice">清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。</p>
-        <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">执行清理</button><button data-action="cleanup-cancel">取消本次清理</button></div>
-      </div>
+    <section id="cleanupReview" aria-labelledby="cleanupReviewTitle" hidden>
+      <h3 id="cleanupReviewTitle">清理确认预览</h3>
+      <dl class="cleanup-metrics">
+        <div><dt>可清理项目</dt><dd id="cleanupEligible"></dd></div>
+        <div><dt>受保护项目</dt><dd id="cleanupProtected"></dd></div>
+        <div><dt>预计释放空间</dt><dd id="cleanupBytes"></dd></div>
+        <div><dt>涉及文件及目录</dt><dd id="cleanupEntries"></dd></div>
+      </dl>
+      <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">确认清理</button><button data-action="cleanup-cancel" id="cleanupCancel">取消</button></div>
     </section>
     <div class="guide-card" id="cleanupResultDetail" hidden><strong>本次执行结果</strong><small id="cleanupResultCounts"></small></div>
   </section>
@@ -2441,20 +2444,21 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="cleanup-driver"){post("cleanup-driver");return;}
   if(target.dataset.action==="cleanup-preview"){
-    cleanupToken=null;get("cleanupReview").hidden=true;get("cleanupResultDetail").hidden=true;
+    clearCleanupReview();get("cleanupResultDetail").hidden=true;
     get("cleanupStatus").textContent="正在检查安全清理范围";post("cleanup-preview");return;
   }
   if(target.dataset.action==="cleanup-cancel"){
-    cleanupToken=null;get("cleanupReview").hidden=true;
+    clearCleanupReview();
     post("cleanup-cancel");get("cleanupStatus").textContent="已取消本次预览（未执行删除）";
     return;
   }
   if(target.dataset.action==="cleanup-elevate"){post("cleanup-elevate");return;}
   if(target.dataset.action==="cleanup-confirm"){
     if(!cleanupToken||target.disabled)return;
-    get("cleanupConfirm").disabled=true;
-    get("cleanupStatus").textContent="正在通过安全清理引擎删除已选目标";
-    post("cleanup-confirm:"+cleanupToken);cleanupToken=null;return;
+    var token=cleanupToken;
+    clearCleanupReview();
+    get("cleanupStatus").textContent="正在执行清理";
+    post("cleanup-confirm:"+token);return;
   }
   if(target.dataset.action==="cloud-refresh"){post("cloud-refresh");return;}
   if(target.dataset.action==="cloud-publish"||target.dataset.action==="cloud-keep-local"){
@@ -2730,10 +2734,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-state"){renderCleanupState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-preview"){renderCleanupPreview(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-complete"){
-    cleanupToken=null;get("cleanupReview").hidden=true;get("cleanupResultDetail").hidden=false;
+    clearCleanupReview();get("cleanupResultDetail").hidden=false;
     get("cleanupResultCounts").textContent="已删除 "+(Number(e.data.deletedFiles)||0)+" 个文件、"+
-      (Number(e.data.deletedDirectories)||0)+" 个目录。失败 "+(Number(e.data.failures)||0)+" 项。";
-    get("cleanupStatus").textContent=e.data.failures>0?"清理部分完成，请查看应用日志":"安全清理已完成";
+      (Number(e.data.deletedDirectories)||0)+" 个目录。受保护 "+(Number(e.data.protectedCount)||0)+
+      " 项，已不存在 "+(Number(e.data.missing)||0)+" 项，失败 "+(Number(e.data.failures)||0)+" 项。";
+    get("cleanupStatus").textContent=e.data.partial?"清理部分完成":"清理已完成";
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-result"){
@@ -2742,12 +2747,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "need-admin":"请使用管理员模式授权后再扫描","game-running":"检测到英雄联盟或 Riot 客户端仍在运行；请完全退出后重试",
       scanning:"正在扫描配置允许的清理目标",deleting:"正在安全执行清理，请不要退出程序",
       "preview-expired":"清理预览已过期，必须重新扫描","context-changed":"游戏目录或权限发生变化，未执行删除",
-      "no-targets":"当前没有可清理的目标","no-log-targets":"本次扫描范围较大，当前没有可清理的日志文件",
       "driver-started":"已启动既有驱动修复流程","elevation-failed":"未获得管理员授权",
       failed:"操作未完成，请检查本地日志"};
     get("cleanupStatus").textContent=dictionary[e.data.status]||"状态待确认";
     if(e.data.status!=="scanning"&&e.data.status!=="deleting"&&e.data.status!=="driver-started"&&e.data.status!=="directory-saved"){
-      cleanupToken=null;get("cleanupReview").hidden=true;
+      clearCleanupReview();
     }
     return;
   }
@@ -3292,6 +3296,13 @@ get("advancedRankTier").addEventListener("change",function(){
   if(["MASTER","GRANDMASTER","CHALLENGER"].includes(tier))rank.value="";
 });
 var cleanupToken=null;
+function clearCleanupReview(){
+  cleanupToken=null;
+  get("cleanupReview").hidden=true;
+  get("cleanupSetup").hidden=false;
+  get("cleanupStatus").hidden=false;
+  get("cleanupConfirm").disabled=true;
+}
 function renderCleanupState(data){
   get("cleanupPath").textContent=data.valid?data.path:"尚未设置有效的游戏安装目录";
   get("cleanupPrivilege").textContent=data.administrator?"已获得管理员权限":"普通用户，清理需管理员权限";
@@ -3300,38 +3311,23 @@ function renderCleanupState(data){
     get(id).disabled=!!data.busy||!data.configured;
   });
   if(!data.valid){get("cleanupPreviewButton").disabled=true;}
-  if(!data.executing&&(!data.previewActive||!data.valid)){
-    cleanupToken=null;get("cleanupReview").hidden=true;
-  }
+  if(!data.previewActive||!data.valid)clearCleanupReview();
 }
 function renderCleanupPreview(data){
-  var logsOnly=data.logsOnly===true;
-  if(typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)||!Number.isInteger(data.count)||data.count<1||
-     (logsOnly?data.targets!==null:!Array.isArray(data.targets)||data.targets.length>350))return;
+  if(mode!=="cleanup"||![data.count,data.blocked,data.files,data.directories,data.bytes].every(
+    function(value){return Number.isInteger(value)&&value>=0;})||
+    (data.count===0?data.token!==null:typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)))return;
   cleanupToken=data.token;
-  get("cleanupReview").hidden=false;get("cleanupConfirm").disabled=false;
-  get("cleanupPlanSummary").textContent=(Number(data.count)||0)+" 项可清理、"+
-    (Number(data.blocked)||0)+" 项受保护；约 "+((Number(data.bytes)||0)/1048576).toFixed(1)+
-    " MB，包含 "+(Number(data.files)||0)+" 个文件、"+(Number(data.directories)||0)+" 个目录";
-  var list=get("cleanupTargets");list.replaceChildren();
-  get("cleanupReviewNotice").textContent=logsOnly?
-    "本次确认范围为扫描到的普通日志文件。执行后不可撤销，扫描结果两分钟内有效。":
-    "清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。";
-  if(logsOnly){
-    var scope=document.createElement("li"), title=document.createElement("strong"), summary=document.createElement("small");
-    title.textContent="日志文件";
-    summary.textContent=(Number(data.excluded)||0)+" 项其他目标未纳入本次清理";
-    scope.append(title,summary);list.append(scope);
-  }
-  (logsOnly?[]:data.targets).forEach(function(item){
-    var li=document.createElement("li");li.dataset.blocked=item.blocked?"true":"false";
-    var path=document.createElement("strong");path.textContent=String(item.path||"路径不可用");
-    var note=document.createElement("small");note.textContent=(item.blocked?"禁止删除":"准备删除")+
-      " · "+String(item.group||"配置目录")+" · "+String(item.detail||"")+
-      " · "+(Number(item.files)||0)+" 个文件";
-    li.append(path,note);list.append(li);
-  });
-  get("cleanupStatus").textContent=logsOnly?"日志清理范围已汇总":"清理范围已列出";
+  get("cleanupEligible").textContent=data.count.toLocaleString()+" 项";
+  get("cleanupProtected").textContent=data.blocked.toLocaleString()+" 项";
+  var scale=data.bytes>=1073741824?[1073741824," GB",2]:
+    data.bytes>=1048576?[1048576," MB",1]:data.bytes>=1024?[1024," KB",1]:[1," B",0];
+  get("cleanupBytes").textContent=(data.bytes/scale[0]).toFixed(scale[2])+scale[1];
+  get("cleanupEntries").textContent=data.files.toLocaleString()+" 个文件 / "+data.directories.toLocaleString()+" 个目录";
+  get("cleanupSetup").hidden=true;get("cleanupStatus").hidden=true;get("cleanupReview").hidden=false;
+  get("cleanupConfirm").disabled=data.count===0;
+  get("pages").scrollTop=0;
+  get("cleanupCancel").focus({preventScroll:true});
 }
 var cloudBusy=false;
 var onlineCanInstall=false;

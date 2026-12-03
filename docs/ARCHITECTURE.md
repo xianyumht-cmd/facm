@@ -90,9 +90,9 @@ LeagueConversationService serializes archive operations beside existing conversa
 
 LeagueInsightService scopes the ranked notification to the scoreboard and two Gameflow reads. LeagueClientModule compares the verified account and exact session before recording or rendering it. The canonical Gameflow monitor can sample the same reader during its existing wait with a short total deadline and bounded episode attempts. LeagueRankedProgress keeps at most eight in-memory account/platform/queue groups, with sixteen ordinary settlements per group, purged by age and separated by observed tier. Shared insight rendering displays official LP separately from a descriptive rating proxy based on median and quartile differences across wins and losses.
 
-## 2026-12-01 — Large unified cleanup scans (#372)
+## 2026-12-03 — Aggregate cleanup confirmation (#372)
 
-The unified cleanup adapter holds the native deletion plan and passes only review data to the browser. Oversized scans materialize the full ordinary-log subset, with aggregate amounts and the number of targets outside that scope. The one-use review is bound to that exact subset. Confirm still requires fresh administrator, selected-root and related-process checks; SafeCleanupService retains the per-target validation.
+One internal plan owns the full deduplicated scan. Its fixed-shape summary feeds both the Native confirmation and the scoped WebView2 route. Only the host retains the plan, and confirmation consumes the matching two-minute token. The managed executor revalidates scope and filesystem attributes before removal and reports observed deletion counts independently from scan estimates. Candidate collapse uses indexed directory ancestry. Path-bearing legacy diagnostic records are filtered at export.
 
 ## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
 

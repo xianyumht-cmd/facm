@@ -19,7 +19,7 @@ namespace FACM
         public const string DriverNotRun = "○ 未执行";
         public const string DriverStarted = "● 已启动";
         public const string EnvironmentCleanup = "环境清理";
-        public const string CleanupHint = "先预览精确路径，确认后再执行环境清理。";
+        public const string CleanupHint = "先查看清理汇总，确认后再执行。";
         public const string CleanupNotRun = "○ 未执行";
         public const string CleanupDone = "● 已完成";
         public const string CleanupPartial = "● 已执行 · 有失败项";
@@ -46,7 +46,18 @@ namespace FACM
         public const string ElevationFailed = "未能启动管理员模式，请手动右键 GGman.exe，选择“以管理员身份运行”。";
         public const string NoTargets = "当前没有检测到需要清理的目标。";
         public const string CleanupComplete = "环境清理完成。\r\n\r\n如果还没执行驱动修复，请再执行一次。\r\n两项都完成后：重启电脑 → WEGAME → 英雄联盟 → 修复游戏。";
-        public const string CleanupWithFailures = "环境清理已执行，但有 {0} 个项目处理失败。详情已写入日志。\r\n\r\n处理完失败项后，再按流程重启电脑并使用 WEGAME 修复游戏。";
+        public const string ReviewTitle = "清理确认预览";
+        public const string EligibleItems = "可清理项目";
+        public const string ProtectedItems = "受保护项目";
+        public const string SpaceEstimate = "预计释放空间";
+        public const string FilesAndDirectories = "涉及文件及目录";
+        public const string EntryCounts = "{0} 个文件 / {1} 个目录";
+        public const string ConfirmCleanup = "确认清理";
+        public const string CancelReview = "取消";
+        public const string ReviewExpired = "清理预览已过期，请重新扫描。";
+        public const string ContextChanged = "清理条件发生变化，请确认游戏已退出并重新扫描。";
+        public const string ScanFailed = "清理操作未完成，请确认权限和游戏状态后重试。";
+        public const string ResultSummary = "已删除 {0} 个文件、{1} 个目录。\r\n受保护 {2} 项，已不存在 {3} 项，失败 {4} 项。";
         public const string OperationFailed = "操作失败：{0}";
         public const string Facm = "GGman";
     }

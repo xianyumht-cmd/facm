@@ -467,25 +467,40 @@ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
 sendFixture('detail:cleanup');
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
-var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,logsOnly:true,count:429,blocked:1,
- files:429,directories:0,bytes:42900,excluded:2,targets:null};
+var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
+ files:23000,directories:500,bytes:4290000};
 sendFixture(cleanupFixture);
-scenePass=scenePass&&!document.querySelector('#cleanupReview').hidden&&
- document.querySelector('#cleanupPlanSummary').textContent.includes('429')&&
- document.querySelector('#cleanupTargets').children.length===1&&
- document.querySelector('#cleanupTargets').textContent.includes('2 项其他目标');
-document.querySelector('#cleanupConfirm').click();
-scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+var cleanupReview=document.querySelector('#cleanupReview');
+var cleanupConfirm=document.querySelector('#cleanupConfirm');
+var cleanupCancel=document.querySelector('#cleanupCancel');
+scenePass=scenePass&&!cleanupReview.hidden&&document.querySelector('#cleanupSetup').hidden&&
+ document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='10000'&&
+ document.querySelector('#cleanupProtected').textContent.replace(/[^0-9]/g,'')==='7500'&&
+ !document.querySelector('#cleanupTargets')&&cleanupReview.querySelectorAll('dd').length===4;
+var cleanupMain=document.querySelector('main');
+cleanupMain.style.width='300px';cleanupMain.style.maxHeight='208px';
+var cleanupBounds=cleanupMain.getBoundingClientRect();
+scenePass=scenePass&&cleanupMain.scrollTop===0&&[cleanupConfirm,cleanupCancel].every(function(button){
+ var rect=button.getBoundingClientRect();
+ return rect.width>0&&rect.top>=cleanupBounds.top&&rect.bottom<=cleanupBounds.bottom;
+});
+cleanupMain.style.width='';cleanupMain.style.maxHeight='';
+cleanupConfirm.click();cleanupConfirm.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture&&
+ window.__sceneCommands.filter(function(command){return command==='cleanup-confirm:'+cleanupTokenFixture;}).length===1;
 sendFixture({type:'cleanup-result',status:'context-changed'});
-scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
+scenePass=scenePass&&cleanupReview.hidden&&!document.querySelector('#cleanupSetup').hidden&&
  document.querySelector('#cleanupStatus').textContent.includes('权限发生变化');
-sendFixture({type:'cleanup-result',status:'no-log-targets'});
-scenePass=scenePass&&document.querySelector('#cleanupStatus').textContent.includes('没有可清理的日志文件');
+sendFixture({type:'cleanup-preview',token:null,count:0,blocked:1234,files:0,directories:0,bytes:0});
+cleanupConfirm.click();
+scenePass=scenePass&&!cleanupReview.hidden&&cleanupConfirm.disabled&&
+ document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='0'&&
+ window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+cleanupCancel.click();
 sendFixture(cleanupFixture);
-document.querySelector('[data-action="cleanup-cancel"]').click();
-document.querySelector('#cleanupConfirm').click();
-scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
- window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
+cleanupCancel.click();
+cleanupConfirm.click();
+scenePass=scenePass&&cleanupReview.hidden&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();

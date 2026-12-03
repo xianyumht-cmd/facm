@@ -40,6 +40,14 @@ namespace FACM.Services
         private const long MaxBundleBytes = 8 * 1024 * 1024;
         private const int MaxSummaryChars = 64 * 1024;
 
+        private const string LogRecordHeader = @"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \[(?:INFO|WARN|ERROR)\] ";
+        private static readonly Regex LegacyCleanupDetailRegex = new Regex(
+            "^(?<header>" + LogRecordHeader + @")(?:Preserved configured directory: [^\r\n]*|" +
+            @"(?:Failed to delete|Deleted) configured cleanup target: [^\r\n]*|" +
+            @"(?:Cleanup/repair flow failed|Resolve configured game root failed)(?=\r?$))" +
+            @"(?:\r?\n(?!" + LogRecordHeader + @")[^\r\n]*)*",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
         private static readonly Regex AuthorizationRegex = new Regex(
             @"(?i)\b(Basic|Bearer)\s+[A-Za-z0-9._~+/=-]+",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -209,7 +217,7 @@ namespace FACM.Services
 
         internal static string ScrubText(string value)
         {
-            var safe = value ?? string.Empty;
+            var safe = LegacyCleanupDetailRegex.Replace(value ?? string.Empty, "${header}[legacy cleanup detail omitted]");
             safe = AuthorizationRegex.Replace(safe, delegate(Match match)
             {
                 return match.Groups[1].Value + " [redacted]";
@@ -465,6 +473,11 @@ namespace FACM.Services
             using (var oversized = new MemoryStream(new byte[9]))
                 if (ReadBoundedLog(oversized, 8, out readBytes) != null || readBytes != 9)
                     throw new InvalidOperationException("Growing diagnostic log escaped byte limit.");
+            var legacyCleanup = ScrubText("2026-12-03 12:00:00.000 [ERROR] Failed to delete configured cleanup target: private-target.log\r\n" +
+                "old exception with a relative private-target.log\r\n" +
+                "2026-12-03 12:00:00.001 [INFO] next aggregate");
+            if (legacyCleanup.Contains("private-target") || !legacyCleanup.Contains("next aggregate"))
+                throw new InvalidOperationException("Legacy cleanup detail redaction did not preserve the next log record.");
             var scrubbed = ScrubText("{\"access_token\":\"fixture-json\",\"puuid\":\"fixture-id\"} https://fixture-user:fixture-pass@example.org/a?sig=fixture-query");
             foreach (var secret in new[] { "fixture-json", "fixture-id", "fixture-user", "fixture-pass", "fixture-query" })
                 if (scrubbed.Contains(secret)) throw new InvalidOperationException("Diagnostics structured redaction regressed.");

@@ -66,6 +66,12 @@ namespace FACM.AppHost.Modules
             return SafeCleanupService.CreatePlan(gameRoot);
         }
 
+        internal bool MatchesSelection(CleanupPlan plan, string selectedPath)
+        {
+            return plan != null && IsValidGameRoot(selectedPath) &&
+                string.Equals(ResolveGameRoot(selectedPath), plan.GameRoot, StringComparison.OrdinalIgnoreCase);
+        }
+
         public CleanupResult Execute(CleanupPlan plan)
         {
             return SafeCleanupService.Execute(plan);
