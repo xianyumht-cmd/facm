@@ -1,3 +1,7 @@
+## 2026-12-03 — UI integration before further feature growth
+
+Keep the compact home and existing Shard architecture. Maintain [UI integration ledger](UI-INTEGRATION-LEDGER.md); business code or an existing Native dialog does not establish Glass delivery. More indexes existing routes; missing business pages and configuration parity remain queued. No new scope exclusions.
+
 ## 2026-12-03 — Accepted HLMD source baseline and coordinate convention
 
 Use the [lobby-core review](lcu/contracts/lobby-core-review.md) for B1, B4, D4, I2, I3, I7 and I8. New reviewed positions are zero-based Unicode code points in the pinned UTF-8-decoded archive member, with one-based linked JSONL lines. Convert historical byte positions explicitly and check the referenced symbol before reuse. Keep failure evidence scoped to the tested route and build. Official Collections is the first I8 field path; true page extensions retain their host gate.

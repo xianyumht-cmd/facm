@@ -1264,7 +1264,16 @@ startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupR
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass];
+var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
+var actualRoutes=Array.from(document.querySelectorAll('#other .tile')).map(x=>x.dataset.route);
+var indexPass=actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
+sendFixture('more');
+var search=document.querySelector('#toolSearch');search.value='自动选禁';search.dispatchEvent(new Event('input',{bubbles:true}));
+var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
+indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
+if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');

@@ -1,0 +1,28 @@
+# GGman UI integration and reachability ledger
+
+Owner-approved 2026-12-03. Baseline v3.5.94, main 53ded3c0c0f030e83591342bcc9f7840eb77b102. Source, CI and Windows/Tencent field evidence are distinct. Existing product scope and eight HLMD exclusions remain unchanged.
+
+## Baseline
+
+23 registered routes; 267 static section buttons (excluding shell and generated controls), including 87 in efficiency and 55 in repair. Static route reachability from home: 7 one-step, 13 two-step, 3 three-step. All registered routes reachable statically; conditional controls and full functional parity not established. See [HLMD capability ledger](lcu/CAPABILITY-LEDGER.md).
+
+## Execution queue
+
+| ID | Priority | Source evidence and defect | Candidate / next acceptance |
+|---|---|---|---|
+| UI-01 | P0 | LeagueAutoSelectProfilesForm vs AutomationAdapter; misleading advanced-priority route | Open: mode/role, ordered lists, strategies, delays, intent, bench/trade/mastery and Akari transfer. |
+| UI-02 | P0 | LeaguePersonalStatsForm vs LocalProfileShard (refresh only) | Open: account, privacy, ranking, local ESC backup/restore and text customization. |
+| UI-03 | P0 | CloudSyncShard lacks login command | Open: login/session prerequisite and local-only/conflict UX; provider availability separate. |
+| UI-04 | P1 | LeaguePlayerForm, LeaguePlayerProfileDialog vs HistoryAdapter (100 loaded cap) | Open: time/multi-select filters, profile/rank/mastery/challenges; evaluate query limit separately from render limit. |
+| UI-05 | P0 | LeagueHubModule dismissal after creation failure; no manual reopen | Open: phase-fenced manual recovery, distinguish explicit close from failure. |
+| UI-06 | P1 | LeagueFriendInvitationForm vs AdvancedToolsAdapter | Open: scheduled invitation configuration. |
+| UI-07 | P1 | LeagueOngoingPlayerHistoryDialog; Akari source audit | Open: player-card navigation, advanced jungle analysis, existing service reuse. |
+| UI-08 | P0 | More previously eight tiles | Candidate: searchable grouped index of all 23 existing routes; unchanged compact home; browser fixture pending. |
+| UI-09 | P0 | EfficiencyShard/QuickToolsAdapter: room/social/chat/rewards nested | Open: distinct discoverable business pages preserving phase and write guards. |
+| UI-10 | P1 | RepairShard / 55 buttons | Open: separate window, performance, settings, recovery groups. |
+| UI-11 | P1 | Reward projection restricted to None/Lobby; hidden details | Open: visibility separate from eligibility and verified action results. |
+| UI-12 | P1 | Browser and host contracts test individual behaviors | Candidate: all-route index + search test; complete per-feature traceability still open. |
+
+Maintain product feature -> source asset -> business owner -> Native / Glass -> route -> command -> verified result -> test -> release / field evidence. Preserve existing shared session, polling, cache and lifecycle ownership. No placeholder buttons or weakening authorization. Keep manual field acceptance separate from deterministic fixtures. Candidate changes do not count as production until signed publisher enables the manifest.
+
+Next: UI-01 and UI-05, UI-02/UI-03, UI-09, UI-04/06/07/10/11/12. PR #374 remains separate.
