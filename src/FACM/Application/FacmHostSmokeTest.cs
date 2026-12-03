@@ -32,6 +32,8 @@ namespace FACM.AppHost
                 CloudBaseClient.ValidateForSmokeTest();
                 AppLog.ValidateForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
+                SafeCleanupSmokeTest.Validate();
+                CleanupReviewForm.ValidateLayoutForSmokeTest();
                 ToolBundleLoader.ValidateForSmokeTest();
                 FACM.Theming.FacmControlPrimitivesSmokeTest.Validate();
                 FACM.Mayhem.MayhemAutomaticGuideService.ValidateForSmokeTest();

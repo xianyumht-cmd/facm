@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows.Forms;
 using FACM.Configuration;
 
@@ -25,40 +26,75 @@ namespace FACM.Services
     internal sealed class CleanupTarget
     {
         public string Path { get; set; }
-        public string Group { get; set; }
         public CleanupRuleKind Rule { get; set; }
         public CleanupTargetKind Kind { get; set; }
         public long EstimatedBytes { get; set; }
         public int FileCount { get; set; }
         public int DirectoryCount { get; set; }
         public bool Blocked { get; set; }
-        public string Detail { get; set; }
+    }
+
+    internal sealed class CleanupSummary
+    {
+        public int EligibleCount { get; }
+        public int ProtectedCount { get; }
+        internal int BlockedTargetCount { get; }
+        public long EstimatedBytes { get; }
+        public long FileCount { get; }
+        public long DirectoryCount { get; }
+
+        internal CleanupSummary(IReadOnlyList<CleanupTarget> targets, int preservedCount)
+        {
+            ProtectedCount = preservedCount;
+            foreach (var target in targets)
+            {
+                if (target.Blocked)
+                {
+                    ProtectedCount++;
+                    BlockedTargetCount++;
+                    continue;
+                }
+                EligibleCount++;
+                EstimatedBytes += target.EstimatedBytes;
+                FileCount += target.FileCount;
+                DirectoryCount += target.DirectoryCount;
+            }
+        }
     }
 
     internal sealed class CleanupPlan
     {
-        public string GameRoot { get; set; }
-        public IReadOnlyList<CleanupTarget> Targets { get; set; }
-        public long EstimatedBytes { get; set; }
-        public int FileCount { get; set; }
-        public int DirectoryCount { get; set; }
-        public int BlockedCount { get; set; }
+        internal string GameRoot { get; }
+        internal IReadOnlyList<CleanupTarget> Targets { get; }
+        internal CleanupSummary Summary { get; }
 
-        public IReadOnlyList<CleanupTarget> DeletableTargets
+        internal CleanupPlan(string gameRoot, CleanupTarget[] targets, int preservedCount = 0)
         {
-            get { return Targets.Where(target => !target.Blocked).ToArray(); }
+            GameRoot = gameRoot;
+            Targets = Array.AsReadOnly(targets);
+            Summary = new CleanupSummary(Targets, preservedCount);
         }
     }
 
     internal sealed class CleanupResult
     {
-        public int DeletedFiles { get; set; }
-        public int DeletedDirectories { get; set; }
-        public List<string> Failures { get; } = new List<string>();
+        public long DeletedFiles { get; set; }
+        public long DeletedDirectories { get; set; }
+        public int DeletedTargets { get; set; }
+        public int MissingTargets { get; set; }
+        public int ProtectedTargets { get; set; }
+        public int BlockedTargets { get; set; }
+        public int FailedTargets { get; set; }
+        public int AccessDeniedTargets { get; set; }
+
+        public bool IsPartial => FailedTargets > 0 || BlockedTargets > 0;
     }
 
     internal static class SafeCleanupService
     {
+        internal static readonly TimeSpan ReviewLifetime = TimeSpan.FromMinutes(2);
+        private static int _executing;
+
         public static CleanupPlan CreatePlan(string selectedPath)
         {
             if (Application.MessageLoop)
@@ -80,32 +116,35 @@ namespace FACM.Services
                 throw new InvalidOperationException("未能从所选目录解析出有效安装根目录。请检查开发者配置中的标记文件夹名。");
             }
 
+            return ScanTargets(gameRoot, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+        }
+
+        internal static CleanupPlan ScanTargets(string gameRoot, string programFiles, string programData)
+        {
             var candidates = new List<CleanupTarget>();
-            AddDirectoryCandidate(
-                candidates,
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), CleanupProfile.ProgramFilesFolderName),
-                "系统目录",
-                CleanupRuleKind.ProgramFilesDirectory);
-            AddDirectoryCandidate(
-                candidates,
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), CleanupProfile.ProgramDataFolderName),
-                "公共数据目录",
-                CleanupRuleKind.ProgramDataDirectory);
+            var preserved = 0;
+            if (!string.IsNullOrEmpty(programFiles))
+                AddDirectoryCandidate(candidates, Path.Combine(programFiles, CleanupProfile.ProgramFilesFolderName),
+                    CleanupRuleKind.ProgramFilesDirectory);
+            if (!string.IsNullOrEmpty(programData))
+                AddDirectoryCandidate(candidates, Path.Combine(programData, CleanupProfile.ProgramDataFolderName),
+                    CleanupRuleKind.ProgramDataDirectory);
 
             var container = CombineInsideRoot(gameRoot, CleanupProfile.NormalizeRelativePath(
                 CleanupProfile.CleanupContainerRelativePath,
                 nameof(CleanupProfile.CleanupContainerRelativePath)));
-            if (Directory.Exists(container))
+            if (CanScanDirectory(container, ref preserved))
             {
                 foreach (var entry in Directory.EnumerateFileSystemEntries(container, "*", SearchOption.TopDirectoryOnly))
                 {
                     if (string.Equals(Path.GetFileName(entry), CleanupProfile.PreservedChildFolderName, StringComparison.OrdinalIgnoreCase))
                     {
-                        AppLog.Info("Preserved configured directory: " + entry);
+                        preserved++;
                         continue;
                     }
 
-                    AddEntryCandidate(candidates, entry, "主体目录清理", CleanupRuleKind.ContainerChild);
+                    AddEntryCandidate(candidates, entry, CleanupRuleKind.ContainerChild);
                 }
             }
 
@@ -114,99 +153,84 @@ namespace FACM.Services
                 AddDirectoryCandidate(
                     candidates,
                     CombineInsideRoot(gameRoot, relativePath),
-                    "指定文件夹",
                     CleanupRuleKind.ExtraDirectory);
             }
 
             var logDirectory = CombineInsideRoot(gameRoot, CleanupProfile.NormalizeRelativePath(
                 CleanupProfile.LogFolderRelativePath,
                 nameof(CleanupProfile.LogFolderRelativePath)));
-            if (Directory.Exists(logDirectory))
+            if (CanScanDirectory(logDirectory, ref preserved))
             {
                 foreach (var log in Directory.EnumerateFiles(logDirectory, CleanupProfile.LogSearchPattern, SearchOption.TopDirectoryOnly))
                 {
-                    AddFileCandidate(candidates, log, "日志文件", CleanupRuleKind.LogFile);
+                    AddFileCandidate(candidates, log, CleanupRuleKind.LogFile);
                 }
             }
 
-            var targets = CollapseNestedTargets(candidates)
-                .OrderBy(target => target.Group, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(target => target.Path, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            return new CleanupPlan
-            {
-                GameRoot = gameRoot,
-                Targets = targets,
-                EstimatedBytes = targets.Where(target => !target.Blocked).Sum(target => target.EstimatedBytes),
-                FileCount = targets.Where(target => !target.Blocked).Sum(target => target.FileCount),
-                DirectoryCount = targets.Where(target => !target.Blocked).Sum(target => target.DirectoryCount),
-                BlockedCount = targets.Count(target => target.Blocked)
-            };
+            return new CleanupPlan(gameRoot, CollapseNestedTargets(candidates), preserved);
         }
 
         public static CleanupResult Execute(CleanupPlan plan)
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
-            if (Application.MessageLoop)
+            if (Interlocked.Exchange(ref _executing, 1) != 0)
+                throw new InvalidOperationException("已有清理操作正在执行。");
+            try
             {
-                return BackgroundOperationDialog.Run(
-                    "FACM 正在清理",
-                    "正在安全删除已确认项目，请勿关闭程序…",
-                    delegate { return ExecuteCore(plan); });
+                Func<CleanupResult> execute = () => ExecuteCore(plan, ElevationService.IsAdministrator,
+                    ProcessGuard.GetRunningRelatedProcesses().Count > 0);
+                if (Application.MessageLoop)
+                    return BackgroundOperationDialog.Run("FACM 正在清理", "正在安全删除已确认项目，请勿关闭程序…", execute);
+                return execute();
             }
-            return ExecuteCore(plan);
+            finally { Interlocked.Exchange(ref _executing, 0); }
         }
 
-        private static CleanupResult ExecuteCore(CleanupPlan plan)
+        internal static CleanupResult ExecuteCore(CleanupPlan plan, bool administrator, bool relatedProcessesRunning)
         {
-            if (plan == null) throw new ArgumentNullException(nameof(plan));
             CleanupProfile.Validate();
+            if (relatedProcessesRunning) throw new InvalidOperationException("相关进程正在运行。");
+            if (!administrator && plan.Targets.Any(target => !target.Blocked &&
+                    (target.Rule == CleanupRuleKind.ProgramFilesDirectory || target.Rule == CleanupRuleKind.ProgramDataDirectory)))
+                throw new UnauthorizedAccessException("清理系统目录需要管理员权限。");
 
-            if (plan.DeletableTargets.Any(target => target.Rule == CleanupRuleKind.ProgramFilesDirectory ||
-                                                    target.Rule == CleanupRuleKind.ProgramDataDirectory) &&
-                !ElevationService.IsAdministrator)
+            var result = new CleanupResult
             {
-                throw new InvalidOperationException("清理系统目录需要管理员权限。");
-            }
-
-            var result = new CleanupResult();
+                ProtectedTargets = plan.Summary.ProtectedCount, BlockedTargets = plan.Summary.BlockedTargetCount
+            };
             foreach (var target in plan.Targets.OrderByDescending(item => item.Path.Length))
             {
-                if (target.Blocked)
-                {
-                    result.Failures.Add(target.Path + "：" + target.Detail);
-                    continue;
-                }
-
+                if (target.Blocked) continue;
                 try
                 {
                     RevalidateTarget(plan.GameRoot, target);
-                    if (target.Kind == CleanupTargetKind.File)
+                    if (!TryReadAttributes(target.Path, out var attributes))
                     {
-                        if (!File.Exists(target.Path)) continue;
-                        File.SetAttributes(target.Path, FileAttributes.Normal);
-                        File.Delete(target.Path);
-                        result.DeletedFiles++;
+                        result.MissingTargets++;
+                        continue;
                     }
-                    else
-                    {
-                        if (!Directory.Exists(target.Path)) continue;
-                        DeleteDirectoryTree(target.Path);
-                        result.DeletedFiles += target.FileCount;
-                        result.DeletedDirectories += Math.Max(1, target.DirectoryCount);
-                    }
+                    if (((attributes & FileAttributes.Directory) != 0) != (target.Kind == CleanupTargetKind.Directory))
+                        throw new IOException("清理目标类型已变化。");
 
-                    AppLog.Info("Deleted configured cleanup target: " + target.Path);
+                    if (target.Kind == CleanupTargetKind.File) DeleteFile(target.Path, result);
+                    else DeleteDirectoryTree(target.Path, result);
+                    result.DeletedTargets++;
                 }
-                catch (Exception exception)
+                catch (UnauthorizedAccessException)
                 {
-                    var message = target.Path + "：" + exception.Message;
-                    result.Failures.Add(message);
-                    AppLog.Error("Failed to delete configured cleanup target: " + target.Path, exception);
+                    result.FailedTargets++;
+                    result.AccessDeniedTargets++;
+                }
+                catch (Exception)
+                {
+                    result.FailedTargets++;
                 }
             }
 
+            AppLog.Info("Cleanup completed; eligible=" + plan.Summary.EligibleCount + "; protected=" + result.ProtectedTargets +
+                "; targetsDeleted=" + result.DeletedTargets + "; missing=" + result.MissingTargets +
+                "; failed=" + result.FailedTargets + "; accessDenied=" + result.AccessDeniedTargets +
+                "; filesDeleted=" + result.DeletedFiles + "; directoriesDeleted=" + result.DeletedDirectories);
             return result;
         }
 
@@ -218,61 +242,60 @@ namespace FACM.Services
             return (bytes / 1024d / 1024d / 1024d).ToString("0.00") + " GB";
         }
 
-        private static void AddEntryCandidate(List<CleanupTarget> targets, string path, string group, CleanupRuleKind rule)
+        private static bool CanScanDirectory(string path, ref int protectedCount)
         {
-            if (File.Exists(path)) AddFileCandidate(targets, path, group, rule);
-            else if (Directory.Exists(path)) AddDirectoryCandidate(targets, path, group, rule);
+            try
+            {
+                return TryReadAttributes(path, out var attributes) && (attributes & FileAttributes.Directory) != 0;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                protectedCount++;
+                return false;
+            }
         }
 
-        private static void AddFileCandidate(List<CleanupTarget> targets, string path, string group, CleanupRuleKind rule)
+        private static void AddEntryCandidate(List<CleanupTarget> targets, string path, CleanupRuleKind rule)
+        {
+            if (File.Exists(path)) AddFileCandidate(targets, path, rule);
+            else if (Directory.Exists(path)) AddDirectoryCandidate(targets, path, rule);
+        }
+
+        private static void AddFileCandidate(List<CleanupTarget> targets, string path, CleanupRuleKind rule)
         {
             if (!File.Exists(path)) return;
             var full = NormalizePath(path);
             var target = new CleanupTarget
             {
                 Path = full,
-                Group = group,
                 Rule = rule,
                 Kind = CleanupTargetKind.File,
                 FileCount = 1,
-                DirectoryCount = 0,
-                Detail = "可清理"
+                DirectoryCount = 0
             };
 
             try
             {
-                var attributes = File.GetAttributes(full);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                {
+                if (!TryReadAttributes(full, out var attributes) || (attributes & FileAttributes.Directory) != 0)
                     target.Blocked = true;
-                    target.Detail = "检测到重解析点，已阻止";
-                }
                 else
-                {
                     target.EstimatedBytes = new FileInfo(full).Length;
-                }
             }
-            catch (Exception exception)
-            {
-                target.Blocked = true;
-                target.Detail = "无法读取：" + exception.Message;
-            }
+            catch (Exception) { target.Blocked = true; }
 
             targets.Add(target);
         }
 
-        private static void AddDirectoryCandidate(List<CleanupTarget> targets, string path, string group, CleanupRuleKind rule)
+        private static void AddDirectoryCandidate(List<CleanupTarget> targets, string path, CleanupRuleKind rule)
         {
             if (!Directory.Exists(path)) return;
             var full = NormalizePath(path);
             var target = new CleanupTarget
             {
                 Path = full,
-                Group = group,
                 Rule = rule,
                 Kind = CleanupTargetKind.Directory,
-                DirectoryCount = 1,
-                Detail = "可清理"
+                DirectoryCount = 1
             };
 
             InspectDirectory(target);
@@ -285,6 +308,7 @@ namespace FACM.Services
             pending.Push(target.Path);
             try
             {
+                RequirePlainParents(target.Path);
                 while (pending.Count > 0)
                 {
                     var current = pending.Pop();
@@ -292,7 +316,6 @@ namespace FACM.Services
                     if ((attributes & FileAttributes.ReparsePoint) != 0)
                     {
                         target.Blocked = true;
-                        target.Detail = "目录中包含重解析点，已阻止";
                         return;
                     }
 
@@ -302,7 +325,6 @@ namespace FACM.Services
                         if ((fileAttributes & FileAttributes.ReparsePoint) != 0)
                         {
                             target.Blocked = true;
-                            target.Detail = "目录中包含重解析点，已阻止";
                             return;
                         }
 
@@ -316,7 +338,6 @@ namespace FACM.Services
                         if ((directoryAttributes & FileAttributes.ReparsePoint) != 0)
                         {
                             target.Blocked = true;
-                            target.Detail = "目录中包含重解析点，已阻止";
                             return;
                         }
 
@@ -325,32 +346,32 @@ namespace FACM.Services
                     }
                 }
 
-                target.Detail = target.FileCount + " 个文件，" + target.DirectoryCount + " 个文件夹";
             }
-            catch (Exception exception)
-            {
-                target.Blocked = true;
-                target.Detail = "无法完整读取：" + exception.Message;
-            }
+            catch (Exception) { target.Blocked = true; }
         }
 
-        private static IReadOnlyList<CleanupTarget> CollapseNestedTargets(IEnumerable<CleanupTarget> candidates)
+        private static CleanupTarget[] CollapseNestedTargets(IEnumerable<CleanupTarget> candidates)
         {
-            var distinct = candidates
-                .GroupBy(target => target.Path, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
-                .OrderBy(target => target.Path.Length)
-                .ToList();
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var result = new List<CleanupTarget>();
-
-            foreach (var candidate in distinct)
+            foreach (var candidate in candidates.OrderBy(target => target.Path.Length))
             {
-                var covered = result.Any(parent => parent.Kind == CleanupTargetKind.Directory &&
-                    IsInside(candidate.Path, parent.Path));
-                if (!covered) result.Add(candidate);
+                if (!paths.Add(candidate.Path)) continue;
+                var covered = false;
+                for (var parent = Path.GetDirectoryName(candidate.Path); !string.IsNullOrEmpty(parent);
+                    parent = Path.GetDirectoryName(parent))
+                {
+                    // Blocked directory candidates cover their descendants too.
+                    if (!directories.Contains(parent)) continue;
+                    covered = true;
+                    break;
+                }
+                if (covered) continue;
+                result.Add(candidate);
+                if (candidate.Kind == CleanupTargetKind.Directory) directories.Add(candidate.Path);
             }
-
-            return result;
+            return result.ToArray();
         }
 
         private static void RevalidateTarget(string gameRoot, CleanupTarget target)
@@ -410,54 +431,73 @@ namespace FACM.Services
             }
         }
 
-        private static void DeleteDirectoryTree(string root)
+        private static void RequirePlainParents(string path)
         {
-            var normalizedRoot = NormalizePath(root);
-            var stack = new Stack<Tuple<string, bool>>();
-            stack.Push(Tuple.Create(normalizedRoot, false));
+            for (var parent = Path.GetDirectoryName(path); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                RequirePlain(File.GetAttributes(parent));
+        }
 
+        private static void RequirePlain(FileAttributes attributes)
+        {
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("拒绝处理重解析点。");
+        }
+
+        private static bool TryReadAttributes(string path, out FileAttributes attributes)
+        {
+            attributes = default(FileAttributes);
+            try
+            {
+                RequirePlainParents(path);
+                attributes = File.GetAttributes(path);
+                RequirePlain(attributes);
+                return true;
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        private static void DeleteFile(string path, CleanupResult result)
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path);
+            result.DeletedFiles++;
+        }
+
+        private static void DeleteDirectoryTree(string root, CleanupResult result)
+        {
+            var stack = new Stack<Tuple<string, bool>>();
+            stack.Push(Tuple.Create(root, false));
             while (stack.Count > 0)
             {
                 var item = stack.Pop();
-                var current = item.Item1;
-                if (!Directory.Exists(current)) continue;
+                var path = item.Item1;
+                if (!TryReadAttributes(path, out var attributes)) continue;
+                if ((attributes & FileAttributes.Directory) == 0)
+                    throw new IOException("清理目标类型已变化。");
 
-                var attributes = File.GetAttributes(current);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                if (item.Item2)
                 {
-                    throw new IOException("拒绝删除重解析点目录：" + current);
+                    File.SetAttributes(path, FileAttributes.Normal);
+                    Directory.Delete(path, false);
+                    result.DeletedDirectories++;
+                    continue;
                 }
 
-                if (!item.Item2)
+                stack.Push(Tuple.Create(path, true));
+                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.TopDirectoryOnly))
                 {
-                    stack.Push(Tuple.Create(current, true));
-                    foreach (var file in Directory.EnumerateFiles(current, "*", SearchOption.TopDirectoryOnly))
-                    {
-                        var fileAttributes = File.GetAttributes(file);
-                        if ((fileAttributes & FileAttributes.ReparsePoint) != 0)
-                        {
-                            throw new IOException("拒绝删除重解析点文件：" + file);
-                        }
-
-                        File.SetAttributes(file, FileAttributes.Normal);
-                        File.Delete(file);
-                    }
-
-                    foreach (var directory in Directory.EnumerateDirectories(current, "*", SearchOption.TopDirectoryOnly))
-                    {
-                        var directoryAttributes = File.GetAttributes(directory);
-                        if ((directoryAttributes & FileAttributes.ReparsePoint) != 0)
-                        {
-                            throw new IOException("拒绝删除重解析点目录：" + directory);
-                        }
-
-                        stack.Push(Tuple.Create(directory, false));
-                    }
+                    if (!TryReadAttributes(file, out var fileAttributes)) continue;
+                    if ((fileAttributes & FileAttributes.Directory) != 0)
+                        throw new IOException("清理目标类型已变化。");
+                    DeleteFile(file, result);
                 }
-                else
+                foreach (var directory in Directory.EnumerateDirectories(path, "*", SearchOption.TopDirectoryOnly))
                 {
-                    File.SetAttributes(current, FileAttributes.Normal);
-                    Directory.Delete(current, false);
+                    if (!TryReadAttributes(directory, out var directoryAttributes)) continue;
+                    if ((directoryAttributes & FileAttributes.Directory) == 0)
+                        throw new IOException("清理目标类型已变化。");
+                    stack.Push(Tuple.Create(directory, false));
                 }
             }
         }

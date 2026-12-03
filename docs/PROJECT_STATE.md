@@ -4,6 +4,11 @@ The owner authorized one ordinary signed, nonforced online update for 3.5.93 thr
 
 F1's original League Client lobby panel is owner-excluded. Its ordinary GGman Live views and reused data owners remain existing capabilities. WP9 traceability finds 61 original IDs, 53 active goals and eight exclusions. This is a signed interim release gate and matrix coverage check. Unvalidated host/presentation goals, live Tencent workflows and sample evidence remain open in the ledger and field checklist.
 
+## 2026-12-03 — Cleanup summary and full-scan execution (#372)
+
+Production 3.5.93 used detailed review for at most 350 items and switched larger scans to a log-only plan. The 3.5.94 candidate uses the same complete, path-verified plan for every scan size. Native and Glass render four aggregate metrics and adjacent actions. The executor reports observed deletes and separately counts missing, protected and failed targets. This addresses the size-triggered production regression without changing configured targets or the administrator and process requirements. Windows CI and the existing signed publisher own the release evidence.
+
+
 ## 2026-12-03 — Accepted HLMD lobby-core findings and field tools (PR #371)
 
 The owner accepted the [seven-item source review](lcu/contracts/lobby-core-review.md) on the `7f7db244` baseline. Original ZIP and lossless text match. The new checker verifies each of 31 source symbols, zero-based Unicode code-point offsets and text lines. Use the accepted review for development and reopen only the evidence affected by changes or specific new findings.

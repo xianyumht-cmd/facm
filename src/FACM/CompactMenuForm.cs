@@ -620,35 +620,34 @@ namespace FACM
                 }
 
                 SetStatus("正在生成清理预览...");
-                var plan = _cleanup.CreatePlan(_settings.GamePath);
-                if (plan.Targets.Count == 0)
-                {
-                    SetStatus("没有发现可清理项目");
-                    MessageBox.Show("没有发现符合开发者配置规则的文件或文件夹。", "FACM", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-
-                using (var review = new CleanupReviewForm(plan))
+                var session = _cleanup.CreateReviewSession();
+                var receipt = session.Prepare(_settings.GamePath, session.Reset());
+                using (var review = new CleanupReviewForm(receipt.Summary))
                 {
                     if (review.ShowDialog(this) != DialogResult.OK || !review.Confirmed)
                     {
-                        SetStatus("已取消清理");
+                        session.Reset();
+                        SetStatus(receipt.Summary.EligibleCount == 0 ? CleanupRepairUiText.NoTargets : CleanupRepairUiText.ReviewCanceled);
                         return;
                     }
                 }
 
-                SetStatus("正在清理...");
-                var result = _cleanup.Execute(plan);
-                var summary = "清理完成。\r\n\r\n已删除文件：" + result.DeletedFiles +
-                              "\r\n已删除文件夹：" + result.DeletedDirectories;
-                if (result.Failures.Count > 0)
+                SetStatus(CleanupRepairUiText.Deleting);
+                var confirmation = session.Confirm(receipt.Token, _settings.GamePath);
+                if (confirmation.Rejection != null)
                 {
-                    summary += "\r\n未处理项目：" + result.Failures.Count + "\r\n\r\n详情已写入操作日志。";
+                    SetStatus(confirmation.Rejection == CleanupConfirmation.Expired ?
+                        CleanupRepairUiText.ReviewExpired : CleanupRepairUiText.ContextChanged);
+                    return;
                 }
-                SetStatus(result.Failures.Count == 0 ? "清理完成" : "清理完成，部分项目未处理");
-                MessageBox.Show(summary, "FACM", MessageBoxButtons.OK,
-                    result.Failures.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-            });
+
+                var result = confirmation.Result;
+                var summary = string.Format(CleanupRepairUiText.ResultSummary, result.DeletedFiles, result.DeletedDirectories,
+                    result.ProtectedTargets, result.MissingTargets, result.FailedTargets);
+                SetStatus(result.IsPartial ? CleanupRepairUiText.DeletionPartial : CleanupRepairUiText.DeletionComplete);
+                MessageBox.Show(summary, CleanupRepairUiText.Facm, MessageBoxButtons.OK,
+                    result.IsPartial ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            }, redactFailure: true);
         }
 
         private void DetectGamePath(object sender, EventArgs e)
@@ -758,7 +757,7 @@ namespace FACM
             AppLog.Info(text);
         }
 
-        private void RunDialogAction(Action action)
+        private void RunDialogAction(Action action, bool redactFailure = false)
         {
             _dialogOpen = true;
             try
@@ -767,8 +766,16 @@ namespace FACM
             }
             catch (Exception exception)
             {
-                AppLog.Error("Control center action failed", exception);
-                MessageBox.Show("操作失败：" + exception.Message, "FACM", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (redactFailure)
+                {
+                    AppLog.Info("Cleanup action failed: " + exception.GetType().Name);
+                    MessageBox.Show(CleanupRepairUiText.ScanFailed, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                else
+                {
+                    AppLog.Error("Control center action failed", exception);
+                    MessageBox.Show(string.Format(CleanupRepairUiText.OperationFailed, exception.Message), CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
             finally
             {
