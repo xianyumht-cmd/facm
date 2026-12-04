@@ -263,6 +263,7 @@ namespace FACM.Services
             DiagnosticsProcessTree.AppendWebViewMetrics(builder);
             LeagueReadMetrics.AppendDiagnostics(builder);
             LeagueCacheDiagnostic.Append(builder);
+            builder.AppendLine(FACM.AppHost.Modules.StorageMaintenanceModule.LastSummary);
             LeagueStartupDiagnostic.AppendLauncherProcesses(builder);
             builder.Append("ToolBundleIntegrity=").AppendLine(ToolBundleLoader.InspectIntegrity());
             builder.Append("ToolBundleSecurityState=").AppendLine(ToolBundleLoader.SecurityState);
