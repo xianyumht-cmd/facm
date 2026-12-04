@@ -39,6 +39,11 @@ namespace FACM.AppHost
                 PortableFileMigration.ValidateForSmokeTest();
                 LeagueConversationArchive.ValidateForSmokeTest();
                 OwnedTreeBudget.ValidateForSmokeTest();
+                UpdateDirectoryLease.ValidateForSmokeTest();
+                var emptyTicket = new StorageManualCleanup.Ticket(new StorageSweepResult[0]);
+                StorageManualCleanup.Confirm(emptyTicket, System.Threading.CancellationToken.None);
+                if (StorageManualCleanup.Confirm(emptyTicket, System.Threading.CancellationToken.None).State != "plan_expired")
+                    throw new InvalidOperationException("Storage confirmation ticket was reused.");
                 UpdateInstaller.ValidatePackageRetentionForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();

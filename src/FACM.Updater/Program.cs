@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Forms;
+using FACM.Services;
 
 namespace FACM.Updater
 {
@@ -42,6 +43,7 @@ namespace FACM.Updater
             }
 
             string destination = null;
+            FileStream lease = null;
             try
             {
                 var parentPid = ReadIntArgument(args, ParentPrefix);
@@ -52,6 +54,7 @@ namespace FACM.Updater
                 ValidateRequest(parentPid, source, destination, expectedHash);
                 AppendLog(destination, "apply-start; parentPid=" + parentPid);
                 WaitForParentExit(parentPid, TimeSpan.FromSeconds(120));
+                lease = UpdateDirectoryLease.Acquire(Path.GetDirectoryName(source));
 
                 var backup = ReplaceFiles(source, destination, expectedHash);
                 AppendLog(destination, "replace-success; rollback=" + (File.Exists(backup) ? "ready" : "none"));
@@ -101,6 +104,7 @@ namespace FACM.Updater
                 catch { }
                 Environment.ExitCode = 9;
             }
+            finally { if (lease != null) lease.Dispose(); }
         }
 
         private static string ReplaceFiles(string source, string destination, string expectedHash)
@@ -122,6 +126,8 @@ namespace FACM.Updater
             var staging = destination + ".facm-new-" + Guid.NewGuid().ToString("N");
             var backup = destination + ".facm-old";
             TryDelete(staging);
+            var oldHash = File.Exists(destination) ? ComputeSha256(destination) : null;
+            EnsureRollbackSlot(destination, backup, oldHash);
 
             try
             {
@@ -129,7 +135,6 @@ namespace FACM.Updater
                 if (!string.Equals(ComputeSha256(staging), expectedHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("更新暂存文件校验失败。");
 
-                TryDelete(backup);
                 if (File.Exists(destination))
                 {
                     try
@@ -142,6 +147,16 @@ namespace FACM.Updater
                     }
                     catch (IOException)
                     {
+                        // A failed File.Replace may already have created a rollback.
+                        // Do not overwrite that slot with an uncertain destination.
+                        if (File.Exists(backup))
+                        {
+                            if (string.Equals(ComputeSha256(backup), oldHash, StringComparison.OrdinalIgnoreCase))
+                                TryRollback(destination, backup);
+                            throw;
+                        }
+                        if (!File.Exists(staging) || !File.Exists(destination) ||
+                            !string.Equals(ComputeSha256(destination), oldHash, StringComparison.OrdinalIgnoreCase)) throw;
                         FallbackReplace(staging, destination, backup);
                     }
                 }
@@ -161,6 +176,15 @@ namespace FACM.Updater
             {
                 TryDelete(staging);
             }
+        }
+
+        private static void EnsureRollbackSlot(string destination, string backup, string currentHash)
+        {
+            if (!File.Exists(backup)) return;
+            if ((File.GetAttributes(backup) & FileAttributes.ReparsePoint) != 0 || currentHash == null ||
+                !string.Equals(ComputeSha256(backup), currentHash, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("发现未处理的历史回滚文件，已保留旧版本。请先备份并处理该恢复文件后重试。");
+            File.Delete(backup); // Identical to the currently running executable.
         }
 
         private static void FallbackReplace(string staging, string destination, string backup)
@@ -226,6 +250,9 @@ namespace FACM.Updater
             if (!IsSha256(expectedHash)) throw new InvalidDataException("更新 SHA-256 参数无效。");
 
             var updaterDirectory = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);
+            var expectedDirectory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(destination), "runtime", "updates"));
+            if (!string.Equals(updaterDirectory, expectedDirectory, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("更新目录与目标程序目录不一致。");
             var sourceDirectory = Path.GetFullPath(Path.GetDirectoryName(source) ?? string.Empty).TrimEnd(Path.DirectorySeparatorChar);
             if (!string.Equals(updaterDirectory, sourceDirectory, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("更新源文件不在 FACM 更新目录中。");
@@ -334,6 +361,13 @@ namespace FACM.Updater
                     "fallback replacement did not produce the complete candidate");
                 RequireSelfTest(string.Equals(ComputeSha256(backup), oldHash, StringComparison.OrdinalIgnoreCase),
                     "fallback replacement did not preserve a complete rollback image");
+                var rollbackGuard = false;
+                try { EnsureRollbackSlot(destination, backup, newHash); }
+                catch (IOException) { rollbackGuard = true; }
+                RequireSelfTest(rollbackGuard && File.Exists(backup) &&
+                    string.Equals(ComputeSha256(backup), oldHash, StringComparison.OrdinalIgnoreCase),
+                    "update overwrote a distinct historical rollback");
+                UpdateDirectoryLease.ValidateForSmokeTest();
                 var log = Path.Combine(root, "update-installer.log");
                 using (var stream = File.Create(log)) stream.SetLength(MaxLogBytes);
                 AppendBoundedLog(log, "rotation");

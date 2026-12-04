@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Linq;
 using System.Web.Script.Serialization;
 using FACM.Services;
 
@@ -19,6 +21,7 @@ namespace FACM.Mayhem
         internal static readonly TimeSpan MaximumAge = TimeSpan.FromHours(24);
         private const int SchemaVersion = 1;
         private const int MaximumFileBytes = 32768;
+        private static readonly object CacheGate = new object();
 
         internal sealed class Entry
         {
@@ -46,17 +49,36 @@ namespace FACM.Mayhem
             }
         }
 
+        private static string LegacyFilePath
+        {
+            get
+            {
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                return string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "cache", "mayhem-top10-v1.json");
+            }
+        }
+
         internal static Entry TryLoad(string path = null, DateTime? utcNow = null)
         {
-            try
+            lock (CacheGate)
             {
                 if (path == null)
                 {
                     path = DefaultFilePath;
-                    var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    var legacy = string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "cache", "mayhem-top10-v1.json");
-                    PortableFileMigration.CopyIfAbsent(legacy, path, MaximumFileBytes);
+                    var legacy = LegacyFilePath;
+                    if (!File.Exists(path) && legacy != null && TryLoadCore(legacy, utcNow) != null)
+                        PortableFileMigration.MoveVerified(legacy, path, MaximumFileBytes, CancellationToken.None);
                 }
+                return TryLoadCore(path, utcNow);
+            }
+        }
+
+        private static Entry TryLoadCore(string path, DateTime? utcNow)
+        {
+            try
+            {
+                if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+                    !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path))) return null;
                 var json = ReadBoundedJson(path);
                 if (json == null) return null;
                 var record = new JavaScriptSerializer().Deserialize<CacheDocument>(json);
@@ -113,6 +135,11 @@ namespace FACM.Mayhem
 
         internal static bool TrySave(MayhemRankingSnapshot ranking, string path = null, DateTime? savedUtc = null)
         {
+            lock (CacheGate) return TrySaveCore(ranking, path, savedUtc);
+        }
+
+        private static bool TrySaveCore(MayhemRankingSnapshot ranking, string path, DateTime? savedUtc)
+        {
             if (!MayhemRankingSourceService.IsComplete(ranking) ||
                 !IsApprovedSource(ranking.Source)) return false;
             path = path ?? DefaultFilePath;
@@ -151,6 +178,33 @@ namespace FACM.Mayhem
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+        }
+
+        internal static StorageSweepResult MaintainCache(CancellationToken token)
+        {
+            if (!Monitor.TryEnter(CacheGate)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var now = DateTime.UtcNow;
+                var result = new StorageSweepResult();
+                foreach (var path in new[] { DefaultFilePath, LegacyFilePath })
+                {
+                    if (string.IsNullOrEmpty(path)) continue;
+                    var name = Path.GetFileName(path);
+                    result.Include(OwnedFileRetention.Sweep(Path.GetDirectoryName(path),
+                        candidate => candidate == name,
+                        file => TryLoadCore(file.FullName, now) == null,
+                        file => file.LastWriteTimeUtc > now, 1, MaximumFileBytes, false, token));
+                    result.Include(OwnedFileRetention.Sweep(Path.GetDirectoryName(path),
+                        candidate => candidate.StartsWith(name + ".", StringComparison.Ordinal) &&
+                            candidate.Length == name.Length + 37 && candidate.EndsWith(".tmp", StringComparison.Ordinal) &&
+                            candidate.Substring(name.Length + 1, 32).All(Uri.IsHexDigit),
+                        file => file.LastWriteTimeUtc < now.AddDays(-1), file => file.LastWriteTimeUtc > now,
+                        int.MaxValue, long.MaxValue, false, token));
+                }
+                return result;
+            }
+            finally { Monitor.Exit(CacheGate); }
         }
 
         private static bool IsApprovedSource(string source)

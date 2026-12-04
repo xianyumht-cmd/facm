@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
@@ -41,7 +42,8 @@ namespace FACM.Online
             {
                 if (_replacementStarted || ExternalUpdaterActive())
                     throw new InvalidOperationException("更新替换正在进行，请稍后重试。");
-                return await DownloadCoreAsync(manifest, progress, cancellationToken).ConfigureAwait(false);
+                using (UpdateDirectoryLease.Acquire(RuntimePaths.UpdatesDirectory))
+                    return await DownloadCoreAsync(manifest, progress, cancellationToken).ConfigureAwait(false);
             }
             finally { UpdateGate.Release(); }
         }
@@ -225,7 +227,8 @@ namespace FACM.Online
             {
                 if (_replacementStarted || ExternalUpdaterActive())
                     throw new InvalidOperationException("更新替换正在进行，请稍后重试。");
-                StartReplacementCore(downloadedExecutable);
+                using (UpdateDirectoryLease.Acquire(RuntimePaths.UpdatesDirectory))
+                    StartReplacementCore(downloadedExecutable);
                 _replacementStarted = true;
             }
             finally { UpdateGate.Release(); }
@@ -290,12 +293,35 @@ namespace FACM.Online
             {
                 if (_replacementStarted || ExternalUpdaterActive())
                     return new StorageSweepResult { State = "updater_active" };
-                return SweepManagedPackages(RuntimePaths.UpdatesDirectory, DateTime.UtcNow, path =>
+                using (UpdateDirectoryLease.Acquire(RuntimePaths.UpdatesDirectory))
                 {
-                    lock (ReceiptSync) return ValidatedPackages.ContainsKey(path);
-                }, token);
+                    var result = SweepManagedPackages(RuntimePaths.UpdatesDirectory, DateTime.UtcNow, path =>
+                    {
+                        lock (ReceiptSync) return ValidatedPackages.ContainsKey(path);
+                    }, token);
+                    return result.Include(MaintainDuplicateRecoveryFiles(token));
+                }
             }
             finally { UpdateGate.Release(); }
+        }
+
+        private static StorageSweepResult MaintainDuplicateRecoveryFiles(CancellationToken token)
+        {
+            using (var process = Process.GetCurrentProcess())
+            {
+                var executable = process.MainModule.FileName;
+                var name = Path.GetFileName(executable);
+                var directory = Path.GetDirectoryName(executable);
+                var length = new FileInfo(executable).Length;
+                var hash = ComputeSha256(executable);
+                return OwnedFileRetention.Sweep(directory, candidate =>
+                    candidate == name + ".facm-old" ||
+                    (candidate.StartsWith(name + ".facm-new-", StringComparison.OrdinalIgnoreCase) &&
+                        candidate.Length == name.Length + 10 + 32 && candidate.Substring(name.Length + 10).All(Uri.IsHexDigit)),
+                    file => file.Length == length && string.Equals(ComputeSha256(file.FullName), hash, StringComparison.OrdinalIgnoreCase),
+                    file => file.Length != length || !string.Equals(ComputeSha256(file.FullName), hash, StringComparison.OrdinalIgnoreCase),
+                    int.MaxValue, long.MaxValue, false, token);
+            }
         }
 
         private static StorageSweepResult SweepManagedPackages(string directory, DateTime now,

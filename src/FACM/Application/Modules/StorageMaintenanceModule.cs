@@ -19,6 +19,7 @@ namespace FACM.AppHost.Modules
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private System.Threading.Timer _timer;
         private int _running;
+        private int _retryCount;
 
         public string Id { get { return "storage-maintenance"; } }
         public IReadOnlyList<string> Dependencies { get { return ModuleDependencies; } }
@@ -27,18 +28,20 @@ namespace FACM.AppHost.Modules
         {
             var token = _lifetime.Token;
             // Keep the startup path free of directory enumeration.
-            _timer = new System.Threading.Timer(_ => Run(token), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+            _timer = new System.Threading.Timer(_ => Run(token), null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
         }
 
         private void Run(CancellationToken token)
         {
             if (token.IsCancellationRequested || Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
+            var retry = false;
             try
             {
                 var reports = new List<string>();
                 RunLane(reports, "daily-logs", () => AppLog.MaintainDailyLogs(
                     RuntimePaths.LogsDirectory, DateTime.Now, false, token), token);
                 RunLane(reports, "public-cache", () => LeaguePublicDataTransport.MaintainDiskCache(token), token);
+                RunLane(reports, "ranking-cache", () => MayhemCompactRankingCache.MaintainCache(token), token);
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
                 RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
                     RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
@@ -49,6 +52,8 @@ namespace FACM.AppHost.Modules
                 RunLane(reports, "highlights", () => LeagueHighlightStore.MaintainHighlights(token), token);
                 RunLane(reports, "conversation-archive", () => LeagueConversationArchive.MaintainArchives(token), token);
                 RunLane(reports, "update-packages", () => UpdateInstaller.MaintainDownloadedPackages(token), token);
+                retry = reports.Exists(report => !report.Contains("State=complete;") &&
+                    !report.Contains("State=not_present;") && !report.Contains("State=protected_over_budget;"));
                 var census = StorageCensus.Capture(RuntimePaths.BaseDirectory,
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), token);
                 var summary = "StorageMaintenanceUtc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) +
@@ -66,7 +71,17 @@ namespace FACM.AppHost.Modules
                 lock (StatusGate) _lastSummary = "StorageMaintenance=unavailable";
                 AppLog.Info("Storage maintenance deferred: " + error.GetType().Name);
             }
-            finally { Interlocked.Exchange(ref _running, 0); }
+            finally
+            {
+                Interlocked.Exchange(ref _running, 0);
+                if (!token.IsCancellationRequested)
+                {
+                    var interval = retry && _retryCount++ < 3 ? TimeSpan.FromMinutes(15) : TimeSpan.FromHours(24);
+                    if (interval == TimeSpan.FromHours(24)) _retryCount = 0;
+                    try { _timer?.Change(interval, Timeout.InfiniteTimeSpan); }
+                    catch (ObjectDisposedException) { }
+                }
+            }
         }
 
         private static void RunLane(List<string> reports, string name, Func<StorageSweepResult> sweep,

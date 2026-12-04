@@ -86,6 +86,11 @@ namespace FACM.Services
 
         internal static string SaveLocal(EscSettingsBundle bundle, string label)
         {
+            lock (RestoreGate) return SaveLocalCore(bundle, label);
+        }
+
+        private static string SaveLocalCore(EscSettingsBundle bundle, string label)
+        {
             Validate(bundle);
             var directory = Path.Combine(RuntimePaths.DataDirectory, "esc-backups");
             Directory.CreateDirectory(directory);

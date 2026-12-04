@@ -198,6 +198,8 @@ namespace FACM.Services
 
         private PersonalStatsState LoadOrCreate(DateTimeOffset now)
         {
+            RejectOversizedOrLinked(_path);
+            RejectOversizedOrLinked(_recoveryPath);
             PersonalStatsState state;
             if (TryLoad(_path, out state))
             {
@@ -221,6 +223,17 @@ namespace FACM.Services
                 ActiveDays = new List<string>(),
                 Accounts = new List<PersonalStatsAccountRecord>()
             };
+        }
+
+        private static void RejectOversizedOrLinked(string path)
+        {
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).Length > MaxFileBytes)
+                    throw new InvalidDataException("Personal statistics storage is oversized or linked; original preserved.");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
         }
 
         private bool TryLoad(string path, out PersonalStatsState state)
@@ -569,6 +582,13 @@ namespace FACM.Services
                     "Personal stats persisted a raw player identifier.");
                 Require(raw.IndexOf("更新后的账号#ONE", StringComparison.Ordinal) >= 0,
                     "Personal stats did not persist the local display name.");
+                var original = Path.Combine(root, "personal-stats.json");
+                using (var oversized = File.Create(original)) oversized.SetLength(MaxFileBytes + 1L);
+                var rejected = false;
+                try { store.RecordLaunch(secondNow); }
+                catch (InvalidDataException) { rejected = true; }
+                Require(rejected && new FileInfo(original).Length == MaxFileBytes + 1L,
+                    "Oversized personal statistics were overwritten by an older recovery copy.");
             }
             finally
             {
