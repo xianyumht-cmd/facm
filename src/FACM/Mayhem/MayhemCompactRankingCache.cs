@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
+using FACM.Services;
 
 namespace FACM.Mayhem
 {
@@ -41,8 +42,7 @@ namespace FACM.Mayhem
         {
             get
             {
-                var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                return Path.Combine(root, "GGman", "cache", "mayhem-top10-v1.json");
+                return Path.Combine(RuntimePaths.CacheDirectory, "mayhem-top10-v1.json");
             }
         }
 
@@ -50,7 +50,13 @@ namespace FACM.Mayhem
         {
             try
             {
-                path = path ?? DefaultFilePath;
+                if (path == null)
+                {
+                    path = DefaultFilePath;
+                    var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    var legacy = string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "cache", "mayhem-top10-v1.json");
+                    PortableFileMigration.CopyIfAbsent(legacy, path, MaximumFileBytes);
+                }
                 var json = ReadBoundedJson(path);
                 if (json == null) return null;
                 var record = new JavaScriptSerializer().Deserialize<CacheDocument>(json);
@@ -128,6 +134,9 @@ namespace FACM.Mayhem
                 var directory = Path.GetDirectoryName(path);
                 if (string.IsNullOrWhiteSpace(directory)) return false;
                 Directory.CreateDirectory(directory);
+                if (!OwnedFileRetention.IsPlainDirectory(directory) ||
+                    !StorageCapacity.HasRoom(path, Encoding.UTF8.GetByteCount(json), StorageCapacity.OptionalReserveBytes) ||
+                    (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)) return false;
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
                 if (File.Exists(path)) File.Replace(tmp, path, null);
                 else File.Move(tmp, path);
