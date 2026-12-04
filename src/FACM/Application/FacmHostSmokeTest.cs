@@ -34,6 +34,7 @@ namespace FACM.AppHost
                 CloudBaseClient.ValidateForSmokeTest();
                 AppLog.ValidateForSmokeTest();
                 OwnedFileRetention.ValidateForSmokeTest();
+                StorageCensus.ValidateForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();
