@@ -14,7 +14,7 @@ namespace FACM.AppHost.Modules
         private static readonly object StatusGate = new object();
         private static string _lastSummary = "StorageMaintenance=not_run";
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
-        private Timer _timer;
+        private System.Threading.Timer _timer;
         private int _running;
 
         public string Id { get { return "storage-maintenance"; } }
@@ -24,7 +24,7 @@ namespace FACM.AppHost.Modules
         {
             var token = _lifetime.Token;
             // Keep the startup path free of directory enumeration.
-            _timer = new Timer(_ => Run(token), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+            _timer = new System.Threading.Timer(_ => Run(token), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
         }
 
         private void Run(CancellationToken token)
