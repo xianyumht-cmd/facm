@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using FACM.League;
+using FACM.Mayhem;
+using FACM.Services;
+
+namespace FACM.AppHost.Modules
+{
+    internal sealed class StorageMaintenanceModule : IFacmModule
+    {
+        private static readonly IReadOnlyList<string> ModuleDependencies = new[] { SettingsModule.ModuleId };
+        private static readonly object StatusGate = new object();
+        private static string _lastSummary = "StorageMaintenance=not_run";
+        private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        private Timer _timer;
+        private int _running;
+
+        public string Id { get { return "storage-maintenance"; } }
+        public IReadOnlyList<string> Dependencies { get { return ModuleDependencies; } }
+
+        public void Initialize()
+        {
+            var token = _lifetime.Token;
+            // Keep the startup path free of directory enumeration.
+            _timer = new Timer(_ => Run(token), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
+        }
+
+        private void Run(CancellationToken token)
+        {
+            if (token.IsCancellationRequested || Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
+            try
+            {
+                var reports = new List<string>();
+                RunLane(reports, "daily-logs", () => AppLog.MaintainDailyLogs(
+                    RuntimePaths.LogsDirectory, DateTime.Now, false, token), token);
+                RunLane(reports, "public-cache", () => LeaguePublicDataTransport.MaintainDiskCache(token), token);
+                RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
+                var summary = "StorageMaintenanceUtc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) +
+                    Environment.NewLine + string.Join(Environment.NewLine, reports);
+                lock (StatusGate) _lastSummary = summary;
+                AppLog.Info("Storage maintenance pass completed; lanes=" + reports.Count);
+            }
+            catch (OperationCanceledException) { }
+            finally { Interlocked.Exchange(ref _running, 0); }
+        }
+
+        private static void RunLane(List<string> reports, string name, Func<StorageSweepResult> sweep,
+            CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var result = sweep();
+                reports.Add(string.Format(CultureInfo.InvariantCulture,
+                    "StorageLane={0};State={1};Examined={2};ObservedFiles={3};ObservedBytes={4};DeletedFiles={5};DeletedBytes={6};Skipped={7}",
+                    name, result.State, result.Examined, result.ObservedFiles, result.ObservedBytes,
+                    result.DeletedFiles, result.DeletedBytes, result.Skipped));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { reports.Add("StorageLane=" + name + ";State=unavailable"); }
+        }
+
+        internal static string LastSummary
+        {
+            get { lock (StatusGate) return _lastSummary; }
+        }
+
+        public void Dispose()
+        {
+            _lifetime.Cancel();
+            var timer = Interlocked.Exchange(ref _timer, null);
+            if (timer != null) timer.Dispose();
+            // The already-captured token remains valid for a retiring callback.
+            _lifetime.Dispose();
+        }
+    }
+}
