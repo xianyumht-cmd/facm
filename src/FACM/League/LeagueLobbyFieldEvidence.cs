@@ -101,14 +101,16 @@ namespace FACM.League
                 return builder.ToString();
             }
 
-            var seen = new HashSet<int>();
+            var duplicates = new HashSet<int>(skins.Select(skin => Get(skin, "id")).OfType<int>()
+                .Where(skinId => skinId > 0 && skinId / 1000 == SampleChampion)
+                .GroupBy(skinId => skinId).Where(group => group.Count() > 1).Select(group => group.Key));
             var owned = 0;
             var unownedWithArt = 0;
             var excluded = 0;
             var unknown = 0;
             foreach (var skin in skins)
             {
-                if (!(Get(skin, "id") is int skinId) || skinId <= 0 || skinId / 1000 != SampleChampion || !seen.Add(skinId))
+                if (!(Get(skin, "id") is int skinId) || skinId <= 0 || skinId / 1000 != SampleChampion || duplicates.Contains(skinId))
                 {
                     unknown++;
                     continue;
@@ -126,7 +128,8 @@ namespace FACM.League
             builder.AppendLine("I8CatalogSample=inventory_only");
             builder.Append("I8OwnedRows=").AppendLine(owned.ToString(CultureInfo.InvariantCulture));
             builder.Append("I8UnownedRowsWithArtReference=").AppendLine(unownedWithArt.ToString(CultureInfo.InvariantCulture));
-            builder.Append("I8RowsExcludedByConfig=").AppendLine(excluded.ToString(CultureInfo.InvariantCulture));
+            builder.Append("I8RowsExcludedByConfig=").AppendLine(haveDisabledList
+                ? excluded.ToString(CultureInfo.InvariantCulture) : "unavailable");
             builder.Append("I8UnqualifiedRows=").AppendLine(unknown.ToString(CultureInfo.InvariantCulture));
             return builder.ToString();
         }
@@ -155,6 +158,22 @@ namespace FACM.League
             foreach (var expected in new[] { "B1EventSubmenuConfig=disabled", "I8OwnedRows=1", "I8UnownedRowsWithArtReference=1",
                 "I8RowsExcludedByConfig=1", "I8UnqualifiedRows=1" })
                 if (!evidence.Contains(expected)) throw new InvalidOperationException("Lobby field projection changed.");
+            var noConfig = Describe(config, sample, null);
+            var emptyConfig = Describe(config, sample, Array.Empty<object>());
+            if (!noConfig.Contains("I8DisabledSkinList=unavailable") ||
+                !noConfig.Contains("I8RowsExcludedByConfig=unavailable") ||
+                !noConfig.Contains("I8UnownedRowsWithArtReference=2") ||
+                !emptyConfig.Contains("I8DisabledSkinList=observed") ||
+                !emptyConfig.Contains("I8RowsExcludedByConfig=0"))
+                throw new InvalidOperationException("Unknown disabled-skin coverage became a confirmed empty list.");
+            var duplicate = json.DeserializeObject("{\"id\":22,\"skins\":[" +
+                "{\"id\":22003,\"ownership\":{\"owned\":true}}," +
+                "{\"id\":22003,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/preview.jpg\"}]}");
+            var duplicateEvidence = Describe(config, duplicate, disabled);
+            if (!duplicateEvidence.Contains("I8OwnedRows=0") ||
+                !duplicateEvidence.Contains("I8UnownedRowsWithArtReference=0") ||
+                !duplicateEvidence.Contains("I8UnqualifiedRows=2") || duplicateEvidence.Contains("22003"))
+                throw new InvalidOperationException("Ambiguous duplicate skin ownership was counted or disclosed.");
             if (evidence.Contains(".jpg") || evidence.Contains("22003") ||
                 !Describe(null, null, null).Contains("I8CatalogSample=unavailable"))
                 throw new InvalidOperationException("Lobby field export disclosed raw inventory or lost availability.");
