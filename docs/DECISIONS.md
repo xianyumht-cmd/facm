@@ -1,6 +1,6 @@
 ## 2026-12-04 — P0 data lifecycle governance
 
-Issue #380: portable data root, owner-scoped retention, protected user history, capacity admission and metadata-only observations precede new features. Default retention thresholds in [governance standard](STORAGE-GOVERNANCE.md) are initial engineering choices, not measured disk usage. Do not delete unknown/legacy personal data on migration conflict. Partial scans must not authorize quota eviction. Full release requires remaining owner-specific policies and CI; draft candidates are not production.
+DLM prioritizes safe bounded writes and owner-specific cleanup, not indiscriminate deletion. Keep shared legacy WebView2 profiles, unique rollback, corrupt or conflicting user history, and unproven old components. Fresh browser profile and verified migrations use portable roots. Manual cleanup is explicit and fingerprint-confirmed. Third-party live caches use soft maintenance targets. Initial thresholds are engineering policy pending field measurement. Final signed release requires five exact-head checks.
 
 ## 2026-12-04 — Local ESC primary configuration
 

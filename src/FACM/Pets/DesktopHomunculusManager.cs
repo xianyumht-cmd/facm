@@ -264,7 +264,13 @@ namespace FACM.Pets
                 throw new InvalidOperationException("桌宠组件下载信息不完整。");
 
             var target = Path.Combine(EngineDirectory, SanitizeFileName(name));
-            if (File.Exists(target) && (expectedSize <= 0 || new FileInfo(target).Length == expectedSize)) return target;
+            if (!OwnedTreeBudget.IsPlainDirectory(EngineDirectory)) throw new IOException("桌宠安装目录不可用。");
+            if (File.Exists(target))
+            {
+                var cached = new FileInfo(target);
+                if ((cached.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("桌宠安装包路径不可用。");
+                if (cached.Length >= 1024L * 1024L && cached.Length <= InstallerLimit && (expectedSize <= 0 || cached.Length == expectedSize)) return target;
+            }
 
             if (expectedSize > InstallerLimit) throw new InvalidDataException("桌宠安装包超过容量限制。");
             MaintainInstallersCore(target, token);

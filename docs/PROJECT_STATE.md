@@ -1,6 +1,6 @@
 ## 2026-12-04 — DLM P0 (Issue #380, draft PR #381)
 
-Production v3.5.97 enabled at `9f7980f0`, signed publisher run 47279896790 passed. DLM supersedes nonessential feature expansion. [Plan](STORAGE-GOVERNANCE.md) and [catalog](storage-catalog.json) record initial checkout audit, source gaps and candidate implementation. 586 initial source/config files read with zero unread, 756 candidate lines, 28 unassociated paths reviewed; 33 asset groups. First retention/space admission, two portable migrations and metadata-only census are in candidate code. Exact-head CI and remaining DLM scope pending; no release request or production manifest change. Real Windows/Tencent field acceptance remains separate.
+Production v3.5.97 remains enabled until signed publication. DLM #380 / PR #381 incorporates Dot `38c08f9` and subsequent owner-scoped retention, portable migration, history admission, component quotas, manual confirmation, cross-process updater lease and audit gate. Release candidate 3.5.98 is requested non-forced; final exact-head five checks and publisher/manifest verification required. [Plan](STORAGE-GOVERNANCE.md) and [catalog](storage-catalog.json) distinguish protected legacy/unknown data from eligible cleanup. Actual Windows field measurements and third-party live cache behavior remain pending.
 
 ## 2026-12-04 — Local ESC primary configuration (P0)
 

@@ -1,6 +1,6 @@
 ## 2026-12-04 — DLM audit and verification
 
-Run `scripts/Inspect-StorageWriters.ps1` in a Git checkout; Storage Audit Action stores metadata-only JSON, not source text. Review unmatched paths and call-site semantics. Candidate Glass software storage scan reports observed bytes and partial/unknown states; diagnostics contain volume and maintenance summaries without personal paths. Preserve root ESC and historical user files. Verify exact-head CI, field storage measurements, locked/cancelled paths and updater rollback before declaring complete. See Issue #380 and [governance standard](STORAGE-GOVERNANCE.md).
+Run `scripts/Inspect-StorageWriters.ps1` in checkout; CI fails on unread or unassociated runtime candidates. Use Glass/Native software storage preview and confirm eligible logs/diagnostics/public/image caches; protected user history is not in manual deletion. Real Windows acceptance: compare before/after category bytes, check partial/unknown states, migration conflicts, cold chat and capture maintenance, active desktop pet and WebView2, update success/failure rollback, resource cost. No measured savings claimed. Release only through signed publisher and verified manifest.
 
 ## 2026-12-04 — Local ESC primary configuration verification
 

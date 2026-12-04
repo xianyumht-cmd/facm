@@ -1,6 +1,6 @@
 ## 2026-12-04 — Storage size versus lifecycle
 
-Per-file caps do not bound daily/versioned/ per-account totals. Read-time expiration is not physical reclamation. Incomplete inventory, access denied, reparse points and locked files are not proof of absence; do not delete or report zero on that basis. Preserve rollback and current validated update receipts. Initial DLM build failed at ambiguous `Timer` (CS0104); explicitly use `System.Threading.Timer` alongside Mayhem model types.
+Per-file caps do not bound cumulative storage. Read expiry is not reclamation. Unknown or inaccessible files, incomplete scans, reparse points and active owners are never proof of garbage. Preserve distinct rollback and shared browser profile; third-party live cache growth needs actual measurement. Content receipt gates version retirement; do not synthesize receipts to authorize deleting unknown legacy versions. Manual plan change requires new preview. Timer must be fully qualified to avoid CS0104.
 
 ## 2026-12-04 — Local-mode UI migration must retain offline features
 

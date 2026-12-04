@@ -1,6 +1,6 @@
 ## 2026-12-04 — DLM candidate ownership
 
-`OwnedFileRetention` provides bounded nonrecursive decisions to specific owners; AppLog, public/image cache gates, managed diagnostics and update transaction gate own their file lifecycle. `StorageMaintenanceModule` schedules normal-host background sweeps, `StorageCapacity` performs per-volume admission, `PortableFileMigration` copies without overwrite and `StorageCensus` publishes bounded metadata only. Glass CleanupShard exposes read-only census independently of external game cleanup. See [plan/catalog](STORAGE-GOVERNANCE.md) for unimplemented owner policies; no broad recursive deletion.
+`StorageMaintenanceModule` schedules bounded independent owners, `OwnedFileRetention` and `OwnedTreeBudget` verify eligible objects, `StorageCapacity` admits writes, and `PortableFileMigration` verifies content before transfer. DPAPI cold archives and highlight stores use portable data. Component version cleanup requires content receipt and inactive process. `UpdateDirectoryLease` coordinates updater processes; `StorageManualCleanup` fingerprints a single-use preview shared by Native and Glass. Browser cache clearing uses supported runtime API, preserving legacy shared profile. `StorageCensus` exposes bounded metadata only.
 
 ## 2026-12-04 — Local ESC primary configuration
 

@@ -47,7 +47,8 @@
       "current": "unique name per backup; no directory bound confirmed",
       "target": "protect historical backups; explicit export/retention approval",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "256 files/64MiB admission; existing history never auto-deleted; root primary/recovery protected"
     },
     {
       "id": "identity",
@@ -88,7 +89,8 @@
       "current": "8 MiB read limit; cumulative dates/accounts",
       "target": "protect semantics; bounded writes and recovery",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "8MiB serialized write guard; oversized or unreadable state not silently reset"
     },
     {
       "id": "encounters",
@@ -102,7 +104,8 @@
       "current": "10000 records; 4 MiB",
       "target": "preserve history semantics; capacity-safe writes",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "10000 rows/4MiB serialized bound; newest prefix retained"
     },
     {
       "id": "player-tags",
@@ -137,7 +140,8 @@
         "CompactTraceLog.cs",
         "MainForm.cs",
         "OwnedFileRetention.cs",
-        "StorageMaintenanceModule.cs"
+        "StorageMaintenanceModule.cs",
+        "StorageManualCleanup.cs"
       ],
       "root": "app",
       "selector": "logs/{facm,compact}-yyyyMMdd[.1].log",
@@ -181,7 +185,8 @@
       "owners": [
         "UpdateInstaller.cs",
         "src/FACM.Updater/Program.cs",
-        "StorageCapacity.cs"
+        "StorageCapacity.cs",
+        "UpdateDirectoryLease.cs"
       ],
       "root": "app",
       "selector": "runtime/updates/GGman-<version>.exe; *.download; FACM.Updater.exe; root executable .facm-old/.facm-new-*",
@@ -190,7 +195,7 @@
       "target": "lease/receipt and rollback safety; peak free-space check; recover stale transactions",
       "measurement": "unknown",
       "verification": "source-reviewed; runtime pending",
-      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
+      "candidate": "cross-process lease; 512MiB/3 packages/7d; temp 1d; verified current candidate and unique rollback protected; exact duplicate recovery only"
     },
     {
       "id": "update-control",
@@ -225,27 +230,28 @@
       "owners": [
         "MayhemCompactRankingCache.cs"
       ],
-      "root": "localappdata",
+      "root": "portable runtime + legacy LocalAppData",
       "selector": "GGman/cache/mayhem-top10-v1.json",
       "classification": "cache",
       "current": "32 KiB; 24h validity; fixed file",
       "target": "portable migration; physical expiry with owner coordination",
       "measurement": "unknown",
       "verification": "source-reviewed; runtime pending",
-      "candidate": "new writes runtime/cache/mayhem-top10-v1.json; legacy copy preserved; content expiry unchanged"
+      "candidate": "32KiB/24h; expired physical retirement and verified fresh migration"
     },
     {
       "id": "conversation",
       "owners": [
         "LeagueConversationArchive.cs"
       ],
-      "root": "localappdata",
-      "selector": "GGman/ConversationArchive/<account-hash>.bin",
+      "root": "portable data + legacy LocalAppData",
+      "selector": "data/conversation-archive/<account-hash>.bin; legacy GGman/ConversationArchive",
       "classification": "history",
       "current": "DPAPI CurrentUser; 30d; 1000 rows; 32 MiB/account; Apply trims",
       "target": "preserve isolation; 128 MiB soft budget; cold-account owner decode; no delete on decrypt error",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "DPAPI decoded owner; 30d/1000/32MiB; 128MiB aggregate admission; verified migration; preserve decrypt failures/conflicts"
     },
     {
       "id": "highlights",
@@ -255,39 +261,42 @@
         "LeagueHighlightAviWriter.cs",
         "LeagueHighlightWorker.cs"
       ],
-      "root": "localappdata",
-      "selector": "GGman/Highlights/capture-*.png/avi; .pending-*",
+      "root": "portable data + legacy LocalAppData",
+      "selector": "data/highlights; legacy GGman/Highlights",
       "classification": "history",
       "current": "7d/60/256 MiB on commit; pending older than 1h at Begin",
       "target": "same policy when idle; protect active captures and exported media",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "7d/60/256MiB, independent maintenance, active capture gate, verified migration"
     },
     {
       "id": "webview-profile",
       "owners": [
         "UnifiedWebView2Bundle.cs"
       ],
-      "root": "localappdata",
+      "root": "portable runtime for new profiles; existing shared legacy LocalAppData protected",
       "selector": "FACM/UnifiedWorkspaceWebView2",
       "classification": "mixed",
       "current": "runtime managed; no total bound verified",
       "target": "do not blanket delete; migrate only offline with profile/instance isolation; supported cache cleanup",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "runtime/webview-profile for fresh profiles; supported WebView2 DiskCache clear >7d, at most daily; no live profile move or cookie/storage deletion"
     },
     {
       "id": "webview-loader",
       "owners": [
         "UnifiedWebView2Bundle.cs"
       ],
-      "root": "localappdata",
+      "root": "portable runtime + protected legacy LocalAppData",
       "selector": "FACM/WebView2Native/<hash>/WebView2Loader.dll; *.partial",
       "classification": "component",
       "current": "content-addressed; current hash verification",
       "target": "protect loaded version; verified obsolete version retirement",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "runtime/webview-native/<hash>; verified single-DLL older versions >30d, keep newest previous; locked/unknown preserved"
     },
     {
       "id": "sprite-cache",
@@ -300,7 +309,8 @@
       "current": "per-download limit; fixed catalog names",
       "target": "retain current catalog; reconcile old names/temp with leases",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "catalog-owned image/temp only; bounded download and decoded pixels; 128MiB maintenance target"
     },
     {
       "id": "pet-host-assets",
@@ -308,7 +318,8 @@
         "VPetAssetBootstrapper.cs",
         "VPetAssetCacheValidator.cs",
         "PetHostWindow.cs",
-        "VPetHostClient.cs"
+        "VPetHostClient.cs",
+        "OwnedTreeBudget.cs"
       ],
       "root": "app",
       "selector": "runtime/pethost/Assets/vpet-<commit>; Cache; legacy LocalAppData",
@@ -316,7 +327,8 @@
       "current": "versioned assets; migration marker; external dependency cache",
       "target": "protect user settings; current references; bounded old versions; inspect GraphCore",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "2GiB asset admission; pinned expected size, verified non-overwrite legacy copy; new version receipt; verified inactive old versions; generated PNG cache 512MiB/30d startup soft policy"
     },
     {
       "id": "pet-host-bundle",
@@ -329,7 +341,8 @@
       "current": "hash/marker validated; version directories",
       "target": "protect current and live child process; old verified versions only",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "1GiB extraction, 3GiB directory admission, new digest receipt and inactive verified older version retirement"
     },
     {
       "id": "embedded-tools",
@@ -399,14 +412,14 @@
         "LeagueFriendPresenceReminder.cs",
         "PortableFileMigration.cs"
       ],
-      "root": "localappdata",
+      "root": "portable data + protected legacy LocalAppData",
       "selector": "GGman/friend-presence.txt",
       "classification": "user",
       "current": "128 hashed preferences; fixed atomic file",
       "target": "portable migration; validate before copy; no deletion",
       "measurement": "unknown",
       "verification": "source-reviewed; runtime pending",
-      "candidate": "new writes data/friend-presence.txt; legacy copy preserved; read-only if copy fails"
+      "candidate": "non-overwrite copy; legacy preserved"
     },
     {
       "id": "queue-taskbar-owner",
@@ -433,7 +446,8 @@
       "current": "unbounded body read; fixed .tmp; no directory limit verified",
       "target": "bounded body and decoded pixels; safe atomic writes; current catalog",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "catalog-owned image/temp only; bounded download and decoded pixels; 128MiB maintenance target"
     },
     {
       "id": "desktop-pet",
@@ -447,7 +461,8 @@
       "current": "named installer/version and model ID; installed engine external",
       "target": "per-download cap, owner lease, known old packages only; external app excluded",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "512MiB MSI/128MiB VRM; 1GiB installer/1.25GiB model admission; known installer/temp retention; preserve models"
     },
     {
       "id": "nvidia-pet",
@@ -460,7 +475,8 @@
       "current": "downloaded archive/extracted tools; profile marker and restore profile",
       "target": "protect rollback marker and profile; archive/extraction limits; old owned cache only",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "64MiB ZIP/128MiB expansion/256MiB directory admission; known expired ZIP/temp retirement; preserve restore state"
     },
     {
       "id": "preview-evidence",
@@ -533,6 +549,14 @@
     {
       "path": "src/FACM/Presentation/Glass/UnifiedWorkspaceCleanupPage.cs",
       "reason": "async metadata-only storage snapshot route"
+    },
+    {
+      "path": "src/FACM/StorageManagementUi.cs",
+      "reason": "metadata-only preview/confirm UI; delegates to owner-scoped cleanup"
+    },
+    {
+      "path": "src/FACM/Services/StorageManualCleanup.cs",
+      "reason": "bounded manual cleanup orchestration through registered owners; no arbitrary path"
     }
   ],
   "audit": {

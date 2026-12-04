@@ -84,6 +84,9 @@ namespace FACM.Pets
                 temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllBytes(temporary, bytes);
                 token.ThrowIfCancellationRequested();
+                if (!OwnedFileRetention.IsPlainDirectory(CacheDirectory) ||
+                    (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
+                    throw new IOException("Sprite cache path changed.");
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
                 var result = downloaded;

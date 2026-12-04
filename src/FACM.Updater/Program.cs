@@ -247,6 +247,14 @@ namespace FACM.Updater
                 throw new FileNotFoundException("更新源文件不存在。", source);
             if (string.IsNullOrWhiteSpace(destination) || !destination.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("更新目标路径无效。");
+            foreach (var path in new[] { source, destination })
+            {
+                if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("更新文件路径不安全。");
+                for (var dir = new DirectoryInfo(Path.GetDirectoryName(path)); dir != null; dir = dir.Parent)
+                    if ((dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new InvalidDataException("更新目录路径不安全。");
+            }
             if (!IsSha256(expectedHash)) throw new InvalidDataException("更新 SHA-256 参数无效。");
 
             var updaterDirectory = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar);

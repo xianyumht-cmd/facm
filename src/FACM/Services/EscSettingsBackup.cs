@@ -32,7 +32,7 @@ namespace FACM.Services
             "PersistedSettings.json", "game.cfg", "input.ini"
         };
         private static readonly object RestoreGate = new object();
-        private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer
+        private static JavaScriptSerializer Serializer => new JavaScriptSerializer
         {
             MaxJsonLength = 512 * 1024
         };

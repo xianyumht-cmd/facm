@@ -319,7 +319,8 @@ internal sealed class VPetAssetBootstrapper
     {
         try
         {
-            if (!File.Exists(destination)) return false;
+            if (!File.Exists(destination) || !OwnedTreeBudget.IsPlainDirectory(Path.GetDirectoryName(destination)!) ||
+                (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0) return false;
             var size = new FileInfo(destination).Length;
             return expectedSize > 0 ? size == expectedSize : size > 0;
         }
@@ -372,6 +373,10 @@ internal sealed class VPetAssetBootstrapper
             if (expectedSize <= 0 || expectedSize > 64L * 1024 * 1024 ||
                 (response.Content.Headers.ContentLength.HasValue && response.Content.Headers.ContentLength.Value > expectedSize))
                 throw new IOException("VPet resource size exceeds the pinned contract.");
+            if (!OwnedTreeBudget.IsPlainDirectory(Path.GetDirectoryName(destination)!) ||
+                (File.Exists(destination) && (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0) ||
+                (File.Exists(temporary) && (File.GetAttributes(temporary) & FileAttributes.ReparsePoint) != 0))
+                throw new IOException("VPet resource path is linked.");
             await using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
                 var buffer = new byte[81920];

@@ -74,6 +74,7 @@ namespace FACM.Services
                 try
                 {
                     token.ThrowIfCancellationRequested();
+                    if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase)) return false;
                     if (!Exists(source, out var attrs)) return true;
                     if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
                         !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(source))) return false;
@@ -111,6 +112,8 @@ namespace FACM.Services
                         {
                             if (target.Length != input.Length || !HashStream(target, sha, token).SequenceEqual(original)) return false;
                             token.ThrowIfCancellationRequested();
+                            if (!OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(source)) ||
+                                !OwnedFileRetention.IsPlainDirectory(directory)) return false;
                             File.Delete(source);
                         }
                         return true;
@@ -177,6 +180,8 @@ namespace FACM.Services
                 if (MoveVerified(legacy, target, 64, CancellationToken.None) || !File.Exists(legacy) ||
                     File.ReadAllText(target) != "new")
                     throw new InvalidOperationException("Migration discarded a conflicting source.");
+                if (MoveVerified(legacy, legacy, 64, CancellationToken.None) || !File.Exists(legacy))
+                    throw new InvalidOperationException("Migration accepted an identical source and destination path.");
                 File.WriteAllText(target, "legacy");
                 if (!MoveVerified(legacy, target, 64, CancellationToken.None) || File.Exists(legacy) ||
                     File.ReadAllText(target) != "legacy")

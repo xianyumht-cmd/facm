@@ -57,3 +57,5 @@ $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $OutputPath -Encod
 Write-Host ("Storage scan: head={0}; files={1}; unread={2}; hit-lines={3}; unmatched-runtime={4}" -f $head,$scanned,$failed,$hits.Count,$unmatched.Count)
 if (-not $SummaryOnly) { $summary.unmatched | ForEach-Object { Write-Host ("STORAGE-REVIEW {0} ({1} candidate lines)" -f $_.path,$_.lines) } }
 if ($failed -ne 0) { throw 'Some inventory candidate files were not read.' }
+
+if ($unmatched.Count -ne 0) { throw 'Unassociated runtime storage candidates require catalog review.' }
