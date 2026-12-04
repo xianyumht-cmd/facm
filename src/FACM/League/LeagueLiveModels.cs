@@ -71,9 +71,11 @@ namespace FACM.League
         private readonly int _remaining;
         private readonly long _stamp;
         internal bool Precise { get; }
+        internal string Phase { get; }
 
-        private LeagueChampSelectTimerSample(int remaining, long stamp, bool precise)
+        private LeagueChampSelectTimerSample(string phase, int remaining, long stamp, bool precise)
         {
+            Phase = phase;
             _remaining = remaining;
             _stamp = stamp;
             Precise = precise;
@@ -86,12 +88,12 @@ namespace FACM.League
             if ((phase != "PLANNING" && phase != "BAN_PICK" && phase != "FINALIZATION" && phase != "GAME_STARTING") ||
                 !int.TryParse(Convert.ToString(remaining, CultureInfo.InvariantCulture), NumberStyles.None,
                     CultureInfo.InvariantCulture, out milliseconds) || milliseconds > MaxPhaseMs) return null;
-            if (sourceEpoch == null) return new LeagueChampSelectTimerSample(milliseconds, stamp, false);
+            if (sourceEpoch == null) return new LeagueChampSelectTimerSample(phase, milliseconds, stamp, false);
             long epoch;
             if (!long.TryParse(Convert.ToString(sourceEpoch, CultureInfo.InvariantCulture), NumberStyles.None,
                     CultureInfo.InvariantCulture, out epoch) || epoch <= 0 || epoch > observedEpoch ||
                 observedEpoch - epoch > MaxPhaseMs) return null;
-            return new LeagueChampSelectTimerSample(Math.Max(0, milliseconds - (int)(observedEpoch - epoch)), stamp, true);
+            return new LeagueChampSelectTimerSample(phase, Math.Max(0, milliseconds - (int)(observedEpoch - epoch)), stamp, true);
         }
 
         private double Age(long stamp) => (stamp - (double)_stamp) * 1000d / Stopwatch.Frequency;
