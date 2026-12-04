@@ -41,6 +41,7 @@ namespace FACM.AppHost.Modules
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
                 RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
                     RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
+                RunLane(reports, "conversation-archive", () => LeagueConversationArchive.MaintainArchives(token), token);
                 RunLane(reports, "update-packages", () => UpdateInstaller.MaintainDownloadedPackages(token), token);
                 var census = StorageCensus.Capture(RuntimePaths.BaseDirectory,
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), token);

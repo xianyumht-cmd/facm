@@ -211,6 +211,8 @@ namespace FACM.Services
                 return state;
             }
 
+            if (File.Exists(_path) || File.Exists(_recoveryPath))
+                throw new InvalidDataException("Personal statistics could not be recovered; existing files were preserved.");
             return new PersonalStatsState
             {
                 SchemaVersion = CurrentSchemaVersion,
@@ -306,7 +308,10 @@ namespace FACM.Services
 
         private string Serialize(PersonalStatsState state)
         {
-            return _json.Serialize(state) + Environment.NewLine;
+            var text = _json.Serialize(state) + Environment.NewLine;
+            if (Encoding.UTF8.GetByteCount(text) > MaxFileBytes)
+                throw new InvalidDataException("Personal statistics capacity reached; existing history preserved.");
+            return text;
         }
 
         private static PersonalStatsSnapshot BuildSnapshot(PersonalStatsState state, DateTimeOffset now)

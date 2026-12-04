@@ -89,12 +89,21 @@ namespace FACM.Services
             Validate(bundle);
             var directory = Path.Combine(RuntimePaths.DataDirectory, "esc-backups");
             Directory.CreateDirectory(directory);
+            if (!OwnedFileRetention.IsPlainDirectory(directory)) throw new IOException("备份目录不可用。");
+            var text = Serialize(bundle);
+            var bytes = Encoding.UTF8.GetByteCount(text);
+            var history = OwnedFileRetention.Sweep(directory,
+                name => System.Text.RegularExpressions.Regex.IsMatch(name, @"^[a-zA-Z0-9_-]+-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}\.json$"),
+                file => false, file => true, 256, 64L * 1024 * 1024, true, CancellationToken.None);
+            if (history.State != "complete" || history.ObservedFiles >= 256 || history.ObservedBytes + bytes > 64L * 1024 * 1024)
+                throw new IOException("历史备份容量达到限制，请先导出或管理历史备份；未删除旧备份。");
+            StorageCapacity.RequireRoom(directory, bytes, StorageCapacity.OptionalReserveBytes);
             var name = label + "-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".json";
             var path = Path.Combine(directory, name);
             var temp = path + ".tmp";
             try
             {
-                File.WriteAllText(temp, Serializer.Serialize(bundle), new UTF8Encoding(false));
+                File.WriteAllText(temp, text, new UTF8Encoding(false));
                 File.Move(temp, path);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
