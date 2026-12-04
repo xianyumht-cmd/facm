@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +25,7 @@ namespace FACM.Pets
 
         private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(12);
         private static readonly HttpClient Client = CreateClient();
+        private static readonly SemaphoreSlim CacheGate = new SemaphoreSlim(1, 1);
         private static readonly string CacheDirectory = Path.Combine(RuntimePaths.RuntimeDirectory, "animal-sprites");
 
         public static async Task<Bitmap> LoadAsync(AnimalPetDefinition pet, CancellationToken token)
@@ -52,8 +54,16 @@ namespace FACM.Pets
             if (string.IsNullOrWhiteSpace(pet.SpriteUrl) || string.IsNullOrWhiteSpace(pet.SpriteFileName))
                 return null;
 
+            await CacheGate.WaitAsync(token).ConfigureAwait(false);
+            try { return await LoadExternalAsync(pet, token).ConfigureAwait(false); }
+            finally { CacheGate.Release(); }
+        }
+
+        private static async Task<Bitmap> LoadExternalAsync(AnimalPetDefinition pet, CancellationToken token)
+        {
             RuntimePaths.Initialize();
             Directory.CreateDirectory(CacheDirectory);
+            if (!OwnedFileRetention.IsPlainDirectory(CacheDirectory)) return null;
             var path = Path.Combine(CacheDirectory, SanitizeFileName(pet.SpriteFileName));
 
             var cached = TryLoadAndValidate(path, pet);
@@ -67,6 +77,10 @@ namespace FACM.Pets
                 using (var input = new MemoryStream(bytes, false))
                     downloaded = DecodeAndValidate(input, pet);
                 token.ThrowIfCancellationRequested();
+                if (!StorageCapacity.HasRoom(path, bytes.LongLength, StorageCapacity.OptionalReserveBytes))
+                {
+                    var uncached = downloaded; downloaded = null; return uncached;
+                }
                 temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 File.WriteAllBytes(temporary, bytes);
                 token.ThrowIfCancellationRequested();
@@ -93,6 +107,26 @@ namespace FACM.Pets
                 downloaded?.Dispose();
                 if (temporary != null) { try { File.Delete(temporary); } catch { } }
             }
+        }
+
+        internal static StorageSweepResult MaintainCache(CancellationToken token)
+        {
+            if (!CacheGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var names = new System.Collections.Generic.HashSet<string>(
+                    AnimalPetCatalog.All.Where(UsesExternalAsset).Select(pet => SanitizeFileName(pet.SpriteFileName)),
+                    StringComparer.OrdinalIgnoreCase);
+                var now = DateTime.UtcNow;
+                return OwnedFileRetention.Sweep(CacheDirectory,
+                    name => names.Contains(name) || names.Any(prefix => name.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase) &&
+                        name.Length == prefix.Length + 37 && name.EndsWith(".tmp", StringComparison.Ordinal) &&
+                        name.Substring(prefix.Length + 1, 32).All(Uri.IsHexDigit)),
+                    file => file.LastWriteTimeUtc < now.AddDays(-30) ||
+                        file.Length > CancelableHttpContentReader.DefaultImageLimitBytes,
+                    file => file.LastWriteTimeUtc > now, names.Count, 128L * 1024 * 1024, false, token);
+            }
+            finally { CacheGate.Release(); }
         }
 
         internal static bool UsesExternalAsset(AnimalPetDefinition pet)
@@ -451,7 +485,8 @@ namespace FACM.Pets
         {
             try
             {
-                if (!File.Exists(path)) return null;
+                if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return null;
+                if (new FileInfo(path).Length > CancelableHttpContentReader.DefaultImageLimitBytes) throw new InvalidDataException();
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     return DecodeAndValidate(stream, pet);
             }
@@ -467,6 +502,7 @@ namespace FACM.Pets
         {
             using (var source = Image.FromStream(input, true, true))
             {
+                if ((long)source.Width * source.Height > 4096L * 4096) throw new InvalidDataException("Sprite dimensions exceed the cache contract.");
                 var columns = Math.Max(1, pet.SpriteColumns);
                 var rows = Math.Max(1, pet.SpriteRows);
                 if (source.Width < columns || source.Height < rows || source.Width % columns != 0 || source.Height % rows != 0)

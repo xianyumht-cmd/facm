@@ -46,12 +46,12 @@ namespace FACM.League
             internal string Query;
         }
 
-        internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null)
+        internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null, string legacyDirectory = null)
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             _directory = directory ?? Path.Combine(RuntimePaths.DataDirectory, "conversation-archive");
-            _legacy = directory == null && !string.IsNullOrWhiteSpace(local) ?
-                Path.Combine(local, "GGman", "ConversationArchive") : null;
+            _legacy = legacyDirectory ?? (directory == null && !string.IsNullOrWhiteSpace(local) ?
+                Path.Combine(local, "GGman", "ConversationArchive") : null);
             _clock = clock ?? (() => DateTimeOffset.UtcNow);
         }
 
@@ -76,7 +76,7 @@ namespace FACM.League
             lock (FileGate)
             {
                 token.ThrowIfCancellationRequested();
-                if (_legacy != null) MigrateAccount(Path.Combine(_legacy, Path.GetFileName(file)), file, key);
+                if (_legacy != null) MigrateAccount(Path.Combine(_legacy, Path.GetFileName(file)), file, key, token);
                 if (clear)
                 {
                     Delete(file);
@@ -205,23 +205,14 @@ namespace FACM.League
             catch (DirectoryNotFoundException) { return false; }
         }
 
-        private static void MigrateAccount(string source, string destination, byte[] key)
+        private static void MigrateAccount(string source, string destination, byte[] key, CancellationToken token)
         {
             if (!RegularFileExists(source)) return;
-            // Verify decryption before transferring ownership. A conflict is never overwritten.
+            // Never transfer an archive whose account key cannot decrypt its contents.
             Read(source, key);
-            if (!PortableFileMigration.CopyIfAbsent(source, destination, MaxFileBytes) ||
-                !RegularFileExists(destination)) throw new IOException("聊天归档迁移未完成。");
-            Read(destination, key);
-            using (var left = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-            using (var right = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var sha = SHA256.Create())
-            {
-                if (left.Length != right.Length || !sha.ComputeHash(left).SequenceEqual(sha.ComputeHash(right)))
-                    throw new IOException("聊天归档存在迁移冲突，已保留两份数据。");
-                // Source is held against concurrent writes; the verified target remains open.
-                File.Delete(source);
-            }
+            if (RegularFileExists(destination)) Read(destination, key);
+            if (!PortableFileMigration.MoveVerified(source, destination, MaxFileBytes, token))
+                throw new IOException("聊天归档迁移未完成或存在冲突，已保留原数据。");
         }
 
         private static long Measure(string directory, CancellationToken token)
@@ -237,8 +228,9 @@ namespace FACM.League
             {
                 token.ThrowIfCancellationRequested();
                 if (++examined > OwnedFileRetention.ScanLimit) throw new IOException("聊天归档容量无法完整核实。");
-                if (TryKey(file.Name, out _) && (file.Attributes & FileAttributes.ReparsePoint) == 0)
-                    bytes = checked(bytes + file.Length);
+                if (!TryKey(file.Name, out _)) continue;
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("聊天归档包含不可核实的文件。");
+                bytes = checked(bytes + file.Length);
             }
             return bytes;
         }
@@ -255,13 +247,18 @@ namespace FACM.League
 
         internal static StorageSweepResult MaintainArchives(CancellationToken token)
         {
-            var store = new LeagueConversationArchive();
+            return new LeagueConversationArchive().Maintain(token);
+        }
+
+        private StorageSweepResult Maintain(CancellationToken token)
+        {
+            var store = this;
             if (!Monitor.TryEnter(FileGate)) return new StorageSweepResult { State = "writer_busy" };
             try
             {
                 var result = new StorageSweepResult();
                 var watch = Stopwatch.StartNew();
-                var cutoff = DateTimeOffset.UtcNow.Subtract(Retention).UtcTicks;
+                var cutoff = _clock().Subtract(Retention).UtcTicks;
                 foreach (var directory in new[] { store._directory, store._legacy })
                 {
                     if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) continue;
@@ -294,7 +291,7 @@ namespace FACM.League
                                 result.DeletedBytes += Math.Max(0, before - new FileInfo(file.FullName).Length);
                             }
                             if (directory == store._legacy && File.Exists(file.FullName))
-                                MigrateAccount(file.FullName, Path.Combine(store._directory, file.Name), key);
+                                MigrateAccount(file.FullName, Path.Combine(store._directory, file.Name), key, token);
                         }
                         catch (OperationCanceledException) { throw; }
                         catch { result.Skipped++; result.State = "partial_metadata"; }
@@ -307,6 +304,43 @@ namespace FACM.League
             catch (OperationCanceledException) { throw; }
             catch { return new StorageSweepResult { State = "unavailable" }; }
             finally { Monitor.Exit(FileGate); }
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-ArchiveRetention-" + Guid.NewGuid().ToString("N"));
+            var portable = Path.Combine(root, "portable");
+            var legacy = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(legacy);
+            Directory.CreateDirectory(portable);
+            try
+            {
+                var now = DateTimeOffset.UtcNow;
+                var key = Digest("fixture\\naccount");
+                var name = Convert.ToBase64String(key).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin";
+                var source = Path.Combine(legacy, name);
+                var target = Path.Combine(portable, name);
+                var rows = new[]
+                {
+                    new Row { Key = Convert.ToBase64String(Digest("old")), Conversation = "fixture", Sender = "fixture",
+                        Body = "expired", SavedAt = now.AddDays(-31).UtcTicks },
+                    new Row { Key = Convert.ToBase64String(Digest("new")), Conversation = "fixture", Sender = "fixture",
+                        Body = "recent", SavedAt = now.AddDays(-1).UtcTicks }
+                };
+                WriteAtomic(source, ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(rows)), key,
+                    DataProtectionScope.CurrentUser), CancellationToken.None);
+                var otherKey = Digest("invalid");
+                var invalid = Path.Combine(legacy, Convert.ToBase64String(otherKey).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin");
+                File.WriteAllBytes(invalid, new byte[] { 1, 2, 3 });
+                var store = new LeagueConversationArchive(portable, () => now, legacy);
+                store.Maintain(CancellationToken.None);
+                var kept = Read(target, key);
+                if (File.Exists(source) || !File.Exists(invalid) || kept.Count != 1 || kept[0].Body != "recent")
+                    throw new InvalidOperationException("Archive maintenance lost live or unreadable history.");
+                store.Maintain(CancellationToken.None);
+                if (Read(target, key).Count != 1) throw new InvalidOperationException("Archive maintenance is not idempotent.");
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         private static void WriteAtomic(string path, byte[] bytes, CancellationToken token)

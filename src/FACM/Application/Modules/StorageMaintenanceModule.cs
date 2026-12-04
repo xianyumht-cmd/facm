@@ -5,6 +5,7 @@ using System.Threading;
 using FACM.League;
 using FACM.Mayhem;
 using FACM.Online;
+using FACM.Pets;
 using FACM.Services;
 
 namespace FACM.AppHost.Modules
@@ -41,6 +42,8 @@ namespace FACM.AppHost.Modules
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
                 RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
                     RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
+                RunLane(reports, "animal-art", () => AnimalPetArtService.MaintainCache(token), token);
+                RunLane(reports, "animal-sprites", () => SpritePetAssetService.MaintainCache(token), token);
                 RunLane(reports, "highlights", () => LeagueHighlightStore.MaintainHighlights(token), token);
                 RunLane(reports, "conversation-archive", () => LeagueConversationArchive.MaintainArchives(token), token);
                 RunLane(reports, "update-packages", () => UpdateInstaller.MaintainDownloadedPackages(token), token);
