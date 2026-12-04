@@ -22,6 +22,9 @@ namespace FACM
         private readonly Button _browse;
         private readonly Button _autoDetect;
         private readonly Label _note;
+        private readonly CheckBox _autoApply;
+        private readonly Button _legacyRestore;
+        private bool _syncingAuto;
         private readonly string _configuredGameRoot;
         private bool _detecting;
         private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
@@ -46,7 +49,7 @@ namespace FACM
             MaximumSize = Size.Empty;
 
             var title = NewLabel(_ui.Get(UiTextKeys.EscSettingsTitle), 16, 15, 590, 34, true);
-            var hint = NewLabel(_ui.Get(UiTextKeys.EscSettingsHint), 16, 49, 596, 41);
+            var hint = NewLabel(_ui.Get(UiTextKeys.EscPrimaryHint), 16, 49, 596, 41);
             var folderLabel = NewLabel(_ui.Get(UiTextKeys.EscSettingsFolder), 16, 102, 580, 22);
             _directory = new TextBox
             {
@@ -84,8 +87,8 @@ namespace FACM
 
             _actions = new[]
             {
-                NewButton(UiTextKeys.EscSettingsLocalSave, 16, 180, 141),
-                NewButton(UiTextKeys.EscSettingsLocalRestore, 169, 180, 141),
+                NewButton(UiTextKeys.EscPrimarySave, 16, 180, 141),
+                NewButton(UiTextKeys.EscPrimaryApply, 169, 180, 141),
                 NewButton(UiTextKeys.EscSettingsCloudUpload, 322, 180, 141),
                 NewButton(UiTextKeys.EscSettingsCloudRestore, 475, 180, 139)
             };
@@ -94,8 +97,8 @@ namespace FACM
             _actions[3].Enabled = authenticated;
             _actions[2].Visible = false;
             _actions[3].Visible = false;
-            _actions[0].Click += delegate { SaveLocal(); };
-            _actions[1].Click += delegate { RestoreLocal(); };
+            _actions[0].Click += async delegate { await RunPrimaryAsync(true); };
+            _actions[1].Click += async delegate { await RunPrimaryAsync(false); };
             _actions[2].Click += async delegate { await TransferCloudAsync(true); };
             _actions[3].Click += async delegate { await TransferCloudAsync(false); };
 
@@ -112,7 +115,27 @@ namespace FACM
             _probe.Visible = false;
             _probe.Click += async delegate { await ProbeCloudAsync(); };
 
-            _note = NewLabel(_ui.Get(UiTextKeys.EscSettingsCloudScope), 16, 250, 590, 52);
+            _autoApply = new CheckBox
+            {
+                Text = _ui.Get(UiTextKeys.EscPrimaryAuto),
+                AccessibleName = _ui.Get(UiTextKeys.EscPrimaryAuto),
+                Checked = LocalEscSyncService.Current?.Enabled == true,
+                Enabled = LocalEscSyncService.Current != null,
+                AutoSize = false
+            };
+            _autoApply.CheckedChanged += delegate
+            {
+                if (_syncingAuto) return;
+                var service = LocalEscSyncService.Current;
+                if (service == null) return;
+                var requested = _autoApply.Checked;
+                service.SetEnabled(requested);
+                RefreshAutoApply();
+                if (requested != service.Enabled) SetStatus(_ui.Get(UiTextKeys.EscPrimaryFailed));
+            };
+            _legacyRestore = NewButton(UiTextKeys.EscPrimaryLegacy, 450, 243, 164);
+            _legacyRestore.Click += delegate { RestoreLocal(); };
+            _note = NewLabel(_ui.Get(UiTextKeys.EscPrimaryNote), 16, 280, 590, 30);
             _note.ForeColor = FacmDesignSystem.TextMuted;
             _status = NewLabel(_ui.Get(UiTextKeys.EscSettingsReady), 16, 312, 595, 55);
             _status.AutoEllipsis = true;
@@ -128,6 +151,8 @@ namespace FACM
             _actionsSurface.Controls.Add(_actions[0]);
             _actionsSurface.Controls.Add(_actions[1]);
             Controls.Add(_probe);
+            Controls.Add(_autoApply);
+            Controls.Add(_legacyRestore);
             Controls.Add(_note);
             Controls.Add(_status);
             Activated += delegate { if (!_busy) SetBusy(false); };
@@ -177,8 +202,10 @@ namespace FACM
             var buttonWidth = Math.Max(120, (inner - 12) / 2);
             _actions[0].SetBounds(16, 16, buttonWidth, 35);
             _actions[1].SetBounds(28 + buttonWidth, 16, buttonWidth, 35);
-            _note.SetBounds(16, 250, width - 32, 52);
-            _status.SetBounds(16, 312, width - 32, 55);
+            _autoApply.SetBounds(16, 246, Math.Max(120, width - 210), 30);
+            _legacyRestore.SetBounds(width - 180, 243, 164, 32);
+            _note.SetBounds(16, 280, width - 32, 30);
+            _status.SetBounds(16, 312, width - 32, Math.Max(34, ClientSize.Height - 316));
         }
 
         private Label NewLabel(string text, int x, int y, int width, int height, bool heading = false)
@@ -206,7 +233,7 @@ namespace FACM
                 Font = new Font(Font.FontFamily, 9.5F, FontStyle.Bold),
                 AccessibleName = _ui.Get(key),
                 Tone = (key == UiTextKeys.EscSettingsCloudUpload ||
-                    key == UiTextKeys.EscSettingsLocalSave)
+                    key == UiTextKeys.EscSettingsLocalSave || key == UiTextKeys.EscPrimarySave)
                         ? FacmButtonTone.Primary : FacmButtonTone.Secondary
             };
         }
@@ -221,15 +248,45 @@ namespace FACM
             return EscSettingsBackup.FindConfigDirectory(_directory.Text);
         }
 
-        private void SaveLocal()
+        private async Task RunPrimaryAsync(bool save)
         {
+            if (_busy || IsDisposed) return;
+            var service = LocalEscSyncService.Current;
+            if (service == null) { SetStatus(_ui.Get(UiTextKeys.EscPrimaryUnavailable)); return; }
+            if (save && File.Exists(Path.Combine(RuntimePaths.BaseDirectory, "esc-primary.json")) &&
+                MessageBox.Show(this, _ui.Get(UiTextKeys.EscPrimaryConfirm), Text, MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+            SetBusy(true);
             try
             {
-                var snapshot = EscSettingsBackup.Capture(RequireDirectory());
-                var path = EscSettingsBackup.SaveLocal(snapshot, "manual");
-                SetStatus(string.Format(_ui.Get(UiTextKeys.EscSettingsLocalSaved), path));
+                var result = await service.ExecuteAsync(save, _directory.Text);
+                if (IsDisposed) return;
+                var key = result == "saved" ? UiTextKeys.EscPrimarySaved :
+                    result == "applied" ? UiTextKeys.EscPrimaryApplied :
+                    result == "unchanged" ? UiTextKeys.EscPrimaryUnchanged :
+                    result == "missing" ? UiTextKeys.EscPrimaryMissing :
+                    result == "conflict" ? UiTextKeys.EscPrimaryConflict :
+                    result == "directory-missing" ? UiTextKeys.EscSettingsNotFound :
+                    result == "unavailable" ? UiTextKeys.EscPrimaryUnavailable :
+                    result == "cancelled" ? UiTextKeys.EscSettingsCancelled : UiTextKeys.EscPrimaryFailed;
+                SetStatus(_ui.Get(key));
             }
-            catch (Exception exception) { ShowFailure(exception); }
+            catch (Exception error) { if (!IsDisposed) ShowFailure(error); }
+            finally { if (!IsDisposed) SetBusy(false); }
+        }
+
+        private void RefreshAutoApply()
+        {
+            if (_autoApply == null) return;
+            _syncingAuto = true;
+            try
+            {
+                var service = LocalEscSyncService.Current;
+                _autoApply.Checked = service?.Enabled == true;
+                _autoApply.Enabled = !_busy && service != null;
+            }
+            finally { _syncingAuto = false; }
         }
 
         private void RestoreLocal()
@@ -389,6 +446,8 @@ namespace FACM
             for (var index = 0; index < _actions.Length; index++)
                 _actions[index].Enabled = !busy && (index < 2 || GgmanAccountSession.Current != null);
             _probe.Enabled = !busy && GgmanAccountSession.Current != null;
+            _legacyRestore.Enabled = !busy;
+            RefreshAutoApply();
             _browse.Enabled = !busy;
             _autoDetect.Enabled = !busy && !_detecting;
             if (busy) SetStatus(_ui.Get(UiTextKeys.EscSettingsBusy));
