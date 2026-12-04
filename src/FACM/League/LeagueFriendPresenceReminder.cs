@@ -16,6 +16,7 @@ namespace FACM.League
         private const int MaxPreferences = 128;
         private const int KeyLength = 44;
         private readonly string _path;
+        private readonly bool _migrationReady;
         private readonly object _gate = new object();
         private readonly ILeagueClientApi _read;
         private readonly Func<LeagueClientSession> _current;
@@ -29,8 +30,11 @@ namespace FACM.League
         {
             _read = read; _current = current; _cached = cached; _notify = notify;
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            _path = path ?? (string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "friend-presence.txt"));
-            _preferences = Load(_path);
+            var legacy = string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "friend-presence.txt");
+            _path = path ?? Path.Combine(RuntimePaths.DataDirectory, "friend-presence.txt");
+            _migrationReady = path != null || PortableFileMigration.CopyIfAbsent(legacy, _path, MaxPreferences * 92);
+            _preferences = Load(_migrationReady ? _path : legacy);
+            if (!_migrationReady) AppLog.Warning("Friend reminder legacy migration deferred; preferences are read-only.");
         }
 
         internal bool HasPreferences
@@ -52,7 +56,7 @@ namespace FACM.League
         internal bool Save(LeagueSocialSnapshot snapshot, LeagueSocialRow row, bool enabled, CancellationToken token)
         {
             var scope = Scope(snapshot?.Owner, snapshot?.Self);
-            if (scope == null || !Eligible(snapshot, row) || _path == null) return false;
+            if (scope == null || !Eligible(snapshot, row) || _path == null || !_migrationReady) return false;
             var preference = Preference(scope, row.Puuid);
             lock (_gate)
             {
