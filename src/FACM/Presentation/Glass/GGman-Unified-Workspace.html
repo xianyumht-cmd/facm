@@ -1155,6 +1155,16 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <h2>我的 GGman · 本地资料</h2>
     
     <div class="status"><b>本地模式</b><span id="profileMode">数据保存在这台电脑上</span></div>
+    <div class="guide-card" id="localEscCard">
+      <strong>游戏配置同步</strong>
+      <small id="localEscPrimary">正在读取主要配置</small>
+      <div class="actions">
+        <button data-action="local-esc-save" id="localEscSave" disabled>保存为主要配置</button>
+        <button data-action="local-esc-apply" id="localEscApply" disabled>一键应用主要配置</button>
+      </div>
+      <div class="tool-row"><label><input id="localEscAuto" type="checkbox" disabled> 换号后自动应用</label></div>
+      <small id="localEscResult" role="status" aria-live="polite"></small>
+    </div>
     <div class="dashboard-cards">
       <div class="dashboard-card"><span class="small">使用过的游戏账号</span><strong id="profilePlayed">—</strong></div>
       <div class="dashboard-card"><span class="small">活跃天数</span><strong id="profileActiveDays">—</strong></div>
@@ -2604,6 +2614,11 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.action==="profile-refresh"){post("profile-refresh");return;}
+  if(target.dataset.action==="local-esc-save"||target.dataset.action==="local-esc-apply"){
+    if(mode!=="profile")return;
+    if(target.dataset.action==="local-esc-save"&&localEscExists&&!window.confirm("确定使用当前游戏配置替换已保存的主要配置？"))return;
+    localEscBusy(true);post(target.dataset.action);return;
+  }
   if(target.dataset.action==="cleanup-refresh"){post("cleanup-refresh");return;}
   if(target.dataset.action==="cleanup-select"){post("cleanup-select");return;}
   if(target.dataset.action==="cleanup-detect"){
@@ -2908,6 +2923,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "自动化模块暂时不可用":"保存失败，原有配置未被确认修改";
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="local-esc-state"){renderLocalEsc(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile"){renderLocalProfile(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile-unavailable"){
     get("profileStatus").textContent="本地统计服务尚未就绪";get("profileAccountList").replaceChildren();return;
@@ -3404,6 +3420,31 @@ function renderLocalProfile(data){
   if(rows.length===0){var li=document.createElement("li");li.textContent="暂无本地游戏账号记录";list.appendChild(li);}
   get("profileStatus").textContent="本地使用数据已更新";
 }
+var localEscExists=false;
+function localEscBusy(value){
+  ["localEscSave","localEscApply","localEscAuto"].forEach(id=>get(id).disabled=value);
+}
+function renderLocalEsc(data){
+  localEscExists=!!data.exists;
+  var busy=data.result==="working", unavailable=!!data.unavailable;
+  var date=data.savedAt?new Date(data.savedAt):null;
+  get("localEscPrimary").textContent=unavailable?"本地配置服务尚未就绪":data.invalid?"主要配置损坏，请重新保存":
+    localEscExists?"已保存 "+data.files+" 个配置文件"+(date&&!isNaN(date.getTime())?" · "+date.toLocaleString():""):"尚未保存主要配置";
+  get("localEscAuto").checked=!!data.enabled;
+  get("localEscSave").disabled=busy||unavailable;
+  get("localEscApply").disabled=busy||unavailable||!localEscExists||!!data.invalid||!!data.conflict;
+  get("localEscAuto").disabled=busy||unavailable||(!!data.conflict&&!data.enabled);
+  var messages={idle:"",working:"正在处理游戏配置",saved:"已保存主要配置",applied:"配置文件已替换并校验，游戏内生效以客户端加载为准",
+    unchanged:"当前配置已与主要配置一致",enabled:"已开启换号自动应用",disabled:"已关闭换号自动应用",
+    missing:"请先保存主要配置",failed:"配置操作失败，请检查文件权限或稍后重试",
+    "directory-missing":"未找到游戏配置目录，请检查游戏安装路径","settings-failed":"无法保存自动应用设置",
+    conflict:"云端游戏配置自动恢复正在启用，请先关闭后使用本地应用"};
+  get("localEscResult").textContent=data.conflict?messages.conflict:(messages[data.result]||"");
+}
+get("localEscAuto").addEventListener("change",function(){
+  if(mode!=="profile")return;
+  localEscBusy(true);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
+});
 function renderQuickMessageSettings(data){
   var rows=get("quickMessageRows");rows.replaceChildren();
   var presets=Array.isArray(data.presets)?data.presets:[];
