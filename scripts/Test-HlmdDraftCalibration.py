@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+from random import Random
 import re
 import sys
 
@@ -14,6 +15,8 @@ MAX_STRATA = 1_024
 MAX_LINE_BYTES = 2_048
 MAX_EXPORT_BYTES = 128 * 1024
 MAX_EXPORT_FILES = 20_000
+MIN_PAIRED_INTERVAL = 30
+PAIR_RESAMPLES = 500
 FIELDS = {"episode", "patch", "queueId", "phase", "observedAtMs", "outcomeAtMs", "ally", "enemy", "won"}
 ROLE_FIELDS = {"allyRoles", "enemyRoles"}
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
@@ -255,6 +258,54 @@ def metrics(rows):
             "logLoss": round(-sum(math.log(p if won else 1 - p) for p, won in rows) / count, 8)}
 
 
+def paired_deltas(rows):
+    """Candidate minus reference loss on the same chronological holdout rows."""
+    bp, lp = [0.0], [0.0]
+    for candidate, reference, won in rows:
+        bp.append(bp[-1] + ((candidate - won) ** 2 - (reference - won) ** 2))
+        c, r = (candidate, reference) if won else (1 - candidate, 1 - reference)
+        lp.append(lp[-1] + (math.log(r) - math.log(c)))
+    count = len(bp) - 1
+    if not count:
+        return {"n": 0, "brierDelta": None, "logLossDelta": None, "interval95": None}
+    result = {"n": count, "brierDelta": round(bp[-1] / count, 8),
+              "logLossDelta": round(lp[-1] / count, 8), "interval95": None}
+    if count < MIN_PAIRED_INTERVAL:
+        return result
+
+    def circular_sum(prefix, start, length):
+        end = start + length
+        return (prefix[end] if end <= count else prefix[count] + prefix[end - count]) - prefix[start]
+
+    # Use one set of consecutive-block draws for both losses on every replicate.
+    length = math.isqrt(count)
+    blocks, remainder = divmod(count, length)
+    rng = Random(0)
+    b_draws, l_draws = [], []
+    for _ in range(PAIR_RESAMPLES):
+        b_total = l_total = 0.0
+        for _ in range(blocks):
+            start = rng.randrange(count)
+            b_total += circular_sum(bp, start, length)
+            l_total += circular_sum(lp, start, length)
+        if remainder:
+            start = rng.randrange(count)
+            b_total += circular_sum(bp, start, remainder)
+            l_total += circular_sum(lp, start, remainder)
+        b_draws.append(b_total / count)
+        l_draws.append(l_total / count)
+
+    def limits(draws):
+        draws.sort()
+        return [round(draws[math.floor(0.025 * (PAIR_RESAMPLES - 1))], 8),
+                round(draws[math.ceil(0.975 * (PAIR_RESAMPLES - 1))], 8)]
+
+    result["interval95"] = {"method": "chronological-circular-block-percentile",
+                            "blockLength": length, "resamples": PAIR_RESAMPLES,
+                            "brier": limits(b_draws), "logLoss": limits(l_draws)}
+    return result
+
+
 def evaluate_visibility(name, use_enemy, calib, test, baseline, effects, minimum):
     bins = defaultdict(list)
     calibrated = defaultdict(list)
@@ -295,6 +346,8 @@ def evaluate_visibility(name, use_enemy, calib, test, baseline, effects, minimum
             "abstainedInsufficientCalibration": insufficient_calibration,
             "candidate": metrics(list(predictions.values())),
             "matchedBaseline": metrics([(baseline, won) for _, won in predictions.values()]),
+            "pairedVsBaseline": paired_deltas((predictions[row.episode][0], baseline, row.won)
+                                              for row in eligible if row.episode in predictions),
             "bins": reliability}, predictions
 
 
@@ -308,18 +361,22 @@ def evaluate(strata, dropped, calibration_start, evaluation_start, minimum):
             result["status"] = "insufficient-cohorts"
         else:
             baseline, effects = train(training, minimum)
+            test = sorted(test, key=lambda row: (row.observed, row.episode))
             result["baseline"] = metrics([(baseline, row.won) for row in test])
             ally, _ = evaluate_visibility("ally-visible", False, calib, test, baseline, effects, minimum)
             both, both_predictions = evaluate_visibility("both-visible", True, calib, test, baseline, effects, minimum)
             ally_when_both, ally_predictions = evaluate_visibility("both-visible", False, calib, test, baseline, effects, minimum)
             result["visibility"] = {"ally-visible": ally, "both-visible": both,
                                     "ally-model-on-both-visible": ally_when_both}
-            shared = sorted(both_predictions.keys() & ally_predictions.keys())
+            shared_keys = both_predictions.keys() & ally_predictions.keys()
+            shared = [row.episode for row in test if row.episode in shared_keys]
             result["matchedBothVisible"] = {
                 "count": len(shared),
                 "baseline": metrics([(baseline, both_predictions[key][1]) for key in shared]),
                 "ally": metrics([ally_predictions[key] for key in shared]),
                 "both": metrics([both_predictions[key] for key in shared]),
+                "pairedBothVsAlly": paired_deltas((both_predictions[key][0], ally_predictions[key][0],
+                                                  both_predictions[key][1]) for key in shared),
             }
             result["status"] = ("evaluated" if any(x["predicted"] for x in result["visibility"].values())
                                 else "no-supported-predictions")
@@ -359,6 +416,22 @@ def self_test():
         assert ally["predicted"] == 50 and ally["candidate"]["brier"] < ally["matchedBaseline"]["brier"]
         assert both["predicted"] == 50 and both["abstainedInsufficientFeatures"] == 1
         assert report["matchedBothVisible"]["count"] == 50
+        delta = ally["pairedVsBaseline"]
+        assert delta["n"] == 50 and delta["brierDelta"] < 0 and delta["interval95"]["brier"][1] < 0
+        assert abs(delta["brierDelta"] - (ally["candidate"]["brier"] - ally["matchedBaseline"]["brier"])) < 2e-8
+        assert report["matchedBothVisible"]["pairedBothVsAlly"]["n"] == 50
+        assert paired_deltas([(0.7, 0.7, True)] * 31)["interval95"]["brier"] == [0.0, 0.0]
+        small = paired_deltas([(0.8, 0.5, True)] * 29)
+        assert small["logLossDelta"] < 0 and small["interval95"] is None
+        assert paired_deltas([])["brierDelta"] is None
+        balanced = paired_deltas([(0.8, 0.5, True)] * 25 + [(0.5, 0.8, True)] * 25)
+        assert abs(balanced["brierDelta"]) < 1e-8
+        assert balanced["interval95"]["brier"][0] < 0 < balanced["interval95"]["brier"][1]
+        write(list(reversed(records)))
+        shuffled, excluded = split_drafts(path, first, second)
+        shuffled_report = evaluate(shuffled, excluded, first, second, 20)["strata"][0]
+        assert shuffled_report["matchedBothVisible"]["pairedBothVsAlly"] == report["matchedBothVisible"]["pairedBothVsAlly"]
+        assert shuffled_report["visibility"]["ally-visible"]["pairedVsBaseline"] == delta
         assert evaluate(strata, dropped, first, second, 120)["strata"][0]["status"] == "insufficient-cohorts"
         alternate_roles = [read_draft(dict(record, ally=[1, None, None, None, None],
                                            allyRoles=["TOP" if record["won"] else "MIDDLE", None, None, None, None]))
