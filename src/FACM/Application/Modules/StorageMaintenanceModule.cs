@@ -13,6 +13,7 @@ namespace FACM.AppHost.Modules
         private static readonly IReadOnlyList<string> ModuleDependencies = new[] { SettingsModule.ModuleId };
         private static readonly object StatusGate = new object();
         private static string _lastSummary = "StorageMaintenance=not_run";
+        private static string _lastMaintenanceUtc;
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private System.Threading.Timer _timer;
         private int _running;
@@ -43,7 +44,11 @@ namespace FACM.AppHost.Modules
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), token);
                 var summary = "StorageMaintenanceUtc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) +
                     Environment.NewLine + string.Join(Environment.NewLine, reports) + Environment.NewLine + census;
-                lock (StatusGate) _lastSummary = summary;
+                lock (StatusGate)
+                {
+                    _lastSummary = summary;
+                    _lastMaintenanceUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+                }
                 AppLog.Info("Storage maintenance pass completed; lanes=" + reports.Count);
             }
             catch (OperationCanceledException) { }
@@ -69,6 +74,11 @@ namespace FACM.AppHost.Modules
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { reports.Add("StorageLane=" + name + ";State=unavailable"); }
+        }
+
+        internal static string LastMaintenanceUtc
+        {
+            get { lock (StatusGate) return _lastMaintenanceUtc; }
         }
 
         internal static string LastSummary
