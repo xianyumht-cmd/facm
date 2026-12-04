@@ -8,6 +8,14 @@ using System.Threading;
 
 namespace FACM.Services
 {
+    internal sealed class StorageGroupObservation
+    {
+        public string Id { get; set; }
+        public string State { get; set; }
+        public int Files { get; set; }
+        public long Bytes { get; set; }
+    }
+
     // Metadata only. Unknown or incomplete groups are never represented as zero.
     internal static class StorageCensus
     {
@@ -24,7 +32,8 @@ namespace FACM.Services
             internal DateTime? OldestUtc;
         }
 
-        internal static string Capture(string root, string local, CancellationToken token)
+        internal static string Capture(string root, string local, CancellationToken token,
+            List<StorageGroupObservation> observations = null)
         {
             var output = new StringBuilder("StorageCensusSchema=1");
             output.AppendLine();
@@ -60,6 +69,10 @@ namespace FACM.Services
                     }
                     if (!present && census.State == "complete") census.State = "not_present";
                 }
+                observations?.Add(new StorageGroupObservation
+                {
+                    Id = group.Id, State = census.State, Files = census.Files, Bytes = census.Bytes
+                });
                 output.AppendFormat(CultureInfo.InvariantCulture,
                     "StorageGroup={0};State={1};ObservedFiles={2};ObservedBytes={3};Examined={4};OldestUtc={5}",
                     group.Id, census.State, census.Files, census.Bytes, census.Examined,
@@ -69,6 +82,23 @@ namespace FACM.Services
             AppendVolume(output, "app", root);
             AppendVolume(output, "legacy", local);
             return output.ToString();
+        }
+
+        internal static object CaptureUi(CancellationToken token)
+        {
+            var root = RuntimePaths.BaseDirectory;
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var groups = new List<StorageGroupObservation>();
+            Capture(root, local, token, groups);
+            long? free = null;
+            try { free = new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace; }
+            catch { }
+            return new
+            {
+                type = "storage-census", groups, availableBytes = free,
+                maintainedUtc = FACM.AppHost.Modules.StorageMaintenanceModule.LastMaintenanceUtc,
+                capturedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
+            };
         }
 
         private static string[] Legacy(string local, string owner, string name)
