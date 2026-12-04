@@ -160,7 +160,18 @@ namespace FACM.League
                 if (added == 0) return 0;
                 state.Games = state.Games.OrderByDescending(p => p.UpdatedUtc)
                     .ThenByDescending(p => p.GameId).Take(MaximumEntries).ToList();
-                SaveState(state);
+                // Preserve whole games when the serialized byte ceiling is reached.
+                while (state.Games.Count > 0)
+                {
+                    try { SaveState(state); break; }
+                    catch (InvalidOperationException)
+                    {
+                        var last = state.Games[state.Games.Count - 1];
+                        var removed = state.Games.RemoveAll(row => row.GameId == last.GameId &&
+                            row.SelfPuuid == last.SelfPuuid && row.Region == last.Region && row.PlatformId == last.PlatformId);
+                        if (removed == 0 || state.Games.Count == 0) throw;
+                    }
+                }
                 return added;
             }
         }

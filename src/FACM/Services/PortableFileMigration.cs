@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
 
 namespace FACM.Services
 {
@@ -64,6 +66,80 @@ namespace FACM.Services
             }
         }
 
+        internal static bool MoveVerified(string source, string destination, long maximumBytes, CancellationToken token)
+        {
+            lock (Gate)
+            {
+                string stage = null;
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!Exists(source, out var attrs)) return true;
+                    if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
+                        !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(source))) return false;
+                    var directory = Path.GetDirectoryName(destination);
+                    if (!SafeExistingAncestor(directory)) return false;
+                    Directory.CreateDirectory(directory);
+                    if (!OwnedFileRetention.IsPlainDirectory(directory)) return false;
+                    using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                    using (var sha = SHA256.Create())
+                    {
+                        if (input.Length <= 0 || input.Length > maximumBytes) return false;
+                        var original = HashStream(input, sha, token);
+                        if (!Exists(destination, out attrs))
+                        {
+                            if (!StorageCapacity.HasRoom(destination, input.Length, StorageCapacity.OptionalReserveBytes)) return false;
+                            stage = destination + ".migrate-" + Guid.NewGuid().ToString("N");
+                            input.Position = 0;
+                            using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            {
+                                var buffer = new byte[81920];
+                                int read;
+                                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                                {
+                                    token.ThrowIfCancellationRequested();
+                                    output.Write(buffer, 0, read);
+                                }
+                                output.Flush(true);
+                            }
+                            using (var verify = File.OpenRead(stage))
+                                if (verify.Length != input.Length || !HashStream(verify, sha, token).SequenceEqual(original)) return false;
+                            File.Move(stage, destination);
+                        }
+                        if ((File.GetAttributes(destination) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0) return false;
+                        using (var target = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            if (target.Length != input.Length || !HashStream(target, sha, token).SequenceEqual(original)) return false;
+                            token.ThrowIfCancellationRequested();
+                            File.Delete(source);
+                        }
+                        return true;
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { return false; }
+                finally
+                {
+                    try { if (stage != null && File.Exists(stage)) File.Delete(stage); }
+                    catch { }
+                }
+            }
+        }
+
+        private static byte[] HashStream(Stream stream, SHA256 sha, CancellationToken token)
+        {
+            sha.Initialize();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                sha.TransformBlock(buffer, 0, read, buffer, 0);
+            }
+            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+            return sha.Hash;
+        }
+
         private static bool Exists(string path, out FileAttributes attributes)
         {
             try { attributes = File.GetAttributes(path); return true; }
@@ -98,6 +174,13 @@ namespace FACM.Services
                     throw new InvalidOperationException("Migration replaced an existing portable file.");
                 if (!CopyIfAbsent(Path.Combine(root, "absent.txt"), Path.Combine(root, "absent-target.txt"), 64))
                     throw new InvalidOperationException("Absent migration source was not handled.");
+                if (MoveVerified(legacy, target, 64, CancellationToken.None) || !File.Exists(legacy) ||
+                    File.ReadAllText(target) != "new")
+                    throw new InvalidOperationException("Migration discarded a conflicting source.");
+                File.WriteAllText(target, "legacy");
+                if (!MoveVerified(legacy, target, 64, CancellationToken.None) || File.Exists(legacy) ||
+                    File.ReadAllText(target) != "legacy")
+                    throw new InvalidOperationException("Verified migration did not transfer the identical source.");
             }
             finally { Directory.Delete(root, true); }
         }

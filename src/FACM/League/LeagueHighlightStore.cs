@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -11,72 +13,148 @@ namespace FACM.League
     {
         private static readonly Regex MediaName = new Regex(@"^capture-[0-9]{17}-[0-9]+-[0-9]+-[0-9a-f]{32}\.(png|avi)$", RegexOptions.CultureInvariant);
         private static readonly Regex PendingName = new Regex(@"^\.pending-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+        private static readonly object Gate = new object();
+        private static readonly HashSet<string> Pending = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal const int MaxFiles = 60;
         internal const long MaxBytes = 256L * 1024 * 1024;
         private readonly string _directory;
+        private readonly string _legacy;
 
         internal LeagueHighlightStore(string directory = null)
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            _directory = directory ?? (string.IsNullOrWhiteSpace(local) ? null : Path.Combine(local, "GGman", "Highlights"));
+            _directory = directory ?? Path.Combine(RuntimePaths.DataDirectory, "highlights");
+            _legacy = directory == null && !string.IsNullOrWhiteSpace(local) ? Path.Combine(local, "GGman", "Highlights") : null;
         }
 
-        internal string ExistingDirectory => Directory.Exists(_directory) && IsRegularDirectory(_directory) &&
-            IsRegularDirectory(Path.GetDirectoryName(_directory)) ? _directory : null;
+        internal string ExistingDirectory => OwnedFileRetention.IsPlainDirectory(_directory) ? _directory : null;
 
         internal string PrepareDirectory()
         {
-            if (_directory == null) return null;
-            var parent = Path.GetDirectoryName(_directory);
-            if (!IsRegularDirectory(parent) || !IsRegularDirectory(_directory)) return null;
-            Directory.CreateDirectory(_directory);
-            return ExistingDirectory;
+            lock (Gate)
+            {
+                var parent = Path.GetDirectoryName(_directory);
+                if (!OwnedFileRetention.IsPlainDirectory(parent)) return null;
+                Directory.CreateDirectory(_directory);
+                return ExistingDirectory;
+            }
         }
 
         internal string Begin()
         {
-            var directory = PrepareDirectory();
-            if (directory == null) return null;
-            var stale = DateTime.UtcNow.AddHours(-1);
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles(".pending-*", SearchOption.TopDirectoryOnly))
-                if ((file.Attributes & FileAttributes.ReparsePoint) == 0 && PendingName.IsMatch(file.Name) && file.LastWriteTimeUtc < stale)
-                    file.Delete();
-            return Path.Combine(directory, ".pending-" + Guid.NewGuid().ToString("N"));
+            lock (Gate)
+            {
+                var directory = PrepareDirectory();
+                if (directory == null || !StorageCapacity.HasRoom(directory, MaxBytes, StorageCapacity.OptionalReserveBytes)) return null;
+                SweepPending(directory, DateTime.UtcNow, CancellationToken.None);
+                var path = Path.Combine(directory, ".pending-" + Guid.NewGuid().ToString("N"));
+                Pending.Add(path);
+                return path;
+            }
+        }
+
+        internal void Abandon(string temporary)
+        {
+            if (temporary == null) return;
+            lock (Gate)
+            {
+                if (!Pending.Remove(temporary)) return;
+                try
+                {
+                    if (OwnedFileRetention.IsPlainDirectory(_directory) && File.Exists(temporary) &&
+                        (File.GetAttributes(temporary) & FileAttributes.ReparsePoint) == 0) File.Delete(temporary);
+                }
+                catch { }
+            }
         }
 
         internal bool Commit(string temporary, long game, int eventId, string extension, CancellationToken token,
             Func<Action, bool> publish = null)
         {
-            token.ThrowIfCancellationRequested();
-            if (ExistingDirectory == null || (extension != ".png" && extension != ".avi")) return false;
-            var length = new FileInfo(temporary).Length;
-            if (length <= 0 || length > MaxBytes) return false;
-            var files = new DirectoryInfo(_directory).EnumerateFiles("capture-*", SearchOption.TopDirectoryOnly)
-                .Where(file => (file.Attributes & FileAttributes.ReparsePoint) == 0 && MediaName.IsMatch(file.Name))
-                .OrderBy(file => file.Name, StringComparer.Ordinal).ToList();
-            var cutoff = DateTime.UtcNow.AddDays(-7).ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
-            var bytes = files.Sum(file => file.Length);
-            for (var index = 0; index < files.Count; index++)
-            {
-                if (files.Count - index < MaxFiles && bytes + length <= MaxBytes &&
-                    string.CompareOrdinal(files[index].Name.Substring(8, 17), cutoff) >= 0) break;
-                token.ThrowIfCancellationRequested();
-                bytes -= files[index].Length;
-                files[index].Delete();
-            }
-            var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
-            var name = string.Format(CultureInfo.InvariantCulture, "capture-{0}-{1}-{2}-{3}{4}", stamp, game, eventId, Guid.NewGuid().ToString("N"), extension);
-            void Move()
+            lock (Gate)
             {
                 token.ThrowIfCancellationRequested();
-                File.Move(temporary, Path.Combine(_directory, name));
+                if (ExistingDirectory == null || !Pending.Contains(temporary) ||
+                    (extension != ".png" && extension != ".avi") ||
+                    (File.GetAttributes(temporary) & FileAttributes.ReparsePoint) != 0) return false;
+                var length = new FileInfo(temporary).Length;
+                if (length <= 0 || length > MaxBytes) return false;
+                var now = DateTime.UtcNow;
+                var admission = SweepMedia(_directory, now, MaxFiles - 1, MaxBytes - length, token);
+                if (admission.State != "complete") return false;
+                var name = string.Format(CultureInfo.InvariantCulture, "capture-{0}-{1}-{2}-{3}{4}",
+                    now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture), game, eventId, Guid.NewGuid().ToString("N"), extension);
+                void Move()
+                {
+                    token.ThrowIfCancellationRequested();
+                    File.Move(temporary, Path.Combine(_directory, name));
+                    Pending.Remove(temporary);
+                }
+                if (publish != null) return publish(Move);
+                Move();
+                return true;
             }
-            if (publish != null) return publish(Move);
-            Move();
-            return true;
         }
 
-        private static bool IsRegularDirectory(string path) => !string.IsNullOrEmpty(path) &&
-            (!Directory.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0);
+        private static bool TryMediaTime(string name, out DateTime time)
+        {
+            time = default(DateTime);
+            return MediaName.IsMatch(name) && DateTime.TryParseExact(name.Substring(8, 17), "yyyyMMddHHmmssfff",
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out time);
+        }
+
+        private static StorageSweepResult SweepMedia(string directory, DateTime now, int count, long bytes, CancellationToken token)
+        {
+            return OwnedFileRetention.Sweep(directory, name => TryMediaTime(name, out _),
+                file => TryMediaTime(file.Name, out var stamp) && stamp < now.AddDays(-7),
+                file => TryMediaTime(file.Name, out var stamp) && stamp > now,
+                count, bytes, false, token);
+        }
+
+        private static StorageSweepResult SweepPending(string directory, DateTime now, CancellationToken token)
+        {
+            return OwnedFileRetention.Sweep(directory, name => PendingName.IsMatch(name),
+                file => file.LastWriteTimeUtc < now.AddHours(-1),
+                file => Pending.Contains(file.FullName) || file.LastWriteTimeUtc > now,
+                int.MaxValue, long.MaxValue, false, token);
+        }
+
+        internal static StorageSweepResult MaintainHighlights(CancellationToken token)
+        {
+            if (!Monitor.TryEnter(Gate)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var store = new LeagueHighlightStore();
+                var now = DateTime.UtcNow;
+                var result = SweepMedia(store._directory, now, MaxFiles, MaxBytes, token)
+                    .Include(SweepPending(store._directory, now, token));
+                if (string.IsNullOrEmpty(store._legacy) || !Directory.Exists(store._legacy)) return result;
+                result.Include(SweepMedia(store._legacy, now, MaxFiles, MaxBytes, token));
+                result.Include(SweepPending(store._legacy, now, token));
+                if (store.PrepareDirectory() == null || !OwnedFileRetention.IsPlainDirectory(store._legacy)) return result;
+                // Bound each maintenance pass; old media that does not fit remains in its original directory.
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var examined = 0;
+                foreach (var file in new DirectoryInfo(store._legacy).EnumerateFiles())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (++examined > OwnedFileRetention.ScanLimit || watch.Elapsed > TimeSpan.FromSeconds(3))
+                    { result.State = "partial_scan_budget"; break; }
+                    if (!TryMediaTime(file.Name, out _) || (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    var target = Path.Combine(store._directory, file.Name);
+                    var census = OwnedFileRetention.Sweep(store._directory, name => TryMediaTime(name, out _),
+                        item => false, item => true, MaxFiles, MaxBytes, true, token);
+                    if (census.State != "complete" || (!File.Exists(target) &&
+                        (census.ObservedFiles >= MaxFiles || census.ObservedBytes + file.Length > MaxBytes)))
+                    { result.State = "protected_over_budget"; continue; }
+                    if (!PortableFileMigration.MoveVerified(file.FullName, target, MaxBytes, token))
+                    { result.Skipped++; result.State = "partial_migration"; }
+                }
+                return result;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return new StorageSweepResult { State = "unavailable" }; }
+            finally { Monitor.Exit(Gate); }
+        }
     }
 }

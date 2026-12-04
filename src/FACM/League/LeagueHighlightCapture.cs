@@ -169,7 +169,7 @@ namespace FACM.League
                             bool complete;
                             using (var output = OpenPending(pendingClip))
                                 complete = await WriteClipAsync(worker, frame, output, elapsed, token).ConfigureAwait(false);
-                            if (!complete) { DeletePending(pendingClip); pendingClip = null; }
+                            if (!complete) { _store.Abandon(pendingClip); pendingClip = null; }
                         }
                     }
                     token.ThrowIfCancellationRequested();
@@ -187,7 +187,7 @@ namespace FACM.League
             }
             catch (IOException) { Increment(false); }
             catch (UnauthorizedAccessException) { Increment(false); }
-            finally { DeletePending(pendingPicture); DeletePending(pendingClip); }
+            finally { _store.Abandon(pendingPicture); _store.Abandon(pendingClip); }
         }
 
         private static FileStream OpenPending(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -200,14 +200,6 @@ namespace FACM.League
                 move();
                 return true;
             }
-        }
-
-        private static void DeletePending(string path)
-        {
-            if (path == null) return;
-            try { File.Delete(path); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
 
         private async Task<bool> WriteClipAsync(LeagueHighlightWorker worker, LeagueHighlightFrame first, Stream output, Stopwatch elapsed, CancellationToken token)
