@@ -258,7 +258,9 @@ namespace FACM.League
             {
                 var middle = low + (high - low) / 2;
                 state.Games = recent.Take(middle).ToList();
-                var text = _json.Serialize(state);
+                string text;
+                try { text = _json.Serialize(state); }
+                catch (InvalidOperationException) { high = middle - 1; continue; }
                 if (Encoding.UTF8.GetByteCount(text) <= MaximumBytes)
                 { best = text; low = middle + 1; }
                 else high = middle - 1;

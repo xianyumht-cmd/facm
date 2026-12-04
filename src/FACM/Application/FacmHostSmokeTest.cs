@@ -38,6 +38,7 @@ namespace FACM.AppHost
                 StorageCapacity.ValidateForSmokeTest();
                 PortableFileMigration.ValidateForSmokeTest();
                 LeagueConversationArchive.ValidateForSmokeTest();
+                OwnedTreeBudget.ValidateForSmokeTest();
                 UpdateInstaller.ValidatePackageRetentionForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
