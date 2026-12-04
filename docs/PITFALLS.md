@@ -1,3 +1,7 @@
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). Production manifest remains v3.5.95. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. Candidate fix and renewed release are pending CI.
+
 ## Approved UI redesign must update native and browser contracts together (2026-12-04)
 
 PR #377 initial exact-head CI `7d8781d5`: Windows Build, UI Text, Mayhem passed; Glass job 144256912962 failed at the old visual-hierarchy smoke, which required the removed `status-home` markup and previous tile heights. V2 replaces that assertion with actual home structure, all 23 unique allowed primary routes, 14 unique allowed section destinations, four compact shortcuts and four persisted toggles, plus geometry regression at collapsed/expanded and DPI sizes. Existing functional, security, and navigation checks remain intact. New exact-head CI pending.

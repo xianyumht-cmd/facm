@@ -1,0 +1,52 @@
+name: Animal Pet Source Probe
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: animal-pet-source-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Validate live legacy sprite assets
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build independent probe
+        shell: pwsh
+        run: |
+          msbuild FACM.sln /restore /m /p:Configuration=Release /p:Platform="Any CPU" /v:minimal
+          if ($LASTEXITCODE -ne 0) { throw "Probe build failed: $LASTEXITCODE" }
+      - name: Probe actual external sprite sources without cache
+        shell: pwsh
+        run: |
+          $stdout = Join-Path $env:RUNNER_TEMP 'animal-pet-source.stdout.txt'
+          $stderr = Join-Path $env:RUNNER_TEMP 'animal-pet-source.stderr.txt'
+          $exe = (Resolve-Path 'src/FACM/bin/Release/net48/GGman.exe').Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--animal-pet-source-test' -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'External sprite probe exceeded the process deadline.'
+          }
+          Get-Content $stdout | Write-Host
+          Get-Content $stderr | Write-Host
+          Get-Content $stdout,$stderr | Add-Content $env:GITHUB_STEP_SUMMARY
+          if ($process.ExitCode -ne 0) { throw "External sprite probe failed: $($process.ExitCode)" }
+      - name: Upload source health
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: animal-pet-source-health
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/animal-pet-source.stdout.txt
+            ${{ runner.temp }}/animal-pet-source.stderr.txt

@@ -1,6 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading.Tasks;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -26,9 +32,11 @@ namespace FACM.Pets
                 ValidateRealBeeGate();
                 ValidateFlyingProfilesAndHeading();
                 ValidateFlyingPolishProfiles();
+                ValidateDownloadContract();
 
                 var signatures = new HashSet<int>();
                 var spriteCount = 0;
+                var externalCount = 0;
                 using (var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(55)))
                 {
                     foreach (var pet in AnimalPetCatalog.All)
@@ -40,48 +48,19 @@ namespace FACM.Pets
                         if (pet.FrameCount < 2)
                             throw new InvalidOperationException("Sprite pet is not truly animated: " + pet.Id);
 
-                        using (var sheet = SpritePetAssetService.LoadAsync(pet, cancellation.Token).GetAwaiter().GetResult())
+                        var external = SpritePetAssetService.UsesExternalAsset(pet);
+                        if (external) externalCount++;
+                        Console.WriteLine("[animal-pet-smoke] " + pet.Id + (external ? " local layout fixture" : " built-in asset"));
+                        using (var sheet = external ? CreateLegacyFixture(pet, spriteCount) :
+                            SpritePetAssetService.LoadAsync(pet, cancellation.Token).GetAwaiter().GetResult())
                         {
-                            if (sheet == null)
-                                throw new InvalidOperationException("Animated sprite sheet could not be loaded: " + pet.Id);
-                            if (sheet.Width % Math.Max(1, pet.SpriteColumns) != 0 || sheet.Height % Math.Max(1, pet.SpriteRows) != 0)
-                                throw new InvalidOperationException("Sprite sheet grid is invalid: " + pet.Id);
-
-                            using (var frame0 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 0, 0, true))
-                            using (var frame1 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 1, 0, true))
-                            {
-                                ValidateTransparentRender(pet, frame0);
-                                ValidateTransparentRender(pet, frame1);
-                                var first = Signature(frame0);
-                                var second = Signature(frame1);
-                                if (first == second)
-                                    throw new InvalidOperationException("Pet animation frames render identically: " + pet.Id);
-                                signatures.Add(first);
-                                signatures.Add(second);
-                            }
-
-                            if (pet.DirectionalRows)
-                            {
-                                using (var direction0 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 2, 0, true))
-                                using (var direction1 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 2, 1, true))
-                                {
-                                    if (Signature(direction0) == Signature(direction1))
-                                        throw new InvalidOperationException("Directional pet rows render identically: " + pet.Id);
-                                }
-                            }
-
-                            if (FlyingPetProfiles.IsManaged(pet))
-                            {
-                                var source = SpritePetAssetService.GetFrameRectangle(pet, sheet, 0, 0);
-                                if (source.Width < 96 || source.Height < 96)
-                                    throw new InvalidOperationException("Managed flying source is below the high-detail floor: " + pet.Id);
-                                if (pet.DirectionalRows || pet.PixelArt)
-                                    throw new InvalidOperationException("Managed flying pet regressed to directional/pixel-art rendering: " + pet.Id);
-                            }
+                            ValidateSheet(pet, sheet, signatures);
                         }
                     }
                 }
 
+                if (externalCount != 7 || spriteCount - externalCount != 6)
+                    throw new InvalidOperationException("Sprite asset classification changed; review offline and external coverage.");
                 if (spriteCount < 13)
                     throw new InvalidOperationException("Sprite compatibility catalog dropped unexpectedly.");
                 if (signatures.Count < spriteCount * 2 - 2)
@@ -100,6 +79,7 @@ namespace FACM.Pets
                 if (SpritePetWindow.DirectionRowForVector(1f, 0f) == SpritePetWindow.DirectionRowForVector(0f, 1f))
                     throw new InvalidOperationException("Legacy eight-direction mapping is not changing with movement direction.");
 
+                Console.WriteLine("[animal-pet-smoke] local render and download contract passed; 6 built-in assets, 7 legacy fixtures.");
                 return 0;
             }
             catch (Exception exception)
@@ -107,6 +87,194 @@ namespace FACM.Pets
                 Console.Error.WriteLine(exception);
                 return 8;
             }
+        }
+
+        // This probe intentionally ignores cached files. A CDN failure must be visible here, not in the release render gate.
+        internal static int RunExternalAssets()
+        {
+            var failures = 0;
+            var count = 0;
+            var signatures = new HashSet<int>();
+            using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(100)))
+            {
+                foreach (var pet in AnimalPetCatalog.All)
+                {
+                    if (!SpritePetAssetService.UsesExternalAsset(pet)) continue;
+                    count++;
+                    try
+                    {
+                        using (var sheet = SpritePetAssetService.ProbeExternalAssetAsync(pet, deadline.Token).GetAwaiter().GetResult())
+                            ValidateSheet(pet, sheet, signatures);
+                        Console.WriteLine("[animal-pet-source] OK " + pet.Id);
+                    }
+                    catch (Exception exception)
+                    {
+                        failures++;
+                        Console.Error.WriteLine("[animal-pet-source] FAILED " + pet.Id + ": " + exception.GetType().Name + "; " + exception.Message);
+                    }
+                }
+            }
+            if (count != 7 || signatures.Count < count * 2 - 2) failures++;
+            Console.WriteLine("[animal-pet-source] checked=" + count + "; failures=" + failures);
+            return failures == 0 ? 0 : 8;
+        }
+
+        private static Bitmap CreateLegacyFixture(AnimalPetDefinition pet, int seed)
+        {
+            const int cell = 48;
+            using (var sheet = new Bitmap(pet.SpriteColumns * cell, pet.SpriteRows * cell, PixelFormat.Format32bppArgb))
+            using (var graphics = Graphics.FromImage(sheet))
+            using (var encoded = new MemoryStream())
+            {
+                graphics.Clear(Color.Transparent);
+                for (var row = 0; row < pet.SpriteRows; row++)
+                for (var column = 0; column < pet.SpriteColumns; column++)
+                {
+                    using (var brush = new SolidBrush(Color.FromArgb(255, 30 + seed * 13,
+                        35 + row * 19, 40 + column * 13)))
+                        graphics.FillEllipse(brush, column * cell + 8 + column % 3, row * cell + 8 + row % 3, 31, 29);
+                }
+                sheet.Save(encoded, ImageFormat.Png);
+                encoded.Position = 0;
+                return SpritePetAssetService.DecodeAndValidate(encoded, pet);
+            }
+        }
+
+        private static void ValidateSheet(AnimalPetDefinition pet, Bitmap sheet, HashSet<int> signatures)
+        {
+            if (sheet == null)
+                throw new InvalidOperationException("Animated sprite sheet could not be loaded: " + pet.Id);
+            if (sheet.Width % Math.Max(1, pet.SpriteColumns) != 0 || sheet.Height % Math.Max(1, pet.SpriteRows) != 0)
+                throw new InvalidOperationException("Sprite sheet grid is invalid: " + pet.Id);
+
+            using (var frame0 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 0, 0, true))
+            using (var frame1 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 1, 0, true))
+            {
+                ValidateTransparentRender(pet, frame0);
+                ValidateTransparentRender(pet, frame1);
+                var first = Signature(frame0);
+                var second = Signature(frame1);
+                if (first == second)
+                    throw new InvalidOperationException("Pet animation frames render identically: " + pet.Id);
+                signatures.Add(first);
+                signatures.Add(second);
+            }
+
+            if (pet.DirectionalRows)
+            {
+                using (var direction0 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 2, 0, true))
+                using (var direction1 = SpritePetWindow.RenderForSmokeTest(pet, sheet, 2, 1, true))
+                {
+                    if (Signature(direction0) == Signature(direction1))
+                        throw new InvalidOperationException("Directional pet rows render identically: " + pet.Id);
+                }
+            }
+
+            if (FlyingPetProfiles.IsManaged(pet))
+            {
+                var source = SpritePetAssetService.GetFrameRectangle(pet, sheet, 0, 0);
+                if (source.Width < 96 || source.Height < 96)
+                    throw new InvalidOperationException("Managed flying source is below the high-detail floor: " + pet.Id);
+                if (pet.DirectionalRows || pet.PixelArt)
+                    throw new InvalidOperationException("Managed flying pet regressed to directional/pixel-art rendering: " + pet.Id);
+            }
+        }
+
+        private static void ValidateDownloadContract()
+        {
+            using (var client = new HttpClient(new FixtureHandler(false, false)))
+            {
+                var bytes = SpritePetAssetService.DownloadBytesAsync(client, "https://fixture.invalid/sprite",
+                    CancellationToken.None, TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                if (bytes.Length != 256) throw new InvalidOperationException("Normal sprite body was truncated.");
+            }
+            // Both a stalled header and a body that ignores the token must terminate.
+            foreach (var headers in new[] { true, false })
+            {
+                using (var client = new HttpClient(new FixtureHandler(headers, true)))
+                using (var caller = new CancellationTokenSource())
+                {
+                    var watch = Stopwatch.StartNew();
+                    var cancelled = false;
+                    try
+                    {
+                        SpritePetAssetService.DownloadBytesAsync(client, "https://fixture.invalid/sprite",
+                            caller.Token, TimeSpan.FromMilliseconds(180)).GetAwaiter().GetResult();
+                    }
+                    catch (OperationCanceledException) { cancelled = true; }
+                    if (!cancelled || caller.IsCancellationRequested || watch.Elapsed > TimeSpan.FromSeconds(5))
+                        throw new InvalidOperationException("Sprite deadline did not bound the transfer.");
+                }
+            }
+            using (var client = new HttpClient(new FixtureHandler(false, true)))
+            using (var caller = new CancellationTokenSource())
+            {
+                caller.CancelAfter(180);
+                var cancelled = false;
+                try
+                {
+                    SpritePetAssetService.DownloadBytesAsync(client, "https://fixture.invalid/sprite",
+                        caller.Token, TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                }
+                catch (OperationCanceledException) { cancelled = caller.IsCancellationRequested; }
+                if (!cancelled) throw new InvalidOperationException("Sprite caller cancellation was lost.");
+            }
+            using (var bad = new MemoryStream())
+            using (var image = new Bitmap(7, 7))
+            {
+                image.Save(bad, ImageFormat.Png);
+                bad.Position = 0;
+                var rejected = false;
+                try { using (SpritePetAssetService.DecodeAndValidate(bad, AnimalPetCatalog.Get("spider"))) { } }
+                catch (InvalidDataException) { rejected = true; }
+                if (!rejected) throw new InvalidOperationException("Invalid sprite grid was accepted.");
+            }
+        }
+
+        private sealed class FixtureHandler : HttpMessageHandler
+        {
+            private readonly bool _stallHeaders;
+            private readonly bool _stallBody;
+            internal FixtureHandler(bool stallHeaders, bool stallBody)
+            {
+                _stallHeaders = stallHeaders;
+                _stallBody = stallBody;
+            }
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                if (_stallHeaders) await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = _stallBody ? (HttpContent)new StreamContent(new StalledBody()) : new ByteArrayContent(new byte[256])
+                };
+            }
+        }
+
+        private sealed class StalledBody : Stream
+        {
+            private readonly TaskCompletionSource<int> _pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            private bool _first = true;
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken token)
+            {
+                if (_first) { _first = false; buffer[offset] = 0x89; return Task.FromResult(1); }
+                return _pending.Task;
+            }
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) _pending.TrySetException(new ObjectDisposedException(nameof(StalledBody)));
+                base.Dispose(disposing);
+            }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         }
 
         private static void ValidateVisibleCatalog()
