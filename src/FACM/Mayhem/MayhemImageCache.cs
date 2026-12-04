@@ -306,6 +306,10 @@ namespace FACM.Mayhem
                 token.ThrowIfCancellationRequested();
                 if (!OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path)) ||
                     (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)) return;
+                if (!StorageCapacity.HasRoom(path, bytes.LongLength, StorageCapacity.OptionalReserveBytes)) return;
+                var admission = TrimDiskCache(Path.GetDirectoryName(path), DateTime.UtcNow,
+                    DiskEntryLimit - 1, DiskByteLimit - bytes.LongLength, token);
+                if (admission.State != "complete") return;
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     for (var offset = 0; offset < bytes.Length;)
@@ -319,7 +323,6 @@ namespace FACM.Mayhem
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
-                TrimDiskCache(Path.GetDirectoryName(path), DateTime.UtcNow, DiskEntryLimit, DiskByteLimit, token);
             }
             catch (OperationCanceledException) { throw; }
             catch { }
