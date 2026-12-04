@@ -63,7 +63,7 @@ namespace FACM.AppHost.Modules
             {
                 if (Interlocked.Exchange(ref _connected, 0) != 0)
                     Interlocked.Increment(ref _connectionGeneration);
-                _localEsc?.ObserveAccount(null);
+                _ = _localEsc?.ObserveAccount(null);
                 return;
             }
             Interlocked.Exchange(ref _connected, 1);
@@ -101,7 +101,7 @@ namespace FACM.AppHost.Modules
                     if (token.IsCancellationRequested || Volatile.Read(ref _connected) == 0 ||
                         generation != Volatile.Read(ref _connectionGeneration) ||
                         !LeagueEncounterReplayService.SessionMatches(session, _league.CurrentSession)) return;
-                    _localEsc?.ObserveAccount(hash);
+                    _ = _localEsc?.ObserveAccount(hash);
                     if (!_settings.Settings.LocalOnlyMode && GgmanAccountSession.Current != null)
                         _service?.NotifyRiotAccount(hash);
                 }
