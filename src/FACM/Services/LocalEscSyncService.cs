@@ -10,6 +10,9 @@ namespace FACM.Services
     {
         private readonly AppSettings _settings;
         private readonly LocalEscProfileStore _store;
+        private readonly Func<CancellationToken, string> _locate;
+        private readonly Func<int, CancellationToken, Task> _delay;
+        private readonly Func<bool> _persistSettings;
         private readonly object _observation = new object();
         private readonly SemaphoreSlim _operations = new SemaphoreSlim(1, 1);
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
@@ -22,9 +25,18 @@ namespace FACM.Services
         internal event Action Changed;
 
         internal LocalEscSyncService(AppSettings settings)
+            : this(settings, RuntimePaths.BaseDirectory, token => EscGameDirectoryLocator.Find(settings.GamePath, token),
+                (milliseconds, token) => Task.Delay(milliseconds, token), () => settings.TrySave())
+        { }
+
+        private LocalEscSyncService(AppSettings settings, string root, Func<CancellationToken, string> locate,
+            Func<int, CancellationToken, Task> delay, Func<bool> persistSettings)
         {
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-            _store = new LocalEscProfileStore(RuntimePaths.BaseDirectory);
+            _store = new LocalEscProfileStore(root);
+            _locate = locate;
+            _delay = delay;
+            _persistSettings = persistSettings;
             if (Current != null) throw new InvalidOperationException("Local ESC sync already initialized.");
             Current = this;
         }
@@ -77,7 +89,7 @@ namespace FACM.Services
             var prior = _settings.LocalEscAutoApplyEnabled;
             if (prior == enabled) return;
             _settings.LocalEscAutoApplyEnabled = enabled;
-            if (!_settings.TrySave())
+            if (!_persistSettings())
             {
                 _settings.LocalEscAutoApplyEnabled = prior;
                 Publish("settings-failed");
@@ -114,8 +126,7 @@ namespace FACM.Services
                 if (!save && CloudConflict) { Publish("conflict"); return; }
                 if (!save && _store.Read() == null) { Publish("missing"); return; }
                 Publish("working");
-                var directory = await Task.Run(() =>
-                    EscGameDirectoryLocator.Find(_settings.GamePath, token), token).ConfigureAwait(false);
+                var directory = await Task.Run(() => _locate(token), token).ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(directory)) { Publish("directory-missing"); return; }
                 token.ThrowIfCancellationRequested();
                 if (save)
@@ -138,21 +149,21 @@ namespace FACM.Services
         }
 
         // Called by the existing bounded summoner observer, including local-only mode.
-        internal void ObserveAccount(string account)
+        internal Task ObserveAccount(string account)
         {
             CancellationTokenSource source;
             lock (_observation)
             {
-                if (_disposed) return;
+                if (_disposed) return Task.CompletedTask;
                 if (!_settings.LocalEscAutoApplyEnabled || CloudConflict) account = null;
-                if (string.Equals(_account, account, StringComparison.Ordinal)) return;
+                if (string.Equals(_account, account, StringComparison.Ordinal)) return Task.CompletedTask;
                 _account = account;
                 _pending?.Cancel();
-                if (string.IsNullOrEmpty(account)) return;
+                if (string.IsNullOrEmpty(account)) return Task.CompletedTask;
                 source = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 _pending = source;
             }
-            _ = ApplyOnLoginAsync(source);
+            return ApplyOnLoginAsync(source);
         }
 
         private async Task ApplyOnLoginAsync(CancellationTokenSource source)
@@ -160,7 +171,7 @@ namespace FACM.Services
             try
             {
                 var token = source.Token;
-                await Task.Delay(2000, token).ConfigureAwait(false);
+                await _delay(2000, token).ConfigureAwait(false);
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
                     token.ThrowIfCancellationRequested();
@@ -172,7 +183,7 @@ namespace FACM.Services
                     }
                     catch (IOException) when (attempt < 2)
                     {
-                        await Task.Delay(1500, token).ConfigureAwait(false);
+                        await _delay(1500, token).ConfigureAwait(false);
                     }
                 }
             }
@@ -190,6 +201,73 @@ namespace FACM.Services
                     source.Dispose();
                 }
             }
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-LocalEscLogin-" + Guid.NewGuid().ToString("N"));
+            var directory = Path.Combine(root, "Game", "Config");
+            Directory.CreateDirectory(directory);
+            try
+            {
+                var file = Path.Combine(directory, "input.ini");
+                File.WriteAllText(file, "[Game]\\nA=1\\n");
+                var settings = new AppSettings { LocalOnlyMode = true };
+                var saveAccepted = true;
+                using (var service = new LocalEscSyncService(settings, root, token => directory,
+                    (milliseconds, token) => Task.Delay(0, token), () => saveAccepted))
+                {
+                    service.ExecuteAsync(true).GetAwaiter().GetResult();
+                    File.WriteAllText(file, "[Game]\\nA=2\\n");
+                    service.ObserveAccount("A").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=2"))
+                        throw new InvalidOperationException("Local ESC automatic application was not opt-in.");
+                    saveAccepted = false;
+                    service.SetEnabled(true);
+                    if (settings.LocalEscAutoApplyEnabled)
+                        throw new InvalidOperationException("Failed setting write enabled local ESC.");
+                    saveAccepted = true;
+                    service.SetEnabled(true);
+                    if (!AppSettings.ParseLines(settings.BuildLines()).LocalEscAutoApplyEnabled)
+                        throw new InvalidOperationException("Local ESC setting did not round-trip.");
+                    service.ObserveAccount("A").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=1"))
+                        throw new InvalidOperationException("First verified account did not restore local ESC.");
+                    File.WriteAllText(file, "[Game]\\nA=3\\n");
+                    service.ObserveAccount("A").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=3"))
+                        throw new InvalidOperationException("Duplicate observation overwrote current settings.");
+                    service.ObserveAccount("B").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=1"))
+                        throw new InvalidOperationException("Account switch did not restore local ESC.");
+                    File.WriteAllText(file, "[Game]\\nA=4\\n");
+                    service.ObserveAccount("A").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=1"))
+                        throw new InvalidOperationException("Return to previous account was not a new observation.");
+                    File.WriteAllText(file, "[Game]\\nA=5\\n");
+                    service.ObserveAccount(null).GetAwaiter().GetResult();
+                    service.ObserveAccount("A").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=1"))
+                        throw new InvalidOperationException("Reconnect was not a new observation.");
+                    service.SetEnabled(false);
+                    File.WriteAllText(file, "[Game]\\nA=6\\n");
+                    service.ObserveAccount("C").GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=6"))
+                        throw new InvalidOperationException("Disabled local ESC wrote files.");
+                }
+
+                settings.LocalEscAutoApplyEnabled = true;
+                using (var service = new LocalEscSyncService(settings, root, token => directory,
+                    (milliseconds, token) => Task.Delay(Timeout.Infinite, token), () => true))
+                {
+                    var pending = service.ObserveAccount("A");
+                    service.ObserveAccount(null).GetAwaiter().GetResult();
+                    pending.GetAwaiter().GetResult();
+                    if (!File.ReadAllText(file).Contains("A=6"))
+                        throw new InvalidOperationException("Disconnected account wrote files after cancellation.");
+                }
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         public void Dispose()
