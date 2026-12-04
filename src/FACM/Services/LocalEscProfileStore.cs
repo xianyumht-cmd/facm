@@ -44,7 +44,7 @@ namespace FACM.Services
                 var current = EscSettingsBackup.Capture(directory);
                 if (GameProfileStore.MatchesEsc(current, primary)) return false;
                 token.ThrowIfCancellationRequested();
-                EscSettingsBackup.Restore(primary, directory, _recovery);
+                EscSettingsBackup.Restore(primary, directory, _recovery, token);
                 return true;
             }
         }
@@ -89,7 +89,7 @@ namespace FACM.Services
                     throw new InvalidOperationException("Primary changed without explicit save.");
                 if (Directory.Exists(Path.Combine(root, "data")) || Directory.GetFiles(root).Length != 2)
                     throw new InvalidOperationException("Local sync created unexpected storage.");
-                File.WriteAllText(primaryPath, "invalid");
+                File.WriteAllText(primaryPath, "{}");
                 try { reopened.Apply(config, CancellationToken.None); throw new InvalidOperationException("Corrupt primary accepted."); }
                 catch (ArgumentException) { }
                 catch (InvalidDataException) { }
