@@ -21,6 +21,7 @@ namespace FACM.League
         private readonly Func<bool> _enabled;
         private readonly Func<LeagueDashboardPhaseState> _currentPhase;
         private readonly Action<Func<bool>> _publish;
+        private readonly Func<long> _timestamp;
         private LeagueClientSession _owner;
         private bool _ready, _ownerKnown, _done, _busy, _disposed, _configuredEnabled;
         private long _generation;
@@ -28,7 +29,8 @@ namespace FACM.League
 
         internal LeagueReadyReminderController(ILeagueClientApi read, Func<LeagueClientSession> session,
             Func<LeagueClientSession> cachedSession, Func<bool> enabled,
-            Func<LeagueDashboardPhaseState> currentPhase, Action<Func<bool>> publish)
+            Func<LeagueDashboardPhaseState> currentPhase, Action<Func<bool>> publish,
+            Func<long> timestamp = null)
         {
             _read = read ?? throw new ArgumentNullException(nameof(read));
             _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -37,6 +39,7 @@ namespace FACM.League
             _configuredEnabled = _enabled();
             _currentPhase = currentPhase ?? throw new ArgumentNullException(nameof(currentPhase));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
+            _timestamp = timestamp ?? new Func<long>(Stopwatch.GetTimestamp);
         }
 
         private static bool IsReady(LeagueDashboardPhaseState state) =>
@@ -109,13 +112,13 @@ namespace FACM.League
 
             try
             {
+                // A slow read and a queued UI callback consume the same freshness budget.
+                var started = _timestamp();
                 int outcome;
-                Stopwatch observed;
                 using (var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(900)))
                 {
                     var bytes = await _read.TryGetBytesAsync(ReadyPath, deadline.Token).ConfigureAwait(false);
                     if (deadline.IsCancellationRequested) return;
-                    observed = Stopwatch.StartNew();
                     outcome = Parse(bytes);
                 }
                 var currentOwner = _session();
@@ -123,7 +126,7 @@ namespace FACM.League
                 {
                     if (!CurrentLocked(generation) ||
                         !LeagueMatchmakingAutomationController.SameOwner(owner, currentOwner) ||
-                        observed.ElapsedMilliseconds > 1000) return;
+                        _timestamp() - started >= Stopwatch.Frequency) return;
                     if (outcome == 0) return;
                     _done = true;
                     if (outcome != 1) return;
@@ -132,7 +135,7 @@ namespace FACM.League
                 {
                     lock (_sync)
                     {
-                        if (!CurrentLocked(generation) || observed.ElapsedMilliseconds > 1000) return false;
+                        if (!CurrentLocked(generation) || _timestamp() - started >= Stopwatch.Frequency) return false;
                         // Cached ownership is nonblocking and never discovers a replacement on the UI thread.
                         try { return LeagueMatchmakingAutomationController.SameOwner(owner, _cachedSession()); }
                         catch (Exception) { return false; }
@@ -204,9 +207,10 @@ namespace FACM.League
             var phase = lobby;
             bool enabled = false;
             int alerts = 0;
+            long timestamp = 0;
             Func<bool> pendingUi = null;
             using (var observer = new LeagueReadyReminderController(api, () => owner, () => owner, () => enabled, () => phase,
-                guard => { if (guard()) alerts++; pendingUi = guard; }))
+                guard => { if (guard()) alerts++; pendingUi = guard; }, () => timestamp))
             {
                 phase = ready;
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
@@ -270,6 +274,27 @@ namespace FACM.League
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (alerts != 3) throw new InvalidOperationException("Confirmed replacement did not start its own episode.");
                 owner = original;
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                api.Pending = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var slow = observer.ObserveAsync(phase);
+                timestamp = Stopwatch.Frequency * 3 / 4;
+                api.Pending.SetResult(Encoding.UTF8.GetBytes(api.Body));
+                await slow.ConfigureAwait(false);
+                api.Pending = null;
+                if (alerts != 4 || !pendingUi())
+                    throw new InvalidOperationException("A fresh ready reminder was not eligible after a slow read.");
+                timestamp = Stopwatch.Frequency;
+                if (pendingUi())
+                    throw new InvalidOperationException("Ready reminder renewed its freshness budget after the read.");
+
+                phase = lobby;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (alerts != 5 || !pendingUi())
+                    throw new InvalidOperationException("Later ready episode did not get a new freshness budget.");
                 observer.Dispose();
                 if (pendingUi()) throw new InvalidOperationException("Disposed reminder allowed queued UI delivery.");
             }
