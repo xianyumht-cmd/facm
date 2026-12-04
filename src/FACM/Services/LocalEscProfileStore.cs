@@ -89,6 +89,20 @@ namespace FACM.Services
                     throw new InvalidOperationException("Primary changed without explicit save.");
                 if (Directory.Exists(Path.Combine(root, "data")) || Directory.GetFiles(root).Length != 2)
                     throw new InvalidOperationException("Local sync created unexpected storage.");
+                // The second file can be readable yet refuse replacement. The first write must roll back.
+                var persisted = Path.Combine(config, "PersistedSettings.json");
+                var game = Path.Combine(config, "game.cfg");
+                File.WriteAllText(persisted, "{\"changed\":true}");
+                File.WriteAllText(game, "[General]\nWindowMode=1\n");
+                var beforeFailure = File.ReadAllBytes(persisted);
+                using (var locked = new FileStream(game, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    try { reopened.Apply(config, CancellationToken.None); throw new InvalidOperationException("Partially locked restore accepted."); }
+                    catch (IOException) { }
+                }
+                if (!System.Linq.Enumerable.SequenceEqual(beforeFailure, File.ReadAllBytes(persisted)) ||
+                    !File.ReadAllText(game).Contains("WindowMode=1"))
+                    throw new InvalidOperationException("Partial restore failed to roll back the earlier file.");
                 File.WriteAllText(primaryPath, "{}");
                 try { reopened.Apply(config, CancellationToken.None); throw new InvalidOperationException("Corrupt primary accepted."); }
                 catch (ArgumentException) { }
