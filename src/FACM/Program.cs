@@ -132,7 +132,8 @@ namespace FACM
 
             var startCleanup = HasArgument(args, "--cleanup");
             var petCatalogTest = HasArgument(args, "--pet-catalog-test");
-            var animalPetTest = HasArgument(args, "--animal-pet-test");
+            var animalPetSourceTest = HasArgument(args, "--animal-pet-source-test");
+            var animalPetTest = HasArgument(args, "--animal-pet-test") || animalPetSourceTest;
             var mayhemSourceTest = HasArgument(args, "--mayhem-source-test");
             var mayhemBodyCancellationTest = HasArgument(args, "--mayhem-body-cancellation-test");
             var tencentMayhemPatchTest = HasArgument(args, "--tencent-mayhem-patch-test");
@@ -238,7 +239,7 @@ namespace FACM
                 if (gameLocatorTest) { Environment.ExitCode = GameLocatorSmokeTest.Run(); return; }
                 if (embeddedPetHostTest) { Environment.ExitCode = EmbeddedPetHostSmokeTest.Run(); return; }
                 if (petCatalogTest) { Environment.ExitCode = RunPetCatalogTest(); return; }
-                if (animalPetTest) { Environment.ExitCode = AnimalPetSmokeTest.Run(); return; }
+                if (animalPetTest) { Environment.ExitCode = animalPetSourceTest ? AnimalPetSmokeTest.RunExternalAssets() : AnimalPetSmokeTest.Run(); return; }
                 if (mayhemSourceTest) { Environment.ExitCode = MayhemSourceSmokeTest.Run(); return; }
                 if (floatingBallTest) { Environment.ExitCode = FloatingBallSmokeTest.Run(); return; }
                 if (petLocatorTest) { Environment.ExitCode = DesktopHomunculusLocatorSmokeTest.Run(); return; }

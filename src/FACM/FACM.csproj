@@ -155,7 +155,7 @@
     <Exec Command="&quot;$(TargetPath)&quot; --floating-ball-test" Timeout="120000" />
     <Message Importance="High" Text="Validating duplicate-launch activation channel." />
     <Exec Command="&quot;$(TargetPath)&quot; --single-instance-activation-test" Timeout="120000" />
-    <Message Importance="High" Text="Validating FACM built-in roaming animal pets and reset behavior." />
+    <Message Importance="High" Text="Validating offline animal pet rendering, download deadlines and reset behavior." />
     <Exec Command="&quot;$(TargetPath)&quot; --animal-pet-test" Timeout="120000" />
     <Message Importance="High" Text="Validating game-locator search budget and cancellation." />
     <Exec Command="&quot;$(TargetPath)&quot; --game-locator-test" Timeout="120000" />

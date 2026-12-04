@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using FACM.Services;
+using FACM.Mayhem;
 
 namespace FACM.Pets
 {
@@ -21,12 +22,14 @@ namespace FACM.Pets
         internal const int BuiltInRealBeeFrameCount = 4;
         private const string BuiltInRealBeeResourceName = "FACM.Resources.RealBeeGate1.png";
 
+        private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(12);
         private static readonly HttpClient Client = CreateClient();
         private static readonly string CacheDirectory = Path.Combine(RuntimePaths.RuntimeDirectory, "animal-sprites");
 
         public static async Task<Bitmap> LoadAsync(AnimalPetDefinition pet, CancellationToken token)
         {
             if (pet == null) return null;
+            token.ThrowIfCancellationRequested();
 
             if (string.Equals(pet.SpriteUrl, BuiltInGreenFlyUrl, StringComparison.OrdinalIgnoreCase))
             {
@@ -56,34 +59,76 @@ namespace FACM.Pets
             var cached = TryLoadAndValidate(path, pet);
             if (cached != null) return cached;
 
+            string temporary = null;
+            Bitmap downloaded = null;
             try
             {
-                using (var request = new HttpRequestMessage(HttpMethod.Get, pet.SpriteUrl))
-                using (var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
-                {
-                    response.EnsureSuccessStatusCode();
-                    var bytes = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    if (bytes == null || bytes.Length < 200)
-                        throw new InvalidDataException("Sprite download returned too little data.");
-
-                    var temporary = path + ".tmp";
-                    File.WriteAllBytes(temporary, bytes);
-                    if (File.Exists(path)) File.Delete(path);
-                    File.Move(temporary, path);
-                }
+                var bytes = await DownloadBytesAsync(Client, pet.SpriteUrl, token, DownloadTimeout).ConfigureAwait(false);
+                using (var input = new MemoryStream(bytes, false))
+                    downloaded = DecodeAndValidate(input, pet);
+                token.ThrowIfCancellationRequested();
+                temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllBytes(temporary, bytes);
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+                var result = downloaded;
+                downloaded = null;
+                return result;
             }
             catch (OperationCanceledException)
             {
-                throw;
+                token.ThrowIfCancellationRequested();
+                AppLog.Info("Animal sprite download timed out: " + pet.Id);
+                return null;
             }
             catch (Exception exception)
             {
-                AppLog.Info("Animal sprite download failed: " + pet.Id + "; " + exception.Message);
+                token.ThrowIfCancellationRequested();
+                AppLog.Info("Animal sprite download failed: " + pet.Id + "; " + exception.GetType().Name);
                 return null;
             }
+            finally
+            {
+                downloaded?.Dispose();
+                if (temporary != null) { try { File.Delete(temporary); } catch { } }
+            }
+        }
 
-            return TryLoadAndValidate(path, pet);
+        internal static bool UsesExternalAsset(AnimalPetDefinition pet)
+        {
+            return pet != null && pet.Runtime == AnimalPetRuntime.Sprite &&
+                Uri.TryCreate(pet.SpriteUrl, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+        }
+
+        internal static async Task<byte[]> DownloadBytesAsync(HttpClient client, string url,
+            CancellationToken token, TimeSpan timeout)
+        {
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            using (var request = new HttpRequestMessage(HttpMethod.Get, url))
+            {
+                deadline.CancelAfter(timeout);
+                using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                    deadline.Token).ConfigureAwait(false))
+                {
+                    response.EnsureSuccessStatusCode();
+                    var bytes = await CancelableHttpContentReader.ReadBytesAsync(response.Content,
+                        deadline.Token).ConfigureAwait(false);
+                    deadline.Token.ThrowIfCancellationRequested();
+                    if (bytes.Length < 200)
+                        throw new InvalidDataException("Sprite download returned too little data.");
+                    return bytes;
+                }
+            }
+        }
+
+        internal static async Task<Bitmap> ProbeExternalAssetAsync(AnimalPetDefinition pet, CancellationToken token)
+        {
+            if (!UsesExternalAsset(pet)) throw new ArgumentException("Expected external sprite.");
+            var bytes = await DownloadBytesAsync(Client, pet.SpriteUrl, token, DownloadTimeout).ConfigureAwait(false);
+            using (var input = new MemoryStream(bytes, false))
+                return DecodeAndValidate(input, pet);
         }
 
         internal static string CachePathForSmokeTest(AnimalPetDefinition pet)
@@ -408,24 +453,25 @@ namespace FACM.Pets
             {
                 if (!File.Exists(path)) return null;
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (var source = Image.FromStream(stream))
-                {
-                    var bitmap = new Bitmap(source);
-                    var columns = Math.Max(1, pet.SpriteColumns);
-                    var rows = Math.Max(1, pet.SpriteRows);
-                    if (bitmap.Width < columns || bitmap.Height < rows || bitmap.Width % columns != 0 || bitmap.Height % rows != 0)
-                    {
-                        bitmap.Dispose();
-                        throw new InvalidDataException("Sprite sheet grid does not match the configured rows/columns.");
-                    }
-                    return bitmap;
-                }
+                    return DecodeAndValidate(stream, pet);
             }
             catch (Exception exception)
             {
                 AppLog.Info("Animal sprite cache rejected: " + pet.Id + "; " + exception.Message);
                 try { File.Delete(path); } catch { }
                 return null;
+            }
+        }
+
+        internal static Bitmap DecodeAndValidate(Stream input, AnimalPetDefinition pet)
+        {
+            using (var source = Image.FromStream(input, true, true))
+            {
+                var columns = Math.Max(1, pet.SpriteColumns);
+                var rows = Math.Max(1, pet.SpriteRows);
+                if (source.Width < columns || source.Height < rows || source.Width % columns != 0 || source.Height % rows != 0)
+                    throw new InvalidDataException("Sprite sheet grid does not match the configured rows/columns.");
+                return new Bitmap(source);
             }
         }
 
@@ -438,7 +484,7 @@ namespace FACM.Pets
 
         private static HttpClient CreateClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            var client = new HttpClient { Timeout = DownloadTimeout };
             client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "FACM/3.1 (+https://github.com/xianyumht-cmd/facm)");
             return client;
         }
