@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.96",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.96/FACM.exe",
   "sha256": "01DAD0277DA4B1E7C2ACB559D0B2E2E54E9CF1D6D0A0AE573D170D3A2486CEF3",
   "release_notes": "GGman 3.5.96 非强制更新。新增可收放搜索侧栏，37个功能入口；首页显示真实游戏阶段、常用自动化开关和快捷操作，移除品牌标题栏。沿用原有功能、皮肤及安全操作限制。 修复桌宠素材下载超时，分离本地渲染回归与外部素材可用性检查。",
-  "published_at": "2026-12-04T05:25:49.7027151+00:00"
+  "published_at": "2026-12-04T05:25:59.7312380+00:00"
 }

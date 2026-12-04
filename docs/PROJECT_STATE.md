@@ -2601,15 +2601,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.95
-- GitHub Release：v3.5.95
+- 版本：GGman 3.5.96
+- GitHub Release：v3.5.96
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：af42b972c0782143633c5daee4dc156eca998501
-- 发布元数据提交：c35dd68433e98f7f0bd1b4f4b3677ed3fc1287b3
-- Release GGman.exe SHA-256：0A3D6981196E3F570B7A3AD307F76619137A67AE8FA5CBB211B7E162CF225BD1
-- release_notes：GGman 3.5.95 非强制更新。全部功能按业务分组，支持搜索并直达23个已有页面；修复高级自动选禁入口，支持优先列表、策略、延迟、替补及熟练度等配置和 Akari 配置导入导出；选人期间可从实时对局手动恢复本局助手。
+- 发布基础 main：3d647013764ca7112ce2a72c27d7c7cde70b7887
+- 发布元数据提交：8d070da68e6ce170c833dc4c36d4b644ddd21622
+- Release GGman.exe SHA-256：01DAD0277DA4B1E7C2ACB559D0B2E2E54E9CF1D6D0A0AE573D170D3A2486CEF3
+- release_notes：GGman 3.5.96 非强制更新。新增可收放搜索侧栏，37个功能入口；首页显示真实游戏阶段、常用自动化开关和快捷操作，移除品牌标题栏。沿用原有功能、皮肤及安全操作限制。 修复桌宠素材下载超时，分离本地渲染回归与外部素材可用性检查。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
