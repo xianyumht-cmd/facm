@@ -1,12 +1,11 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 
 namespace FACM.Services
 {
     internal static class PortablePaths
     {
-        private static readonly string BaseDirectoryValue = ResolveBaseDirectory();
+        private static readonly string BaseDirectoryValue = RuntimePaths.BaseDirectory;
 
         public static string BaseDirectory
         {
@@ -19,22 +18,5 @@ namespace FACM.Services
             return Path.Combine(BaseDirectoryValue, name);
         }
 
-        private static string ResolveBaseDirectory()
-        {
-            try
-            {
-                using (var process = Process.GetCurrentProcess())
-                {
-                    var executable = process.MainModule == null ? null : process.MainModule.FileName;
-                    var directory = string.IsNullOrWhiteSpace(executable) ? null : Path.GetDirectoryName(executable);
-                    if (!string.IsNullOrWhiteSpace(directory)) return Path.GetFullPath(directory);
-                }
-            }
-            catch
-            {
-            }
-
-            return Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
-        }
     }
 }
