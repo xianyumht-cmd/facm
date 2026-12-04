@@ -81,6 +81,7 @@ namespace FACM.Online
                     {
                         throw;
                     }
+                    catch (InsufficientStorageException) { throw; }
                     catch (Exception exception)
                     {
                         stopwatch.Stop();
@@ -125,12 +126,16 @@ namespace FACM.Online
                     var total = response.Content.Headers.ContentLength;
                     if (total.HasValue && total.Value > MaximumUpdateBytes)
                         throw new InvalidDataException("更新文件大小异常。");
+                    var installedBytes = CurrentExecutableBytes();
+                    StorageCapacity.RequireRoom(temporary, installedBytes + 2 * Math.Max(0, total ?? 0),
+                        StorageCapacity.UpdateReserveBytes);
 
                     using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var output = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
                     {
                         var buffer = new byte[81920];
                         long received = 0;
+                        long nextSpaceCheck = 0;
                         while (true)
                         {
                             var read = await ReadWithInactivityTimeoutAsync(input, buffer, cancellationToken).ConfigureAwait(false);
@@ -140,6 +145,14 @@ namespace FACM.Online
                             if (received > MaximumUpdateBytes)
                                 throw new InvalidDataException("更新文件大小异常。");
 
+                            if (received >= nextSpaceCheck)
+                            {
+                                // The download already occupies disk space. Reserve room for the
+                                // remaining write, staging copy and possible rollback copy.
+                                StorageCapacity.RequireRoom(temporary, received + installedBytes + read + 1024 * 1024,
+                                    StorageCapacity.UpdateReserveBytes);
+                                nextSpaceCheck = received + 1024 * 1024;
+                            }
                             await output.WriteAsync(buffer, 0, read, cancellationToken).ConfigureAwait(false);
                             if (total.HasValue && total.Value > 0 && progress != null)
                                 progress.Report((int)Math.Min(99, received * 100L / total.Value));
@@ -176,6 +189,12 @@ namespace FACM.Online
             }
         }
 
+        private static long CurrentExecutableBytes()
+        {
+            using (var process = Process.GetCurrentProcess())
+                return new FileInfo(process.MainModule.FileName).Length;
+        }
+
         public static void StartReplacement(string downloadedExecutable)
         {
             if (string.IsNullOrWhiteSpace(downloadedExecutable) || !File.Exists(downloadedExecutable))
@@ -191,6 +210,8 @@ namespace FACM.Online
             SignatureInspector.ValidateUpdatePackage(downloadedExecutable, receipt.Version);
 
             RuntimePaths.Initialize();
+            StorageCapacity.RequireRoom(RuntimePaths.BaseDirectory, new FileInfo(downloadedExecutable).Length +
+                CurrentExecutableBytes() + ReadEmbeddedUpdaterBytes().LongLength, StorageCapacity.UpdateReserveBytes);
             var updaterPath = ExtractEmbeddedUpdater();
             var currentProcess = Process.GetCurrentProcess();
             var currentExecutable = currentProcess.MainModule.FileName;
