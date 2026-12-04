@@ -1128,14 +1128,15 @@ var socialSearch=document.querySelector('#socialSearch'),socialSort=document.que
 var socialActivity=document.querySelector('#socialActivity');
 var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,maxRemoval:8,selected:1,
  friendOrders:[[2,1],[1,2],[2,1]],rows:[
- {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
- {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线',canQueueRemoval:true},
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',rosterLabel:'好友 · Zulu#CN1 · 游戏中 · Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
+ {index:2,label:'好友 · Alpha#CN1',kind:'friend',rosterLabel:'好友 · Alpha#CN1 · 离线',activity:'离线',canQueueRemoval:true},
  {index:3,label:'分组 · Team',kind:'group'}]};
 sendFixture(rosterFixture);
 socialText.value='draft note';
 socialSort.value='3';socialSort.dispatchEvent(new Event('change'));
-socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.value==='1'&&
- socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
+socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.options[0].textContent.includes('离线')&&
+ socialTarget.options[1].textContent.includes('游戏中')&&socialTarget.options[2].textContent==='分组 · Team'&&
+ socialTarget.value==='1'&&socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
 socialSearch.value='alpha#cn1';socialSearch.dispatchEvent(new Event('input'));
 var removeFriend=document.querySelector('[data-social-action="RemoveFriend"]');
 socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='2'&&

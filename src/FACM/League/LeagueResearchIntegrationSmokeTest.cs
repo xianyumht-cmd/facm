@@ -414,6 +414,15 @@ namespace FACM.League
                 friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
                 friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
                 "Only display game context from recognized current presence, preserving independent rank and level.");
+            var inGame = UiTextRuntime.Text(UiTextKeys.LeagueSocialInGame);
+            Require(friends[0].RosterLabel.Contains("Zulu#CN1 · " + inGame + " · Weekly duo") &&
+                !friends[0].Label.Contains(inGame) &&
+                friends[1].RosterLabel.Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialOffline)) &&
+                !friends[1].RosterLabel.Contains(inGame) &&
+                friends[2].RosterLabel.Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialUnknownPresence)) &&
+                groups[0].RosterLabel == groups[0].Label &&
+                !view.Filter(LeagueFriendRosterSort.Default, -1, inGame).Any(),
+                "Compact roster activity must not change searchable labels, indices, or offline evidence.");
             Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"a\",\"availability\":\"chat\"}]"),
                 "friend")[0].Activity == null, "Background friend consumers must avoid the management projection.");
         }

@@ -1766,7 +1766,7 @@ function renderSocial(state){
     target.replaceChildren();
     candidates.forEach(function(row){
       if(row&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
-          (!query||row.kind==="friend"&&String(row.label).toLowerCase().includes(query)))option(target,row.index,row.label);
+          (!query||row.kind==="friend"&&String(row.label).toLowerCase().includes(query)))option(target,row.index,row.rosterLabel||row.label);
     });
     if(selected>0&&Array.from(target.options).some(function(x){return x.value===String(selected);}))target.value=String(selected);
     else if(!selectFirst)target.selectedIndex=-1;

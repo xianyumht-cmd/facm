@@ -25,16 +25,17 @@ namespace FACM.League
         internal bool? PresenceReminder;
         internal LeagueFriendRosterActivity Activity;
         internal int? Priority;
-        internal string Label
+        internal string Label => FormatLabel(null);
+        internal string RosterLabel => FormatLabel(Kind == "friend" ? Activity?.RosterCaption(Availability) : null);
+
+        private string FormatLabel(string caption)
         {
-            get
-            {
-                var name = string.IsNullOrWhiteSpace(Name) ? Id : Name;
-                return (Kind == "request" ? (Direction == "in" ? "收到 · " : "发出 · ") :
-                    Kind == "blocked" ? "屏蔽 · " : Kind == "group" ? "分组 · " : "好友 · ") +
-                    name + (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag) +
-                    (Kind == "friend" && !string.IsNullOrEmpty(Note) ? " · " + Note : "");
-            }
+            var name = string.IsNullOrWhiteSpace(Name) ? Id : Name;
+            return (Kind == "request" ? (Direction == "in" ? "收到 · " : "发出 · ") :
+                Kind == "blocked" ? "屏蔽 · " : Kind == "group" ? "分组 · " : "好友 · ") +
+                name + (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag) +
+                (caption == null ? "" : " · " + caption) +
+                (Kind == "friend" && !string.IsNullOrEmpty(Note) ? " · " + Note : "");
         }
     }
 

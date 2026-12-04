@@ -134,29 +134,42 @@ namespace FACM.League
             }
         }
 
-        internal string Describe(string availability)
+        internal string RosterCaption(string availability) =>
+            ActivityLabel() ?? AvailabilityLabel(availability);
+
+        private string ActivityLabel()
         {
-            var labels = new List<string>();
-            switch (availability)
-            {
-                case "chat": case "online": case "available": labels.Add(Text(UiTextKeys.LeagueSocialOnline)); break;
-                case "dnd": labels.Add(Text(UiTextKeys.LeagueSocialBusy)); break;
-                case "spectating": labels.Add(Text(UiTextKeys.LeagueSocialSpectating)); break;
-                case "mobile": labels.Add(Text(UiTextKeys.LeagueSocialMobile)); break;
-                case "away": labels.Add(Text(UiTextKeys.LeagueSocialAway)); break;
-                case "offline": labels.Add(Text(UiTextKeys.LeagueSocialOffline)); break;
-                default: labels.Add(Text(UiTextKeys.LeagueSocialUnknownPresence)); break;
-            }
             switch (Status)
             {
-                case "championSelect": labels.Add(Text(UiTextKeys.LeagueSocialSelecting)); break;
-                case "inQueue": labels.Add(Text(UiTextKeys.LeagueSocialInQueue)); break;
-                case "inGame": labels.Add(Text(UiTextKeys.LeagueSocialInGame)); break;
-                case "hosting": labels.Add(Text(UiTextKeys.LeagueSocialHosting)); break;
-                case "spectating":
-                    if (availability != "spectating") labels.Add(Text(UiTextKeys.LeagueSocialSpectating));
-                    break;
+                case "championSelect": return Text(UiTextKeys.LeagueSocialSelecting);
+                case "inQueue": return Text(UiTextKeys.LeagueSocialInQueue);
+                case "inGame": return Text(UiTextKeys.LeagueSocialInGame);
+                case "hosting": return Text(UiTextKeys.LeagueSocialHosting);
+                case "spectating": return Text(UiTextKeys.LeagueSocialSpectating);
+                default: return null;
             }
+        }
+
+        private static string AvailabilityLabel(string availability)
+        {
+            switch (availability)
+            {
+                case "chat": case "online": case "available": return Text(UiTextKeys.LeagueSocialOnline);
+                case "dnd": return Text(UiTextKeys.LeagueSocialBusy);
+                case "spectating": return Text(UiTextKeys.LeagueSocialSpectating);
+                case "mobile": return Text(UiTextKeys.LeagueSocialMobile);
+                case "away": return Text(UiTextKeys.LeagueSocialAway);
+                case "offline": return Text(UiTextKeys.LeagueSocialOffline);
+                default: return Text(UiTextKeys.LeagueSocialUnknownPresence);
+            }
+        }
+
+        internal string Describe(string availability)
+        {
+            var labels = new List<string> { AvailabilityLabel(availability) };
+            var activity = ActivityLabel();
+            if (activity != null && (Status != "spectating" || availability != "spectating"))
+                labels.Add(activity);
             if (Mode != null) labels.Add(Mode);
             if (Queue != null && Queue != Mode) labels.Add(Queue);
             if (Champion.HasValue) labels.Add(Text(UiTextKeys.LeagueLiveChampion) + " #" + Champion.Value);
