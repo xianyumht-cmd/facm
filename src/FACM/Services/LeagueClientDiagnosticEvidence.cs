@@ -46,15 +46,49 @@ namespace FACM.Services
             var output = new StringBuilder();
             output.AppendLine("LeagueClientEvidenceSchema=4");
             output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
-            AppendProcesses(output);
-            LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit);
+            var desktop = ReadDesktopSession();
+            output.AppendLine("LeagueProcessScope=current_windows_session");
+            output.AppendLine("LeagueEventScope=windows_application_log_unattributed");
+            AppendProcesses(output, desktop);
+            LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit, desktop);
             AppendEvents(output, utcNow);
             try { AppendDumps(output, ResolveDumpSources(output), utcNow); }
             catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
             return output.ToString();
         }
 
-        private static void AppendProcesses(StringBuilder output)
+        private static int? ReadDesktopSession()
+        {
+            try
+            {
+                using (var host = Process.GetCurrentProcess())
+                    return host.SessionId;
+            }
+            catch (Exception) { return null; }
+        }
+
+        internal static int? ReadProcessSession(Process process)
+        {
+            try { return process.SessionId; }
+            catch (Exception) { return null; }
+        }
+
+        internal static List<T> SelectDesktopProcesses<T>(IEnumerable<T> processes, int? desktop,
+            Func<T, int?> readSession, out bool complete)
+        {
+            var selected = new List<T>();
+            complete = desktop.HasValue;
+            if (!desktop.HasValue) return selected;
+            foreach (var process in processes)
+            {
+                var session = readSession(process);
+                if (session == desktop) selected.Add(process);
+                else if (!session.HasValue) complete = false;
+            }
+            return selected;
+        }
+
+        private static void AppendProcesses(StringBuilder output, int? desktop)
         {
             foreach (var name in ProcessNames)
             {
@@ -62,9 +96,11 @@ namespace FACM.Services
                 try
                 {
                     processes = Process.GetProcessesByName(name);
-                    output.AppendLine("ProcessGroup=" + name + ";Count=" + processes.Length.ToString(Invariant));
+                    var scoped = SelectDesktopProcesses(processes, desktop, ReadProcessSession, out var complete);
+                    output.AppendLine("ProcessGroup=" + name + ";Count=" + scoped.Count.ToString(Invariant) +
+                        ";ScopeState=" + (complete ? "complete" : desktop.HasValue ? "partial" : "unavailable"));
                     var count = 0;
-                    foreach (var process in processes)
+                    foreach (var process in scoped)
                     {
                         if (count++ >= ProcessLimit) { output.AppendLine("ProcessMetrics=limited"); break; }
                         try
@@ -737,6 +773,10 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             LeagueClientCpuSample.ValidateForSmokeTest();
+            var peers = SelectDesktopProcesses(new int?[] { 4, 0, null, 7, 4 }, 4, value => value, out var complete);
+            Require(!complete && peers.SequenceEqual(new int?[] { 4, 4 }));
+            Require(SelectDesktopProcesses(new[] { 4, 7 }, 4, value => value, out complete).Count == 1 && complete);
+            Require(SelectDesktopProcesses(new[] { 4 }, null, value => value, out complete).Count == 0 && !complete);
             ValidateModuleProjection();
             ValidateFaultContext();
             ValidateDumpSources();
