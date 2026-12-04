@@ -37,17 +37,18 @@ foreach ($path in $files) {
         continue
     }
     $owners = @($catalog.assets | Where-Object { @($_.owners | Where-Object { $_ -eq $path -or $_ -eq [IO.Path]::GetFileName($path) }).Count -gt 0 } | ForEach-Object id)
+    $reviewed = @($catalog.reviewedFiles | Where-Object { $_.path -eq $path } | ForEach-Object reason)
     $scope = if ($path -match '(?i)(SmokeTest|[/-]Test-|/tests?/|check-.*\.ps1$)') {'test-candidate'} elseif ($path -match '^src/') {'runtime-candidate'} else {'deployment-or-service-candidate'}
     $count = 0
     for ($i=0;$i -lt $lines.Length;$i++) {
         $kinds = @($patterns.Keys | Where-Object { $lines[$i] -match $patterns[$_] })
         if ($kinds.Count -eq 0) { continue }
         $count++
-        $hits.Add([pscustomobject]@{path=$path;line=$i+1;kinds=$kinds;catalogOwners=$owners;scope=$scope})
+        $hits.Add([pscustomobject]@{path=$path;line=$i+1;kinds=$kinds;catalogOwners=$owners;reviewedReasons=$reviewed;scope=$scope})
     }
     $coverage.Add([pscustomobject]@{path=$path;status='read';hits=$count})
 }
-$unmatched = @($hits | Where-Object { $_.scope -eq 'runtime-candidate' -and $_.catalogOwners.Count -eq 0 } | Group-Object path | Sort-Object Name)
+$unmatched = @($hits | Where-Object { $_.scope -eq 'runtime-candidate' -and $_.catalogOwners.Count -eq 0 -and $_.reviewedReasons.Count -eq 0 } | Group-Object path | Sort-Object Name)
 $summary = [ordered]@{head=$head;scanned=$scanned;unread=$failed;hitLines=$hits.Count;unmatchedRuntimeFiles=$unmatched.Count;unmatched=@($unmatched | ForEach-Object { [pscustomobject]@{path=$_.Name;lines=$_.Count} })}
 if ($scanned -eq 0) { throw 'No candidate files scanned.' }
 if (-not $OutputPath) { $OutputPath = Join-Path ([IO.Path]::GetTempPath()) ('ggman-storage-audit-' + $head.Substring(0,12) + '.json') }
