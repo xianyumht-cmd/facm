@@ -35,6 +35,7 @@ namespace FACM.AppHost
                 AppLog.ValidateForSmokeTest();
                 OwnedFileRetention.ValidateForSmokeTest();
                 StorageCensus.ValidateForSmokeTest();
+                StorageCapacity.ValidateForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();
