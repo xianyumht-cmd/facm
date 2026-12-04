@@ -294,12 +294,8 @@ namespace FACM.League
                         }
                         if (UsableSearch(status) && !status.ReportedLowPriority && !status.LowPriorityMalformed)
                         {
-                            // Retire old identity before a new mode or reset elapsed can use a cached lobby fallback.
-                            if (Discontinuous(status, now))
-                            {
-                                Finish(now, false);
-                                ResetIdentity();
-                            }
+                            // Refresh cached lobby identity across a break before deciding whether this is a separate wait.
+                            if (Discontinuous(status, now)) ResetIdentity();
                             if (status.QueueId > 0) _resolvedQueue = status.QueueId;
                             else if (_resolvedQueue == 0 && _lobbyReadAttempts < 2 && !deadline.IsCancellationRequested)
                             {
@@ -346,8 +342,12 @@ namespace FACM.League
 
         private bool Discontinuous(LeagueQueueStatus status, DateTime now)
         {
-            return _queue != 0 && ((status.QueueId > 0 && _queue != status.QueueId) ||
-                status.SecondsInQueue + 1 < _elapsed || now < _observed || (now - _observed).TotalSeconds > 8);
+            return _queue != 0 && (HasSearchBoundary(status) || now < _observed || (now - _observed).TotalSeconds > 8);
+        }
+
+        private bool HasSearchBoundary(LeagueQueueStatus status)
+        {
+            return (status.QueueId > 0 && _queue != status.QueueId) || status.SecondsInQueue + 1 < _elapsed;
         }
 
         private void ResetIdentity()
@@ -420,7 +420,11 @@ namespace FACM.League
                 ResetIdentity();
                 return;
             }
-            if (Discontinuous(status, now)) Finish(now, false);
+            if (Discontinuous(status, now))
+            {
+                if (HasSearchBoundary(status)) Finish(now, false);
+                else ClearPending(); // A timing gap alone does not prove two waits. Keep only the fresh observation.
+            }
             _queue = status.QueueId;
             _elapsed = status.SecondsInQueue;
             _observed = now;
@@ -511,6 +515,7 @@ namespace FACM.League
                     throw new InvalidOperationException("Queue history accepted invalid lobby mode identity.");
                 ValidateEpisodeLoss(now, owner);
                 ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
+                ValidateLateSearchAsync(now, owner).GetAwaiter().GetResult();
                 ValidateResponseTimeAsync(now, owner).GetAwaiter().GetResult();
                 ValidateRemainingAsync(owner).GetAwaiter().GetResult();
                 for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
@@ -751,6 +756,40 @@ namespace FACM.League
                 OnSearch?.Invoke();
                 return Task.FromResult(Encoding.UTF8.GetBytes(Search));
             }
+        }
+
+        private static async Task ValidateLateSearchAsync(DateTime now, LeagueClientSession owner)
+        {
+            var history = new LeagueQueueHistory(null);
+            var client = new QueueFixture { Session = owner };
+            var clock = now;
+            var observer = new LeagueQueueHistoryObserver(client, history, () => clock);
+            async Task Observe(string phase, int seconds)
+            {
+                clock = now.AddSeconds(seconds);
+                await observer.ObserveAsync(new LeagueDashboardPhaseState
+                {
+                    Connected = true, Phase = phase, UpdatedAtUtc = clock
+                }, owner, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            await Observe("Matchmaking", 0).ConfigureAwait(false);
+            client.Search = "{\"searchState\":\"Found\",\"timeInQueue\":22}";
+            await Observe("Matchmaking", 12).ConfigureAwait(false);
+            await Observe("ReadyCheck", 13).ConfigureAwait(false);
+            var counts = history.Summarize("HN1", 450, now, null);
+            if (client.LobbyReads != 2 || counts.Completed != 1 || counts.Interrupted != 0)
+                throw new InvalidOperationException("A delayed same-mode search observation was counted twice or reused stale mode identity.");
+
+            await Observe("Lobby", 15).ConfigureAwait(false);
+            client.Search = "{\"searchState\":\"Searching\",\"timeInQueue\":20}";
+            await Observe("Matchmaking", 18).ConfigureAwait(false);
+            client.Search = "{\"searchState\":\"Searching\",\"timeInQueue\":3}";
+            await Observe("Matchmaking", 30).ConfigureAwait(false);
+            await Observe("ReadyCheck", 32).ConfigureAwait(false);
+            counts = history.Summarize("HN1", 450, now, null);
+            if (client.LobbyReads != 4 || counts.Completed != 2 || counts.Interrupted != 1)
+                throw new InvalidOperationException("A verified wait reset lost its separately interrupted search.");
         }
 
         private static async Task ValidateObservationAsync(DateTime now, LeagueClientSession first)
