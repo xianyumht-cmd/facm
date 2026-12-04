@@ -1,3 +1,7 @@
+## 2026-12-04 — DLM audit and verification
+
+Run `scripts/Inspect-StorageWriters.ps1` in a Git checkout; Storage Audit Action stores metadata-only JSON, not source text. Review unmatched paths and call-site semantics. Candidate Glass software storage scan reports observed bytes and partial/unknown states; diagnostics contain volume and maintenance summaries without personal paths. Preserve root ESC and historical user files. Verify exact-head CI, field storage measurements, locked/cancelled paths and updater rollback before declaring complete. See Issue #380 and [governance standard](STORAGE-GOVERNANCE.md).
+
 ## 2026-12-04 — Local ESC primary configuration verification
 
 Use My GGman → game configuration sync; save after game settings have reached disk, switch accounts, apply manually or opt in to automatic application, verify actual files and separately verify the next game loads the desired settings. `esc-primary.json` and `esc-recovery.json` beside GGman.exe are important user data, not cache. Preserve historical `data/esc-backups` files. Do not require game shutdown for local operations; handle actual sharing violations, retry within the bounded automatic attempt budget, and report rollback or verification failures. Run host and Glass smoke/route fixtures and all normal release gates. Do not activate online/version.json manually. See [plan](LOCAL-ESC-SYNC-PLAN.md).

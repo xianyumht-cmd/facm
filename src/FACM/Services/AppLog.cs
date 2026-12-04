@@ -176,6 +176,15 @@ namespace FACM.Services
                 AppendBounded(path, new string('z', (int)MaxLogBytes + 1));
                 if (new FileInfo(path).Length != before)
                     throw new InvalidOperationException("Bounded AppLog accepted an oversized single entry.");
+
+                var yesterday = Path.Combine(root, "compact-20260924.log");
+                var unrelated = Path.Combine(root, "facm-20269999.log");
+                File.WriteAllText(yesterday, "diagnostic");
+                File.WriteAllText(unrelated, "not-owned");
+                var sweep = MaintainDailyLogs(root, new DateTime(2026, 9, 25), false, CancellationToken.None);
+                if (sweep.DeletedFiles != 2 || File.Exists(path) || File.Exists(rotated) ||
+                    !File.Exists(yesterday) || !File.Exists(unrelated))
+                    throw new InvalidOperationException("Daily log retention changed the diagnostic or filename contract.");
             }
             finally
             {

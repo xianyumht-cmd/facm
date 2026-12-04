@@ -1,6 +1,10 @@
+## 2026-12-04 — DLM P0 (Issue #380, draft PR #381)
+
+Production v3.5.97 enabled at `9f7980f0`, signed publisher run 47279896790 passed. DLM supersedes nonessential feature expansion. [Plan](STORAGE-GOVERNANCE.md) and [catalog](storage-catalog.json) record initial checkout audit, source gaps and candidate implementation. 586 initial source/config files read with zero unread, 756 candidate lines, 28 unassociated paths reviewed; 33 asset groups. First retention/space admission, two portable migrations and metadata-only census are in candidate code. Exact-head CI and remaining DLM scope pending; no release request or production manifest change. Real Windows/Tencent field acceptance remains separate.
+
 ## 2026-12-04 — Local ESC primary configuration (P0)
 
-Production v3.5.96 is enabled at `55f6fc94`, built from `3d647013`. The [local ESC plan](LOCAL-ESC-SYNC-PLAN.md) records the missing Glass UI-02 entry and cloud-only auto restore. Candidate 3.5.97 implements root-local primary/recovery snapshots, explicit save/apply, independent default-off automatic application on verified game-account changes and shared Native/Glass controls. The existing three-file allowlist is preserved. Source fixtures cover local account transitions, settings persistence, rollback and browser routing. Exact-head CI, signed publication and real Tencent file reload remain pending. Whole-project storage lifecycle governance remains separate.
+The ESC work started from v3.5.96 at `55f6fc94`; signed v3.5.97 is now enabled at `9f7980f0`. The [local ESC plan](LOCAL-ESC-SYNC-PLAN.md) records the missing Glass UI-02 entry and cloud-only auto restore. Candidate 3.5.97 implements root-local primary/recovery snapshots, explicit save/apply, independent default-off automatic application on verified game-account changes and shared Native/Glass controls. The existing three-file allowlist is preserved. Source fixtures cover local account transitions, settings persistence, rollback and browser routing. PR #379 exact-head CI and signed publication passed; real Tencent file reload remains pending. Whole-project DLM is tracked in Issue #380.
 
 ## 2026-12-04 — 3.5.96 release pet-asset gate recovery
 

@@ -1,3 +1,7 @@
+## 2026-12-04 — Storage size versus lifecycle
+
+Per-file caps do not bound daily/versioned/ per-account totals. Read-time expiration is not physical reclamation. Incomplete inventory, access denied, reparse points and locked files are not proof of absence; do not delete or report zero on that basis. Preserve rollback and current validated update receipts. Initial DLM build failed at ambiguous `Timer` (CS0104); explicitly use `System.Threading.Timer` alongside Mayhem model types.
+
 ## 2026-12-04 — Local-mode UI migration must retain offline features
 
 The Nov 5 HTML personal profile migration replaced the native profile's ESC controls with usage statistics only; the older automatic ESC restoration also depended on a registered cloud account. When disabling a provider, audit existing local-capable workflows separately from cloud-specific operations. Reachable UI plus persistent owner, explicit actions and lifecycle tests are required; an existing native class alone is not delivery. A successful file replacement is not proof of live game setting reload.

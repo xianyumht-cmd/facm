@@ -1,3 +1,7 @@
+## 2026-12-04 — P0 data lifecycle governance
+
+Issue #380: portable data root, owner-scoped retention, protected user history, capacity admission and metadata-only observations precede new features. Default retention thresholds in [governance standard](STORAGE-GOVERNANCE.md) are initial engineering choices, not measured disk usage. Do not delete unknown/legacy personal data on migration conflict. Partial scans must not authorize quota eviction. Full release requires remaining owner-specific policies and CI; draft candidates are not production.
+
 ## 2026-12-04 — Local ESC primary configuration
 
 Owner requires one device-local primary, explicit replacement, and optional automatic application after switching League accounts, without a GGman account or CloudBase. Store `esc-primary.json` and rolling `esc-recovery.json` directly beside GGman.exe; default local auto application off; no unconditional game-process exclusion for this local workflow. Report file verification separately from real in-game reload. Existing cloud restore constraints and legacy backups are retained; active cloud auto restore blocks conflicting local application rather than silently changing cloud preferences. See [plan](LOCAL-ESC-SYNC-PLAN.md).

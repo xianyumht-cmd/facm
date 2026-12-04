@@ -236,7 +236,7 @@ namespace FACM.Online
             if (string.IsNullOrWhiteSpace(downloadedExecutable) || !File.Exists(downloadedExecutable))
                 throw new FileNotFoundException("已下载的更新文件不存在。", downloadedExecutable);
 
-            var receipt = TakeValidatedPackage(downloadedExecutable);
+            var receipt = ReadValidatedPackage(downloadedExecutable);
             if (receipt == null)
                 throw new InvalidDataException("更新包缺少本次下载校验凭据，已停止安装。");
 
@@ -290,18 +290,46 @@ namespace FACM.Online
             {
                 if (_replacementStarted || ExternalUpdaterActive())
                     return new StorageSweepResult { State = "updater_active" };
-                var now = DateTime.UtcNow;
-                return OwnedFileRetention.Sweep(RuntimePaths.UpdatesDirectory,
-                    name => ManagedUpdateName.IsMatch(name),
-                    file => now - file.LastWriteTimeUtc > (file.Name.EndsWith(".download", StringComparison.OrdinalIgnoreCase)
-                        ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7)),
-                    file =>
-                    {
-                        if (file.LastWriteTimeUtc > now) return true;
-                        lock (ReceiptSync) return ValidatedPackages.ContainsKey(file.FullName);
-                    }, 3, MaximumUpdateBytes, false, token);
+                return SweepManagedPackages(RuntimePaths.UpdatesDirectory, DateTime.UtcNow, path =>
+                {
+                    lock (ReceiptSync) return ValidatedPackages.ContainsKey(path);
+                }, token);
             }
             finally { UpdateGate.Release(); }
+        }
+
+        private static StorageSweepResult SweepManagedPackages(string directory, DateTime now,
+            Func<string, bool> hasReceipt, CancellationToken token)
+        {
+            return OwnedFileRetention.Sweep(directory, name => ManagedUpdateName.IsMatch(name),
+                file => now - file.LastWriteTimeUtc > (file.Name.EndsWith(".download", StringComparison.OrdinalIgnoreCase)
+                    ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7)),
+                file => file.LastWriteTimeUtc > now || hasReceipt(file.FullName),
+                3, MaximumUpdateBytes, false, token);
+        }
+
+        internal static void ValidatePackageRetentionForSmokeTest()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-UpdateRetention-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var now = DateTime.UtcNow;
+                var active = Path.Combine(root, "GGman-3.5.97.exe");
+                var expired = Path.Combine(root, "GGman-3.5.80.exe");
+                var incomplete = Path.Combine(root, "GGman-3.5.81.exe.download");
+                var unknown = Path.Combine(root, "FACM.exe.facm-old");
+                foreach (var path in new[] { active, expired, incomplete, unknown })
+                {
+                    File.WriteAllBytes(path, new byte[4]);
+                    File.SetLastWriteTimeUtc(path, now.AddDays(-10));
+                }
+                var result = SweepManagedPackages(root, now, path => path == active, CancellationToken.None);
+                if (result.DeletedFiles != 2 || !File.Exists(active) || !File.Exists(unknown) ||
+                    File.Exists(expired) || File.Exists(incomplete))
+                    throw new InvalidOperationException("Update retention touched a live receipt or recovery file.");
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         internal static void ValidateEmbeddedUpdaterForSmokeTest()
@@ -340,14 +368,13 @@ namespace FACM.Online
             }
         }
 
-        private static ValidatedUpdateReceipt TakeValidatedPackage(string path)
+        private static ValidatedUpdateReceipt ReadValidatedPackage(string path)
         {
             var fullPath = Path.GetFullPath(path);
             lock (ReceiptSync)
             {
                 ValidatedUpdateReceipt receipt;
                 if (!ValidatedPackages.TryGetValue(fullPath, out receipt)) return null;
-                ValidatedPackages.Remove(fullPath);
                 return receipt;
             }
         }

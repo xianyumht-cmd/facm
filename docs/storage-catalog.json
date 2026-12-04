@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "baseline": "9f7980f0640eb97fdaacf1a6b11342009aff0b7b",
-  "status": "initial full checkout lexical pass and unmatched-file review complete; per-call semantic audit and field measurement pending",
+  "status": "initial checkout scan and unmatched-file review recorded; first retention, migration and census implementation pending exact-head CI; complete semantic review and field verification remain open",
   "rules": "docs/STORAGE-GOVERNANCE.md",
   "assets": [
     {
@@ -135,7 +135,9 @@
       "owners": [
         "AppLog.cs",
         "CompactTraceLog.cs",
-        "MainForm.cs"
+        "MainForm.cs",
+        "OwnedFileRetention.cs",
+        "StorageMaintenanceModule.cs"
       ],
       "root": "app",
       "selector": "logs/{facm,compact}-yyyyMMdd[.1].log",
@@ -143,7 +145,8 @@
       "current": "4 MiB each current/rotated; daily names",
       "target": "14 days; 128 MiB total; protect today/yesterday; budgeted maintenance",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "updater-log",
@@ -156,7 +159,8 @@
       "current": "append without rotation",
       "target": "4 MiB plus one backup; protect active log",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "diagnostic-zips",
@@ -169,13 +173,15 @@
       "current": "8 MiB per bundle; unique name",
       "target": "30 days; 10 copies; 80 MiB; external exports excluded",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "update-packages",
       "owners": [
         "UpdateInstaller.cs",
-        "src/FACM.Updater/Program.cs"
+        "src/FACM.Updater/Program.cs",
+        "StorageCapacity.cs"
       ],
       "root": "app",
       "selector": "runtime/updates/GGman-<version>.exe; *.download; FACM.Updater.exe; root executable .facm-old/.facm-new-*",
@@ -183,7 +189,8 @@
       "current": "512 MiB per package; normal success cleanup",
       "target": "lease/receipt and rollback safety; peak free-space check; recover stale transactions",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "update-control",
@@ -210,7 +217,8 @@
       "current": "6 h; 180; 256 MiB; trim after write",
       "target": "same policy; maintenance without new writes; coordinate with owner",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "ranking-cache",
@@ -223,7 +231,8 @@
       "current": "32 KiB; 24h validity; fixed file",
       "target": "portable migration; physical expiry with owner coordination",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "new writes runtime/cache/mayhem-top10-v1.json; legacy copy preserved; content expiry unchanged"
     },
     {
       "id": "conversation",
@@ -381,12 +390,14 @@
       "current": "12 MiB per response; 512 files; 256 MiB; 24h; trim on write",
       "target": "idle maintenance; owner gate; no links",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "retention/capacity implementation committed; exact-head CI and field acceptance pending"
     },
     {
       "id": "friend-reminders",
       "owners": [
-        "LeagueFriendPresenceReminder.cs"
+        "LeagueFriendPresenceReminder.cs",
+        "PortableFileMigration.cs"
       ],
       "root": "localappdata",
       "selector": "GGman/friend-presence.txt",
@@ -394,7 +405,8 @@
       "current": "128 hashed preferences; fixed atomic file",
       "target": "portable migration; validate before copy; no deletion",
       "measurement": "unknown",
-      "verification": "source-reviewed; runtime pending"
+      "verification": "source-reviewed; runtime pending",
+      "candidate": "new writes data/friend-presence.txt; legacy copy preserved; read-only if copy fails"
     },
     {
       "id": "queue-taskbar-owner",
@@ -505,6 +517,22 @@
     {
       "path": "src/FACM/Services/RuntimePaths.cs",
       "reason": "path definitions and managed directory initialization"
+    },
+    {
+      "path": "src/FACM/Services/StorageCensus.cs",
+      "reason": "metadata-only bounded observation; fixture writes only"
+    },
+    {
+      "path": "src/FACM/Services/StorageCapacity.cs",
+      "reason": "read-only free-space admission; no writer"
+    },
+    {
+      "path": "src/FACM/Services/PortablePaths.cs",
+      "reason": "uses RuntimePaths canonical base"
+    },
+    {
+      "path": "src/FACM/Presentation/Glass/UnifiedWorkspaceCleanupPage.cs",
+      "reason": "async metadata-only storage snapshot route"
     }
   ],
   "audit": {

@@ -492,8 +492,29 @@ namespace FACM.Services
             catch { }
         }
 
+        private static void ValidateManagedBundleRetention()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-DiagnosticRetention-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var now = new DateTime(2026, 12, 4, 8, 0, 0, DateTimeKind.Utc);
+                var old = Path.Combine(root, "facm-diagnostics-20261001T080000000Z-aaaaaaaa.zip");
+                var fresh = Path.Combine(root, "facm-diagnostics-20261204T080000000Z-bbbbbbbb.zip");
+                var external = Path.Combine(root, "private.zip");
+                foreach (var path in new[] { old, fresh, external }) File.WriteAllBytes(path, new byte[4]);
+                var preview = MaintainManagedBundles(root, now, null, true, CancellationToken.None);
+                var actual = MaintainManagedBundles(root, now, null, false, CancellationToken.None);
+                if (preview.PlannedFiles != 1 || actual.DeletedFiles != 1 || File.Exists(old) ||
+                    !File.Exists(fresh) || !File.Exists(external))
+                    throw new InvalidOperationException("Diagnostic retention did not preserve the managed filename boundary.");
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         internal static void ValidateForSmokeTest()
         {
+            ValidateManagedBundleRetention();
             DiagnosticsProcessTree.ValidateForSmokeTest();
             LeagueReadMetrics.ValidateForSmokeTest();
             LeagueCacheDiagnostic.ValidateForSmokeTest();

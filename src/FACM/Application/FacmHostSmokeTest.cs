@@ -37,6 +37,7 @@ namespace FACM.AppHost
                 StorageCensus.ValidateForSmokeTest();
                 StorageCapacity.ValidateForSmokeTest();
                 PortableFileMigration.ValidateForSmokeTest();
+                UpdateInstaller.ValidatePackageRetentionForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();

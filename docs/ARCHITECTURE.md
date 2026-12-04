@@ -1,3 +1,7 @@
+## 2026-12-04 — DLM candidate ownership
+
+`OwnedFileRetention` provides bounded nonrecursive decisions to specific owners; AppLog, public/image cache gates, managed diagnostics and update transaction gate own their file lifecycle. `StorageMaintenanceModule` schedules normal-host background sweeps, `StorageCapacity` performs per-volume admission, `PortableFileMigration` copies without overwrite and `StorageCensus` publishes bounded metadata only. Glass CleanupShard exposes read-only census independently of external game cleanup. See [plan/catalog](STORAGE-GOVERNANCE.md) for unimplemented owner policies; no broad recursive deletion.
+
 ## 2026-12-04 — Local ESC primary configuration
 
 `GgmanAutoSyncModule` owns `LocalEscSyncService` and reuses its bounded gameflow-driven summoner observer in local mode, verifying connection generation and League session before publishing the hashed account marker. The service serializes manual/automatic work, cancels stale login tasks, and uses `LocalEscProfileStore` plus existing `EscSettingsBackup` allowlist and readback/rollback under a common restoration gate. `LocalProfileShard` and the native ESC form share the service; page disposal removes only the UI observer. `LocalEscAutoApplyEnabled` persists in settings.ini independently of cloud preferences. New automatic operations write only fixed root-local snapshots, not legacy timestamped history.
