@@ -126,10 +126,7 @@ namespace FACM.League
             lock (_sync)
             {
                 if (_disposed) return;
-                _enabled = false;
-                _consentOwner = null;
-                _consentSummoner = 0;
-                ResetLocked();
+                RevokeConsentLocked();
             }
         }
 
@@ -137,8 +134,14 @@ namespace FACM.League
         {
             lock (_sync)
             {
-                if (!_enabled || _disposed) return;
-                var phase = state?.Connected == true ? state.Phase : null;
+                if (_disposed) return;
+                if (state?.Connected != true || _enabled && !LeagueEncounterReplayService.SessionMatches(_consentOwner, _session()))
+                {
+                    RevokeConsentLocked();
+                    return;
+                }
+                if (!_enabled) return;
+                var phase = state.Phase;
                 if (!string.Equals(_phase, phase, StringComparison.Ordinal))
                 {
                     var historyWindow = IsIdle(phase) && _played && _pending != null && !_historyAttempted;
@@ -246,12 +249,18 @@ namespace FACM.League
                 if (!_enabled || generation != _generation) return false;
                 if (_consentSummoner == summoner && LeagueEncounterReplayService.SessionMatches(_consentOwner, owner))
                     return true;
-                _enabled = false;
-                _consentOwner = null;
-                _consentSummoner = 0;
-                ResetLocked();
+                RevokeConsentLocked();
                 return false;
             }
+        }
+
+        private void RevokeConsentLocked()
+        {
+            _enabled = false;
+            _consentOwner = null;
+            _consentSummoner = 0;
+            _phase = null;
+            ResetLocked();
         }
 
         private async Task<bool> SameOwnerAsync(LeagueClientSession owner, long summoner, CancellationToken token)
@@ -471,10 +480,7 @@ namespace FACM.League
             {
                 if (_disposed) return;
                 _disposed = true;
-                _enabled = false;
-                _consentOwner = null;
-                _consentSummoner = 0;
-                ResetLocked();
+                RevokeConsentLocked();
                 retiring = _worker;
             }
             _lifetime.Cancel();

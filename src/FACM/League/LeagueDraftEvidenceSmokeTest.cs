@@ -67,6 +67,13 @@ namespace FACM.League
                     api.Summoner = 900;
                     await Observe(collector, "ChampSelect").ConfigureAwait(false);
                     Require(!collector.Enabled && File.ReadAllLines(rows).Length == 2, "Account switch retained consent.");
+                    Require(await collector.EnableAsync().ConfigureAwait(false), "Consent could not be renewed.");
+                    collector.Observe(new LeagueDashboardPhaseState { Connected = false });
+                    Require(!collector.Enabled, "Disconnect did not revoke collection consent.");
+                    var readsAfterDisconnect = api.Reads;
+                    await Observe(collector, "ChampSelect").ConfigureAwait(false);
+                    Require(api.Reads == readsAfterDisconnect && File.ReadAllLines(rows).Length == 2,
+                        "Reconnection started collecting without fresh consent.");
                     var store = new LeagueDraftEvidenceStore(rows);
                     File.WriteAllLines(rows, Enumerable.Repeat(line, LeagueDraftEvidenceStore.MaxRows));
                     var batch = new[] { new LeagueDraftEvidenceCollector.DraftRow { episode = "capacity-fixture" } };
