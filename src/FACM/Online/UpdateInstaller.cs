@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using FACM.Services;
 
 namespace FACM.Online
@@ -19,6 +20,10 @@ namespace FACM.Online
         private const string UpdaterResourceName = "FACM.Resources.FACM.Updater.exe";
         private const string UpdaterFileName = "FACM.Updater.exe";
         private static readonly object ReceiptSync = new object();
+        private static readonly SemaphoreSlim UpdateGate = new SemaphoreSlim(1, 1);
+        private static readonly Regex ManagedUpdateName = new Regex(
+            @"^GGman-3\.5\.[0-9]+\.exe(?:\.download)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        private static bool _replacementStarted;
         private static readonly Dictionary<string, ValidatedUpdateReceipt> ValidatedPackages =
             new Dictionary<string, ValidatedUpdateReceipt>(StringComparer.OrdinalIgnoreCase);
 
@@ -29,6 +34,19 @@ namespace FACM.Online
         }
 
         public static async Task<string> DownloadAsync(
+            UpdateManifest manifest, IProgress<int> progress, CancellationToken cancellationToken)
+        {
+            await UpdateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_replacementStarted || ExternalUpdaterActive())
+                    throw new InvalidOperationException("更新替换正在进行，请稍后重试。");
+                return await DownloadCoreAsync(manifest, progress, cancellationToken).ConfigureAwait(false);
+            }
+            finally { UpdateGate.Release(); }
+        }
+
+        private static async Task<string> DownloadCoreAsync(
             UpdateManifest manifest,
             IProgress<int> progress,
             CancellationToken cancellationToken)
@@ -39,10 +57,15 @@ namespace FACM.Online
 
             var directory = RuntimePaths.UpdatesDirectory;
             Directory.CreateDirectory(directory);
+            if (!OwnedFileRetention.IsPlainDirectory(directory))
+                throw new IOException("更新目录不可安全访问。");
 
             var version = SanitizeFileName(manifest.Version ?? "latest");
             var destination = Path.Combine(directory, "GGman-" + version + ".exe");
             var temporary = destination + ".download";
+            if ((File.Exists(destination) && (File.GetAttributes(destination) & FileAttributes.ReparsePoint) != 0) ||
+                (File.Exists(temporary) && (File.GetAttributes(temporary) & FileAttributes.ReparsePoint) != 0))
+                throw new IOException("更新文件路径不可安全访问。");
             var candidates = UpdateMirrorRouter.BuildCandidates(manifest.DownloadUrl, manifest.ResolvedSources, true);
             if (candidates.Length == 0)
                 throw new InvalidDataException("没有可用的更新下载线路。");
@@ -70,8 +93,8 @@ namespace FACM.Online
                         UpdateMirrorRouter.RecordSuccess(candidate.SourceName, stopwatch.ElapsedMilliseconds, true);
                         AppLog.Info("Update source succeeded: " + candidate.SourceName);
 
-                        if (File.Exists(destination)) File.Delete(destination);
-                        File.Move(temporary, destination);
+                        if (File.Exists(destination)) File.Replace(temporary, destination, null);
+                        else File.Move(temporary, destination);
                         RememberValidatedPackage(destination, manifest.Version, manifest.Sha256);
                         if (progress != null) progress.Report(100);
                         AppLog.Info("Update package downloaded and verified: " + Path.GetFileName(destination));
@@ -197,6 +220,19 @@ namespace FACM.Online
 
         public static void StartReplacement(string downloadedExecutable)
         {
+            if (!UpdateGate.Wait(0)) throw new InvalidOperationException("更新下载正在进行。");
+            try
+            {
+                if (_replacementStarted || ExternalUpdaterActive())
+                    throw new InvalidOperationException("更新替换正在进行，请稍后重试。");
+                StartReplacementCore(downloadedExecutable);
+                _replacementStarted = true;
+            }
+            finally { UpdateGate.Release(); }
+        }
+
+        private static void StartReplacementCore(string downloadedExecutable)
+        {
             if (string.IsNullOrWhiteSpace(downloadedExecutable) || !File.Exists(downloadedExecutable))
                 throw new FileNotFoundException("已下载的更新文件不存在。", downloadedExecutable);
 
@@ -217,7 +253,7 @@ namespace FACM.Online
             var currentExecutable = currentProcess.MainModule.FileName;
             var arguments = BuildUpdaterArguments(currentProcess.Id, downloadedExecutable, currentExecutable, receipt.Sha256);
 
-            Process.Start(new ProcessStartInfo
+            using (var updater = Process.Start(new ProcessStartInfo
             {
                 FileName = updaterPath,
                 Arguments = arguments,
@@ -225,8 +261,47 @@ namespace FACM.Online
                 UseShellExecute = true,
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden
-            });
+            }))
+            {
+                if (updater == null) throw new InvalidOperationException("无法启动更新替换进程。");
+            }
             AppLog.Info("Update replacement process started; mode=embedded-winexe-updater; console=false");
+        }
+
+        private static bool ExternalUpdaterActive()
+        {
+            Process[] processes = null;
+            try
+            {
+                processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(UpdaterFileName));
+                return processes.Length > 0;
+            }
+            catch { return true; }
+            finally
+            {
+                if (processes != null) foreach (var process in processes) process.Dispose();
+            }
+        }
+
+        internal static StorageSweepResult MaintainDownloadedPackages(CancellationToken token)
+        {
+            if (!UpdateGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                if (_replacementStarted || ExternalUpdaterActive())
+                    return new StorageSweepResult { State = "updater_active" };
+                var now = DateTime.UtcNow;
+                return OwnedFileRetention.Sweep(RuntimePaths.UpdatesDirectory,
+                    name => ManagedUpdateName.IsMatch(name),
+                    file => now - file.LastWriteTimeUtc > (file.Name.EndsWith(".download", StringComparison.OrdinalIgnoreCase)
+                        ? TimeSpan.FromDays(1) : TimeSpan.FromDays(7)),
+                    file =>
+                    {
+                        if (file.LastWriteTimeUtc > now) return true;
+                        lock (ReceiptSync) return ValidatedPackages.ContainsKey(file.FullName);
+                    }, 3, MaximumUpdateBytes, false, token);
+            }
+            finally { UpdateGate.Release(); }
         }
 
         internal static void ValidateEmbeddedUpdaterForSmokeTest()
@@ -256,6 +331,7 @@ namespace FACM.Online
             var fullPath = Path.GetFullPath(path);
             lock (ReceiptSync)
             {
+                ValidatedPackages.Clear();
                 ValidatedPackages[fullPath] = new ValidatedUpdateReceipt
                 {
                     Version = version,
