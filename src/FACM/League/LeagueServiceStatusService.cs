@@ -13,16 +13,20 @@ namespace FACM.League
     internal sealed class LeagueClientMaintenanceNotice
     {
         internal bool Upcoming { get; }
+        internal int? RemainingSecondsAtObservation { get; }
         internal DateTime ObservedAtUtc { get; }
 
-        internal LeagueClientMaintenanceNotice(bool upcoming, DateTime observedAtUtc)
+        internal LeagueClientMaintenanceNotice(double countdown, DateTime observedAtUtc)
         {
-            Upcoming = upcoming;
+            Upcoming = countdown > 0;
+            RemainingSecondsAtObservation = Upcoming ? (int?)Math.Ceiling(countdown) : null;
             ObservedAtUtc = observedAtUtc;
         }
 
         internal string Summary => UiTextRuntime.Text(Upcoming ? UiTextKeys.LeagueServiceMaintenanceUpcoming :
-            UiTextKeys.LeagueServiceMaintenanceDue) + " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+            UiTextKeys.LeagueServiceMaintenanceDue) + (RemainingSecondsAtObservation.HasValue
+                ? " · " + LeagueQueueText.Format(UiTextKeys.LeagueServiceMaintenanceRemainingAtRead, RemainingSecondsAtObservation.Value)
+                : string.Empty) + " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
                 ObservedAtUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
     }
 
@@ -101,8 +105,8 @@ namespace FACM.League
                     (!(reason is string name) || (name.Length != 0 &&
                         !string.Equals(name, "PlatformMaintenance", StringComparison.OrdinalIgnoreCase)))) return null;
                 var countdown = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-                if (double.IsNaN(countdown) || double.IsInfinity(countdown)) return null;
-                return new LeagueClientMaintenanceNotice(countdown > 0, observedAtUtc);
+                if (double.IsNaN(countdown) || double.IsInfinity(countdown) || countdown > int.MaxValue) return null;
+                return new LeagueClientMaintenanceNotice(countdown, observedAtUtc);
             }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }

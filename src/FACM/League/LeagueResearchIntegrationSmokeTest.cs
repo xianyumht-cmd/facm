@@ -282,7 +282,10 @@ namespace FACM.League
 
             var upcoming = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"platformmaintenance\",\"countdown\":0.25}"), now);
             var due = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":0}"), now);
-            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && due?.Upcoming == false &&
+            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && upcoming.RemainingSecondsAtObservation == 1 &&
+                upcoming.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceMaintenanceRemainingAtRead, 1)) &&
+                due?.Upcoming == false && !due.RemainingSecondsAtObservation.HasValue &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":2147483648}"), now) == null &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":null,\"countdown\":-1}"), now)?.Upcoming == false &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"LcuAlphaDisabled\",\"countdown\":0}"), now) == null &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":true,\"countdown\":0}"), now) == null &&
@@ -293,7 +296,7 @@ namespace FACM.League
 
             var independent = new FakeClient { ServiceNoticeFailure = true, ShutdownBody = "{\"countdown\":20}" };
             result = new LeagueInsightService(independent).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
-            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.Upcoming == true && result.ServiceStatus == null &&
+            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.RemainingSecondsAtObservation == 20 && result.ServiceStatus == null &&
                 result.Queue.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"].StartsWith(result.MaintenanceNotice.Summary, StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(result, "EndOfGame")["server"].Contains(result.MaintenanceNotice.Summary),
                 "A failed ticker suppressed an independent maintenance notice or leaked it to the postgame surface.");

@@ -1164,6 +1164,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueServiceNoticeCounts, "错误公告 {0} · 警告 {1} · 信息 {2}"),
             Pair(UiTextKeys.LeagueServiceNoticePartial, "未识别公告 {0}"),
             Pair(UiTextKeys.LeagueServiceMaintenanceUpcoming, "客户端报告平台即将维护"),
+            Pair(UiTextKeys.LeagueServiceMaintenanceRemainingAtRead, "读取时约剩 {0} 秒"),
             Pair(UiTextKeys.LeagueServiceMaintenanceDue, "客户端报告维护倒计时已结束"),
             Pair(UiTextKeys.LeagueQueueRestrictionUnknown, "排队限制状态未知"),
             Pair(UiTextKeys.LeagueQueueRestrictionUnscoped, "客户端报告限制，当前队伍归属未确认"),
