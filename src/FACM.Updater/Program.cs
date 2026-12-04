@@ -111,6 +111,13 @@ namespace FACM.Updater
             var directory = Path.GetDirectoryName(destination);
             if (string.IsNullOrWhiteSpace(directory)) throw new InvalidDataException("更新目标目录无效。");
             Directory.CreateDirectory(directory);
+            var sourceBytes = new FileInfo(source).Length;
+            var oldBytes = File.Exists(destination) ? new FileInfo(destination).Length : 0;
+            var available = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(destination))).AvailableFreeSpace;
+            const long reserve = 32L * 1024 * 1024;
+            if (available < reserve || sourceBytes > available - reserve ||
+                oldBytes > available - reserve - sourceBytes)
+                throw new IOException("磁盘空间不足，已保留旧版本。");
 
             var staging = destination + ".facm-new-" + Guid.NewGuid().ToString("N");
             var backup = destination + ".facm-old";
