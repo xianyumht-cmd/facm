@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text;
+using System.Security.Cryptography;
+using System.Globalization;
 
 namespace FACM.Services
 {
@@ -11,6 +14,7 @@ namespace FACM.Services
     {
         internal const int EntryLimit = 20000;
         internal const int DepthLimit = 32;
+        internal const string ReceiptName = ".storage-receipt.sha256";
 
         internal sealed class Snapshot
         {
@@ -86,6 +90,65 @@ namespace FACM.Services
                 throw new IOException("Component storage volume has insufficient free space.");
         }
 
+        internal static bool TryWriteReceipt(string root, CancellationToken token)
+        {
+            try
+            {
+                var digest = DigestTree(root, token);
+                using (var output = new FileStream(Path.Combine(root, ReceiptName), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    var bytes = Encoding.ASCII.GetBytes(digest);
+                    output.Write(bytes, 0, bytes.Length);
+                    output.Flush(true);
+                }
+                return true;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return false; }
+        }
+
+        internal static bool VerifyReceipt(string root, CancellationToken token)
+        {
+            try
+            {
+                if (!IsPlainDirectory(root)) return false;
+                var receipt = Path.Combine(root, ReceiptName);
+                if (!File.Exists(receipt) || (File.GetAttributes(receipt) & FileAttributes.ReparsePoint) != 0 ||
+                    new FileInfo(receipt).Length != 64) return false;
+                return string.Equals(File.ReadAllText(receipt, Encoding.ASCII), DigestTree(root, token), StringComparison.Ordinal);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return false; }
+        }
+
+        private static string DigestTree(string root, CancellationToken token)
+        {
+            var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var snapshot = Inspect(root, token);
+            var watch = Stopwatch.StartNew();
+            var summary = new StringBuilder();
+            using (var sha = SHA256.Create())
+            {
+                foreach (var file in snapshot.Files.OrderBy(item => item.FullName, StringComparer.Ordinal))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (watch.Elapsed > TimeSpan.FromSeconds(30)) throw new IOException("Component receipt time budget exceeded.");
+                    var relative = file.FullName.Substring(prefix.Length).Replace(Path.DirectorySeparatorChar, '/');
+                    if (relative == ReceiptName) continue;
+                    if (!IsPlainDirectory(file.DirectoryName) || (File.GetAttributes(file.FullName) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("Component changed during receipt verification.");
+                    using (var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        if (stream.Length != file.Length) throw new IOException("Component changed during receipt verification.");
+                        var digest = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty);
+                        summary.Append(relative.Length).Append(':').Append(relative).Append(':')
+                            .Append(stream.Length.ToString(CultureInfo.InvariantCulture)).Append(':').AppendLine(digest);
+                    }
+                }
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(summary.ToString()))).Replace("-", string.Empty);
+            }
+        }
+
         // Caller proves ownership (version marker, expected contents and no live owner).
         // Inspect the entire tree again before removing only the verified snapshot.
         internal static bool RetireVerified(string root, Snapshot expected, CancellationToken token)
@@ -125,9 +188,12 @@ namespace FACM.Services
             {
                 var file = Path.Combine(root, "child", "owned.bin");
                 File.WriteAllBytes(file, new byte[] { 1, 2, 3 });
+                if (!TryWriteReceipt(root, CancellationToken.None) || !VerifyReceipt(root, CancellationToken.None))
+                    throw new InvalidOperationException("Component receipt could not be verified.");
                 var before = Inspect(root, CancellationToken.None);
-                if (before.Bytes != 3 || before.Files.Count != 1) throw new InvalidOperationException("Tree count drift.");
+                if (before.Bytes != 67 || before.Files.Count != 2) throw new InvalidOperationException("Tree count drift.");
                 File.WriteAllBytes(Path.Combine(root, "private.bin"), new byte[] { 1 });
+                if (VerifyReceipt(root, CancellationToken.None)) throw new InvalidOperationException("Changed component passed receipt verification.");
                 if (RetireVerified(root, before, CancellationToken.None) || !File.Exists(file))
                     throw new InvalidOperationException("Changed component tree was removed.");
                 File.Delete(Path.Combine(root, "private.bin"));

@@ -57,6 +57,7 @@ internal sealed class VPetAssetBootstrapper
         Directory.CreateDirectory(PetHostPaths.CacheDirectory);
 
         TryMigrateLegacyData(progress, cancellationToken);
+        RetireOldAssetVersions(cancellationToken);
 
         if (IsComplete())
         {
@@ -75,13 +76,13 @@ internal sealed class VPetAssetBootstrapper
         if (totalBytes <= 0 || totalBytes > 700L * 1024L * 1024L)
             throw new InvalidOperationException("VPet 最小动作集大小异常，已拒绝自动下载。");
 
-        RetireOldAssetVersions(cancellationToken);
         OwnedTreeBudget.RequireRoom(PetHostPaths.AssetsDirectory, totalBytes, 2L * 1024 * 1024 * 1024,
             32L * 1024 * 1024, cancellationToken);
         RecoverInterruptedStage();
         var stageDirectory = PetHostPaths.AssetStagingDirectory;
         var stagePetDirectory = Path.Combine(stageDirectory, "pet");
         Directory.CreateDirectory(stagePetDirectory);
+        if (!OwnedTreeBudget.IsPlainDirectory(stagePetDirectory)) throw new IOException("VPet staging directory is linked.");
 
         var completed = 0;
         foreach (var entry in entries)
@@ -109,6 +110,7 @@ internal sealed class VPetAssetBootstrapper
                 if (IsDownloadedFileComplete(destination, entry.Size)) return;
                 var parent = Path.GetDirectoryName(destination);
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                if (!OwnedTreeBudget.IsPlainDirectory(parent!)) throw new IOException("VPet resource directory is linked.");
                 await DownloadPinnedRawAsync(entry.Path, destination, entry.Size, cancellationToken).ConfigureAwait(false);
                 var now = Interlocked.Increment(ref completed);
                 if (now == entries.Count || now % 12 == 0) progress?.Report($"正在缓存高精度动作 {now}/{entries.Count}");
@@ -148,6 +150,7 @@ internal sealed class VPetAssetBootstrapper
             cached_at_utc = DateTimeOffset.UtcNow
         }, new JsonSerializerOptions { WriteIndented = true });
         await File.WriteAllTextAsync(Path.Combine(stageDirectory, ".facm-complete.json"), marker, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+        OwnedTreeBudget.TryWriteReceipt(stageDirectory, cancellationToken);
 
         string? retained = null;
         if (Directory.Exists(PetHostPaths.AssetVersionDirectory))
@@ -277,7 +280,8 @@ internal sealed class VPetAssetBootstrapper
                     !OwnedTreeBudget.IsPlainDirectory(dir.FullName)) continue;
                 var marker = Path.Combine(dir.FullName, ".facm-complete.json");
                 var notice = Path.Combine(dir.FullName, "VPET-ASSET-NOTICE.txt");
-                if (!File.Exists(marker) || !File.Exists(notice) || new FileInfo(marker).Length > 4096) continue;
+                if (!File.Exists(marker) || !File.Exists(notice) || new FileInfo(marker).Length > 4096 ||
+                    !OwnedTreeBudget.VerifyReceipt(dir.FullName, token)) continue;
                 using var doc = JsonDocument.Parse(File.ReadAllText(marker));
                 var meta = doc.RootElement;
                 var commit = meta.GetProperty("commit").GetString();
@@ -286,8 +290,8 @@ internal sealed class VPetAssetBootstrapper
                 var content = OwnedTreeBudget.Inspect(Path.Combine(dir.FullName, "pet"), token);
                 if (content.Files.Count != meta.GetProperty("files").GetInt32() ||
                     content.Bytes != meta.GetProperty("bytes").GetInt64() ||
-                    snapshot.Files.Count != content.Files.Count + 2 ||
-                    snapshot.Bytes != content.Bytes + new FileInfo(marker).Length + new FileInfo(notice).Length) continue;
+                    snapshot.Files.Count != content.Files.Count + 3 ||
+                    snapshot.Bytes != content.Bytes + new FileInfo(marker).Length + new FileInfo(notice).Length + 64) continue;
                 OwnedTreeBudget.RetireVerified(dir.FullName, snapshot, token);
                 break;
             }
@@ -304,6 +308,7 @@ internal sealed class VPetAssetBootstrapper
             var candidates = Directory.GetDirectories(PetHostPaths.AssetsDirectory, ".vpet-" + PetHostPaths.UpstreamShortCommit + ".partial-*")
                 .Select(path => new DirectoryInfo(path)).OrderByDescending(info => info.LastWriteTimeUtc).ToArray();
             if (candidates.Length == 0) return;
+            if (!OwnedTreeBudget.IsPlainDirectory(candidates[0].FullName)) return;
             Directory.Move(candidates[0].FullName, PetHostPaths.AssetStagingDirectory);
             // Other incomplete stages remain protected until their ownership is proven.
         }

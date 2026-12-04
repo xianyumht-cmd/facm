@@ -1283,7 +1283,8 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <small id="storageCensusSummary" role="status" aria-live="polite">尚未扫描软件数据</small>
       <small id="storageCensusVolume"></small>
       <small id="storageCensusMaintenance"></small>
-      <small>自动维护受管理的旧日志、缓存、诊断包和无活动引用的更新包，不清理主要配置或游戏文件。</small>
+      <small>自动维护受管理的旧日志、缓存、诊断包、到期聊天与精彩捕获以及无活动引用的更新包；不清理主要配置或游戏文件。</small>
+      <small>容量规则：日志128 MiB · 诊断80 MiB · 公开数据及海斗图片各256 MiB · 聊天128 MiB · 精彩捕获256 MiB · 旧配置备份64 MiB。活跃或不可核实数据优先保护。</small>
       <div id="storageCensusGroups"></div>
       <button id="storageCensusRefresh" data-action="storage-census">扫描软件存储</button>
       <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
@@ -3580,7 +3581,8 @@ function renderStorageCensus(data){
   }
   var labels={"app-config":"主要配置","app-data":"持久数据","app-logs":"运行日志","app-runtime":"运行资源",
     "legacy-chat":"原位置聊天归档","legacy-highlights":"原位置精彩捕获","legacy-ranking":"原位置排行缓存",
-    "legacy-reminders":"原位置好友提醒","legacy-webview":"原位置浏览器数据","legacy-webview-native":"原位置浏览器组件"};
+    "legacy-reminders":"原位置好友提醒","legacy-webview":"原位置浏览器数据","legacy-webview-native":"原位置浏览器组件",
+    "legacy-pethost":"原位置桌宠数据","legacy-webview-preview":"原位置预览浏览器"};
   var bytes=0,partial=false;
   function fmt(value){return value>=1073741824?(value/1073741824).toFixed(2)+" GiB":(value/1048576).toFixed(2)+" MiB";}
   data.groups.forEach(function(group){

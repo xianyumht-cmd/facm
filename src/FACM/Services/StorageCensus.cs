@@ -51,7 +51,9 @@ namespace FACM.Services
                 new { Id = "legacy-ranking", Paths = Legacy(local, "GGman", Path.Combine("cache", "mayhem-top10-v1.json")) },
                 new { Id = "legacy-reminders", Paths = Legacy(local, "GGman", "friend-presence.txt") },
                 new { Id = "legacy-webview", Paths = Legacy(local, "FACM", "UnifiedWorkspaceWebView2") },
-                new { Id = "legacy-webview-native", Paths = Legacy(local, "FACM", "WebView2Native") }
+                new { Id = "legacy-webview-native", Paths = Legacy(local, "FACM", "WebView2Native") },
+                new { Id = "legacy-pethost", Paths = Legacy(local, "FACM", "PetHost") },
+                new { Id = "legacy-webview-preview", Paths = Legacy(local, "FACM", "GlassPreviewWebView2") }
             };
             foreach (var group in groups)
             {

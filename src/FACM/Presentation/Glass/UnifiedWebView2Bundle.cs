@@ -71,7 +71,7 @@ namespace FACM.Presentation.Glass
                 var profile = core.Profile;
                 if (profile == null) return;
                 await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache,
-                    DateTime.UtcNow.AddDays(-365), DateTime.UtcNow.AddDays(-7));
+                    new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc), DateTime.UtcNow.AddDays(-7));
                 lock (Sync) _lastCacheMaintenanceUtc = DateTime.UtcNow;
             }
             catch (Exception error) { AppLog.Info("WebView2 cache maintenance deferred: " + error.GetType().Name); }
@@ -121,10 +121,10 @@ namespace FACM.Presentation.Glass
                 var root = Path.Combine(RuntimePaths.RuntimeDirectory, "webview-native", hash);
                 Directory.CreateDirectory(root);
                 if (!OwnedTreeBudget.IsPlainDirectory(root)) throw new IOException("WebView2 loader directory is not safe.");
-                StorageCapacity.RequireRoom(root, bytes.LongLength, StorageCapacity.OptionalReserveBytes);
                 var target = Path.Combine(root, "WebView2Loader.dll");
                 if (!File.Exists(target))
                 {
+                    StorageCapacity.RequireRoom(root, bytes.LongLength, StorageCapacity.OptionalReserveBytes);
                     var staged = Path.Combine(root, Guid.NewGuid().ToString("N") + ".partial");
                     try
                     {

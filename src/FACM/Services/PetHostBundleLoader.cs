@@ -103,12 +103,13 @@ namespace FACM.Services
                     "facm-version=" + assembly.GetName().Version + Environment.NewLine +
                     "files=" + payloadFiles + Environment.NewLine +
                     "bytes=" + payloadBytes + Environment.NewLine);
+                OwnedTreeBudget.TryWriteReceipt(stage, CancellationToken.None);
 
                 // Another FACM process may have completed the same extraction while this process was
                 // preparing its private stage. Never replace a complete directory in that case.
                 if (IsComplete(destination, executable, marker, bundleId))
                 {
-                    Directory.Delete(stage, true);
+                    OwnedTreeBudget.RetireVerified(stage, OwnedTreeBudget.Inspect(stage, CancellationToken.None), CancellationToken.None);
                     return executable;
                 }
 
@@ -132,7 +133,7 @@ namespace FACM.Services
             }
             catch
             {
-                try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch { }
+                try { if (Directory.Exists(stage)) OwnedTreeBudget.RetireVerified(stage, OwnedTreeBudget.Inspect(stage, CancellationToken.None), CancellationToken.None); } catch { }
                 throw;
             }
         }
@@ -177,7 +178,8 @@ namespace FACM.Services
                     try
                     {
                         var snapshot = OwnedTreeBudget.Inspect(dir.FullName, token);
-                        if (snapshot.Files.Count != count + 1 || snapshot.Bytes - new FileInfo(marker).Length != bytes ||
+                        if (!OwnedTreeBudget.VerifyReceipt(dir.FullName, token) ||
+                            snapshot.Files.Count != count + 2 || snapshot.Bytes - new FileInfo(marker).Length - 64 != bytes ||
                             !IsComplete(dir.FullName, Path.Combine(dir.FullName, HostExecutableName), marker, dir.Name))
                         { result.State = "partial_metadata"; result.Skipped++; continue; }
                         result.ObservedFiles += snapshot.Files.Count; result.ObservedBytes += snapshot.Bytes;

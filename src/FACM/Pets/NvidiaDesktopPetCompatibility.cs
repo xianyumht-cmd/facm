@@ -254,6 +254,21 @@ namespace FACM.Pets
             }
         }
 
+        internal static StorageSweepResult MaintainDownloads(CancellationToken token)
+        {
+            if (!Gate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var now = DateTime.UtcNow;
+                return OwnedFileRetention.Sweep(ToolDirectory, name => System.Text.RegularExpressions.Regex.IsMatch(name,
+                    @"^nvidiaProfileInspector[a-zA-Z0-9_. -]*\.zip(?:\.download)?$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant),
+                    file => file.LastWriteTimeUtc < now.AddDays(file.Name.EndsWith(".download", StringComparison.OrdinalIgnoreCase) ? -1 : -30),
+                    file => file.LastWriteTimeUtc > now, 2, ArchiveLimit * 2, false, token);
+            }
+            finally { Gate.Release(); }
+        }
+
         private static string FindInspectorExecutable()
         {
             try
