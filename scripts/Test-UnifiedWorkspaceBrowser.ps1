@@ -2,8 +2,14 @@ $ErrorActionPreference = 'Stop'
 $asset = 'src/FACM/Presentation/Glass/GGman-Unified-Workspace.html'
 $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
-$tiles = @([regex]::Matches($source, '<button class="tile"[\s\S]*?</button>'))
-if ($tiles.Count -ne 12 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
+$tiles = @([regex]::Matches($source, '<button class="tile(?: subroute)?"[\s\S]*?</button>'))
+$homeSource = [regex]::Match($source, '<section id="home">[\s\S]*?</section>').Value
+$moreSource = [regex]::Match($source, '<section id="other"[^>]*>[\s\S]*?</section>').Value
+$homeTiles = @([regex]::Matches($homeSource, '<button class="tile"'))
+$moreRoutes = @([regex]::Matches($moreSource, '<button class="tile" data-route="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+if ($homeTiles.Count -ne 4 -or $moreRoutes.Count -ne 23 -or @($moreRoutes | Sort-Object -Unique).Count -ne 23 -or
+    @([regex]::Matches($moreSource, '<button class="tile subroute"')).Count -ne 14 -or
+    $tiles.Count -ne 41 -or @($tiles | Where-Object { $_.Value.Contains('<small>') }).Count) {
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
@@ -28,8 +34,11 @@ if (-not $edge) { throw 'Edge missing from Windows visual runner.' }
 $target = New-Item -ItemType Directory -Path 'artifacts/Visual-Checks' -Force
 Add-Type -AssemblyName System.Drawing
 $cases = @(
+  @{ Mode='home'; Width=342; Height=410; Tag='home-v2-collapsed' },
   @{ Mode='home'; Width=420; Height=400 },
   @{ Mode='more'; Width=440; Height=560; Tag='browse-compact' },
+  @{ Mode='more'; Width=762; Height=510; Tag='sidebar-expanded' },
+  @{ Mode='more'; Width=1143; Height=765; Dpi=1.5; Tag='sidebar-dpi150' },
   @{ Mode='client-status'; Width=440; Height=370; Tag='status-compact' },
   @{ Mode='repair'; Width=520; Height=530; Tag='repair-compact' },
   @{ Mode='postgame-settings'; Width=490; Height=450; Tag='postgame-compact' },
@@ -355,9 +364,9 @@ var pass=document.body.dataset.mode==='home' &&
  document.getElementById('themeResult').textContent.indexOf('当前皮肤：')===0;
 var sendFixture=function(data){window.__skinReceive({data:data});};
 var tiles=Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',');
-var scenePass=tiles==='live,player,mayhem,efficiency';
-var cases=[['Lobby','matchmaking-settings'],['Matchmaking','efficiency'],['ReadyCheck','efficiency'],
- ['ChampSelect','recommendation'],['InProgress','live'],['EndOfGame','player']];
+var scenePass=tiles==='live,player,mayhem,cleanup';
+var cases=[['Lobby','matchmaking-settings'],['Matchmaking','matchmaking-settings'],['ReadyCheck','matchmaking-settings'],
+ ['ChampSelect','live'],['InProgress','live'],['EndOfGame','postgame-settings']];
 cases.forEach(function(pair){
  sendFixture({type:'status',connected:true,phase:pair[0]});
  scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route===pair[1]&&
@@ -465,27 +474,67 @@ postgameLimit.value='3';
 postgameSave.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
+sendFixture('detail:profile');
+sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'idle'});
+scenePass=scenePass&&!document.querySelector('#localEscSave').disabled&&document.querySelector('#localEscApply').disabled;
+document.querySelector('#localEscSave').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-save'&&document.querySelector('#localEscSave').disabled;
+sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
+document.querySelector('#localEscApply').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-apply';
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:false,result:'applied'});
+document.querySelector('#localEscAuto').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-auto:true';
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'enabled'});
+scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
+scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
 sendFixture('detail:cleanup');
+document.querySelector('#storageCleanupPreview').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
+document.querySelector('#storageCensusRefresh').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-census';
+sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files:2,Bytes:1048576},
+ {Id:'legacy-webview',State:'partial_budget',Files:1,Bytes:2097152}],availableBytes:1073741824});
+scenePass=scenePass&&document.querySelector('#storageCensusSummary').textContent.includes('3.00 MiB')&&
+ document.querySelector('#storageCensusSummary').textContent.includes('部分')&&
+ !document.querySelector('#storageCensusRefresh').disabled;
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
-var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,logsOnly:true,count:429,blocked:1,
- files:429,directories:0,bytes:42900,excluded:2,targets:null};
+var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
+ files:23000,directories:500,bytes:4290000};
 sendFixture(cleanupFixture);
-scenePass=scenePass&&!document.querySelector('#cleanupReview').hidden&&
- document.querySelector('#cleanupPlanSummary').textContent.includes('429')&&
- document.querySelector('#cleanupTargets').children.length===1&&
- document.querySelector('#cleanupTargets').textContent.includes('2 项其他目标');
-document.querySelector('#cleanupConfirm').click();
-scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+var cleanupReview=document.querySelector('#cleanupReview');
+var cleanupConfirm=document.querySelector('#cleanupConfirm');
+var cleanupCancel=document.querySelector('#cleanupCancel');
+scenePass=scenePass&&!cleanupReview.hidden&&document.querySelector('#cleanupSetup').hidden&&
+ document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='10000'&&
+ document.querySelector('#cleanupProtected').textContent.replace(/[^0-9]/g,'')==='7500'&&
+ !document.querySelector('#cleanupTargets')&&cleanupReview.querySelectorAll('dd').length===4;
+var cleanupMain=document.querySelector('main');
+cleanupMain.style.width='300px';cleanupMain.style.maxHeight='208px';
+var cleanupBounds=cleanupMain.getBoundingClientRect();
+scenePass=scenePass&&cleanupMain.scrollTop===0&&[cleanupConfirm,cleanupCancel].every(function(button){
+ var rect=button.getBoundingClientRect();
+ return rect.width>0&&rect.top>=cleanupBounds.top&&rect.bottom<=cleanupBounds.bottom;
+});
+cleanupMain.style.width='';cleanupMain.style.maxHeight='';
+cleanupConfirm.click();cleanupConfirm.click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture&&
+ window.__sceneCommands.filter(function(command){return command==='cleanup-confirm:'+cleanupTokenFixture;}).length===1;
 sendFixture({type:'cleanup-result',status:'context-changed'});
-scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
+scenePass=scenePass&&cleanupReview.hidden&&!document.querySelector('#cleanupSetup').hidden&&
  document.querySelector('#cleanupStatus').textContent.includes('权限发生变化');
-sendFixture({type:'cleanup-result',status:'no-log-targets'});
-scenePass=scenePass&&document.querySelector('#cleanupStatus').textContent.includes('没有可清理的日志文件');
+sendFixture({type:'cleanup-preview',token:null,count:0,blocked:1234,files:0,directories:0,bytes:0});
+cleanupConfirm.click();
+scenePass=scenePass&&!cleanupReview.hidden&&cleanupConfirm.disabled&&
+ document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='0'&&
+ window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+cleanupCancel.click();
 sendFixture(cleanupFixture);
-document.querySelector('[data-action="cleanup-cancel"]').click();
-document.querySelector('#cleanupConfirm').click();
-scenePass=scenePass&&document.querySelector('#cleanupReview').hidden&&
- window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
+cleanupCancel.click();
+cleanupConfirm.click();
+scenePass=scenePass&&cleanupReview.hidden&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();
@@ -1263,7 +1312,68 @@ startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
  draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
  !fieldResult.querySelector('b');
 sendFixture('home');
-var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass];
+var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
+var actualRoutes=Array.from(document.querySelectorAll('#other .tile:not(.subroute)')).map(x=>x.dataset.route);
+var indexPass=actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
+sendFixture('more');
+var search=document.querySelector('#toolSearch');search.value='自动选禁';search.dispatchEvent(new Event('input',{bubbles:true}));
+var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
+indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
+if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
+sendFixture('detail:auto-selection');
+document.querySelector('#openSelectionProfiles').click();
+var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
+sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'默认',roles:false,bench:true,noBan:true,bravery:false}]});
+sendFixture({type:'auto-selection-catalog',champions:[{id:22,name:'Ashe'},{id:51,name:'Caitlyn'}]});
+document.querySelector('#selectionProfileChampion').value='22';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('#selectionProfileChampion').value='51';
+document.querySelector('[data-profile-edit="add"]').click();
+document.querySelector('[data-profile-edit="up"]').click();
+document.querySelector('[data-profile-edit="save"]').click();
+var draftCommand=window.__sceneCommands.at(-1);
+profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles-save:')&&
+ JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
+sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
+profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
+sendFixture('home');
+sendFixture('detail:live');
+var reopen=document.querySelector('#companionReopen');
+sendFixture({type:'status',connected:true,phase:'Lobby',gameProcess:false});
+var reopenPass=reopen.disabled;
+sendFixture({type:'status',connected:true,phase:'ChampSelect',gameProcess:false});
+reopenPass=reopenPass&&!reopen.disabled;
+reopen.click();
+reopenPass=reopenPass&&window.__sceneCommands.at(-1)==='live-companion-open';
+sendFixture({type:'companion-reopen-result',opened:true});
+reopenPass=reopenPass&&!reopen.disabled&&document.querySelector('#companionReopenResult').textContent==='已打开选人助手';
+sendFixture({type:'status',connected:true,phase:'InProgress',gameProcess:true});
+reopenPass=reopenPass&&reopen.disabled&&!document.querySelector('#companionReopenResult').textContent;
+sendFixture('home');
+sendFixture('home');sendFixture('sidebar:open');
+var sidebarPass=!document.querySelector('#other').hidden&&document.querySelectorAll('#other .tile').length===37&&
+ !document.querySelector('.brand-name')&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='true';
+document.querySelector('#other [data-section="room"]').click();
+sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='open-section:efficiency#room';
+sendFixture('detail:efficiency');sendFixture('section:efficiency#room');
+sidebarPass=sidebarPass&&window.__sceneCommands.includes('insight:open')&&window.__sceneCommands.at(-1)==='room:read';
+sendFixture('detail:live');sendFixture('section:live#highlight');
+sidebarPass=sidebarPass&&document.querySelector('#liveHighlightPanel').open;
+sendFixture('home');sendFixture('sidebar:close');
+sidebarPass=sidebarPass&&document.querySelector('#other').hidden&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='false';
+sendFixture({type:'quick-tools',values:{autoAccept:false,autoPick:false,autoHonor:true,autoReturn:false}});
+document.querySelector('#home [data-setting="autoPick"]').click();
+sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='toggle:autoPick:true';
+sendFixture({type:'quick-tools',values:{autoAccept:false,autoPick:true,autoHonor:true,autoReturn:false}});
+sidebarPass=sidebarPass&&document.querySelector('#home [data-setting="autoPick"]').getAttribute('aria-pressed')==='true';
+sendFixture('sidebar:open');sendFixture('detail:efficiency');sendFixture('section:efficiency#store');
+sendFixture({type:'quick-insights',rewardDetails:null});
+sidebarPass=sidebarPass&&!document.querySelector('#directEntryStatus').hidden&&document.querySelector('#directEntryStatus').textContent.includes('不可用');
+sendFixture('detail:efficiency');
+sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
+sendFixture('sidebar:close');sendFixture('home');
+var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1303,7 +1413,7 @@ foreach ($skin in $skins) {
   try{
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
-      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup')
+      $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

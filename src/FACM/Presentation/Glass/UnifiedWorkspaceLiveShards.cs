@@ -10,7 +10,7 @@ namespace FACM.Presentation.Glass
 
         public bool Recognizes(string message)
         {
-            return message == "live-refresh" || message == "live-sgp" || UnifiedWorkspaceForm.RecognizesHighlightCommand(message);
+            return message == "live-refresh" || message == "live-sgp" || message == "live-companion-open" || UnifiedWorkspaceForm.RecognizesHighlightCommand(message);
         }
 
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
@@ -25,7 +25,8 @@ namespace FACM.Presentation.Glass
 
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         {
-            if (UnifiedWorkspaceForm.RecognizesHighlightCommand(message)) workspace.HandleHighlightCommand(message);
+            if (message == "live-companion-open") workspace.ReopenRuntimeCompanion();
+            else if (UnifiedWorkspaceForm.RecognizesHighlightCommand(message)) workspace.HandleHighlightCommand(message);
             else workspace.StartLiveRead(message == "live-sgp");
         }
 

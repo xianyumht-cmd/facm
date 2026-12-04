@@ -67,7 +67,13 @@ namespace FACM.AppHost.Modules
             if (!_settingsModule.Settings.LocalOnlyMode)
                 _registeredClient = new GgmanRegisteredStatsClient();
             _localDeviceId = CloudIdentityStore.CreateDefault().LoadOrCreate().DeviceId;
-            _localSnapshot = _store.RecordLaunch(DateTimeOffset.Now);
+            try { _localSnapshot = _store.RecordLaunch(DateTimeOffset.Now); }
+            catch (Exception error)
+            {
+                AppLog.Warning("Personal stats launch write skipped: " + error.GetType().Name);
+                try { _localSnapshot = _store.ReadSnapshot(DateTimeOffset.Now); }
+                catch { _localSnapshot = null; }
+            }
 
             _dashboard.GameflowStateChanged += HandleGameflowStateChanged;
             Application.Idle += HandleIdle;

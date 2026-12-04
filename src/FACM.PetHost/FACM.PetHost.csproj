@@ -17,6 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../FACM/Services/OwnedTreeBudget.cs" Link="Storage/OwnedTreeBudget.cs" />
     <PackageReference Include="VPet-Simulator.Core" Version="1.1.0.66" />
   </ItemGroup>
 

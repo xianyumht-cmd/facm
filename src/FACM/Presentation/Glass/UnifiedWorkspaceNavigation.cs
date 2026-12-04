@@ -107,8 +107,50 @@ namespace FACM.Presentation.Glass
                 Math.Min((int)Math.Round((detail ? 740 : 360) * scale), maxHeight));
         }
 
+        internal static bool TryResolveSection(string destination, out string route)
+        {
+            route = null;
+            switch (destination)
+            {
+                case "live#companion": case "live#highlight": route = "live"; break;
+                case "efficiency#room": case "efficiency#social": case "efficiency#chat":
+                case "efficiency#assets": case "efficiency#loot": case "efficiency#missions":
+                case "efficiency#store": case "efficiency#events": route = "efficiency"; break;
+                case "repair#window": case "repair#performance": case "repair#settings":
+                case "repair#incidents": route = "repair"; break;
+            }
+            return route != null && IsAllowed(route);
+        }
+
+        internal static Size ResolveSidebarSize(Rectangle workArea, string route, float dpiScale, bool open)
+        {
+            var scale = Math.Max(1F, Math.Min(2.5F, dpiScale));
+            var baseSize = ResolveClientSize(workArea, route, scale);
+            var home = string.IsNullOrEmpty(route);
+            var width = home ? (open ? 762 : 342) : baseSize.Width / scale + (open ? 420 : 0);
+            var height = home ? (open ? 510 : 410) : Math.Max(baseSize.Height / scale, open ? 510 : 0);
+            return new Size(Math.Min((int)Math.Round(width * scale), Math.Max(260, workArea.Width - 24)),
+                Math.Min((int)Math.Round(height * scale), Math.Max(260, workArea.Height - 24)));
+        }
+
         internal static void ValidateForSmokeTest()
         {
+            foreach (var destination in new[] { "live#companion", "live#highlight", "efficiency#room", "efficiency#social", "efficiency#chat", "efficiency#assets", "efficiency#loot", "efficiency#missions", "efficiency#store", "efficiency#events", "repair#window", "repair#performance", "repair#settings", "repair#incidents" })
+                if (!TryResolveSection(destination, out var sectionRoute) || sectionRoute != destination.Split('#')[0])
+                    throw new InvalidOperationException("Sidebar section route lost: " + destination);
+            if (TryResolveSection("efficiency#unknown", out _) || TryResolveSection("updates#room", out _))
+                throw new InvalidOperationException("Sidebar must reject unknown sections.");
+            foreach (var scale in new[] { 1F, 1.5F, 2F })
+            {
+                var area = new Rectangle(0, 0, 720, 580);
+                var size = ResolveSidebarSize(area, "player-advanced", scale, true);
+                if (size.Width > 696 || size.Height > 556) throw new InvalidOperationException("Expanded sidebar exceeds work area.");
+            }
+            var desktop = new Rectangle(0, 0, 1920, 1080);
+            if (ResolveSidebarSize(desktop, "", 1F, true) != new Size(762, 510) ||
+                ResolveSidebarSize(desktop, "", 1F, false) != new Size(342, 410) ||
+                ResolveSidebarSize(desktop, "", 2F, false) != new Size(684, 820))
+                throw new InvalidOperationException("Approved V2 home geometry is not stable.");
             var router = new UnifiedWorkspaceNavigation();
             if (!router.IsHome || router.Back() || router.Open(null) || router.Open("shell-exec"))
                 throw new InvalidOperationException("Unified shell must reject unknown navigation.");

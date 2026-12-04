@@ -167,7 +167,7 @@ namespace FACM.Services
             }
             catch (Exception exception)
             {
-                AppLog.Error("Resolve configured game root failed", exception);
+                AppLog.Info("Resolve configured game root failed: " + exception.GetType().Name);
                 return null;
             }
         }

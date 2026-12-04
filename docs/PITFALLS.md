@@ -1,3 +1,19 @@
+## 2026-12-04 — Storage size versus lifecycle
+
+Per-file caps do not bound cumulative storage. Read expiry is not reclamation. Unknown or inaccessible files, incomplete scans, reparse points and active owners are never proof of garbage. Preserve distinct rollback and shared browser profile; third-party live cache growth needs actual measurement. Content receipt gates version retirement; do not synthesize receipts to authorize deleting unknown legacy versions. Manual plan change requires new preview. Timer must be fully qualified to avoid CS0104.
+
+## 2026-12-04 — Local-mode UI migration must retain offline features
+
+The Nov 5 HTML personal profile migration replaced the native profile's ESC controls with usage statistics only; the older automatic ESC restoration also depended on a registered cloud account. When disabling a provider, audit existing local-capable workflows separately from cloud-specific operations. Reachable UI plus persistent owner, explicit actions and lifecycle tests are required; an existing native class alone is not delivery. A successful file replacement is not proof of live game setting reload.
+
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). At that failure the production manifest remained v3.5.95; v3.5.96 was subsequently enabled at 55f6fc94. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. The fix merged as 3d647013; signed v3.5.96 was subsequently published.
+
+## Approved UI redesign must update native and browser contracts together (2026-12-04)
+
+PR #377 initial exact-head CI `7d8781d5`: Windows Build, UI Text, Mayhem passed; Glass job 144256912962 failed at the old visual-hierarchy smoke, which required the removed `status-home` markup and previous tile heights. V2 replaces that assertion with actual home structure, all 23 unique allowed primary routes, 14 unique allowed section destinations, four compact shortcuts and four persisted toggles, plus geometry regression at collapsed/expanded and DPI sizes. Existing functional, security, and navigation checks remain intact. New exact-head CI pending.
+
 ## Synchronous window capture can outlive a preflight (2026-12-02)
 
 `PrintWindow` is a blocking Win32 call. A responsive-window check before it does not bound the call itself. F2 puts frame capture in the app-owned child-process job, limits the parent's packet wait and retires the helper when cancellation or timeout wins. Keep capture state independent of roster availability and verify the actual Windows subprocess handshake alongside the stalled-packet regression.

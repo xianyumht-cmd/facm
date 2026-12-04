@@ -1,3 +1,27 @@
+## 2026-12-04 — HLMD follow-up baseline
+
+Signed GGman 3.5.98 is the enabled, nonforced online update at `0520c569` after PR #381 and publisher run 47302479126. The HLMD follow-up remains separate in PR #374. Preserve the 53 retained goals and eight exclusions, including F1. Do not treat field diagnostics or a draft sample collector as live-client feature acceptance.
+
+## 2026-12-04 — DLM P0 (Issue #380, draft PR #381)
+
+Production v3.5.97 remains enabled until signed publication. DLM #380 / PR #381 incorporates Dot `38c08f9` and subsequent owner-scoped retention, portable migration, history admission, component quotas, manual confirmation, cross-process updater lease and audit gate. Release candidate 3.5.98 is requested non-forced; final exact-head five checks and publisher/manifest verification required. [Plan](STORAGE-GOVERNANCE.md) and [catalog](storage-catalog.json) distinguish protected legacy/unknown data from eligible cleanup. Actual Windows field measurements and third-party live cache behavior remain pending.
+
+## 2026-12-04 — Local ESC primary configuration (P0)
+
+The ESC work started from v3.5.96 at `55f6fc94`; signed v3.5.97 is now enabled at `9f7980f0`. The [local ESC plan](LOCAL-ESC-SYNC-PLAN.md) records the missing Glass UI-02 entry and cloud-only auto restore. Candidate 3.5.97 implements root-local primary/recovery snapshots, explicit save/apply, independent default-off automatic application on verified game-account changes and shared Native/Glass controls. The existing three-file allowlist is preserved. Source fixtures cover local account transitions, settings persistence, rollback and browser routing. PR #379 exact-head CI and signed publication passed; real Tencent file reload remains pending. Whole-project DLM is tracked in Issue #380.
+
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). At that failure the production manifest remained v3.5.95; v3.5.96 was subsequently enabled at 55f6fc94. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. The fix merged as 3d647013; signed v3.5.96 was subsequently published.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96; PR #377 initial exact-head CI `7d8781d5`: Windows Build, UI Text, Mayhem passed; Glass job 144256912962 failed at the old visual-hierarchy smoke, which required the removed `status-home` markup and previous tile heights. V2 replaces that assertion with actual home structure, all 23 unique allowed primary routes, 14 unique allowed section destinations, four compact shortcuts and four persisted toggles, plus geometry regression at collapsed/expanded and DPI sizes. Existing functional, security, and navigation checks remain intact. New exact-head CI pending.
+
+## 2026-12-03 — UI integration and reachability
+
+Owner-approved [UI integration ledger](UI-INTEGRATION-LEDGER.md) tracks the twelve gaps. PR #376 candidate expands More to all 23 existing routes, preserves the compact home, adds the structured advanced selection editor and a phase-fenced manual companion reopen. Initial Glass job failed at the old 12-card count; the updated test preserves four home tiles, 23 unique index routes and no subcaptions. Exact-head CI and field acceptance pending. Further Native/Glass parity and lifecycle work remains open; v3.5.94 is production until a new signed manifest is enabled.
+
 ## 2026-12-03 — Published 3.5.93 and HLMD field evidence follow-up
 
 [The approved publisher run](https://github.com/xianyumht-cmd/facm/actions/runs/47032217855) published 3.5.93 from merged PR #371. Formal release contracts, signing, both downloaded public binaries and signer verification passed before updater activation. Independent public readback confirmed the enabled nonforced manifest with minimum 3.0.0 and two identical 9,622,936-byte assets with the manifest SHA-256. This is an interim release for field acceptance.
@@ -13,6 +37,11 @@ WP9 traceability covers all 61 matrix IDs (53 retained, eight excluded), 29 numb
 The owner authorized one ordinary signed, nonforced online update for 3.5.93 through the existing main-only publisher. The pre-staging baseline `b078f599` contains 91 commits relative to production main `8f46734c`. Actual jobs passed on that exact head, including Windows history and host/response/performance/update contracts, Glass default candidate compile and isolated package verification, UI text, public source probe and both HLMD jobs. Five live CloudBase authorization probes were skipped by PR environment gates and provide no new live evidence. The prior updater manifest and mirrors are unchanged in the candidate. The publisher rebuilds, runs the required contracts, signs, verifies both publicly downloaded compatibility binaries and then enables the manifest.
 
 F1's original League Client lobby panel is owner-excluded. Its ordinary GGman Live views and reused data owners remain existing capabilities. WP9 traceability finds 61 original IDs, 53 active goals and eight exclusions. This is a signed interim release gate and matrix coverage check. Unvalidated host/presentation goals, live Tencent workflows and sample evidence remain open in the ledger and field checklist.
+
+## 2026-12-03 — Cleanup summary and full-scan execution (#372)
+
+Production 3.5.93 used detailed review for at most 350 items and switched larger scans to a log-only plan. The 3.5.94 candidate uses the same complete, path-verified plan for every scan size. Native and Glass render four aggregate metrics and adjacent actions. The executor reports observed deletes and separately counts missing, protected and failed targets. This addresses the size-triggered production regression without changing configured targets or the administrator and process requirements. Windows CI and the existing signed publisher own the release evidence.
+
 
 ## 2026-12-03 — Accepted HLMD lobby-core findings and field tools (PR #371)
 
@@ -2594,15 +2623,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.93
-- GitHub Release：v3.5.93
+- 版本：GGman 3.5.98
+- GitHub Release：v3.5.98
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：1baa1d08ee32e43ce0ac851ac24df4747d3b52ad
-- 发布元数据提交：b3e634c592bc7595b02c2015ce735a21ad97f399
-- Release GGman.exe SHA-256：C537FA09D9766818237D878521DF4C4D7C145F71721FBC26B7BAEBC53729B4AD
-- release_notes：GGman 3.5.93 阶段性非强制在线更新。改进排队状态和大厅恢复、选人倒计时与交换、赛后统计与战绩导出、好友管理和自愿开启的高光捕获。新增客户端就绪检查及 Windows 崩溃诊断信息。部分国服实机验收和大厅内嵌功能仍在推进。
+- 发布基础 main：3ca081d27b02b0824a08efc4b1e9f46234b479a5
+- 发布元数据提交：0e05c37bba733f7e5ebc3f14017eb91a36b8513f
+- Release GGman.exe SHA-256：9C3C7091688AA46F5D8046E0251B1D3D68D7DBD8D91E5FC506DB63943A1A592D
+- release_notes：GGman 3.5.98 非强制更新。新增本地存储容量治理和软件存储预览确认，限制日志、诊断、缓存与下载增长，维护到期聊天及精彩捕获，保护主要配置、历史数据、活跃任务及唯一回滚；完善便携数据迁移、桌宠资源容量限制和更新器事务保护。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair

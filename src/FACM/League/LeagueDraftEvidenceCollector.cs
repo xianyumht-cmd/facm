@@ -495,6 +495,8 @@ namespace FACM.League
         {
             try
             {
+                if (!RequirePlainFileIfPresent(_path)) return 0;
+                if (!OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(_path))) return null;
                 using (var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                 {
                     if (file.Length > MaxFileBytes) return null;
@@ -518,39 +520,68 @@ namespace FACM.League
 
         internal void Append(IReadOnlyList<LeagueDraftEvidenceCollector.DraftRow> rows)
         {
+            if (rows == null || rows.Count == 0 || rows.Count > MaxRows)
+                throw new ArgumentOutOfRangeException(nameof(rows));
             var parent = Path.GetDirectoryName(_path);
+            if (!Directory.Exists(parent) && !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(parent)))
+                throw new IOException("Draft evidence parent is unavailable.");
             Directory.CreateDirectory(parent);
-            string[] existing;
-            if (File.Exists(_path))
+            if (!OwnedFileRetention.IsPlainDirectory(parent))
+                throw new IOException("Draft evidence directory is unavailable.");
+
+            var lease = _path + ".lock";
+            var stage = _path + ".pending";
+            RequirePlainFileIfPresent(lease);
+            using (new FileStream(lease, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
-                using (var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                var existing = RequirePlainFileIfPresent(_path) ? ReadExisting() : Array.Empty<string>();
+                var serializer = new JavaScriptSerializer();
+                var keep = Math.Min(existing.Length, MaxRows - rows.Count);
+                var next = existing.Skip(existing.Length - keep).Concat(rows.Select(row => serializer.Serialize(row))).ToArray();
+                var content = new UTF8Encoding(false).GetBytes(string.Join("\n", next) + "\n");
+                if (content.Length > MaxFileBytes) throw new InvalidDataException("Draft evidence write exceeds its limit.");
+                StorageCapacity.RequireRoom(_path, content.Length, StorageCapacity.OptionalReserveBytes);
+                if (RequirePlainFileIfPresent(stage)) File.Delete(stage);
+                var created = false;
+                try
                 {
-                    if (stream.Length > MaxFileBytes) throw new InvalidDataException("Draft evidence file exceeds its limit.");
-                    using (var reader = new StreamReader(stream, new UTF8Encoding(false, true)))
-                        existing = reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                    using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        created = true;
+                        output.Write(content, 0, content.Length);
+                        output.Flush(true);
+                    }
+                    if (RequirePlainFileIfPresent(_path)) File.Replace(stage, _path, null);
+                    else File.Move(stage, _path);
+                }
+                finally
+                {
+                    if (created && RequirePlainFileIfPresent(stage)) File.Delete(stage);
                 }
             }
-            else existing = Array.Empty<string>();
-            var serializer = new JavaScriptSerializer();
-            var keep = Math.Min(existing.Length, MaxRows - rows.Count);
-            var next = existing.Skip(existing.Length - keep).Concat(rows.Select(row => serializer.Serialize(row))).ToArray();
-            var content = new UTF8Encoding(false).GetBytes(string.Join("\n", next) + "\n");
-            if (content.Length > MaxFileBytes) throw new InvalidDataException("Draft evidence write exceeds its limit.");
-            var temp = Path.Combine(parent, ".draft-evidence-" + Guid.NewGuid().ToString("N") + ".tmp");
+        }
+
+        private string[] ReadExisting()
+        {
+            using (var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (stream.Length > MaxFileBytes) throw new InvalidDataException("Draft evidence file exceeds its limit.");
+                using (var reader = new StreamReader(stream, new UTF8Encoding(false, true)))
+                    return reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+            }
+        }
+
+        private static bool RequirePlainFileIfPresent(string path)
+        {
             try
             {
-                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    output.Write(content, 0, content.Length);
-                    output.Flush(true);
-                }
-                if (File.Exists(_path)) File.Replace(temp, _path, null);
-                else File.Move(temp, _path);
+                var attributes = File.GetAttributes(path);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw new IOException("Draft evidence path is not a regular file.");
+                return true;
             }
-            finally
-            {
-                if (File.Exists(temp)) File.Delete(temp);
-            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
         }
     }
 }

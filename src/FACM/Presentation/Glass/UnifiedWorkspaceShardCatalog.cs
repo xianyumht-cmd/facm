@@ -128,6 +128,11 @@ namespace FACM.Presentation.Glass
                 !Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:exit") ||
                 Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:unknown") ||
                 Routes[LeagueHubNavigation.Repair].Recognizes("quick-action:close-lobby") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-save") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-apply") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-auto:true") ||
+                Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-auto:unknown") ||
+                TryHandle(null, "cloud-sync", "local-esc-apply") ||
                 !Routes["client-status"].Recognizes("startup-diagnostics") ||
                 Routes["client-status"].Recognizes("startup-diagnostics:override") ||
                 Routes[LeagueHubNavigation.Dashboard].Recognizes("startup-diagnostics") ||
@@ -149,6 +154,8 @@ namespace FACM.Presentation.Glass
                 !Routes[LeagueHubNavigation.Recommendation].Recognizes("recommendation-apply:{}") ||
                 Routes[LeagueHubNavigation.Recommendation].Recognizes("mayhem-query:test") ||
                 !Routes[LeagueHubNavigation.Live].Recognizes("live-sgp") ||
+                !Routes[LeagueHubNavigation.Live].Recognizes("live-companion-open") ||
+                Routes[LeagueHubNavigation.Player].Recognizes("live-companion-open") ||
                 Routes[LeagueHubNavigation.Live].Recognizes("bench-refresh") ||
                 !Routes["live-advanced"].Recognizes("bench-swap:1") ||
                 Routes["live-advanced"].Recognizes("live-refresh") ||
@@ -168,6 +175,16 @@ namespace FACM.Presentation.Glass
                 TryHandle(null, "updates", "cloud-publish") ||
                 TryHandle(null, "cleanup", "updates-install"))
                 throw new InvalidOperationException("Workspace shard routing or command isolation changed.");
+            var draft = new LeagueDashboardPhaseState
+            {
+                Connected = true, Phase = "ChampSelect", Activity = FACM.Performance.LeagueActivityLevel.ChampSelect
+            };
+            if (!FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(draft))
+                throw new InvalidOperationException("A verified draft must permit manual companion recovery.");
+            draft.GameProcessDetected = true;
+            if (FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(draft) ||
+                FACM.AppHost.Modules.LeagueHubModule.CanReopenRuntimeCompanion(null))
+                throw new InvalidOperationException("Manual companion recovery escaped its phase boundary.");
             var duplicate = new Dictionary<string, IUnifiedWorkspaceShard>(StringComparer.Ordinal);
             Register(duplicate, new QuickMessagesShard());
             try

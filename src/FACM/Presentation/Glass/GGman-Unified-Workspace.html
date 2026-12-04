@@ -123,6 +123,11 @@ body[data-mode="auto-selection"] #autoSelection,body[data-mode="auto-selection"]
 .setting-grid label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted)}
 .setting-grid input,.setting-grid select{font:inherit;background:var(--card);color:var(--text);border:1px solid var(--line);height:38px;border-radius:8px;padding:0 10px;min-width:0;width:100%}
 .setting-grid input:focus-visible,.setting-grid select:focus-visible{outline:2px solid var(--accent)}
+#selectionProfiles [hidden],#selectionProfiles[hidden]{display:none!important}
+#selectionProfileFields{border:0;margin:0;padding:0;min-width:0}
+#selectionProfilePriority{height:112px;padding:5px}
+#selectionProfileFields .setting-grid input[type="checkbox"]{width:17px;height:17px;accent-color:var(--accent)}
+#selectionProfileFields .setting-checks input[type="number"]{width:100%;height:32px;min-width:0;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:0 8px}
 .setting-checks{display:grid;gap:9px;margin:12px 0}.setting-checks label{background:var(--card);padding:11px 13px;border-radius:9px;display:flex;gap:10px;align-items:center}
 .setting-checks input{accent-color:var(--accent);width:17px;height:17px}
 .save-row{display:flex;gap:8px;align-items:center;margin-top:12px}.save-row button{border-radius:9px;background:var(--accent);color:#002235;font-weight:750;padding:11px 17px}.save-row button:disabled{opacity:.5}
@@ -391,13 +396,13 @@ body[data-mode="cleanup"] #cleanupPage,body[data-mode="cleanup"] main{display:bl
 #cleanupPage .cleanup-buttons{display:flex;gap:8px;flex-wrap:wrap}
 #cleanupPage .cleanup-buttons button{min-height:38px;padding:9px 12px;background:var(--card2);border:1px solid var(--line);border-radius:9px}
 #cleanupPath{overflow-wrap:anywhere}
-.cleanup-targets{display:grid;gap:7px;list-style:none;padding:0;margin:10px 0}
-.cleanup-targets li{padding:9px 11px;border:1px solid var(--line);background:var(--card2);border-radius:8px;min-width:0}
-.cleanup-targets strong{font-size:11px;display:block;overflow-wrap:anywhere}
-.cleanup-targets small{font-size:10px;line-height:1.6;color:var(--muted);display:block;overflow-wrap:anywhere}
-.cleanup-targets li[data-blocked="true"]{opacity:.75;border-style:dashed}
-#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
-#cleanupReview .guide-confirm{border-color:#e5b97f}
+#cleanupSetup[hidden],#cleanupStatus[hidden],#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
+#cleanupReview{display:grid;gap:8px;margin:0;padding:8px 2px}
+#cleanupReview h3{font-size:15px;margin:0}
+.cleanup-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+.cleanup-metrics>div{min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card2)}
+.cleanup-metrics dt{font-size:11px;color:var(--muted)}
+.cleanup-metrics dd{font-size:13px;margin:3px 0 0;overflow-wrap:anywhere}
 
 /* Local profile: no cloud login, timer or external metrics. */
 #profilePage{display:none;padding:4px 2px}
@@ -634,35 +639,132 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #quickSettings .phase-note{display:block;font-size:10.5px;color:var(--muted);font-weight:400;margin-top:2px}
 #quickSettings .phase-note:empty{display:none}
 #recommendationFeedback[hidden]{display:none}
+/* Persistent sidebar uses the existing skin variables and page owner. */
+body[data-mode] #shell{padding:10px 12px;gap:8px}
+body[data-mode] .header{height:34px;min-height:34px;gap:7px}
+.header .shell-icon,#other .shell-icon{height:32px;min-width:32px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);display:grid;place-items:center;font-size:19px}
+.shell-icon svg{width:19px;height:19px;stroke:var(--accent);fill:none;stroke-width:1.7}
+body:not([data-mode="home"]) #homeTop{display:none}
+#workspaceBody{display:flex;flex:1;min-height:0;min-width:0;gap:10px;position:relative}
+#workspaceBody main{min-width:0;flex:1;max-height:100%;overflow:auto}
+body[data-mode] #other{display:none!important}
+body[data-mode][data-sidebar="open"] #other:not([hidden]){display:flex!important;flex-direction:column;flex:0 0 min(420px,55%);min-width:0;min-height:0;background:color-mix(in srgb,var(--card) 35%,var(--canvas));border:1px solid var(--line);border-radius:11px;padding:8px;gap:6px;overflow:hidden}
+#other .sidebar-head{display:flex;gap:5px;align-items:center}
+#other .tool-search{min-width:0;flex:1;height:32px;min-height:32px;padding:0 7px;margin:0}
+#other #sidebarList{overflow:auto;min-height:0;flex:1;scrollbar-width:thin}
+#other .tool-section{margin:6px 0 8px}
+#other .tool-section h3{margin:0 0 4px;font-size:11px}
+#other .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#other .tile{min-height:25px;padding:4px 5px;flex-direction:row;justify-content:flex-start;gap:5px;border:1px solid var(--line);border-radius:6px;box-shadow:none;text-align:left;background:var(--card)}
+#other .tile .glyph{height:15px;width:15px;flex:0 0 15px}
+#other .tile .glyph svg{height:14px;width:14px}
+#other .tile .tile-copy{flex:1;min-width:0}
+#other .tile strong{display:block;font-size:11px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
+#other .tile[aria-current="page"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--card))}
+#other .tile:hover{border-color:var(--accent)}
+body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarToggle{display:none!important}
+#directEntryStatus{margin:5px 0;color:var(--muted);font-size:12px}
+@media(min-width:651px){
+ body[data-mode][data-sidebar="open"] #shell{display:grid;grid-template-columns:minmax(0,min(420px,55%)) minmax(0,1fr);grid-template-rows:34px minmax(0,1fr);column-gap:12px;row-gap:8px}
+ body[data-sidebar="open"] #workspaceBody{display:contents}
+ body[data-sidebar="open"] #other{grid-column:1;grid-row:1/3;align-self:stretch}
+ body[data-sidebar="open"] .header{grid-column:2;grid-row:1;min-width:0}
+ body[data-sidebar="open"] #pages{grid-column:2;grid-row:2;min-height:0}
+ #other .tile{min-height:23px;padding:3px 4px}#other .tool-section{margin:5px 0 6px}
+}
+@media(max-width:850px){#other .tile .glyph{display:none}#other .tile{justify-content:center;text-align:center}}
+@media(max-width:650px){body[data-mode][data-sidebar="open"] #other:not([hidden]){position:absolute;inset:0;z-index:5;width:100%;padding:9px}body[data-sidebar="open"] #pages{visibility:hidden}#other .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#other .tile{min-height:32px}}
+#homeTopStatus{display:none;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;text-align:left;align-items:center;gap:7px}
+body[data-mode="home"] #homeTopStatus{display:flex}
+#homeTopStatus b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-mode="home"] #detail{display:none}
+#home .home-session{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(135deg,var(--card2),var(--card));margin-bottom:10px}
+.session-kicker{color:var(--muted);font-size:10.5px;margin-bottom:4px}
+#homeSessionTitle{font-size:20px;display:block;line-height:1.3}
+.session-meta{display:flex;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:11px;margin:5px 0}
+#home #sceneShortcut{width:100%;min-height:32px;border:1px solid var(--line);background:color-mix(in srgb,var(--accent) 16%,var(--card2));border-radius:7px;text-align:left;padding:5px 10px}
+#home #sceneShortcut::after{content:"›";float:right}
+.home-block{margin-bottom:9px}
+.home-block-title{display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px;font-size:12px}
+.home-block-title button{background:transparent;color:var(--muted);font-size:11px;padding:3px}
+#homeAutomation{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.home-toggle-row{display:flex;align-items:center;justify-content:space-between;min-height:34px;padding:5px 10px;font-size:12px;gap:5px}
+.home-toggle-row+.home-toggle-row{border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent)}
+#home .toggle{flex:none}
+#homeQuickActions .actions{margin-top:5px;gap:5px}
+#homeQuickActions button{border:1px solid var(--line);background:var(--card);color:var(--text);font-size:11px;padding:4px}
+#homeActionResult{font-size:11px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
+#homeActionResult:empty{display:none}
+body[data-sidebar="open"] #home .tiles,body[data-sidebar="open"] #home .compact-label{display:none}
+body:not([data-sidebar="open"]) #homeQuickActions{display:none}
+body:not([data-sidebar="open"]) #home .session-kicker{display:none}
+body:not([data-sidebar="open"]) #home .tile{min-height:30px;flex-direction:row;padding:4px;gap:6px}
+body:not([data-sidebar="open"]) #home .tile .glyph{width:17px;height:17px;flex:0 0 17px}
+body:not([data-sidebar="open"]) #home .tile svg{width:16px;height:16px}
+body:not([data-sidebar="open"]) #home .home-session{margin-bottom:6px;padding:8px 10px}
+body:not([data-sidebar="open"]) #home .home-toggle-row{min-height:30px}
+body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 </style>
 </head>
 <body data-mode="home">
 <div id="shell">
 <header class="header" id="dragHandle">
-  <div class="brand-icon" aria-hidden="true">G</div>
-  <div class="brand-text"><div class="brand-name">GGman</div></div>
+  <button id="sidebarToggle" class="shell-icon" data-action="sidebar-toggle" aria-label="展开侧栏" aria-expanded="false" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+  <button id="homeTopStatus" class="status-heading" data-route="client-status"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b></button>
+  <button id="homeTop" class="shell-icon" data-action="home" aria-label="首页" title="首页">⌂</button>
   <div id="detail"><button class="back" aria-label="返回上一页" title="返回上一页" data-action="back">‹</button><span class="title" id="routeTitle" tabindex="-1">LOL 工作台</span><button class="home" aria-label="返回控制中心" title="返回控制中心" data-action="home">⌂</button></div>
   <button class="close" aria-label="关闭控制中心" data-action="close">×</button>
 </header>
-<main id="pages">
+<div id="workspaceBody"><section id="other" aria-label="全部功能" hidden><div class="sidebar-head"><button class="shell-icon" data-action="home" aria-label="返回首页" title="返回首页">⌂</button><label class="tool-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input id="toolSearch" type="search" inputmode="search" placeholder="搜索功能名称" aria-label="搜索功能" autocomplete="off" spellcheck="false">
+    </label><button class="shell-icon" data-action="sidebar-toggle" aria-label="收起侧栏" title="收起侧栏">‹</button></div><div id="sidebarList"><div class="tool-section"><h3>对局与攻略</h3><div class="tiles"><button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
+<button class="tile" data-route="player"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V5m6 12V9"/><path d="M4 9l5-3 4 2 6-5"/></svg></span><span class="tile-copy"><strong>我的战绩</strong></span></button>
+<button class="tile" data-route="player-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 14l4-4 3 3 5-7"/></svg></span><span class="tile-copy"><strong>高级战绩</strong></span></button>
+<button class="tile" data-route="mayhem"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 2.1 6.5L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.5Z"/><path d="m19 17 1 2.5 2 1-2 .7-.7 2-1-2-.8-.7"/></svg></span><span class="tile-copy"><strong>海斗攻略</strong></span></button>
+<button class="tile" data-route="recommendation"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 5 6-2 3 5 5 1v11H5zM9 13h6M9 16h4"/></svg></span><span class="tile-copy"><strong>出装推荐</strong></span></button>
+<button class="tile" data-route="live-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></span><span class="tile-copy"><strong>替补席</strong></span></button>
+<button class="tile subroute" data-route="live" data-section="companion"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>选人助手</strong></span></button>
+<button class="tile subroute" data-route="live" data-section="highlight"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>高光捕获</strong></span></button></div></div>
+<div class="tool-section"><h3>效率与自动化</h3><div class="tiles"><button class="tile" data-route="efficiency"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" fill="var(--card2)"/><circle cx="16" cy="12" r="2.2" fill="var(--card2)"/><circle cx="10" cy="18" r="2.2" fill="var(--card2)"/></svg></span><span class="tile-copy"><strong>快捷工具</strong></span></button>
+<button class="tile" data-route="auto-selection"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M7 4v4M16 10v4M10 16v4"/></svg></span><span class="tile-copy"><strong>自动选禁</strong></span></button>
+<button class="tile" data-route="matchmaking-settings"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18"/></svg></span><span class="tile-copy"><strong>排队设置</strong></span></button>
+<button class="tile" data-route="postgame-settings"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg></span><span class="tile-copy"><strong>赛后处理</strong></span></button>
+<button class="tile" data-route="quick-messages"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5"/></svg></span><span class="tile-copy"><strong>快捷消息</strong></span></button>
+<button class="tile" data-route="efficiency-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M7 4v4M16 10v4M10 16v4"/></svg></span><span class="tile-copy"><strong>高级自动化</strong></span></button></div></div>
+<div class="tool-section"><h3>社交与资产</h3><div class="tiles"><button class="tile subroute" data-route="efficiency" data-section="room"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>房间管理</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="social"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>好友管理</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="chat"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>会话管理</strong></span></button>
+<button class="tile" data-route="presence"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="tile-copy"><strong>在线状态</strong></span></button>
+<button class="tile" data-route="presence-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span class="tile-copy"><strong>个性资料</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="assets"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>资产总览</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="loot"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>战利品</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="missions"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>任务奖励</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="store"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>商城</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="events"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>活动奖励</strong></span></button></div></div>
+<div class="tool-section"><h3>客户端维护</h3><div class="tiles"><button class="tile" data-route="client-status"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></span><span class="tile-copy"><strong>客户端状态</strong></span></button>
+<button class="tile" data-route="dashboard"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 10v10"/></svg></span><span class="tile-copy"><strong>LOL 工作台</strong></span></button>
+<button class="tile" data-route="dashboard-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 10v10"/></svg></span><span class="tile-copy"><strong>完整工作台</strong></span></button>
+<button class="tile" data-route="repair"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 4 6 6-4 4-6-6zM11 11l-7 7a2 2 0 0 0 3 3l7-7"/></svg></span><span class="tile-copy"><strong>游戏修复</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="window"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>窗口管理</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="performance"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>性能设置</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="settings"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>客户端设置</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="incidents"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>故障记录</strong></span></button>
+<button class="tile" data-route="cleanup"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></span><span class="tile-copy"><strong>清理修复</strong></span></button></div></div>
+<div class="tool-section"><h3>个人设置</h3><div class="tiles"><button class="tile" data-route="profile"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span><span class="tile-copy"><strong>我的 GGman</strong></span></button>
+<button class="tile" data-route="appearance"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4 2 2 0 0 1 0-4h3a4 4 0 0 0 4-4 6 6 0 0 0-6-6z"/></svg></span><span class="tile-copy"><strong>皮肤与桌宠</strong></span></button>
+<button class="tile" data-route="cloud-sync"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18H6a4 4 0 0 1-.5-8A7 7 0 0 1 19 12a3 3 0 0 1-1 6h-2M12 12v10m-4-4 4 4-4M12 12v10m-4-4 4 4 4-4"/></svg></span><span class="tile-copy"><strong>云同步</strong></span></button>
+<button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button></div></div><p id="searchMessage" role="status" aria-live="polite"></p></div></section><main id="pages">
   <section id="home">
-    <div class="home-context"><button class="status status-home" data-route="client-status" aria-label="查看英雄联盟客户端状态">
-      <span class="status-heading"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b><span class="status-chevron" aria-hidden="true">›</span></span>
-      <span id="clientPhase"></span>
-    </button><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
-    
-    <div class="tiles">
+<div class="home-session"><div class="session-kicker">当前状态</div><strong id="homeSessionTitle">检测中</strong><div class="session-meta"><span id="clientPhase"></span><span id="homeGameState">—</span></div><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
+<div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">详细设置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
+<div id="homeQuickActions" class="home-block"><div class="home-block-title"><strong>常用操作</strong></div><div class="actions"><button data-repair-action="window" disabled>恢复窗口</button><button data-repair-action="restart" disabled>恢复大厅界面</button><button data-quick-action="close-lobby" disabled>关闭大厅</button></div></div>
+<p id="homeActionResult" role="status" aria-live="polite"></p><div class="home-block-title compact-label"><strong>快捷入口</strong></div><div class="tiles">
       <button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
       <button class="tile" data-route="player"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V5m6 12V9"/><path d="M4 9l5-3 4 2 6-5"/></svg></span><span class="tile-copy"><strong>我的战绩</strong></span></button>
       <button class="tile" data-route="mayhem"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 2.1 6.5L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.5Z"/><path d="m19 17 1 2.5 2 1-2 .7-.7 2-1-2-.8-.7"/></svg></span><span class="tile-copy"><strong>海斗攻略</strong></span></button>
-      <button class="tile" data-route="efficiency"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" fill="var(--card2)"/><circle cx="16" cy="12" r="2.2" fill="var(--card2)"/><circle cx="10" cy="18" r="2.2" fill="var(--card2)"/></svg></span><span class="tile-copy"><strong>快捷工具</strong></span></button>
-    </div>
-    <div class="actions">
-      <button data-route="cleanup">清理修复</button>
-      <button data-route="appearance">皮肤</button>
-      <button data-action="more">全部功能</button>
-    </div>
-  </section>
+      <button class="tile" data-route="cleanup"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></span><span class="tile-copy"><strong>清理修复</strong></span></button>
+    </div></section>
   <section id="clientStatus">
     <h2>LOL 客户端状态</h2>
     
@@ -675,7 +777,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <p id="fieldDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <div class="actions"><button data-route="dashboard">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
   </section>
-  <section id="quicktools">
+  <section id="quicktools"><p id="directEntryStatus" role="status" aria-live="polite" hidden></p>
     <div class="actions" role="group" aria-label="快捷工具视图"><button data-action="insight-close" aria-pressed="true">快捷操作</button><button data-action="insight-open" aria-pressed="false">数据概览</button></div>
     <div id="quickToolsActions">
     <div class="tool-caption">快捷操作</div>
@@ -1031,9 +1133,11 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="live-roster" id="livePlayers" aria-label="当前对局玩家"></div>
     <div class="save-row">
       <button id="liveRefresh" data-action="live-refresh">读取当前阵容</button>
+      <button id="companionReopen" data-action="companion-reopen" disabled>打开本局选人助手</button>
+      <span id="companionReopenResult" role="status" aria-live="polite"></span>
       <button id="liveSgpRefresh" disabled data-action="live-sgp">补全区域阵容</button>
     </div>
-    <div class="actions"><button data-route="live-advanced">高级实时操作</button><button data-route="player">查看历史战绩</button></div>
+    <div class="actions"><button data-route="live-advanced">替补席</button><button data-route="player">查看历史战绩</button></div>
     <details id="liveHighlightPanel">
       <summary>本局精彩捕获</summary>
       <p class="muted">仅在你开启的本局中捕获前台游戏窗口。文件保存在本机，每次保存时清理超过 7 天的捕获，最多 60 个文件、合计 256 MiB。关闭面板后仍可捕获，比赛结束自动停止。</p>
@@ -1054,6 +1158,16 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <h2>我的 GGman · 本地资料</h2>
     
     <div class="status"><b>本地模式</b><span id="profileMode">数据保存在这台电脑上</span></div>
+    <div class="guide-card" id="localEscCard">
+      <strong>游戏配置同步</strong>
+      <small id="localEscPrimary">正在读取主要配置</small>
+      <div class="actions">
+        <button data-action="local-esc-save" id="localEscSave" disabled>保存为主要配置</button>
+        <button data-action="local-esc-apply" id="localEscApply" disabled>一键应用主要配置</button>
+      </div>
+      <div class="tool-row"><label><input id="localEscAuto" type="checkbox" disabled> 换号后自动应用</label></div>
+      <small id="localEscResult" role="status" aria-live="polite"></small>
+    </div>
     <div class="dashboard-cards">
       <div class="dashboard-card"><span class="small">使用过的游戏账号</span><strong id="profilePlayed">—</strong></div>
       <div class="dashboard-card"><span class="small">活跃天数</span><strong id="profileActiveDays">—</strong></div>
@@ -1166,7 +1280,18 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
   </section>
   <section id="cleanupPage">
     <h2>清理与修复</h2>
-    
+    <div id="cleanupSetup">
+    <div class="guide-card">
+      <strong>GGman 软件存储</strong>
+      <small id="storageCensusSummary" role="status" aria-live="polite">尚未扫描软件数据</small>
+      <small id="storageCensusVolume"></small>
+      <small id="storageCensusMaintenance"></small>
+      <small>自动维护受管理的旧日志、缓存、诊断包、到期聊天与精彩捕获以及无活动引用的更新包；不清理主要配置或游戏文件。</small>
+      <small>容量规则：日志128 MiB · 诊断80 MiB · 公开数据及海斗图片各256 MiB · 聊天128 MiB · 精彩捕获256 MiB · 旧配置备份64 MiB。活跃或不可核实数据优先保护。</small>
+      <div id="storageCensusGroups"></div>
+      <button id="storageCensusRefresh" data-action="storage-census">扫描软件存储</button>
+      <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
+    </div>
     <div class="guide-results">
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
       <div class="guide-card"><strong>当前权限</strong><small id="cleanupPrivilege">正在检测</small></div>
@@ -1179,14 +1304,17 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     <div class="tool-row"><button id="cleanupDriver" data-action="cleanup-driver" title="通过已有系统工具执行，不新增安装器">启动驱动修复</button></div>
     <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览清理范围，游戏进程运行时不可执行。">扫描清理范围</button></div>
     <div class="tool-row" id="cleanupElevation" hidden><button data-action="cleanup-elevate" title="清理系统目录需要 Windows 管理员授权">管理员模式重启</button></div>
+    </div>
     <p id="cleanupStatus" role="status" aria-live="polite">等待检查本地游戏环境</p>
-    <section id="cleanupReview" class="guide-results" hidden>
-      <div class="guide-card"><strong>清理确认预览</strong><small id="cleanupPlanSummary"></small></div>
-      <ul id="cleanupTargets" class="cleanup-targets" aria-label="已审阅的清理范围"></ul>
-      <div class="guide-card">
-        <p id="cleanupReviewNotice">清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。</p>
-        <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">执行清理</button><button data-action="cleanup-cancel">取消本次清理</button></div>
-      </div>
+    <section id="cleanupReview" aria-labelledby="cleanupReviewTitle" hidden>
+      <h3 id="cleanupReviewTitle">清理确认预览</h3>
+      <dl class="cleanup-metrics">
+        <div><dt>可清理项目</dt><dd id="cleanupEligible"></dd></div>
+        <div><dt>受保护项目</dt><dd id="cleanupProtected"></dd></div>
+        <div><dt>预计释放空间</dt><dd id="cleanupBytes"></dd></div>
+        <div><dt>涉及文件及目录</dt><dd id="cleanupEntries"></dd></div>
+      </dl>
+      <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">确认清理</button><button data-action="cleanup-cancel" id="cleanupCancel">取消</button></div>
     </section>
     <div class="guide-card" id="cleanupResultDetail" hidden><strong>本次执行结果</strong><small id="cleanupResultCounts"></small></div>
   </section>
@@ -1281,7 +1409,41 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     </div>
     <div class="save-row"><button data-save="auto-selection" id="saveAutoSelection">保存自动选禁</button><span class="muted" id="selectionResult" role="status" aria-live="polite"></span></div>
     
-    <div class="actions"><button data-route="efficiency-advanced">编辑高级优先级</button></div>
+    <div class="actions"><button data-action="selection-profiles-open" id="openSelectionProfiles">编辑高级优先级</button></div>
+    <div id="selectionProfiles" hidden>
+      <h3>高级选禁配置</h3>
+      <fieldset id="selectionProfileFields" disabled>
+        <div class="setting-grid">
+          <label>游戏模式<select id="selectionProfileMode"></select></label>
+          <label>分路<select id="selectionProfileRole"></select></label>
+          <label>操作<select id="selectionProfileAction"><option value="pick">选择英雄</option><option value="ban">禁用英雄</option></select></label>
+          <label>策略<select id="selectionProfileStrategy"><option value="lock-in-immediately">立即锁定</option><option value="show-and-lock-in">预选后锁定</option><option value="just-show">仅预选</option></select></label>
+          <label>延迟（毫秒）<input id="selectionProfileDelay" type="number" min="0" max="15000" step="1"></label>
+          <label><input id="selectionProfileEnabled" type="checkbox"> 启用当前配置</label>
+        </div>
+        <div class="setting-grid">
+          <label>英雄目录<select id="selectionProfileChampion"></select></label>
+          <label>当前优先级<select id="selectionProfilePriority" size="5"></select></label>
+        </div>
+        <div class="actions"><button data-profile-edit="add">添加</button><button data-profile-edit="remove">移除</button><button data-profile-edit="up">上移</button><button data-profile-edit="down">下移</button></div>
+        <div id="selectionProfileIntent" class="setting-checks">
+          <label><input id="selectionProfileShowIntent" type="checkbox"> 展示预选意向</label>
+          <label><input id="selectionProfileIgnoreIntent" type="checkbox"> 忽略队友意向</label>
+        </div>
+        <div id="selectionProfileBench" class="setting-checks">
+          <label><input id="selectionProfileSwap" type="checkbox"> 自动替补席交换</label>
+          <label><input id="selectionProfileUpgrade" type="checkbox"> 优先级更高时交换</label>
+          <label><input id="selectionProfileTrade" type="checkbox"> 自动处理交换请求</label>
+          <label>交换延迟（毫秒）<input id="selectionProfileBenchDelay" type="number" min="0" max="15000" step="1"></label>
+          <label><input id="selectionProfileMastery" type="checkbox"> 按熟练度选择</label>
+          <label>最低熟练度<input id="selectionProfileMinMastery" type="number" min="0" max="2147483647" step="1"></label>
+        </div>
+        <div class="actions"><button data-profile-edit="import">导入 Akari 配置</button><button data-profile-edit="export">导出 Akari 配置</button></div>
+        <div class="save-row"><button data-profile-edit="save">保存高级配置</button></div>
+      </fieldset>
+      <button data-profile-edit="cancel">取消</button>
+      <p id="selectionProfileResult" role="status" aria-live="polite"></p>
+    </div>
   </section>
   <section id="quickMessagePage">
     <h2>快捷消息与热键</h2>
@@ -1394,35 +1556,9 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
     </div>
     <p id="petResult" role="status" aria-live="polite"></p>
   </section>
-  <section id="other">
-    <h2>全部功能</h2>
-    
-    <label class="tool-search">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
-      <input id="toolSearch" type="search" inputmode="search" placeholder="搜索功能名称" aria-label="搜索功能" autocomplete="off" spellcheck="false">
-    </label>
-    <div class="tool-section">
-      <h3>对局与数据</h3>
-      <div class="tiles">
-        <button class="tile" data-route="client-status"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></span><span class="tile-copy"><strong>客户端状态</strong></span></button>
-        <button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
-        <button class="tile" data-route="recommendation"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 5 6-2 3 5 5 1v11H5zM9 13h6M9 16h4"/></svg></span><span class="tile-copy"><strong>出装推荐</strong></span></button>
-        <button class="tile" data-route="presence"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="tile-copy"><strong>在线状态</strong></span></button>
-      </div>
-    </div>
-    <div class="tool-section">
-      <h3>维护与个人设置</h3>
-      <div class="tiles">
-        <button class="tile" data-route="repair"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 4 6 6-4 4-6-6zM11 11l-7 7a2 2 0 0 0 3 3l7-7"/></svg></span><span class="tile-copy"><strong>游戏修复</strong></span></button>
-        <button class="tile" data-route="profile"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span><span class="tile-copy"><strong>我的 GGman</strong></span></button>
-        <button class="tile" data-route="cloud-sync"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18H6a4 4 0 0 1-.5-8A7 7 0 0 1 19 12a3 3 0 0 1-1 6h-2M12 12v10m-4-4 4 4-4M12 12v10m-4-4 4 4 4-4"/></svg></span><span class="tile-copy"><strong>云同步</strong></span></button>
-        <button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button>
-      </div>
-    </div>
-    <p id="searchMessage" role="status" aria-live="polite"></p>
-    
-  </section>
+  
 </main>
+</div>
 </div>
 <script>
 (function(){
@@ -1430,7 +1566,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 var titles={"profile-customization":"LOL 个性资料","bench":"ARAM 替补席","live-advanced":"ARAM 替补席","quick-messages":"快捷消息", "cloud-sync":"云同步",updates:"更新中心",dashboard:"LOL 工作台",player:"我的战绩",live:"实时对局",mayhem:"海斗攻略",profile:"我的 GGman",recommendation:"出装推荐",efficiency:"快捷工具",repair:"游戏修复",presence:"在线状态",cleanup:"清理与修复",appearance:"皮肤","client-status":"客户端状态","efficiency-advanced":"高级工具设置","matchmaking-settings":"排队详细设置","auto-selection":"自动选禁","postgame-settings":"赛后处理","dashboard-advanced":"完整工作台","presence-advanced":"LOL 个性资料","player-advanced":"高级战绩与对局详情"};
 var mode="home";
 var sceneState=null,quickSettingsState=null,hotkeyDirty=new Set(),savedHotkeys={};
-var updateForced=false;
+var updateForced=false,sidebarOpen=false,activeRoute="",activeSection="",pendingRewardEntry="";
 function get(id){return document.getElementById(id);}
 function modeName(value){
   var names={ARAM:"极地大乱斗",CLASSIC:"召唤师峡谷",CHERRY:"斗魂竞技场",ARENA:"斗魂竞技场",
@@ -2273,17 +2409,72 @@ function renderStartupDiagnostic(data){
   });
   rows.hidden=rows.childElementCount===0;
 }
+function setSidebar(open){
+  sidebarOpen=!!open;document.body.dataset.sidebar=sidebarOpen?"open":"closed";
+  get("other").hidden=!sidebarOpen;get("sidebarToggle").setAttribute("aria-expanded",String(sidebarOpen));
+  get("sidebarToggle").setAttribute("aria-label",sidebarOpen?"收起侧栏":"展开侧栏");
+  get("sidebarToggle").title=sidebarOpen?"收起侧栏":"展开侧栏";
+}
+function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
+function markSidebar(){
+  document.querySelectorAll("#other .tile").forEach(function(b){
+    var selected=b.dataset.route===activeRoute&&(b.dataset.section||"")===activeSection;
+    if(selected)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
+  });
+}
+function scrollToControl(element){
+  if(element)requestAnimationFrame(function(){if(element.isConnected&&element.getClientRects().length)element.scrollIntoView({block:"start",inline:"nearest"});});
+}
+function enterSection(route,section){
+  if(activeRoute!==route)return;
+  activeSection=section;markSidebar();pendingRewardEntry="";
+  if(route==="live"){
+    if(section==="highlight"){get("liveHighlightPanel").open=true;scrollToControl(get("liveHighlightPanel"));}
+    else if(section==="companion")scrollToControl(get("companionReopen"));
+    return;
+  }
+  if(route==="repair"){
+    var action={window:"window",performance:"ux-status",settings:"ux-audio-status",incidents:"client-incidents"}[section];
+    if(action)scrollToControl(document.querySelector('#repairPage [data-repair-action="'+action+'"]'));
+    return;
+  }
+  if(route!=="efficiency")return;
+  resetQuickInsights(true);get("directEntryStatus").hidden=false;
+  get("directEntryStatus").textContent="正在读取";
+  var target={room:"room",social:"social",chat:"chat"}[section];
+  if(["assets","loot","missions","store","events"].includes(section))pendingRewardEntry=section;
+  post("insight:open");
+  if(target){var button=document.querySelector('#quickInsights [data-'+target+'-action="read"]');if(button)button.click();get("directEntryStatus").hidden=true;}
+}
+function renderDirectReward(data){
+  if(mode!=="quicktools"||!["assets","loot","missions","store","events"].includes(activeSection))return;
+  var status=get("directEntryStatus");status.hidden=false;
+  if(!data){status.textContent="当前客户端阶段或数据源不可用，请刷新";pendingRewardEntry="";return;}
+  get("rewardDetailPanel").open=true;
+  status.textContent=data.canRefresh?"":"当前仅可查看已有数据";
+  var entry=pendingRewardEntry;pendingRewardEntry="";
+  var target={assets:"assetRead",missions:"objectivesRead",store:"storeRead",events:"eventRead"}[entry];
+  if(entry==="loot"){get("rewardKind").value="loot";get("rewardKind").dispatchEvent(new Event("change"));}
+  if(target&&data.canRefresh&&!get(target).disabled)get(target).click();
+  scrollToControl(get("rewardDetailPanel"));
+}
 function setMode(next,title){
+  if(next==="more"){setSidebar(true);next="home";title="";}
   var previous=mode;
+  activeRoute=title||"";activeSection="";pendingRewardEntry="";markSidebar();
+  get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
   document.body.dataset.mode=mode;
-  document.getElementById("other").classList.toggle("open",mode==="more");
+  if(updateForced)setSidebar(false);
   document.getElementById("home").style.display=mode==="home"?"block":"none";
   document.getElementById("routeTitle").textContent=mode==="more"?"全部功能":(titles[title]||"LOL 工作台");
+  if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
+    if(previous==="auto-selection"&&mode!=="auto-selection"){closeSelectionProfiles();profileChampions=[];}
+    if(previous==="live"||mode==="live"){get("companionReopenResult").textContent="";updateCompanionReopen();}
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     if(previous==="client-status"||mode==="client-status"){
       renderStartupDiagnostic({busy:true});
@@ -2448,6 +2639,16 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.action==="profile-refresh"){post("profile-refresh");return;}
+  if(target.dataset.action==="local-esc-save"||target.dataset.action==="local-esc-apply"){
+    if(mode!=="profile")return;
+    if(target.dataset.action==="local-esc-save"&&localEscExists&&!window.confirm("确定使用当前游戏配置替换已保存的主要配置？"))return;
+    localEscBusy(true);post(target.dataset.action);return;
+  }
+  if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
+  if(target.dataset.action==="storage-census"){
+    get("storageCensusSummary").textContent="正在统计软件数据";get("storageCensusGroups").replaceChildren();
+    get("storageCensusRefresh").disabled=true;post("storage-census");return;
+  }
   if(target.dataset.action==="cleanup-refresh"){post("cleanup-refresh");return;}
   if(target.dataset.action==="cleanup-select"){post("cleanup-select");return;}
   if(target.dataset.action==="cleanup-detect"){
@@ -2455,20 +2656,21 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="cleanup-driver"){post("cleanup-driver");return;}
   if(target.dataset.action==="cleanup-preview"){
-    cleanupToken=null;get("cleanupReview").hidden=true;get("cleanupResultDetail").hidden=true;
+    clearCleanupReview();get("cleanupResultDetail").hidden=true;
     get("cleanupStatus").textContent="正在检查安全清理范围";post("cleanup-preview");return;
   }
   if(target.dataset.action==="cleanup-cancel"){
-    cleanupToken=null;get("cleanupReview").hidden=true;
+    clearCleanupReview();
     post("cleanup-cancel");get("cleanupStatus").textContent="已取消本次预览（未执行删除）";
     return;
   }
   if(target.dataset.action==="cleanup-elevate"){post("cleanup-elevate");return;}
   if(target.dataset.action==="cleanup-confirm"){
     if(!cleanupToken||target.disabled)return;
-    get("cleanupConfirm").disabled=true;
-    get("cleanupStatus").textContent="正在通过安全清理引擎删除已选目标";
-    post("cleanup-confirm:"+cleanupToken);cleanupToken=null;return;
+    var token=cleanupToken;
+    clearCleanupReview();
+    get("cleanupStatus").textContent="正在执行清理";
+    post("cleanup-confirm:"+token);return;
   }
   if(target.dataset.action==="cloud-refresh"){post("cloud-refresh");return;}
   if(target.dataset.action==="cloud-publish"||target.dataset.action==="cloud-keep-local"){
@@ -2542,6 +2744,10 @@ document.addEventListener("click",function(event){
     }else{post("live-"+action);}
     return;
   }
+  if(target.dataset.action==="companion-reopen"&&mode==="live"){
+    if(!target.disabled){target.disabled=true;get("companionReopenResult").textContent="正在打开";post("live-companion-open");}
+    return;
+  }
   if(target.dataset.action==="live-refresh"||target.dataset.action==="live-sgp"){
     get("liveRefresh").disabled=true;get("liveSgpRefresh").disabled=true;
     get("liveSummary").textContent="正在读取当前对局";
@@ -2550,12 +2756,14 @@ document.addEventListener("click",function(event){
   if(target.dataset.repairAction){
     if(target.disabled)return;
     if(mode==="quicktools")get("toolResult").textContent="正在执行";
+    else if(mode==="home")get("homeActionResult").textContent="正在执行";
     else get("repairResult").textContent="正在执行";
     post("repair-action:"+target.dataset.repairAction);return;
   }
   if(target.dataset.quickAction==="close-lobby"){
     if(target.disabled)return;
     get("toolResult").textContent="正在关闭大厅";
+    if(mode==="home")get("homeActionResult").textContent="正在关闭大厅";
     post("quick-action:close-lobby");return;
   }
   if(mode==="quicktools"&&get("quickInsights").style.display!=="none"&&!get("postgameReviewCard").hidden){
@@ -2636,8 +2844,8 @@ document.addEventListener("click",function(event){
     return;
   }
   if(mode==="quicktools"&&["insight-open","insight-close","insight-refresh"].includes(target.dataset.action)){
-    if(target.dataset.action==="insight-open")resetQuickInsights(true);
-    else if(target.dataset.action==="insight-close")resetQuickInsights(false);
+    if(target.dataset.action==="insight-open"){activeSection="";pendingRewardEntry="";markSidebar();resetQuickInsights(true);}
+    else if(target.dataset.action==="insight-close"){activeSection="";pendingRewardEntry="";markSidebar();get("directEntryStatus").hidden=true;resetQuickInsights(false);}
     post("insight:"+target.dataset.action.substring(8));return;
   }
   if(target.dataset.action==="hotkeys-save"){
@@ -2654,6 +2862,8 @@ document.addEventListener("click",function(event){
     post("dashboard-refresh");return;
   }
   if(target.dataset.save==="matchmaking"){saveMatchmaking();return;}
+  if(target.dataset.action==="selection-profiles-open"&&mode==="auto-selection"){openSelectionProfiles();return;}
+  if(target.dataset.profileEdit&&mode==="auto-selection"){editSelectionProfiles(target.dataset.profileEdit);return;}
   if(target.dataset.save==="auto-selection"){saveAutoSelection();return;}
   if(target.dataset.save==="postgame"){savePostgame();return;}
   if(target.dataset.petId!==undefined){
@@ -2667,6 +2877,7 @@ document.addEventListener("click",function(event){
     post(target.dataset.action);return;
   }
   if(target.dataset.theme){post("theme:"+target.dataset.theme);return;}
+  if(target.dataset.action==="sidebar-toggle"){requestSidebar(!sidebarOpen);return;}
   if(target.dataset.setting){
     if(target.disabled)return;
     var enabled=target.getAttribute("aria-pressed")==="true";
@@ -2674,12 +2885,15 @@ document.addEventListener("click",function(event){
     post("toggle:"+target.dataset.setting+":"+(!enabled?"true":"false"));
     return;
   }
-  if(target.dataset.route&&titles[target.dataset.route]){post("open:"+target.dataset.route);return;}
+  if(target.dataset.route&&titles[target.dataset.route]){
+    if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
+    post(target.dataset.section?"open-section:"+target.dataset.route+"#"+target.dataset.section:"open:"+target.dataset.route);return;
+  }
   var action=target.dataset.action;
   if(action==="close")post("close");
   else if(action==="back"){if(mode==="more")setMode("home");else post("back");}
   else if(action==="home"){post("home");}
-  else if(action==="more")setMode("more");
+  else if(action==="more")requestSidebar(true);
 });
 // Keyboard navigation must not steal keys from Chinese IME composition or form editing.
 function navigateBack(){
@@ -2711,12 +2925,14 @@ document.addEventListener("keydown",function(event){
   }
   if(!editing&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="/"){
     event.preventDefault();
-    if(mode!=="more")setMode("more");
-    get("toolSearch").focus();
+    if(!sidebarOpen)requestSidebar(true);
+    else get("toolSearch").focus();
   }
 });
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",function(e){
   var value=String(e.data||"");
+  if(value==="sidebar:open"||value==="sidebar:close"){setSidebar(value==="sidebar:open"&&!updateForced);return;}
+  if(value.indexOf("section:")===0){var parts=value.substring(8).split("#");if(parts.length===2)enterSection(parts[0],parts[1]);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-settings"){renderQuickMessageSettings(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-result"){
     get("quickSave").disabled=false;
@@ -2737,17 +2953,20 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "自动化模块暂时不可用":"保存失败，原有配置未被确认修改";
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="local-esc-state"){renderLocalEsc(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile"){renderLocalProfile(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile-unavailable"){
     get("profileStatus").textContent="本地统计服务尚未就绪";get("profileAccountList").replaceChildren();return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="storage-census"){renderStorageCensus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-state"){renderCleanupState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-preview"){renderCleanupPreview(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-complete"){
-    cleanupToken=null;get("cleanupReview").hidden=true;get("cleanupResultDetail").hidden=false;
+    clearCleanupReview();get("cleanupResultDetail").hidden=false;
     get("cleanupResultCounts").textContent="已删除 "+(Number(e.data.deletedFiles)||0)+" 个文件、"+
-      (Number(e.data.deletedDirectories)||0)+" 个目录。失败 "+(Number(e.data.failures)||0)+" 项。";
-    get("cleanupStatus").textContent=e.data.failures>0?"清理部分完成，请查看应用日志":"安全清理已完成";
+      (Number(e.data.deletedDirectories)||0)+" 个目录。受保护 "+(Number(e.data.protectedCount)||0)+
+      " 项，已不存在 "+(Number(e.data.missing)||0)+" 项，失败 "+(Number(e.data.failures)||0)+" 项。";
+    get("cleanupStatus").textContent=e.data.partial?"清理部分完成":"清理已完成";
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-result"){
@@ -2756,12 +2975,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "need-admin":"请使用管理员模式授权后再扫描","game-running":"检测到英雄联盟或 Riot 客户端仍在运行；请完全退出后重试",
       scanning:"正在扫描配置允许的清理目标",deleting:"正在安全执行清理，请不要退出程序",
       "preview-expired":"清理预览已过期，必须重新扫描","context-changed":"游戏目录或权限发生变化，未执行删除",
-      "no-targets":"当前没有可清理的目标","no-log-targets":"本次扫描范围较大，当前没有可清理的日志文件",
       "driver-started":"已启动既有驱动修复流程","elevation-failed":"未获得管理员授权",
       failed:"操作未完成，请检查本地日志"};
     get("cleanupStatus").textContent=dictionary[e.data.status]||"状态待确认";
     if(e.data.status!=="scanning"&&e.data.status!=="deleting"&&e.data.status!=="driver-started"&&e.data.status!=="directory-saved"){
-      cleanupToken=null;get("cleanupReview").hidden=true;
+      clearCleanupReview();
     }
     return;
   }
@@ -2863,6 +3081,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("benchActionStatus").textContent=result[e.data.status]||"交换结果待确认";
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="companion-reopen-result"){
+    if(mode==="live"){
+      updateCompanionReopen();
+      get("companionReopenResult").textContent=e.data.opened?"已打开选人助手":"当前无法打开选人助手";
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="highlight-status"){renderHighlightStatus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){renderLive(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-loading"){
@@ -2894,6 +3119,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     var statusText=e.data.message||labels[e.data.status]||"操作未完成";
     get("repairResult").textContent=statusText;
     if(mode==="quicktools")get("toolResult").textContent=statusText;
+    if(mode==="home")get("homeActionResult").textContent=statusText;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="presence-state"){renderPresence(e.data);return;}
@@ -3008,6 +3234,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("savePostgame").disabled=false;
     document.getElementById("postgameResult").textContent=String(e.data.message||"");return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="selection-profiles"){
+    if(mode==="auto-selection"&&!get("selectionProfiles").hidden)renderSelectionProfiles(e.data);
+    return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="selection-profiles-result"){
+    if(mode==="auto-selection"&&!get("selectionProfiles").hidden){
+      get("selectionProfileFields").disabled=!profileDraft;
+      get("selectionProfileResult").textContent=String(e.data.message||"");
+      if(e.data.ok&&e.data.saved){get("selectionResult").textContent=String(e.data.message||"");closeSelectionProfiles();}
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="auto-selection"){
     document.getElementById("selectionPickEnabled").checked=!!e.data.autoPick;
     document.getElementById("selectionBanEnabled").checked=!!e.data.autoBan;
@@ -3017,6 +3255,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("selectionResult").textContent="";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="auto-selection-catalog"){
+    profileChampions=Array.isArray(e.data.champions)?e.data.champions:[];
+    if(!get("selectionProfiles").hidden&&profileDraft&&profileContext)renderProfileLists();
     renderChampionChoices(e.data.champions||[], Number(document.getElementById("selectionPickChampion").value)||0,
       Number(document.getElementById("selectionBanChampion").value)||0);return;
   }
@@ -3046,17 +3286,17 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="conversation-state"||e.data.type==="conversation-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="conversation-loading")conversationLoading();else renderConversation(e.data);
+      if(e.data.type==="conversation-loading")conversationLoading();else {renderConversation(e.data);if(activeSection==="chat")scrollToControl(get("conversationPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="social-state"||e.data.type==="social-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="social-loading")socialLoading();else renderSocial(e.data);
+      if(e.data.type==="social-loading")socialLoading();else {renderSocial(e.data);if(activeSection==="social")scrollToControl(get("socialPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&(e.data.type==="room-state"||e.data.type==="room-loading")){
     if(mode==="quicktools"&&get("quickInsights").style.display!=="none"){
-      if(e.data.type==="room-loading")roomLoading();else renderRoom(e.data);
+      if(e.data.type==="room-loading")roomLoading();else {renderRoom(e.data);if(activeSection==="room")scrollToControl(get("roomPanel"));}
     }return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="loot-loading"){
@@ -3094,15 +3334,19 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
         get("insight"+key).textContent=e.data.type==="quick-insights-loading"?"读取中…":String(e.data[key.toLowerCase()]||"未知");
       });
       renderRewardDetails(e.data.type==="quick-insights"?e.data.rewardDetails:null);
+      if(e.data.type==="quick-insights")renderDirectReward(e.data.rewardDetails);
       get("lootActionStatus").textContent=e.data.type==="quick-insights"?String(e.data.lootStatus||""):"";
     }return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-tools"){
     Object.keys(e.data.values||{}).forEach(function(key){
-      var button=document.querySelector("[data-setting=\""+key+"\"]");
-      if(button){button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;}
+      document.querySelectorAll("[data-setting=\""+key+"\"]").forEach(function(button){
+        button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;
+      });
     });
     quickSettingsState=e.data.values||{};renderAutomationPhaseNotes();
+    get("homeActionResult").textContent=e.data.message||"";
+    document.querySelector("#home [data-quick-action]").disabled=false;
     savedHotkeys={exitGameHotkey:e.data.exitHotkey||"",closeLobbyHotkey:e.data.lobbyHotkey||""};
     Object.keys(savedHotkeys).forEach(function(id){if(!hotkeyDirty.has(id)&&document.activeElement!==get(id))get(id).value=savedHotkeys[id];});
     document.getElementById("toolResult").textContent=e.data.message||"";
@@ -3115,6 +3359,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-action-result"){
     get("toolResult").textContent=e.data.message||(e.data.status==="unavailable"?"功能暂不可用":"未能确认大厅已关闭");
+    if(mode==="home")get("homeActionResult").textContent=get("toolResult").textContent;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="startup-diagnostic"){
@@ -3136,7 +3381,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){
     document.querySelectorAll("[data-setting]").forEach(function(button){button.disabled=false;});
-    document.getElementById("toolResult").textContent="保存失败，请检查程序日志";return;
+    document.getElementById("toolResult").textContent="保存失败，请检查程序日志";
+    get("homeActionResult").textContent=e.data.message||"保存失败，请检查配置";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="pets"){renderPetChoices(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="pet-result"){
@@ -3163,7 +3409,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("statusHint").textContent=e.data.connected&&e.data.phase==="GameStart"&&e.data.launchDelayed===true?
       "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
     document.getElementById("clientPhase").textContent=secondary;
-    sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();
+    sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
+    renderHomeSession(e.data);
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
     updateHighlightControls();
@@ -3192,7 +3439,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   else if(value==="detail:quick-messages")setMode("quick-messages","quick-messages");
   else if(value==="detail:efficiency-advanced")setMode("efficiency-advanced","efficiency-advanced");
   else if(value==="detail:profile")setMode("profile","profile");
-  else if(value==="detail:cleanup")setMode("cleanup","cleanup");
+  else if(value==="detail:cleanup"){setMode("cleanup","cleanup");get("storageCensusRefresh").disabled=false;}
   else if(value==="detail:cloud-sync")setMode("cloud-sync","cloud-sync");
   else if(value==="detail:updates")setMode("updates","updates");
   else if(value==="detail:mayhem")setMode("mayhem","mayhem");
@@ -3217,6 +3464,31 @@ function renderLocalProfile(data){
   if(rows.length===0){var li=document.createElement("li");li.textContent="暂无本地游戏账号记录";list.appendChild(li);}
   get("profileStatus").textContent="本地使用数据已更新";
 }
+var localEscExists=false;
+function localEscBusy(value){
+  ["localEscSave","localEscApply","localEscAuto"].forEach(id=>get(id).disabled=value);
+}
+function renderLocalEsc(data){
+  localEscExists=!!data.exists;
+  var busy=data.result==="working", unavailable=!!data.unavailable;
+  var date=data.savedAt?new Date(data.savedAt):null;
+  get("localEscPrimary").textContent=unavailable?"本地配置服务尚未就绪":data.invalid?"主要配置损坏，请重新保存":
+    localEscExists?"已保存 "+data.files+" 个配置文件"+(date&&!isNaN(date.getTime())?" · "+date.toLocaleString():""):"尚未保存主要配置";
+  get("localEscAuto").checked=!!data.enabled;
+  get("localEscSave").disabled=busy||unavailable;
+  get("localEscApply").disabled=busy||unavailable||!localEscExists||!!data.invalid||!!data.conflict;
+  get("localEscAuto").disabled=busy||unavailable||(!!data.conflict&&!data.enabled);
+  var messages={idle:"",working:"正在处理游戏配置",saved:"已保存主要配置",applied:"配置文件已替换并校验，游戏内生效以客户端加载为准",
+    unchanged:"当前配置已与主要配置一致",enabled:"已开启换号自动应用",disabled:"已关闭换号自动应用",
+    missing:"请先保存主要配置",cancelled:"本次自动应用已取消",failed:"配置操作失败，请检查文件权限或稍后重试",
+    "directory-missing":"未找到游戏配置目录，请检查游戏安装路径","settings-failed":"无法保存自动应用设置",
+    conflict:"云端游戏配置自动恢复正在启用，请先关闭后使用本地应用"};
+  get("localEscResult").textContent=data.conflict?messages.conflict:(messages[data.result]||"");
+}
+get("localEscAuto").addEventListener("change",function(){
+  if(mode!=="profile")return;
+  localEscBusy(true);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
+});
 function renderQuickMessageSettings(data){
   var rows=get("quickMessageRows");rows.replaceChildren();
   var presets=Array.isArray(data.presets)?data.presets:[];
@@ -3319,46 +3591,68 @@ get("advancedRankTier").addEventListener("change",function(){
   if(["MASTER","GRANDMASTER","CHALLENGER"].includes(tier))rank.value="";
 });
 var cleanupToken=null;
+function clearCleanupReview(){
+  cleanupToken=null;
+  get("cleanupReview").hidden=true;
+  get("cleanupSetup").hidden=false;
+  get("cleanupStatus").hidden=false;
+  get("cleanupConfirm").disabled=true;
+}
+function renderStorageCensus(data){
+  get("storageCensusRefresh").disabled=false;
+  var output=get("storageCensusGroups");output.replaceChildren();
+  get("storageCensusVolume").textContent="";
+  get("storageCensusMaintenance").textContent="";
+  if(data.unavailable||!Array.isArray(data.groups)){
+    get("storageCensusSummary").textContent="暂时无法统计软件数据";return;
+  }
+  var labels={"app-config":"主要配置","app-data":"持久数据","app-logs":"运行日志","app-runtime":"运行资源",
+    "legacy-chat":"原位置聊天归档","legacy-highlights":"原位置精彩捕获","legacy-ranking":"原位置排行缓存",
+    "legacy-reminders":"原位置好友提醒","legacy-webview":"原位置浏览器数据","legacy-webview-native":"原位置浏览器组件",
+    "legacy-pethost":"原位置桌宠数据","legacy-webview-preview":"原位置预览浏览器"};
+  var bytes=0,partial=false;
+  function fmt(value){return value>=1073741824?(value/1073741824).toFixed(2)+" GiB":(value/1048576).toFixed(2)+" MiB";}
+  data.groups.forEach(function(group){
+    if(!Object.prototype.hasOwnProperty.call(labels,group.Id))return;
+    var count=Number(group.Files)||0,size=Number(group.Bytes)||0;
+    var complete=group.State==="complete"||group.State==="not_present";
+    if(!complete)partial=true;bytes+=Math.max(0,size);
+    var row=document.createElement("div");row.className="tool-row";
+    var label=document.createElement("span");label.textContent=labels[group.Id];
+    var amount=document.createElement("small");
+    amount.textContent=group.State==="not_present"?"未检测到":(!complete&&count===0?"未知":(!complete?"至少 ":"")+fmt(size)+" · "+count+" 项");
+    row.appendChild(label);row.appendChild(amount);output.appendChild(row);
+  });
+  get("storageCensusSummary").textContent=(partial?"已观测至少 ":"已盘点数据 ")+fmt(bytes)+(partial?"（部分目录尚未完整统计）":"");
+  get("storageCensusVolume").textContent=data.availableBytes==null?"程序所在磁盘可用空间未知":"程序所在磁盘可用 "+fmt(Number(data.availableBytes));
+  var last=data.maintainedUtc?new Date(data.maintainedUtc):null;
+  get("storageCensusMaintenance").textContent=last&&!isNaN(last.getTime())?"最近自动维护："+last.toLocaleString():"尚无自动维护结果";
+}
 function renderCleanupState(data){
-  get("cleanupPath").textContent=data.valid?data.path:"尚未设置有效的游戏安装目录";
+  get("cleanupPath").textContent=data.previewActive?"":data.valid?data.path:"尚未设置有效的游戏安装目录";
   get("cleanupPrivilege").textContent=data.administrator?"已获得管理员权限":"普通用户，清理需管理员权限";
   get("cleanupElevation").hidden=!!data.administrator;
   ["cleanupDetect","cleanupSelect","cleanupDriver","cleanupPreviewButton","cleanupRefresh"].forEach(function(id){
     get(id).disabled=!!data.busy||!data.configured;
   });
   if(!data.valid){get("cleanupPreviewButton").disabled=true;}
-  if(!data.executing&&(!data.previewActive||!data.valid)){
-    cleanupToken=null;get("cleanupReview").hidden=true;
-  }
+  if(!data.previewActive||!data.valid)clearCleanupReview();
 }
 function renderCleanupPreview(data){
-  var logsOnly=data.logsOnly===true;
-  if(typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)||!Number.isInteger(data.count)||data.count<1||
-     (logsOnly?data.targets!==null:!Array.isArray(data.targets)||data.targets.length>350))return;
+  if(mode!=="cleanup"||![data.count,data.blocked,data.files,data.directories,data.bytes].every(
+    function(value){return Number.isInteger(value)&&value>=0;})||
+    (data.count===0?data.token!==null:typeof data.token!=="string"||!/^[a-f0-9]{32}$/.test(data.token)))return;
   cleanupToken=data.token;
-  get("cleanupReview").hidden=false;get("cleanupConfirm").disabled=false;
-  get("cleanupPlanSummary").textContent=(Number(data.count)||0)+" 项可清理、"+
-    (Number(data.blocked)||0)+" 项受保护；约 "+((Number(data.bytes)||0)/1048576).toFixed(1)+
-    " MB，包含 "+(Number(data.files)||0)+" 个文件、"+(Number(data.directories)||0)+" 个目录";
-  var list=get("cleanupTargets");list.replaceChildren();
-  get("cleanupReviewNotice").textContent=logsOnly?
-    "本次确认范围为扫描到的普通日志文件。执行后不可撤销，扫描结果两分钟内有效。":
-    "清理范围以上方预览为准。执行后不可撤销，扫描结果两分钟内有效。";
-  if(logsOnly){
-    var scope=document.createElement("li"), title=document.createElement("strong"), summary=document.createElement("small");
-    title.textContent="日志文件";
-    summary.textContent=(Number(data.excluded)||0)+" 项其他目标未纳入本次清理";
-    scope.append(title,summary);list.append(scope);
-  }
-  (logsOnly?[]:data.targets).forEach(function(item){
-    var li=document.createElement("li");li.dataset.blocked=item.blocked?"true":"false";
-    var path=document.createElement("strong");path.textContent=String(item.path||"路径不可用");
-    var note=document.createElement("small");note.textContent=(item.blocked?"禁止删除":"准备删除")+
-      " · "+String(item.group||"配置目录")+" · "+String(item.detail||"")+
-      " · "+(Number(item.files)||0)+" 个文件";
-    li.append(path,note);list.append(li);
-  });
-  get("cleanupStatus").textContent=logsOnly?"日志清理范围已汇总":"清理范围已列出";
+  get("cleanupEligible").textContent=data.count.toLocaleString()+" 项";
+  get("cleanupProtected").textContent=data.blocked.toLocaleString()+" 项";
+  var scale=data.bytes>=1073741824?[1073741824," GB",2]:
+    data.bytes>=1048576?[1048576," MB",1]:data.bytes>=1024?[1024," KB",1]:[1," B",0];
+  get("cleanupBytes").textContent=(data.bytes/scale[0]).toFixed(scale[2])+scale[1];
+  get("cleanupEntries").textContent=data.files.toLocaleString()+" 个文件 / "+data.directories.toLocaleString()+" 个目录";
+  get("cleanupSetup").hidden=true;get("cleanupStatus").hidden=true;get("cleanupReview").hidden=false;
+  get("cleanupConfirm").disabled=data.count===0;
+  get("pages").scrollTop=0;
+  get("cleanupCancel").focus({preventScroll:true});
 }
 var cloudBusy=false;
 var onlineCanInstall=false;
@@ -3391,6 +3685,7 @@ get("updateAuto").addEventListener("change",function(){
 function renderOnlineState(data){
   updateForced=!!data.forced;
   document.body.dataset.forceUpdate=updateForced?"true":"false";
+  if(updateForced)setSidebar(false);
   onlineCanInstall=!!data.canInstall;
   get("updateForcedBanner").hidden=!updateForced;
   get("updateExit").hidden=!updateForced;
@@ -4170,6 +4465,11 @@ function highlightOptions(){
   return Array.from(get("liveHighlightPanel").querySelectorAll("[data-highlight-option]:checked"))
     .reduce(function(mask,item){return mask|Number(item.dataset.highlightOption);},0);
 }
+function updateCompanionReopen(){
+  var eligible=!!(sceneState&&sceneState.connected&&sceneState.phase==="ChampSelect"&&!sceneState.gameProcess);
+  get("companionReopen").disabled=!eligible;
+  if(!eligible)get("companionReopenResult").textContent="";
+}
 function updateHighlightControls(){
   var running=!!(highlightState&&highlightState.Running);
   var mask=highlightOptions();
@@ -4327,6 +4627,136 @@ function renderChampionChoices(champions,pickId,banId){
     select.value=String(selected);
   });
 }
+var profileDraft=null,profileModes=[],profileChampions=[],profileContext=null;
+var profileRoleLabels={"default":"默认",top:"上路",jungle:"打野",middle:"中路",bottom:"下路",support:"辅助"};
+function profileOption(select,value,label){
+  var option=document.createElement("option");option.value=String(value);option.textContent=String(label);select.appendChild(option);
+}
+function closeSelectionProfiles(){
+  get("selectionProfiles").hidden=true;get("openSelectionProfiles").disabled=false;
+  get("selectionProfileFields").disabled=true;profileDraft=null;profileContext=null;
+}
+function openSelectionProfiles(){
+  get("openSelectionProfiles").disabled=true;get("selectionProfiles").hidden=false;
+  get("selectionProfileFields").disabled=true;get("selectionProfileResult").textContent="正在读取";
+  profileDraft=null;profileContext=null;post("selection-profiles-read");
+}
+function renderSelectionProfiles(data){
+  profileDraft=Array.isArray(data.profiles)?data.profiles:[];profileModes=Array.isArray(data.modes)?data.modes:[];
+  var select=get("selectionProfileMode"),previous=select.value;
+  select.replaceChildren();
+  profileModes.forEach(function(item){profileOption(select,item.id,item.label);});
+  profileDraft.forEach(function(p){if(!profileModes.some(function(m){return m.id===p.Mode;})){
+    profileModes.push({id:p.Mode,label:p.Mode,roles:true,bench:false,noBan:false,bravery:false});profileOption(select,p.Mode,p.Mode);
+  }});
+  if(Array.from(select.options).some(function(o){return o.value===previous;}))select.value=previous;
+  get("selectionProfileFields").disabled=false;
+  get("selectionProfileResult").textContent=data.imported?"导入待保存":"";
+  profileContext=null;renderProfileControls();
+}
+function profileDefault(mode,role){
+  return {Mode:mode,Role:role,PickEnabled:true,BanEnabled:true,Picks:[],Bans:[],
+    PickStrategy:"lock-in-immediately",BanStrategy:"lock-in-immediately",PickDelayMs:0,BanDelayMs:0,
+    ShowPickIntent:false,IgnoreTeammateIntent:false,BenchAutoSwapEnabled:false,BenchPreferHigherPriority:false,
+    BenchHandleTradeEnabled:false,BenchSwapDelayMs:2900,BenchUseMastery:false,BenchMinMasteryPoints:0,
+    AkariExactPickRoles:false,AkariExactBanRoles:false};
+}
+function currentProfile(create){
+  if(!profileDraft||!profileContext)return null;
+  var p=profileDraft.find(function(x){return x.Mode===profileContext.mode&&x.Role===profileContext.role;});
+  if(!p){p=profileDefault(profileContext.mode,profileContext.role);if(create)profileDraft.push(p);}
+  return p;
+}
+function profileName(id){
+  if(id===-1)return "不禁用英雄";if(id===-3)return "随机英雄";
+  var champion=profileChampions.find(function(c){return c.id===id;});
+  return champion?champion.name+" (#"+id+")":"#"+id;
+}
+function renderProfileControls(){
+  if(!profileDraft)return;
+  var modeId=get("selectionProfileMode").value,meta=profileModes.find(function(m){return m.id===modeId;});
+  if(!meta)return;
+  var role=get("selectionProfileRole"),oldRole=role.value||"default";
+  role.replaceChildren();
+  Object.keys(profileRoleLabels).filter(function(k){return k==="default"||meta.roles;}).forEach(function(k){profileOption(role,k,profileRoleLabels[k]);});
+  if(Array.from(role.options).some(function(o){return o.value===oldRole;}))role.value=oldRole;
+  role.disabled=!meta.roles;
+  var pick=get("selectionProfileAction").value==="pick";
+  profileContext={mode:modeId,role:role.value,pick:pick};
+  var p=currentProfile(false),prefix=pick?"Pick":"Ban";
+  get("selectionProfileEnabled").checked=p[prefix+"Enabled"];
+  get("selectionProfileStrategy").value=p[prefix+"Strategy"];
+  get("selectionProfileDelay").value=p[prefix+"DelayMs"];
+  get("selectionProfileShowIntent").checked=p.ShowPickIntent;
+  get("selectionProfileIgnoreIntent").checked=p.IgnoreTeammateIntent;
+  get("selectionProfileIntent").hidden=!pick;
+  get("selectionProfileIgnoreIntent").disabled=!p.ShowPickIntent;
+  get("selectionProfileBench").hidden=!pick||!meta.bench;
+  get("selectionProfileSwap").checked=p.BenchAutoSwapEnabled;
+  get("selectionProfileUpgrade").checked=p.BenchPreferHigherPriority;
+  get("selectionProfileTrade").checked=p.BenchHandleTradeEnabled;
+  get("selectionProfileBenchDelay").value=p.BenchSwapDelayMs;
+  get("selectionProfileMastery").checked=p.BenchUseMastery;
+  get("selectionProfileMinMastery").value=p.BenchMinMasteryPoints;
+  ["selectionProfileUpgrade","selectionProfileBenchDelay","selectionProfileMastery"].forEach(function(id){get(id).disabled=!p.BenchAutoSwapEnabled;});
+  get("selectionProfileMinMastery").disabled=!p.BenchAutoSwapEnabled||!p.BenchUseMastery;
+  renderProfileLists();
+}
+function renderProfileLists(){
+  if(!profileDraft||!profileContext)return;
+  var p=currentProfile(false),pick=profileContext.pick,
+    meta=profileModes.find(function(m){return m.id===profileContext.mode;}),
+    priority=get("selectionProfilePriority"),selected=priority.value;
+  if(!meta)return;
+  priority.replaceChildren();(pick?p.Picks:p.Bans).forEach(function(id){profileOption(priority,id,profileName(id));});
+  if(Array.from(priority.options).some(function(o){return o.value===selected;}))priority.value=selected;
+  var catalog=get("selectionProfileChampion"),oldChampion=catalog.value;
+  catalog.replaceChildren();
+  if(pick?meta.bravery:meta.noBan){var special=pick?-3:-1;profileOption(catalog,special,profileName(special));}
+  profileChampions.forEach(function(c){profileOption(catalog,c.id,profileName(c.id));});
+  if(Array.from(catalog.options).some(function(o){return o.value===oldChampion;}))catalog.value=oldChampion;
+}
+function captureProfileControls(id){
+  if(!profileContext||!profileDraft)return;
+  var prefix=profileContext.pick?"Pick":"Ban";
+  var fields={selectionProfileEnabled:[prefix+"Enabled","checked"],selectionProfileStrategy:[prefix+"Strategy","value"],
+    selectionProfileDelay:[prefix+"DelayMs","valueAsNumber"],selectionProfileShowIntent:["ShowPickIntent","checked"],
+    selectionProfileIgnoreIntent:["IgnoreTeammateIntent","checked"],selectionProfileSwap:["BenchAutoSwapEnabled","checked"],
+    selectionProfileUpgrade:["BenchPreferHigherPriority","checked"],selectionProfileTrade:["BenchHandleTradeEnabled","checked"],
+    selectionProfileBenchDelay:["BenchSwapDelayMs","valueAsNumber"],selectionProfileMastery:["BenchUseMastery","checked"],
+    selectionProfileMinMastery:["BenchMinMasteryPoints","valueAsNumber"]};
+  if(!fields[id])return;
+  var input=get(id),field=fields[id],value=input[field[1]],p=currentProfile(false);
+  if(field[1]==="valueAsNumber"&&(!Number.isInteger(value)||!input.validity.valid)){input.value=p[field[0]];get("selectionProfileResult").textContent="数值超出允许范围";return;}
+  currentProfile(true)[field[0]]=value;
+  if(input.type==="checkbox")renderProfileControls();
+}
+["selectionProfileMode","selectionProfileRole","selectionProfileAction"].forEach(function(id){
+  get(id).addEventListener("change",renderProfileControls);
+});
+get("selectionProfileFields").addEventListener("change",function(e){captureProfileControls(e.target.id);});
+function editSelectionProfiles(action){
+  if(action==="cancel"){post("selection-profiles-cancel");closeSelectionProfiles();return;}
+  if(!profileDraft||!profileContext||get("selectionProfileFields").disabled)return;
+  if(["save","import","export"].includes(action)){
+    get("selectionProfileFields").disabled=true;
+    get("selectionProfileResult").textContent="正在处理";
+    post("selection-profiles-"+action+":"+JSON.stringify(profileDraft));return;
+  }
+  var p=currentProfile(false),list=profileContext.pick?p.Picks:p.Bans;
+  var priority=get("selectionProfilePriority"),index=priority.selectedIndex;
+  if(action==="add"){
+    var id=Number(get("selectionProfileChampion").value);
+    if(id===0||!Number.isInteger(id)||list.includes(id)||list.length>=20)return;
+    list=profileContext.pick?currentProfile(true).Picks:currentProfile(true).Bans;list.push(id);
+  }else if(index>=0&&index<list.length){
+    if(action==="remove")list.splice(index,1);
+    if(action==="up"&&index>0){var v=list[index-1];list[index-1]=list[index];list[index]=v;}
+    if(action==="down"&&index+1<list.length){var v=list[index+1];list[index+1]=list[index];list[index]=v;}
+  }
+  var moved=action==="up"?Math.max(0,index-1):action==="down"?Math.min(list.length-1,index+1):action==="add"?list.length-1:Math.min(index,list.length-1);
+  renderProfileControls();if(moved>=0)priority.selectedIndex=moved;
+}
 function saveAutoSelection(){
   var get=function(id){return document.getElementById(id);};
   var payload={autoPick:get("selectionPickEnabled").checked,autoBan:get("selectionBanEnabled").checked,
@@ -4401,6 +4831,22 @@ function updateSceneShortcut(state){
     else {route="dashboard";label="LOL 工作台";}
   }else if(state.clientProcess&&!state.gameProcess){route="repair";label="游戏修复";}
   var button=get("sceneShortcut");button.dataset.route=route;button.textContent=label;
+}
+function renderHomeSession(state){
+  var phase=String(state.phase||""),title=state.connected?phaseLabel(phase):state.gameProcess?"对局进行中":state.observed===false?"检测中":"等待客户端";
+  if(state.connected&&phase==="None")title="当前空闲";
+  if(state.connected&&phase==="ChampSelect")title="英雄选择阶段";
+  if(state.connected&&phase==="InProgress")title="对局进行中";
+  if(state.connected&&["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase))title="对局已结束";
+  get("homeSessionTitle").textContent=title;
+  get("clientConnection").textContent="LOL · "+(state.connected?"已连接":state.observed===false?"检测中":"未连接");
+  get("clientPhase").textContent=state.connected?"已连接":"未连接";
+  get("homeGameState").textContent=state.gameProcess?"游戏运行中":"游戏未启动";
+  var b=get("sceneShortcut");delete b.dataset.section;
+  if(state.connected&&phase==="None"){b.dataset.route="efficiency";b.dataset.section="room";b.textContent="房间管理";}
+  else if(state.connected&&["Matchmaking","ReadyCheck"].includes(phase)){b.dataset.route="matchmaking-settings";b.textContent="排队设置";}
+  else if(state.connected&&phase==="ChampSelect"){b.dataset.route="live";b.dataset.section="companion";b.textContent="打开本局选人助手";}
+  else if(state.connected&&["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase)){b.dataset.route="postgame-settings";b.textContent="赛后工具";}
 }
 function phaseLabel(phase){
   var labels={None:"空闲",Disconnected:"未连接",Lobby:"组队大厅",Matchmaking:"正在匹配",ReadyCheck:"确认对局",ChampSelect:"选择英雄",InProgress:"游戏中",GameStart:"准备进入游戏",FailedToLaunch:"游戏启动失败",WaitingForStats:"结算中",PreEndOfGame:"赛后结算",EndOfGame:"赛后大厅",Reconnect:"等待重连",TerminatedInError:"客户端异常"};

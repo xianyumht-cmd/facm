@@ -147,6 +147,11 @@ namespace FACM
             flow.Location = new Point(18, 39);
             flow.Size = new Size(670, 36);
             flow.AutoEllipsis = false;
+            var storage = CreateButton("软件存储", FacmButtonTone.Secondary); // ui-text-contract: allow
+            storage.Location = new Point(580, 8);
+            storage.Size = new Size(118, 28);
+            storage.Click += async delegate { await StorageManagementUi.OpenAsync(this, () => !IsDisposed, true); };
+            flowCard.Controls.Add(storage);
             flowCard.Controls.Add(flowTitle);
             flowCard.Controls.Add(flow);
             root.Controls.Add(flowCard, 0, 3);
@@ -339,44 +344,53 @@ namespace FACM
                     return;
                 }
 
-                var plan = _cleanup.CreatePlan(_settings.GamePath);
-                if (plan == null || plan.DeletableTargets.Count == 0)
-                {
-                    MessageBox.Show(CleanupRepairUiText.NoTargets, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    _cleanupCompleted = true;
-                    _cleanupPartial = false;
-                    RefreshState();
-                    return;
-                }
-
-                using (var review = new CleanupReviewForm(plan))
+                var session = _cleanup.CreateReviewSession();
+                var receipt = session.Prepare(_settings.GamePath, session.Reset());
+                using (var review = new CleanupReviewForm(receipt.Summary))
                 {
                     review.TopMost = true;
                     review.ShowDialog(this);
-                    if (!review.Confirmed) return;
+                    if (!review.Confirmed)
+                    {
+                        session.Reset();
+                        if (receipt.Summary.EligibleCount == 0)
+                        {
+                            _cleanupCompleted = true;
+                            _cleanupPartial = false;
+                            RefreshState();
+                        }
+                        return;
+                    }
                 }
 
-                var result = _cleanup.Execute(plan);
-                _cleanupPartial = result != null && result.Failures.Count > 0;
-                _cleanupCompleted = !_cleanupPartial;
-                RefreshState();
-
-                if (_cleanupPartial)
+                var confirmation = session.Confirm(receipt.Token, _settings.GamePath);
+                if (confirmation.Rejection != null)
                 {
-                    MessageBox.Show(
-                        string.Format(CleanupRepairUiText.CleanupWithFailures, result.Failures.Count),
-                        CleanupRepairUiText.Facm,
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
+                    var reason = confirmation.Rejection == CleanupConfirmation.Expired ?
+                        CleanupRepairUiText.ReviewExpired : CleanupRepairUiText.ContextChanged;
+                    MessageBox.Show(reason, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                MessageBox.Show(CleanupRepairUiText.CleanupComplete, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                var result = confirmation.Result;
+                _cleanupPartial = result.IsPartial;
+                _cleanupCompleted = !_cleanupPartial;
+                RefreshState();
+                var details = string.Format(CleanupRepairUiText.ResultSummary, result.DeletedFiles, result.DeletedDirectories,
+                    result.ProtectedTargets, result.MissingTargets, result.FailedTargets);
+                if (_cleanupPartial)
+                {
+                    MessageBox.Show(details, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                MessageBox.Show(details + "\r\n\r\n" + CleanupRepairUiText.CleanupComplete,
+                    CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception exception)
             {
-                AppLog.Error("Cleanup/repair flow failed", exception);
-                MessageBox.Show(string.Format(CleanupRepairUiText.OperationFailed, exception.Message), CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                AppLog.Info("Cleanup/repair flow failed: " + exception.GetType().Name);
+                MessageBox.Show(CleanupRepairUiText.ScanFailed, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
     }

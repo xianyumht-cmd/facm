@@ -25,7 +25,11 @@ namespace FACM.Presentation.Glass
         {
             return message != null && (
                 message.StartsWith("save-selection:", StringComparison.Ordinal) ||
-                message.StartsWith("selection-pause:", StringComparison.Ordinal));
+                message.StartsWith("selection-pause:", StringComparison.Ordinal) ||
+                message == "selection-profiles-read" || message == "selection-profiles-cancel" ||
+                message.StartsWith("selection-profiles-save:", StringComparison.Ordinal) ||
+                message.StartsWith("selection-profiles-import:", StringComparison.Ordinal) ||
+                message.StartsWith("selection-profiles-export:", StringComparison.Ordinal));
         }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
         { workspace.OpenAutoSelection(pushHistory); }
@@ -38,10 +42,25 @@ namespace FACM.Presentation.Glass
         {
             if (message.StartsWith("save-selection:", StringComparison.Ordinal))
                 workspace.ApplyAutoSelection(message.Substring("save-selection:".Length));
-            else workspace.ApplySelectionPause(message.Substring("selection-pause:".Length));
+            else if (message.StartsWith("selection-pause:", StringComparison.Ordinal))
+                workspace.ApplySelectionPause(message.Substring("selection-pause:".Length));
+            else if (message == "selection-profiles-read") workspace.ReadSelectionProfiles();
+            else if (message == "selection-profiles-cancel") workspace.ClearSelectionProfileReview();
+            else
+            {
+                var separator = message.IndexOf(':');
+                workspace.EditSelectionProfiles(message.Substring("selection-profiles-".Length,
+                    separator - "selection-profiles-".Length), message.Substring(separator + 1));
+            }
         }
         public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)
-        { if (nextRoute != Route) workspace.CancelChampionCatalog(); }
+        {
+            if (nextRoute != Route)
+            {
+                workspace.CancelChampionCatalog();
+                workspace.ClearSelectionProfileReview();
+            }
+        }
     }
 
     internal sealed class MatchmakingSettingsShard : IUnifiedWorkspaceShard

@@ -69,7 +69,23 @@ namespace FACM.League
                     Require(!collector.Enabled && File.ReadAllLines(rows).Length == 2, "Account switch retained consent.");
                     var store = new LeagueDraftEvidenceStore(rows);
                     File.WriteAllLines(rows, Enumerable.Repeat(line, LeagueDraftEvidenceStore.MaxRows));
-                    store.Append(new[] { new LeagueDraftEvidenceCollector.DraftRow { episode = "capacity-fixture" } });
+                    var batch = new[] { new LeagueDraftEvidenceCollector.DraftRow { episode = "capacity-fixture" } };
+                    var stage = rows + ".pending";
+                    var unrelated = rows + ".other.tmp";
+                    File.WriteAllText(stage, "interrupted staging");
+                    File.WriteAllText(unrelated, "unrelated");
+                    using (new FileStream(rows + ".lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        var blocked = false;
+                        try { store.Append(batch); }
+                        catch (IOException) { blocked = true; }
+                        Require(blocked && File.ReadAllText(stage) == "interrupted staging" &&
+                            File.ReadLines(rows).Last() == line, "A competing writer changed evidence.");
+                    }
+                    store.Append(batch);
+                    Require(!File.Exists(stage) && File.ReadAllText(unrelated) == "unrelated",
+                        "Recovery touched an unowned file or left staging behind.");
+                    File.Delete(unrelated);
                     Require(File.ReadLines(rows).Last().Contains("capacity-fixture"), "Latest evidence was dropped.");
                     Require(store.CountRows() == LeagueDraftEvidenceStore.MaxRows &&
                         !Directory.EnumerateFiles(root, "*.tmp").Any(), "Sample storage retention or staging leaked.");

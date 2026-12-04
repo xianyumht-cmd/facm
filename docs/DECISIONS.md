@@ -1,3 +1,23 @@
+## 2026-12-04 — P0 data lifecycle governance
+
+DLM prioritizes safe bounded writes and owner-specific cleanup, not indiscriminate deletion. Keep shared legacy WebView2 profiles, unique rollback, corrupt or conflicting user history, and unproven old components. Fresh browser profile and verified migrations use portable roots. Manual cleanup is explicit and fingerprint-confirmed. Third-party live caches use soft maintenance targets. Initial thresholds are engineering policy pending field measurement. Final signed release requires five exact-head checks.
+
+## 2026-12-04 — Local ESC primary configuration
+
+Owner requires one device-local primary, explicit replacement, and optional automatic application after switching League accounts, without a GGman account or CloudBase. Store `esc-primary.json` and rolling `esc-recovery.json` directly beside GGman.exe; default local auto application off; no unconditional game-process exclusion for this local workflow. Report file verification separately from real in-game reload. Existing cloud restore constraints and legacy backups are retained; active cloud auto restore blocks conflicting local application rather than silently changing cloud preferences. See [plan](LOCAL-ESC-SYNC-PLAN.md).
+
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). At that failure the production manifest remained v3.5.95; v3.5.96 was subsequently enabled at 55f6fc94. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. The fix merged as 3d647013; signed v3.5.96 was subsequently published.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
+## 2026-12-03 — UI integration before further feature growth
+
+Keep the compact home and existing Shard architecture. Maintain [UI integration ledger](UI-INTEGRATION-LEDGER.md); business code or an existing Native dialog does not establish Glass delivery. More indexes existing routes; missing business pages and configuration parity remain queued. No new scope exclusions.
+
 ## 2026-12-03 — Accepted HLMD source baseline and coordinate convention
 
 Use the [lobby-core review](lcu/contracts/lobby-core-review.md) for B1, B4, D4, I2, I3, I7 and I8. New reviewed positions are zero-based Unicode code points in the pinned UTF-8-decoded archive member, with one-based linked JSONL lines. Convert historical byte positions explicitly and check the referenced symbol before reuse. Keep failure evidence scoped to the tested route and build. Official Collections is the first I8 field path; true page extensions retain their host gate.

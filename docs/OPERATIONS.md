@@ -1,6 +1,30 @@
+## 2026-12-04 — DLM audit and verification
+
+Run `scripts/Inspect-StorageWriters.ps1` in checkout; CI fails on unread or unassociated runtime candidates. Use Glass/Native software storage preview and confirm eligible logs/diagnostics/public/image caches; protected user history is not in manual deletion. Real Windows acceptance: compare before/after category bytes, check partial/unknown states, migration conflicts, cold chat and capture maintenance, active desktop pet and WebView2, update success/failure rollback, resource cost. No measured savings claimed. Release only through signed publisher and verified manifest.
+
+## 2026-12-04 — Local ESC primary configuration verification
+
+Use My GGman → game configuration sync; save after game settings have reached disk, switch accounts, apply manually or opt in to automatic application, verify actual files and separately verify the next game loads the desired settings. `esc-primary.json` and `esc-recovery.json` beside GGman.exe are important user data, not cache. Preserve historical `data/esc-backups` files. Do not require game shutdown for local operations; handle actual sharing violations, retry within the bounded automatic attempt budget, and report rollback or verification failures. Run host and Glass smoke/route fixtures and all normal release gates. Do not activate online/version.json manually. See [plan](LOCAL-ESC-SYNC-PLAN.md).
+
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). At that failure the production manifest remained v3.5.95; v3.5.96 was subsequently enabled at 55f6fc94. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. The fix merged as 3d647013; signed v3.5.96 was subsequently published.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
+## 2026-12-03 — UI integration regression
+
+For PR #376 verify the unchanged four home tiles and complete 23-route index, search click and navigation, advanced selection list ordering and explicit save, malformed/stale profiles and clipboard import/export, and phase-scoped companion reopening. Run existing Windows host / Glass browser / UI text / source gates. The initial Glass run failed at its obsolete 12-card count; do not waive the revised count or the full fixture. Real Windows and Tencent interaction remain separate acceptance.
+
+## 2026-12-03 — Cleanup summary regression
+
+Verify the four metrics and the nearby confirmation/cancel controls in the existing Cleanup route and Native fallback. Use temporary mixed-scope fixtures for `--facm-host-test`. The fixtures cover the former 350/351 boundary, 432, 1,000 and 10,000 targets, changed targets, protection and actual deletes. The Glass browser contract covers a compact confirmation layout, and the Native contract checks 100%, 150% and 200% layout scaling. Review real-user confirmation on an actual Windows display independently of automated CI.
+
 ## 2026-12-03 — Real-client field evidence and draft sample location
 
-Use the follow-up candidate's Client status field export or the native More menu for a redacted local ZIP. Use the [consolidated field checklist](lcu/WINDOWS-FIELD-VALIDATION.md) for human visual confirmation, controlled before/after experiments and real sample analysis. The separate optional draft collector writes only to `%LOCALAPPDATA%\GGman\DraftEvidence\draft.jsonl`; the evaluator accepts the file directly. The field ZIP and the published 3.5.93 release contain separate evidence; the new runtime capture is a follow-up candidate.
+Use the follow-up candidate's Client status field export or the native More menu for a redacted local ZIP. Use the [consolidated field checklist](lcu/WINDOWS-FIELD-VALIDATION.md) for human visual confirmation, controlled before/after experiments and real sample analysis. The separate optional draft collector writes only to `data/draft-evidence.jsonl`; the evaluator accepts the file directly. The field ZIP and the published 3.5.93 release contain separate evidence; the new runtime capture is a follow-up candidate.
 
 ## 2026-12-03 — Consolidated HLMD Windows evidence
 

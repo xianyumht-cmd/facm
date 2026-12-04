@@ -47,8 +47,7 @@ namespace FACM.AppHost.Modules
             _draftEvidence = new LeagueDraftEvidenceCollector(_leagueClient, () => _leagueClient.CurrentSession,
                 new LeagueLiveDataService(_leagueClient, _performance.Budgets, session: () => _leagueClient.CurrentSession),
                 new LeaguePlayerDataService(_leagueClient, _performance.Budgets),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "GGman", "DraftEvidence", "draft.jsonl"));
+                Path.Combine(RuntimePaths.DataDirectory, "draft-evidence.jsonl"));
             _monitor.StateChanged += ForwardGameflowState;
             LeaguePresenceUiBridge.Install(this);
             Application.Idle += StartMonitor;

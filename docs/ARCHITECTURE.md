@@ -1,3 +1,23 @@
+## 2026-12-04 — DLM candidate ownership
+
+`StorageMaintenanceModule` schedules bounded independent owners, `OwnedFileRetention` and `OwnedTreeBudget` verify eligible objects, `StorageCapacity` admits writes, and `PortableFileMigration` verifies content before transfer. DPAPI cold archives and highlight stores use portable data. Component version cleanup requires content receipt and inactive process. `UpdateDirectoryLease` coordinates updater processes; `StorageManualCleanup` fingerprints a single-use preview shared by Native and Glass. Browser cache clearing uses supported runtime API, preserving legacy shared profile. `StorageCensus` exposes bounded metadata only.
+
+## 2026-12-04 — Local ESC primary configuration
+
+`GgmanAutoSyncModule` owns `LocalEscSyncService` and reuses its bounded gameflow-driven summoner observer in local mode, verifying connection generation and League session before publishing the hashed account marker. The service serializes manual/automatic work, cancels stale login tasks, and uses `LocalEscProfileStore` plus existing `EscSettingsBackup` allowlist and readback/rollback under a common restoration gate. `LocalProfileShard` and the native ESC form share the service; page disposal removes only the UI observer. `LocalEscAutoApplyEnabled` persists in settings.ini independently of cloud preferences. New automatic operations write only fixed root-local snapshots, not legacy timestamped history.
+
+## 2026-12-04 — 3.5.96 release pet-asset gate recovery
+
+PR #377 merged at `8dec9767` after four exact-head CI jobs passed. Publisher run 47157805282 failed twice at `--animal-pet-test`: job 144436552389 (55-second cancellation), job 144474696772 (120-second MSBuild timeout). At that failure the production manifest remained v3.5.95; v3.5.96 was subsequently enabled at 55f6fc94. SpritePetAssetService previously used ResponseHeadersRead followed by uncancellable ReadAsByteArrayAsync; now reuses the existing bounded cancelable reader under a linked 12-second total deadline. Local gate validates six actual built-in Sprite assets and seven deterministic legacy layout fixtures plus cancellation and grid contracts; separate live source probe validates all seven original external assets without cache and fails independently. Real external health and actual Windows field acceptance are not established by the local gate. The fix merged as 3d647013; signed v3.5.96 was subsequently published.
+
+## 2026-12-03 — Approved sidebar V2
+
+Owner approved the V2 interaction prototype: remove brand header, keep a collapsible searchable sidebar with 23 registered routes and 14 exact section destinations, and use the home page for real gameflow, four persisted automation settings, common actions and compact shortcuts when collapsed. Existing theme variables, native route/phase/update/cleanup guards and business owners remain; no simulated state or duplicate WebView2 host. Candidate 3.5.96, pending exact-head CI and real Windows acceptance.
+
+## 2026-12-03 — UI integration first slice
+
+The AutoSelectionShard owns the advanced editor and routes typed profile read/save/import/export to the existing settings owner and Akari codec. Profile reads reuse the existing throttled group directory, are cancellable, and persist only after explicit save with a baseline check. The Live shard requests companion recovery through the existing LeagueHubModule; it does not create a parallel owner. See [UI integration ledger](UI-INTEGRATION-LEDGER.md).
+
 ## 2026-12-02 — Client incident evidence and lifecycle arbitration (B10/B11)
 
 The League client module owns one lobby lifecycle gate shared by explicit UX recovery and every lobby close entry point. Each holder keeps it through process readback and any approved fallback. The repair writer also retains its existing settings gate. Native and Glass request recent Windows incidents from one repair-service scan slot on demand. The diagnostics ZIP and repair status share a bounded typed event-log reader and keep their independent output scopes. The repair status uses the same validated desktop inventory as both lifecycle operations to show current process counts separately from the machine log.
@@ -90,9 +110,9 @@ LeagueConversationService serializes archive operations beside existing conversa
 
 LeagueInsightService scopes the ranked notification to the scoreboard and two Gameflow reads. LeagueClientModule compares the verified account and exact session before recording or rendering it. The canonical Gameflow monitor can sample the same reader during its existing wait with a short total deadline and bounded episode attempts. LeagueRankedProgress keeps at most eight in-memory account/platform/queue groups, with sixteen ordinary settlements per group, purged by age and separated by observed tier. Shared insight rendering displays official LP separately from a descriptive rating proxy based on median and quartile differences across wins and losses.
 
-## 2026-12-01 — Large unified cleanup scans (#372)
+## 2026-12-03 — Aggregate cleanup confirmation (#372)
 
-The unified cleanup adapter holds the native deletion plan and passes only review data to the browser. Oversized scans materialize the full ordinary-log subset, with aggregate amounts and the number of targets outside that scope. The one-use review is bound to that exact subset. Confirm still requires fresh administrator, selected-root and related-process checks; SafeCleanupService retains the per-target validation.
+One internal plan owns the full deduplicated scan. Its fixed-shape summary feeds both the Native confirmation and the scoped WebView2 route. A cleanup review session in the service layer retains the plan. Native and Glass receive a summary receipt, and confirmation consumes the matching two-minute token. The managed executor revalidates scope and filesystem attributes before removal and reports observed deletion counts independently from scan estimates. Candidate collapse uses indexed directory ancestry. Path-bearing legacy diagnostic records are filtered at export.
 
 ## 2026-12-01 — Postgame ballot and scoreboard lifecycle (G3/G5)
 
