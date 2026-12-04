@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "baseline": "9f7980f0640eb97fdaacf1a6b11342009aff0b7b",
-  "status": "reviewed subset; full checkout scan and Windows measurement pending",
+  "status": "initial full checkout lexical pass and unmatched-file review complete; per-call semantic audit and field measurement pending",
   "rules": "docs/STORAGE-GOVERNANCE.md",
   "assets": [
     {
@@ -110,7 +110,7 @@
         "LeaguePlayerTagStore.cs"
       ],
       "root": "app",
-      "selector": "data/league-player-tags.json (exact filename verify)",
+      "selector": "data/league-player-tags.json; data/league-player-tags.json.bak",
       "classification": "user",
       "current": "3000 records; 1 MiB",
       "target": "protect; no automatic eviction",
@@ -134,7 +134,8 @@
       "id": "daily-logs",
       "owners": [
         "AppLog.cs",
-        "CompactTraceLog.cs"
+        "CompactTraceLog.cs",
+        "MainForm.cs"
       ],
       "root": "app",
       "selector": "logs/{facm,compact}-yyyyMMdd[.1].log",
@@ -241,7 +242,9 @@
       "id": "highlights",
       "owners": [
         "LeagueHighlightStore.cs",
-        "LeagueHighlightCapture.cs"
+        "LeagueHighlightCapture.cs",
+        "LeagueHighlightAviWriter.cs",
+        "LeagueHighlightWorker.cs"
       ],
       "root": "localappdata",
       "selector": "GGman/Highlights/capture-*.png/avi; .pending-*",
@@ -355,7 +358,8 @@
         "SafeCleanupService.cs",
         "CleanupProfile.cs",
         "EscSettingsBackup.cs",
-        "GameProfileStore.cs"
+        "GameProfileStore.cs",
+        "LeagueItemSetService.cs"
       ],
       "root": "game-or-system",
       "selector": "League Game/Config and configured cleanup targets",
@@ -364,6 +368,152 @@
       "target": "exclude from GGman DLM",
       "measurement": "unknown",
       "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "public-data-cache",
+      "owners": [
+        "LeaguePublicDataTransport.cs",
+        "LeagueCacheDiagnostic.cs"
+      ],
+      "root": "app",
+      "selector": "runtime/cache/league-public/<sha256>.bin",
+      "classification": "cache",
+      "current": "12 MiB per response; 512 files; 256 MiB; 24h; trim on write",
+      "target": "idle maintenance; owner gate; no links",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "friend-reminders",
+      "owners": [
+        "LeagueFriendPresenceReminder.cs"
+      ],
+      "root": "localappdata",
+      "selector": "GGman/friend-presence.txt",
+      "classification": "user",
+      "current": "128 hashed preferences; fixed atomic file",
+      "target": "portable migration; validate before copy; no deletion",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "queue-taskbar-owner",
+      "owners": [
+        "LeagueQueueTaskbarPolicy.cs",
+        "LeagueGameRepairService.cs"
+      ],
+      "root": "app",
+      "selector": "runtime/queue-taskbar-owner.txt",
+      "classification": "transaction",
+      "current": "fixed owner identity; service recovery",
+      "target": "protect until owner recovery proves safe",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "animal-art",
+      "owners": [
+        "AnimalPetArtService.cs"
+      ],
+      "root": "app",
+      "selector": "runtime/animal-art/<catalog filename>",
+      "classification": "cache",
+      "current": "unbounded body read; fixed .tmp; no directory limit verified",
+      "target": "bounded body and decoded pixels; safe atomic writes; current catalog",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "desktop-pet",
+      "owners": [
+        "DesktopHomunculusManager.cs",
+        "DesktopHomunculusLocator.cs"
+      ],
+      "root": "app",
+      "selector": "runtime/desktop-homunculus/*.msi; runtime/pet-models/*.vrm; .download",
+      "classification": "component",
+      "current": "named installer/version and model ID; installed engine external",
+      "target": "per-download cap, owner lease, known old packages only; external app excluded",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "nvidia-pet",
+      "owners": [
+        "NvidiaDesktopPetCompatibility.cs"
+      ],
+      "root": "app",
+      "selector": "runtime/nvidia-profile-inspector",
+      "classification": "component",
+      "current": "downloaded archive/extracted tools; profile marker and restore profile",
+      "target": "protect rollback marker and profile; archive/extraction limits; old owned cache only",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
+    },
+    {
+      "id": "preview-evidence",
+      "owners": [
+        "CompactApprovedLivePanelForm.cs",
+        "CompactLiveSourceProbe.cs",
+        "GlassPreviewForm.cs",
+        "NativeCompactPreview.cs",
+        "Program.cs",
+        "src/FACM.PetHost/Program.cs"
+      ],
+      "root": "development-or-explicit",
+      "selector": "artifacts/{Live-Compact-Checks,Native-Compact-Checks,Unified-Workspace-Diagnostics}; %LOCALAPPDATA%/FACM/GlassPreviewWebView2; pethost/self-test-error.txt",
+      "classification": "external",
+      "current": "explicit preview/probe/self-test paths; not normal product writes",
+      "target": "exclude developer/explicit artifacts from automatic product cleanup",
+      "measurement": "unknown",
+      "verification": "source-reviewed; runtime pending"
     }
-  ]
+  ],
+  "reviewedFiles": [
+    {
+      "path": "src/FACM.PetHost/PetHostIpc.cs",
+      "reason": "StreamWriter wraps named pipe; not a disk writer"
+    },
+    {
+      "path": "src/FACM/Application/Modules/SettingsModule.cs",
+      "reason": "initializes paths and reads settings; covered by settings owner"
+    },
+    {
+      "path": "src/FACM/EscSettingsForm.cs",
+      "reason": "UI uses primary and history owners; no independent storage"
+    },
+    {
+      "path": "src/FACM/League/ResilientLeagueClientSessionDiscovery.cs",
+      "reason": "read-only game lockfile discovery"
+    },
+    {
+      "path": "src/FACM/Services/CloudSettingsSnapshot.cs",
+      "reason": "settings serialization and timestamp read; settings owner"
+    },
+    {
+      "path": "src/FACM/Services/EscGameDirectoryLocator.cs",
+      "reason": "read-only path discovery; writes in fixtures only"
+    },
+    {
+      "path": "src/FACM/Services/GameLocator.cs",
+      "reason": "read-only discovery of external game locations"
+    },
+    {
+      "path": "src/FACM/Services/LeagueClientDiagnosticEvidence.cs",
+      "reason": "read-only external crash metadata; fixture writes excluded"
+    },
+    {
+      "path": "src/FACM/Services/RuntimePaths.cs",
+      "reason": "path definitions and managed directory initialization"
+    }
+  ],
+  "audit": {
+    "run": 47287358173,
+    "checkout": "0b10778afc51171990568a3a0d29c1b5c33862bf",
+    "scanned": 586,
+    "unread": 0,
+    "hitLines": 756,
+    "unmatchedRuntimeFiles": 28,
+    "review": "all 28 initial unmatched file paths inspected; call-site semantic and dependency audit remain open"
+  }
 }
