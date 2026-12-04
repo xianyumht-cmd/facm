@@ -103,12 +103,20 @@ namespace FACM.Presentation.Glass
     {
         public string Id { get { return "league.profile"; } }
         public string Route { get { return LeagueHubNavigation.Profile; } }
-        public bool Recognizes(string message) { return message == "profile-refresh"; }
+        public bool Recognizes(string message)
+        {
+            return message == "profile-refresh" || message == "local-esc-save" ||
+                message == "local-esc-apply" || message == "local-esc-auto:true" ||
+                message == "local-esc-auto:false";
+        }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
         { workspace.OpenLocalProfilePage(pushHistory); }
         public void Ready(UnifiedWorkspaceForm workspace) { workspace.SyncLocalProfile(); }
         public void Handle(UnifiedWorkspaceForm workspace, string message)
-        { workspace.SyncLocalProfile(); }
+        {
+            if (message == "profile-refresh") workspace.SyncLocalProfile();
+            else workspace.HandleLocalEscAction(message);
+        }
         public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)
         { if (nextRoute != Route) workspace.UnhookLocalStats(); }
     }
