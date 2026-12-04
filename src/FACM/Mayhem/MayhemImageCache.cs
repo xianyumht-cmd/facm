@@ -379,13 +379,13 @@ namespace FACM.Mayhem
                 var directory = Path.Combine(RuntimePaths.CacheDirectory, "mayhem-images");
                 var now = DateTime.UtcNow;
                 var result = TrimDiskCache(directory, now, DiskEntryLimit, DiskByteLimit, token);
-                OwnedFileRetention.Sweep(directory, name =>
+                var temporaryResult = OwnedFileRetention.Sweep(directory, name =>
                     name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&
                     name[68] == '.' && name.Substring(69, 32).All(Uri.IsHexDigit) &&
                     name.EndsWith(".tmp", StringComparison.Ordinal),
                     file => now - file.LastWriteTimeUtc > TimeSpan.FromDays(1), file => false,
                     int.MaxValue, long.MaxValue, false, token);
-                return result;
+                return result.Include(temporaryResult);
             }
             finally { DiskWriteGate.Release(); }
         }
