@@ -459,12 +459,12 @@ namespace FACM.League
                 var directory = Path.Combine(RuntimePaths.CacheDirectory, "league-public");
                 var result = TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token);
                 var now = DateTime.UtcNow;
-                OwnedFileRetention.Sweep(directory, name =>
+                var temporaryResult = OwnedFileRetention.Sweep(directory, name =>
                     name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&
                     name.Substring(68, 5) == ".tmp-" && name.Substring(73).All(Uri.IsHexDigit),
                     file => now - file.LastWriteTimeUtc > TimeSpan.FromDays(1), file => false,
                     int.MaxValue, long.MaxValue, false, token);
-                return result;
+                return result.Include(temporaryResult);
             }
             finally { CacheWriteGate.Release(); }
         }
