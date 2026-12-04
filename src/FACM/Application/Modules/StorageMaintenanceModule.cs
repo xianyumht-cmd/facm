@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading;
 using FACM.League;
 using FACM.Mayhem;
+using FACM.Online;
 using FACM.Services;
 
 namespace FACM.AppHost.Modules
@@ -40,6 +41,7 @@ namespace FACM.AppHost.Modules
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
                 RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
                     RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
+                RunLane(reports, "update-packages", () => UpdateInstaller.MaintainDownloadedPackages(token), token);
                 var census = StorageCensus.Capture(RuntimePaths.BaseDirectory,
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), token);
                 var summary = "StorageMaintenanceUtc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) +
