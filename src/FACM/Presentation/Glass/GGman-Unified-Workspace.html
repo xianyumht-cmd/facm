@@ -3436,7 +3436,7 @@ function renderLocalEsc(data){
   get("localEscAuto").disabled=busy||unavailable||(!!data.conflict&&!data.enabled);
   var messages={idle:"",working:"正在处理游戏配置",saved:"已保存主要配置",applied:"配置文件已替换并校验，游戏内生效以客户端加载为准",
     unchanged:"当前配置已与主要配置一致",enabled:"已开启换号自动应用",disabled:"已关闭换号自动应用",
-    missing:"请先保存主要配置",failed:"配置操作失败，请检查文件权限或稍后重试",
+    missing:"请先保存主要配置",cancelled:"本次自动应用已取消",failed:"配置操作失败，请检查文件权限或稍后重试",
     "directory-missing":"未找到游戏配置目录，请检查游戏安装路径","settings-failed":"无法保存自动应用设置",
     conflict:"云端游戏配置自动恢复正在启用，请先关闭后使用本地应用"};
   get("localEscResult").textContent=data.conflict?messages.conflict:(messages[data.result]||"");
