@@ -409,6 +409,9 @@ namespace FACM.League
                 Directory.CreateDirectory(directory);
                 if (!OwnedFileRetention.IsPlainDirectory(directory) ||
                     (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)) return;
+                if (!StorageCapacity.HasRoom(path, bytes.LongLength, StorageCapacity.OptionalReserveBytes)) return;
+                var admission = TrimCache(directory, MaximumCacheEntries - 1, MaximumCacheBytes - bytes.LongLength, token);
+                if (admission.State != "complete") return;
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     for (var offset = 0; offset < bytes.Length;)
@@ -422,7 +425,6 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
-                TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token);
             }
             catch (OperationCanceledException) { throw; }
             catch { } // Persistence is optional; a valid response remains usable.
