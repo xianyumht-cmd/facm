@@ -443,6 +443,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueDraftEvidenceConsent, "仅在本次 GGman 运行期间采集可见的选人英雄、分路和对应赛果。样本只保存在本机，不含玩家身份或对局编号，不会上传。是否开启？"),
             Pair(UiTextKeys.LeagueUxRecoveryStarted, "已检测到新启动的客户端界面进程"),
             Pair(UiTextKeys.LeagueUxRecoveryRestarted, "已检测到重启后的客户端界面进程"),
+            Pair(UiTextKeys.LeagueUxRecoveryWindowObserved, "已检测到新客户端窗口，页面是否加载完成仍待确认"),
             Pair(UiTextKeys.LeagueUxRecoveryProtected, "请在退出对局和匹配流程后恢复客户端界面"),
             Pair(UiTextKeys.LeagueUxRecoveryChanged, "恢复期间客户端或游戏进程状态发生变化，请先查看大厅"),
             Pair(UiTextKeys.LeagueUxRecoveryRejected, "客户端拒绝了界面恢复请求"),

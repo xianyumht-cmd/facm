@@ -437,6 +437,7 @@ namespace FACM.Services
         public const string LeagueDraftEvidenceConsent = "LeagueDraftEvidenceConsent";
         public const string LeagueUxRecoveryStarted = "LeagueUxRecoveryStarted";
         public const string LeagueUxRecoveryRestarted = "LeagueUxRecoveryRestarted";
+        public const string LeagueUxRecoveryWindowObserved = "LeagueUxRecoveryWindowObserved";
         public const string LeagueUxRecoveryProtected = "LeagueUxRecoveryProtected";
         public const string LeagueUxRecoveryChanged = "LeagueUxRecoveryChanged";
         public const string LeagueUxRecoveryRejected = "LeagueUxRecoveryRejected";

@@ -281,7 +281,13 @@ namespace FACM.League
             var session = new LeagueClientSession(ux.Name, ux.Id, 45000, "fixture", "https", "test");
             var backendSession = new LeagueClientSession(backend.Name, backend.Id, 45000, "fixture", "https", "test");
             var desktop = new UxDesktop { Processes = new[] { backend, ux } };
-            var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask);
+            LeagueProcessSnapshot visibleOwner = null;
+            var windowChecks = 0;
+            var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask, observed =>
+            {
+                windowChecks++;
+                return observed.Matches(visibleOwner);
+            });
             string path = null;
             var sends = 0;
             LeagueGameRepairResult Run(Func<LeagueProcessSnapshot[]> after = null, int? reply = 200, string phase = "\"Lobby\"",
@@ -305,6 +311,16 @@ namespace FACM.League
             Require(Run(() => { observations++; return new[] { backend, next }; }, reply: null).State == "restarted" &&
                 sends == 1 && observations == 2,
                 "Restart readback must use two matching observations and distinguish PID reuse from the original process.");
+            visibleOwner = ux;
+            var wrongWindow = Run(() => new[] { backend, next });
+            Require(wrongWindow.Success && wrongWindow.Diagnostic.EndsWith(";window=unconfirmed") && windowChecks == 2,
+                "A stale window of the previous process instance was accepted.");
+            visibleOwner = next;
+            var visible = Run(() => new[] { backend, next });
+            Require(visible.Success && visible.Diagnostic.EndsWith(";window=observed") &&
+                visible.Message == UiTextRuntime.Text(UiTextKeys.LeagueUxRecoveryWindowObserved) && windowChecks == 3,
+                "An observed replacement window was not distinguished from process-only confirmation.");
+            visibleOwner = null;
             var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
             Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
                 "Another pre-existing UX was counted as a replacement.");

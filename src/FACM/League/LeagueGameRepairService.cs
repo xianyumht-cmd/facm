@@ -971,6 +971,13 @@ namespace FACM.League
             LeagueWindowNative.TryFindUniqueWindow()?.RequestAttention();
         }
 
+        internal static bool ObserveRecoveredUxWindow(LeagueProcessSnapshot candidate)
+        {
+            var window = LeagueWindowNative.TryFindUniqueWindow();
+            return candidate != null && window != null && window.ProcessId == (uint)candidate.Id &&
+                window.Started == candidate.StartedUtcTicks && window.IsNonMinimized();
+        }
+
         private static class LeagueWindowNative
         {
             [StructLayout(LayoutKind.Sequential)]
@@ -1000,6 +1007,7 @@ namespace FACM.League
                 private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+                internal bool IsNonMinimized() => !IsIconic(Handle) && IsCurrent();
 
                 internal void RequestAttention()
                 {
