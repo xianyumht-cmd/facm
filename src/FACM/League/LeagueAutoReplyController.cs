@@ -116,7 +116,7 @@ namespace FACM.League
                                     }
                                     if (message.Availability != null)
                                     {
-                                        if (_friendPresence?.HasPreferences == true) presence.VerifyAccount();
+                                        if (_friendPresence?.HasPreferences == true) presence.VerifyAccount(message.SelfAccountBoundary);
                                         if (message.Availability.Length == 0) replyIdentity = null;
                                         else if (replyEnabled && replyIdentity == null)
                                             replyIdentity = await BindReplyIdentityAsync(token).ConfigureAwait(false);

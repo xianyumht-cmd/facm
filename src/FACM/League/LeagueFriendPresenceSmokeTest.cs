@@ -16,6 +16,11 @@ namespace FACM.League
                 message.ConversationId == null && !LeagueChatEventStream.TryParse(friendFrame.Replace("/friends", "/friend-counts"), out _) &&
                 !LeagueChatEventStream.TryParse(friendFrame.Replace("Update", "Unknown"), out _),
                 "Only valid collection notifications may request a friend presence read.");
+            const string accountEvent = "[8,\"OnJsonApiEvent\",{\"eventType\":\"Update\",\"uri\":\"/lol-chat/v1/me\",\"data\":{\"availability\":\"chat\"}}]";
+            Require(LeagueChatEventStream.TryParse(accountEvent, out message) && !message.SelfAccountBoundary &&
+                LeagueChatEventStream.TryParse(accountEvent.Replace("Update", "Delete"), out message) && message.SelfAccountBoundary &&
+                LeagueChatEventStream.TryParse(accountEvent.Replace("Update", "Create"), out message) && message.SelfAccountBoundary,
+                "Only an explicit account create/delete event retires the baseline.");
             var largeRoster = friendFrame.Replace("[]", "[\"" + new string('x', 70000) + "\"]");
             Require(!LeagueChatEventStream.TryParse(largeRoster, out _) &&
                 LeagueChatEventStream.TryParse(largeRoster, out message, true) && message.FriendsChanged &&
@@ -67,7 +72,7 @@ namespace FACM.League
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 2 && guards[1](), "Online to offline transition was not delivered.");
                     client.Account = "other-puuid";
-                    observer.VerifyAccount();
+                    observer.VerifyAccount(resetBaseline: true);
                     Require(!guards[1](), "An account invalidation did not retire the queued notification.");
                     var other = await social.ReadAsync(token).ConfigureAwait(false);
                     Require(other.At(1).PresenceReminder == false, "Another account inherited the watch preference.");
@@ -82,6 +87,21 @@ namespace FACM.League
                 {
                     await observer.SampleAsync(token).ConfigureAwait(false);
                     Require(deliveries.Count == 2, "A reconnect reported an initial online friend as a transition.");
+                    client.Availability = "offline";
+                    client.OnRosterRead = () => observer.VerifyAccount(resetBaseline: true);
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    client.OnRosterRead = null;
+                    Require(deliveries.Count == 2, "A delayed roster read notified across an account boundary.");
+                    client.Availability = "chat";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 2, "The fresh baseline was treated as a transition.");
+                    observer.VerifyAccount();
+                    client.Availability = "offline";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 3 && guards[2](),
+                        "An ordinary self-presence update suppressed a verified friend transition.");
+                    observer.VerifyAccount(resetBaseline: true);
+                    Require(!guards[2](), "A queued delivery survived an explicit account boundary.");
                     var reverted = await social.ApplyAsync(saved.Snapshot, LeagueSocialAction.FriendPresenceOff, 1, -1, "", token)
                         .ConfigureAwait(false);
                     Require(reverted.State == "confirmed" && reverted.Snapshot.At(1).PresenceReminder == false &&
@@ -102,6 +122,7 @@ namespace FACM.League
             internal string Account = "self-puuid", Availability = "offline";
             internal bool OmitWatched;
             internal int Writes;
+            internal Action OnRosterRead;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
@@ -111,6 +132,7 @@ namespace FACM.League
                     path == LeagueSocialManagementService.FriendsPath ?
                         (OmitWatched ? "[" : "[{\"id\":\"a-friend\",\"puuid\":\"friend-puuid\",\"gameName\":\"Watched\",\"availability\":\"" +
                             Availability + "\"},") + "{\"id\":\"b-friend\",\"gameName\":\"No identity\",\"availability\":\"chat\"}]" : "[]";
+                if (path == LeagueSocialManagementService.FriendsPath) OnRosterRead?.Invoke();
                 return Task.FromResult(Encoding.UTF8.GetBytes(json));
             }
 
