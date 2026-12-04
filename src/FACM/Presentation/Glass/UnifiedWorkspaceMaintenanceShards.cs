@@ -8,7 +8,7 @@ namespace FACM.Presentation.Glass
         public string Route { get { return "cleanup"; } }
         public bool Recognizes(string message)
         {
-            return message == "cleanup-refresh" || message == "cleanup-select" ||
+            return message == "storage-census" || message == "cleanup-refresh" || message == "cleanup-select" ||
                 message == "cleanup-detect" || message == "cleanup-driver" ||
                 message == "cleanup-preview" || message == "cleanup-cancel" ||
                 message == "cleanup-elevate" ||
@@ -20,7 +20,8 @@ namespace FACM.Presentation.Glass
         { workspace.SyncUnifiedCleanupState(); }
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         {
-            if (message == "cleanup-refresh") workspace.SyncUnifiedCleanupState();
+            if (message == "storage-census") workspace.RefreshUnifiedStorageCensus();
+            else if (message == "cleanup-refresh") workspace.SyncUnifiedCleanupState();
             else if (message == "cleanup-select") workspace.SelectUnifiedCleanupDirectory();
             else if (message == "cleanup-detect") workspace.DetectUnifiedCleanupDirectory();
             else if (message == "cleanup-driver") workspace.OpenUnifiedDriverRepair();
@@ -34,7 +35,13 @@ namespace FACM.Presentation.Glass
             else workspace.ConfirmUnifiedCleanup(message.Substring("cleanup-confirm:".Length));
         }
         public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)
-        { if (nextRoute != Route) workspace.ResetCleanupPreview(); }
+        {
+            if (nextRoute != Route)
+            {
+                workspace.ResetCleanupPreview();
+                workspace.CancelUnifiedStorageCensus();
+            }
+        }
     }
 
     internal sealed class CloudSyncShard : IUnifiedWorkspaceShard
