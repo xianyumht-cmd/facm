@@ -157,7 +157,8 @@ namespace FACM.League
             }
             if (complete && durabilityKnown == 5 && durability == 0) gaps.Add("缺高耐久前排候选");
             if (complete && controlKnown == 5 && control == 0) gaps.Add("缺高控制英雄");
-            if (complete && rangeKnown == 5 && ranged == 0) gaps.Add("缺长普攻距离英雄");
+            // The catalog version is not linked to the observed client build.
+            // Range counts remain reference-only and cannot establish a live draft gap.
 
             var roles = "";
             if (string.Equals(state.GameMode, "CLASSIC", StringComparison.OrdinalIgnoreCase))
@@ -173,13 +174,13 @@ namespace FACM.League
             }
             var summary = "物理 " + physical + " / 魔法 " + magic + " / 混合 " + mixed + "（" + damageKnown + "/5）\n" +
                 "高耐久 " + durability + "/" + durabilityKnown + " · 高控制 " + control + "/" + controlKnown +
-                "\n长普攻 " + ranged + "/" + rangeKnown + (roles.Length == 0 ? "" : " · " + roles);
+                "\n长普攻参考 " + ranged + "/" + rangeKnown + (roles.Length == 0 ? "" : " · " + roles);
             var evidence = "已选 " + selected + "/5 · 预选 " + intended + " · 本机英雄资料" +
-                (ranges == null ? " · 普攻距离未知" : " · 普攻距离 Data Dragon " + ranges.Version + "（未确认与本机版本一致）") +
+                (ranges == null ? " · 普攻距离未知" : " · 普攻距离 Data Dragon " + ranges.Version + "（未确认与本机版本一致，不参与缺口判定）") +
                 "；耐久/控制为原生评级3，长普攻≥450；仅为英雄属性提示，不代表实际出装、技能射程或对局结果。";
             return new LeagueDraftComposition { Summary = summary, Evidence = evidence,
-                Warnings = gaps.Count == 0 ? (complete && damageKnown == 5 && durabilityKnown == 5 && controlKnown == 5 && rangeKnown == 5
-                    ? "未触发上述缺口规则" : "阵容或属性未齐，不判定缺口") : string.Join(" · ", gaps) };
+                Warnings = gaps.Count == 0 ? (complete && damageKnown == 5 && durabilityKnown == 5 && controlKnown == 5
+                    ? "未触发伤害、耐久或控制缺口规则" : "阵容或属性未齐，不判定缺口") : string.Join(" · ", gaps) };
         }
 
         private static string NormalizeRole(string value)

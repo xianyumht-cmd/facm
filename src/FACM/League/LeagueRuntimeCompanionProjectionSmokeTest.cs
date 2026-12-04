@@ -234,9 +234,17 @@ namespace FACM.League
             state.Players.Reverse();
             var full = LeagueDraftComposition.Project(state, traits, catalog);
             Require(full.Warnings.Contains("偏物理") && full.Warnings.Contains("缺高耐久") &&
-                full.Warnings.Contains("缺高控制") && full.Warnings.Contains("缺长普攻") &&
-                full.Summary.Contains("位置齐全") && full.Evidence.Contains("16.23.1"),
-                "Full observed composition must expose damage, durability, control, range and role evidence.");
+                full.Warnings.Contains("缺高控制") && !full.Warnings.Contains("缺长普攻") &&
+                full.Summary.Contains("长普攻参考 0/5") && full.Summary.Contains("位置齐全") &&
+                full.Evidence.Contains("16.23.1") && full.Evidence.Contains("不参与缺口判定"),
+                "Reference range cannot create a warning, even for complete all-short-range catalog data.");
+            var nativeOnly = new Dictionary<int, LeagueDraftChampionTraits>(traits)
+            {
+                [1] = LeagueDraftChampionTraits.Parse(1, System.Text.Encoding.UTF8.GetBytes(
+                    "{\"id\":1,\"tacticalInfo\":{\"damageType\":\"kMagic\"},\"playstyleInfo\":{\"durability\":3,\"crowdControl\":3}}"))
+            };
+            Require(LeagueDraftComposition.Project(state, nativeOnly, null).Warnings == "未触发伤害、耐久或控制缺口规则",
+                "Missing reference range cannot block a complete conclusion about verified native traits.");
             state.Players[4].ChampionId = 0; state.Players[4].ChampionPickIntent = 5;
             Require(LeagueDraftComposition.RosterKey(state) != rosterKey,
                 "Selected-to-intent transition must invalidate derived presentation.");
