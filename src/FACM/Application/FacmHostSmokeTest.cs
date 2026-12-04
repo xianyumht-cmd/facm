@@ -25,6 +25,8 @@ namespace FACM.AppHost
                 AppSettings.ValidateAtomicSaveForSmokeTest();
                 AppSettings.ValidateRuntimeCompanionPreferencesForSmokeTest();
                 AppSettings.ValidatePersonalStatsPreferencesForSmokeTest();
+                LocalEscProfileStore.ValidateForSmokeTest();
+                LocalEscSyncService.ValidateForSmokeTest();
                 LeaguePersonalStatsForm.ValidateForSmokeTest();
                 AppSettingsRecovery.ValidateForSmokeTest();
                 PersonalStatsStore.ValidateForSmokeTest();

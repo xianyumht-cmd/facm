@@ -474,6 +474,22 @@ postgameLimit.value='3';
 postgameSave.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
+sendFixture('detail:profile');
+sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'idle'});
+scenePass=scenePass&&!document.querySelector('#localEscSave').disabled&&document.querySelector('#localEscApply').disabled;
+document.querySelector('#localEscSave').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-save'&&document.querySelector('#localEscSave').disabled;
+sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
+document.querySelector('#localEscApply').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-apply';
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:false,result:'applied'});
+document.querySelector('#localEscAuto').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-auto:true';
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'enabled'});
+scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
+scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
 sendFixture('detail:cleanup');
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
 var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,

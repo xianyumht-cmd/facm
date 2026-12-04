@@ -96,6 +96,7 @@ namespace FACM.Services
         public bool LeagueCloudRankingEnabled { get; set; } = false;
         public bool AutoConfigSyncEnabled { get; set; } = true;
         public bool GameAutoRestoreEnabled { get; set; } = true;
+        public bool LocalEscAutoApplyEnabled { get; set; }
 
         internal static bool HasLegacySettingsForFirstUse()
         {
@@ -245,7 +246,8 @@ namespace FACM.Services
                 "LeagueCloudRankingEnabled=" + LeagueCloudRankingEnabled,
                 "LocalOnlyMode=" + LocalOnlyMode,
                 "AutoConfigSyncEnabled=" + AutoConfigSyncEnabled,
-                "GameAutoRestoreEnabled=" + GameAutoRestoreEnabled
+                "GameAutoRestoreEnabled=" + GameAutoRestoreEnabled,
+                "LocalEscAutoApplyEnabled=" + LocalEscAutoApplyEnabled
             };
         }
 
@@ -520,6 +522,7 @@ namespace FACM.Services
             else if (key.Equals("LocalOnlyMode", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LocalOnlyMode = flag;
             else if (key.Equals("AutoConfigSyncEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.AutoConfigSyncEnabled = flag;
             else if (key.Equals("GameAutoRestoreEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.GameAutoRestoreEnabled = flag;
+            else if (key.Equals("LocalEscAutoApplyEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LocalEscAutoApplyEnabled = flag;
         }
 
         private static void Normalize(AppSettings result)

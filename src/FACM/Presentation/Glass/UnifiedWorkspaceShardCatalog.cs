@@ -128,6 +128,11 @@ namespace FACM.Presentation.Glass
                 !Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:exit") ||
                 Routes[LeagueHubNavigation.Efficiency].Recognizes("repair-action:unknown") ||
                 Routes[LeagueHubNavigation.Repair].Recognizes("quick-action:close-lobby") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-save") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-apply") ||
+                !Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-auto:true") ||
+                Routes[LeagueHubNavigation.Profile].Recognizes("local-esc-auto:unknown") ||
+                TryHandle(null, "cloud-sync", "local-esc-apply") ||
                 !Routes["client-status"].Recognizes("startup-diagnostics") ||
                 Routes["client-status"].Recognizes("startup-diagnostics:override") ||
                 Routes[LeagueHubNavigation.Dashboard].Recognizes("startup-diagnostics") ||
