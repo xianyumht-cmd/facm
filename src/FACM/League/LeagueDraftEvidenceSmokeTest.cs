@@ -42,6 +42,11 @@ namespace FACM.League
                     await Observe(collector, "PreEndOfGame").ConfigureAwait(false);
                     Require(!File.Exists(rows), "Mismatched outcome was associated.");
                     api.OutcomeGame = 1;
+                    api.OpposingResult = "true";
+                    await Observe(collector, "EndOfGame").ConfigureAwait(false);
+                    Require(!File.Exists(rows), "Contradictory team outcomes were paired.");
+                    api.OpposingResult = "false";
+                    now = now.AddSeconds(5);
                     await Observe(collector, "EndOfGame").ConfigureAwait(false);
                     var line = File.ReadAllLines(rows).Single();
                     var row = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(line);
@@ -58,10 +63,14 @@ namespace FACM.League
                     await Observe(collector, "ChampSelect").ConfigureAwait(false);
                     await Observe(collector, "InProgress").ConfigureAwait(false);
                     now = now.AddMinutes(30);
+                    api.OutcomeGame = 2;
+                    api.OpposingResult = null;
+                    await Observe(collector, "EndOfGame").ConfigureAwait(false);
+                    Require(File.ReadAllLines(rows).Length == 1, "A one-sided scoreboard labeled the draft.");
                     await Observe(collector, "Lobby").ConfigureAwait(false);
                     var second = File.ReadAllLines(rows).Last();
                     Require(File.ReadAllLines(rows).Length == 2 && api.HistoryReads == 1 && second.Contains("\"won\":false"),
-                        "Exact local history fallback did not pair the skipped scoreboard.");
+                        "Exact local history fallback did not pair the unverified scoreboard.");
                     await Observe(collector, "Lobby").ConfigureAwait(false);
                     Require(api.HistoryReads == 1, "History fallback repeated.");
                     api.Summoner = 900;
@@ -114,6 +123,7 @@ namespace FACM.League
         {
             internal readonly LeagueClientSession Session = new LeagueClientSession("LeagueClientUx", 17, 9876, "fixture", "https", "fixture");
             internal int Reads, Summoner = 42, OutcomeGame, DraftGame = 1, HistoryReads;
+            internal string OpposingResult = "false";
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
             {
@@ -140,7 +150,9 @@ namespace FACM.League
                         json = "{\"gameId\":" + OutcomeGame + ",\"queueId\":420,\"gameMode\":\"CLASSIC\",\"invalid\":false," +
                             "\"gameEndedInEarlySurrender\":false,\"localPlayer\":{\"summonerId\":42}," +
                             "\"teams\":[{\"teamId\":100,\"isPlayerTeam\":true,\"isWinningTeam\":true," +
-                            "\"players\":[{\"summonerId\":42,\"championId\":22}]}]}";
+                            "\"players\":[{\"summonerId\":42,\"championId\":22}]}" +
+                            (OpposingResult == null ? "" : ",{\"teamId\":200,\"isPlayerTeam\":false,\"isWinningTeam\":" +
+                                OpposingResult + ",\"players\":[{\"summonerId\":43}]}") + "]}";
                         break;
                     case "/lol-match-history/v1/games/2":
                         HistoryReads++;

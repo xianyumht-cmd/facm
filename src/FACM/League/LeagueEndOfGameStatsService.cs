@@ -180,6 +180,8 @@ namespace FACM.League
             bool? rankedResultWon = null;
             var teams = root.ContainsKey("teams") ? root["teams"] as object[] : null;
             var mode = ReadString(root, "gameMode");
+            var twoTeamOutcome = (mode == "CLASSIC" || mode == "ARAM") && teams?.Length == 2;
+            bool? blueWon = null, redWon = null;
             var comparisonRoster = (mode == "CLASSIC" || mode == "ARAM") && teams?.Length == 2 &&
                 ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") != true;
             if (teams != null)
@@ -191,6 +193,12 @@ namespace FACM.League
                     var isPlayerTeam = ReadBool(team, "isPlayerTeam") == true;
                     if (isPlayerTeam) playerTeams++;
                     var teamId = (int)ReadDouble(team, "teamId");
+                    var teamWon = ReadBool(team, "isWinningTeam");
+                    if (twoTeamOutcome && TryReadNonnegativeLong(team, "teamId", out var outcomeTeam))
+                    {
+                        if (outcomeTeam == 100) blueWon = teamWon;
+                        else if (outcomeTeam == 200) redWon = teamWon;
+                    }
                     var members = team.ContainsKey("players") ? team["players"] as object[] : null;
                     comparisonRoster &= members?.Length == 5 && TryReadNonnegativeLong(team, "teamId", out var strictTeamId) &&
                         (strictTeamId == 100 || strictTeamId == 200);
@@ -235,7 +243,7 @@ namespace FACM.League
                         localListedOnOwnTeam |= line.IsLocalPlayer && isPlayerTeam;
                         if (line.IsLocalPlayer && isPlayerTeam && ReadBool(member, "leaver") != true &&
                             ReadBool(member, "wasAfk") != true && ReadBool(stats, "WAS_AFK") != true)
-                            rankedResultWon = ReadBool(team, "isWinningTeam");
+                            rankedResultWon = teamWon;
                         players.Add(line);
                     }
                 }
@@ -256,7 +264,9 @@ namespace FACM.League
                 QueueId = (int)ReadDouble(root, "queueId"),
                 QueueType = ReadString(root, "queueType"),
                 RankedResultWon = ReadBool(root, "ranked") == true ? verifiedResult : null,
-                VerifiedTeamResultWon = verifiedResult,
+                // Draft calibration needs an unambiguous binary outcome, not only the displayed local flag.
+                VerifiedTeamResultWon = twoTeamOutcome && blueWon.HasValue && redWon.HasValue && blueWon != redWon
+                    ? verifiedResult : null,
                 Players = players,
                 CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam,
                 CanCompareArena = mode == "CHERRY" && ReadBool(root, "invalid") != true && ReadBool(root, "gameEndedInEarlySurrender") != true
