@@ -109,6 +109,7 @@ namespace FACM.Services
         internal async Task<string> ExecuteAsync(bool save, string selectedDirectory = null)
         {
             if (_disposed) return "unavailable";
+            lock (_observation) _pending?.Cancel();
             try
             {
                 return await ExecuteCoreAsync(save, _lifetime.Token, selectedDirectory).ConfigureAwait(false);
@@ -146,6 +147,7 @@ namespace FACM.Services
                         if (CloudConflict) throw new InvalidOperationException("Cloud restore is enabled.");
                         return _store.Apply(directory, token);
                     }, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
                     return Publish(changed ? "applied" : "unchanged");
                 }
             }
@@ -192,11 +194,17 @@ namespace FACM.Services
                     }
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException)
+            {
+                lock (_observation)
+                    if (ReferenceEquals(_pending, source) && _settings.LocalEscAutoApplyEnabled)
+                        Publish("cancelled");
+            }
             catch (Exception error)
             {
                 AppLog.Info("Local ESC automatic application failed: " + error.GetType().Name);
-                Publish("failed");
+                lock (_observation)
+                    if (ReferenceEquals(_pending, source)) Publish("failed");
             }
             finally
             {
