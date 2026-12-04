@@ -1512,9 +1512,24 @@ namespace FACM.League
             api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("WARD_SKIN")] =
                 "[{\"itemId\":21,\"ownershipType\":\"OWNED\"}]";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.CollectionCountsComplete &&
+                result.Rewards.AssetRows.Contains("可兑换种类 · 未知") && result.Rewards.AssetRows.Contains("新增种类 · 未知") &&
+                result.Rewards.AssetRows.Contains("已拥有头像 · 1"),
+                "Missing loot indicators must not turn a partial read into a complete overview.");
+
+            api.ExtraRows = api.ExtraRows.Replace(@"""type"":""CURRENCY""}",
+                @"""type"":""CURRENCY"",""isNew"":false,""redeemableStatus"":""NOT_REDEEMABLE""}");
+            api.AssetMissionBody = @"[{""title"":""Mission without status""}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("任务 · 1") &&
+                result.Rewards.AssetRows.Contains("已完成任务 · 未知") && result.Rewards.AssetRows.Contains("进行中任务 · 未知"),
+                "An observed mission count does not prove the completed or in-progress counts.");
+            api.AssetMissionBody = @"[{""title"":""Known mission"",""status"":""COMPLETED""}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-overview" && result.Rewards.CollectionCountsComplete &&
                 result.Rewards.AssetRows.Contains("已拥有头像 · 1") && result.Rewards.AssetRows.Contains("已拥有表情 · 0") &&
-                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") && api.Writes == 0,
+                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") &&
+                result.Rewards.AssetRows.Contains("已完成任务 · 1") && result.Rewards.AssetRows.Contains("可兑换种类 · 0") && api.Writes == 0,
                 "Collection overview counts distinct permanent ownership only, preserving known zero.");
             api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("EMOTE")] = "[{\"ownershipType\":\"OWNED\"}]";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
@@ -4018,7 +4033,7 @@ namespace FACM.League
             internal int MarkApplyLimit = int.MaxValue, MarkRegressionRead;
             internal bool ChangeSecondMarkOnFirstWrite;
             internal string RecipeBody, LastCraftRecipe, ExtraRows = "", MilestoneBody, ObjectivesBody;
-            internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
+            internal string SeriesBody, SeriesMissionsBody, TftEventsBody, AssetMissionBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
             internal string SeriesBodyAfterChild, SeriesBodyAfterWrite, TftEventsBodyAfterRead;
@@ -4094,7 +4109,7 @@ namespace FACM.League
                     LegacyLootReads++;
                     return Task.FromResult(LegacyLootUnavailable ? null : Bytes(Inventory()));
                 }
-                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes(AssetMissionBody ?? "[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
                 if (path == LeagueRewardsOverviewService.TftEventsPath)
                 {
