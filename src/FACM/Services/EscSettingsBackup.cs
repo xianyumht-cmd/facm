@@ -69,7 +69,7 @@ namespace FACM.Services
                 if (totalBytes > MaximumTotalBytes)
                     throw new InvalidDataException("游戏配置超过备份大小限制。");
                 var bytes = File.ReadAllBytes(path);
-                if (bytes.Length != length) throw new IOException("读取配置时文件发生了变化，请关闭游戏后重试。");
+                if (bytes.Length != length) throw new IOException("读取配置时文件发生了变化，请重试。");
                 bundle.Files.Add(new EscSettingsFile
                 {
                     Name = name,
@@ -104,6 +104,7 @@ namespace FACM.Services
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) ||
                 new FileInfo(path).Length > 512 * 1024)
                 throw new InvalidDataException("备份文件不存在或超过大小限制。");
+            RejectLink(path);
             var bundle = Serializer.Deserialize<EscSettingsBundle>(File.ReadAllText(path, Encoding.UTF8));
             Validate(bundle);
             return bundle;
@@ -151,63 +152,104 @@ namespace FACM.Services
             }
         }
 
+        internal static void SaveFixed(EscSettingsBundle bundle, string path)
+        {
+            Validate(bundle);
+            RejectLink(path);
+            WriteAtomic(path, Encoding.UTF8.GetBytes(Serialize(bundle)));
+        }
+
+        private static void RejectLink(string path)
+        {
+            if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("配置文件包含链接，已拒绝访问。");
+        }
+
+        private static void WriteAtomic(string path, byte[] bytes)
+        {
+            RejectLink(path);
+            var temp = path + ".ggman-" + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(temp, bytes);
+                RejectLink(path);
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+        }
+
         internal static string Restore(EscSettingsBundle bundle, string selectedPath)
+        {
+            return Restore(bundle, selectedPath, null);
+        }
+
+        internal static string Restore(EscSettingsBundle bundle, string selectedPath, string recoveryPath)
         {
             Validate(bundle);
             var directory = FindConfigDirectory(selectedPath);
-            EscSettingsBundle before = null;
             var previous = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             foreach (var name in AllowedFiles)
             {
                 var path = Path.Combine(directory, name);
+                RejectLink(path);
                 if (!File.Exists(path)) continue;
-                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidOperationException("配置文件包含链接，已拒绝恢复。");
+                if (new FileInfo(path).Length > MaximumFileBytes)
+                    throw new InvalidDataException("现有配置超过备份限制。");
                 previous[name] = File.ReadAllBytes(path);
             }
             if (previous.Count > 0)
             {
-                before = Capture(directory);
-                SaveLocal(before, "before-restore");
+                var before = Capture(directory);
+                if (before.Files.Count != previous.Count || before.Files.Any(file =>
+                    !previous.ContainsKey(file.Name) || Hash(previous[file.Name]) != file.Sha256))
+                    throw new IOException("配置文件已变化，请重试。");
+                if (recoveryPath == null) SaveLocal(before, "before-restore");
+                else SaveFixed(before, recoveryPath);
             }
 
-            var written = new List<string>();
+            var written = new List<EscSettingsFile>();
             try
             {
                 foreach (var file in bundle.Files)
                 {
                     var path = Path.Combine(directory, file.Name);
-                    if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                        throw new InvalidOperationException("目标配置包含链接，已拒绝覆盖。");
-                    var temp = path + ".ggman-" + Guid.NewGuid().ToString("N") + ".tmp";
-                    try
-                    {
-                        File.WriteAllBytes(temp, Convert.FromBase64String(file.Data));
-                        written.Add(file.Name);
-                        if (File.Exists(path))
-                            File.Replace(temp, path, null);
-                        else
-                            File.Move(temp, path);
-                    }
-                    finally { if (File.Exists(temp)) File.Delete(temp); }
+                    RejectLink(path);
+                    byte[] old;
+                    var existed = previous.TryGetValue(file.Name, out old);
+                    if (File.Exists(path) != existed ||
+                        (existed && !File.ReadAllBytes(path).SequenceEqual(old)))
+                        throw new IOException("配置文件已变化，请重试。");
+                    WriteAtomic(path, Convert.FromBase64String(file.Data));
+                    written.Add(file);
                 }
+                if (!GameProfileStore.MatchesEsc(Capture(directory), bundle))
+                    throw new IOException("配置替换后校验失败。");
             }
-            catch
+            catch (Exception original)
             {
-                foreach (var name in written)
+                var rollbackFailed = false;
+                foreach (var file in written)
                 {
                     try
                     {
-                        var path = Path.Combine(directory, name);
+                        var path = Path.Combine(directory, file.Name);
+                        RejectLink(path);
+                        // Do not overwrite a newer external writer during recovery.
+                        if (!File.Exists(path) || Hash(File.ReadAllBytes(path)) != file.Sha256)
+                        { rollbackFailed = true; continue; }
                         byte[] old;
-                        if (previous.TryGetValue(name, out old)) File.WriteAllBytes(path, old);
-                        else if (File.Exists(path)) File.Delete(path);
+                        if (previous.TryGetValue(file.Name, out old)) WriteAtomic(path, old);
+                        else File.Delete(path);
                     }
-                    catch { }
+                    catch { rollbackFailed = true; }
                 }
+                if (rollbackFailed)
+                    throw new IOException("配置替换失败，部分文件无法回滚，请使用恢复备份。", original);
                 throw;
             }
-            return before == null ? string.Empty : "已在 data\\esc-backups 中保留恢复前备份。";
+            return previous.Count == 0 ? string.Empty : recoveryPath == null
+                ? "已保留恢复前备份。" : "已保留最近一次恢复前备份。";
         }
 
         private static string Hash(byte[] bytes)
