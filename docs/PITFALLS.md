@@ -1,3 +1,7 @@
+## 2026-12-04 — Storage size versus lifecycle
+
+Per-file caps do not bound cumulative storage. Read expiry is not reclamation. Unknown or inaccessible files, incomplete scans, reparse points and active owners are never proof of garbage. Preserve distinct rollback and shared browser profile; third-party live cache growth needs actual measurement. Content receipt gates version retirement; do not synthesize receipts to authorize deleting unknown legacy versions. Manual plan change requires new preview. Timer must be fully qualified to avoid CS0104.
+
 ## 2026-12-04 — Local-mode UI migration must retain offline features
 
 The Nov 5 HTML personal profile migration replaced the native profile's ESC controls with usage statistics only; the older automatic ESC restoration also depended on a registered cloud account. When disabling a provider, audit existing local-capable workflows separately from cloud-specific operations. Reachable UI plus persistent owner, explicit actions and lifecycle tests are required; an existing native class alone is not delivery. A successful file replacement is not proof of live game setting reload.

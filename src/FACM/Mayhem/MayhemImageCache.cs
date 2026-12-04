@@ -304,6 +304,12 @@ namespace FACM.Mayhem
             try
             {
                 token.ThrowIfCancellationRequested();
+                if (!OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path)) ||
+                    (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)) return;
+                if (!StorageCapacity.HasRoom(path, bytes.LongLength, StorageCapacity.OptionalReserveBytes)) return;
+                var admission = TrimDiskCache(Path.GetDirectoryName(path), DateTime.UtcNow,
+                    DiskEntryLimit - 1, DiskByteLimit - bytes.LongLength, token);
+                if (admission.State != "complete") return;
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     for (var offset = 0; offset < bytes.Length;)
@@ -317,7 +323,6 @@ namespace FACM.Mayhem
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
-                TrimDiskCache(Path.GetDirectoryName(path), DateTime.UtcNow, DiskEntryLimit, DiskByteLimit);
             }
             catch (OperationCanceledException) { throw; }
             catch { }
@@ -351,47 +356,39 @@ namespace FACM.Mayhem
             }
         }
 
-        private static void TrimDiskCache(string directory, DateTime now, int entryLimit, long byteLimit)
+        private static bool OwnedCacheName(string name)
         {
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;
+            return name.Length == 68 && name.EndsWith(".img", StringComparison.OrdinalIgnoreCase) &&
+                name.Substring(0, 64).All(Uri.IsHexDigit);
+        }
+
+        private static StorageSweepResult TrimDiskCache(string directory, DateTime now, int entryLimit, long byteLimit,
+            CancellationToken token = default(CancellationToken), bool preview = false, string expectedPlan = null)
+        {
+            return OwnedFileRetention.Sweep(directory, OwnedCacheName,
+                file => now < file.LastWriteTimeUtc || now - file.LastWriteTimeUtc > DiskLifetime ||
+                    file.Length < 64 || file.Length > MaximumImageBytes,
+                file => false, entryLimit, byteLimit, preview, token, expectedPlan);
+        }
+
+        internal static StorageSweepResult MaintainDiskCache(CancellationToken token, bool preview = false, string expectedPlan = null)
+        {
+            if (!DiskWriteGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
             try
             {
-                var retained = new List<FileInfo>();
-                long total = 0;
-                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.img"))
-                {
-                    try
-                    {
-                        var name = Path.GetFileNameWithoutExtension(file.Name);
-                        if (name.Length != 64 || name.Any(ch => !Uri.IsHexDigit(ch)) ||
-                            (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                        var age = now - file.LastWriteTimeUtc;
-                        if (age < TimeSpan.Zero || age > DiskLifetime ||
-                            file.Length < 64 || file.Length > MaximumImageBytes)
-                        {
-                            file.Delete();
-                            continue;
-                        }
-                        retained.Add(file);
-                        total += file.Length;
-                    }
-                    catch { } // One locked/unavailable file must not abort trimming the rest.
-                }
-                var count = retained.Count;
-                foreach (var file in retained.OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal))
-                {
-                    if (count <= entryLimit && total <= byteLimit) break;
-                    try
-                    {
-                        var length = file.Length;
-                        file.Delete();
-                        total -= length;
-                        count--;
-                    }
-                    catch { }
-                }
+                var directory = Path.Combine(RuntimePaths.CacheDirectory, "mayhem-images");
+                var now = DateTime.UtcNow;
+                var result = TrimDiskCache(directory, now, DiskEntryLimit, DiskByteLimit, token, preview, expectedPlan);
+                if (preview || expectedPlan != null) return result;
+                var temporaryResult = OwnedFileRetention.Sweep(directory, name =>
+                    name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&
+                    name[68] == '.' && name.Substring(69, 32).All(Uri.IsHexDigit) &&
+                    name.EndsWith(".tmp", StringComparison.Ordinal),
+                    file => now - file.LastWriteTimeUtc > TimeSpan.FromDays(1), file => false,
+                    int.MaxValue, long.MaxValue, false, token);
+                return result.Include(temporaryResult);
             }
-            catch { }
+            finally { DiskWriteGate.Release(); }
         }
 
         internal static void ValidateForSmokeTest()

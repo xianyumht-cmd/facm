@@ -491,6 +491,15 @@ scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
 sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
 scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
 sendFixture('detail:cleanup');
+document.querySelector('#storageCleanupPreview').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
+document.querySelector('#storageCensusRefresh').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-census';
+sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files:2,Bytes:1048576},
+ {Id:'legacy-webview',State:'partial_budget',Files:1,Bytes:2097152}],availableBytes:1073741824});
+scenePass=scenePass&&document.querySelector('#storageCensusSummary').textContent.includes('3.00 MiB')&&
+ document.querySelector('#storageCensusSummary').textContent.includes('部分')&&
+ !document.querySelector('#storageCensusRefresh').disabled;
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
 var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
  files:23000,directories:500,bytes:4290000};

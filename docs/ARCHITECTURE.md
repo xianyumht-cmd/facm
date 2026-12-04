@@ -1,3 +1,7 @@
+## 2026-12-04 — DLM candidate ownership
+
+`StorageMaintenanceModule` schedules bounded independent owners, `OwnedFileRetention` and `OwnedTreeBudget` verify eligible objects, `StorageCapacity` admits writes, and `PortableFileMigration` verifies content before transfer. DPAPI cold archives and highlight stores use portable data. Component version cleanup requires content receipt and inactive process. `UpdateDirectoryLease` coordinates updater processes; `StorageManualCleanup` fingerprints a single-use preview shared by Native and Glass. Browser cache clearing uses supported runtime API, preserving legacy shared profile. `StorageCensus` exposes bounded metadata only.
+
 ## 2026-12-04 — Local ESC primary configuration
 
 `GgmanAutoSyncModule` owns `LocalEscSyncService` and reuses its bounded gameflow-driven summoner observer in local mode, verifying connection generation and League session before publishing the hashed account marker. The service serializes manual/automatic work, cancels stale login tasks, and uses `LocalEscProfileStore` plus existing `EscSettingsBackup` allowlist and readback/rollback under a common restoration gate. `LocalProfileShard` and the native ESC form share the service; page disposal removes only the UI observer. `LocalEscAutoApplyEnabled` persists in settings.ini independently of cloud preferences. New automatic operations write only fixed root-local snapshots, not legacy timestamped history.

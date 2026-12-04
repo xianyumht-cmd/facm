@@ -38,6 +38,11 @@ namespace FACM.Services
         private const long MaxLogFileBytes = AppLog.MaxLogBytes;
         private const long MaxTotalInputBytes = 8 * 1024 * 1024;
         private const long MaxBundleBytes = 8 * 1024 * 1024;
+        private const int MaxManagedBundles = 10;
+        private const long ManagedBundleBudget = MaxManagedBundles * MaxBundleBytes;
+        private static readonly object ManagedExportGate = new object();
+        private static readonly Regex ManagedBundleName = new Regex(
+            @"^facm-diagnostics-([0-9]{8}T[0-9]{9}Z)-[0-9a-f]{8}\.zip$", RegexOptions.CultureInvariant);
         private const int MaxSummaryChars = 64 * 1024;
 
         private const string LogRecordHeader = @"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} \[(?:INFO|WARN|ERROR)\] ";
@@ -74,12 +79,34 @@ namespace FACM.Services
         {
             RuntimePaths.Initialize();
             Directory.CreateDirectory(RuntimePaths.DiagnosticsDirectory);
-            return Export(
-                RuntimePaths.LogsDirectory,
-                RuntimePaths.DiagnosticsDirectory,
-                DateTime.Now,
-                ResolveAppVersion(),
-                CaptureHealth(), LeagueClientDiagnosticEvidence.Capture(DateTime.UtcNow));
+            lock (ManagedExportGate)
+            {
+                var receipt = Export(
+                    RuntimePaths.LogsDirectory, RuntimePaths.DiagnosticsDirectory, DateTime.Now,
+                    ResolveAppVersion(), CaptureHealth(), LeagueClientDiagnosticEvidence.Capture(DateTime.UtcNow));
+                MaintainManagedBundles(RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow,
+                    Path.GetFileName(receipt.BundlePath), false, CancellationToken.None);
+                return receipt;
+            }
+        }
+
+        private static bool TryManagedBundleTime(string name, out DateTime time)
+        {
+            var match = ManagedBundleName.Match(name ?? string.Empty);
+            time = default(DateTime);
+            return match.Success && DateTime.TryParseExact(match.Groups[1].Value, "yyyyMMdd'T'HHmmssfff'Z'",
+                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out time);
+        }
+
+        internal static StorageSweepResult MaintainManagedBundles(string directory, DateTime utcNow,
+            string protectedName, bool preview, CancellationToken token, string expectedPlan = null)
+        {
+            lock (ManagedExportGate)
+                return OwnedFileRetention.Sweep(directory, name => TryManagedBundleTime(name, out _),
+                    file => TryManagedBundleTime(file.Name, out var time) && time < utcNow.AddDays(-30),
+                    file => string.Equals(file.Name, protectedName, StringComparison.Ordinal) ||
+                        (TryManagedBundleTime(file.Name, out var time) && time > utcNow),
+                    MaxManagedBundles, ManagedBundleBudget, preview, token, expectedPlan);
         }
 
         internal static DiagnosticsExportReceipt Export(
@@ -263,6 +290,9 @@ namespace FACM.Services
             DiagnosticsProcessTree.AppendWebViewMetrics(builder);
             LeagueReadMetrics.AppendDiagnostics(builder);
             LeagueCacheDiagnostic.Append(builder);
+            builder.AppendLine(FACM.AppHost.Modules.StorageMaintenanceModule.LastSummary);
+            builder.Append(StorageCensus.Capture(RuntimePaths.BaseDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), CancellationToken.None));
             LeagueStartupDiagnostic.AppendLauncherProcesses(builder);
             builder.Append("ToolBundleIntegrity=").AppendLine(ToolBundleLoader.InspectIntegrity());
             builder.Append("ToolBundleSecurityState=").AppendLine(ToolBundleLoader.SecurityState);
@@ -462,8 +492,29 @@ namespace FACM.Services
             catch { }
         }
 
+        private static void ValidateManagedBundleRetention()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-DiagnosticRetention-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var now = new DateTime(2026, 12, 4, 8, 0, 0, DateTimeKind.Utc);
+                var old = Path.Combine(root, "facm-diagnostics-20261001T080000000Z-aaaaaaaa.zip");
+                var fresh = Path.Combine(root, "facm-diagnostics-20261204T080000000Z-bbbbbbbb.zip");
+                var external = Path.Combine(root, "private.zip");
+                foreach (var path in new[] { old, fresh, external }) File.WriteAllBytes(path, new byte[4]);
+                var preview = MaintainManagedBundles(root, now, null, true, CancellationToken.None);
+                var actual = MaintainManagedBundles(root, now, null, false, CancellationToken.None);
+                if (preview.PlannedFiles != 1 || actual.DeletedFiles != 1 || File.Exists(old) ||
+                    !File.Exists(fresh) || !File.Exists(external))
+                    throw new InvalidOperationException("Diagnostic retention did not preserve the managed filename boundary.");
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         internal static void ValidateForSmokeTest()
         {
+            ValidateManagedBundleRetention();
             DiagnosticsProcessTree.ValidateForSmokeTest();
             LeagueReadMetrics.ValidateForSmokeTest();
             LeagueCacheDiagnostic.ValidateForSmokeTest();

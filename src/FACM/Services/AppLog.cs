@@ -1,12 +1,18 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace FACM.Services
 {
     internal static class AppLog
     {
         internal const long MaxLogBytes = 4 * 1024 * 1024;
+        internal const long DailyLogBudget = 128L * 1024 * 1024;
+        internal const int DailyLogRetentionDays = 14;
+        private static readonly Regex DailyName = new Regex(@"^(facm|compact)-([0-9]{8})(?:\.1)?\.log$", RegexOptions.CultureInvariant);
         private static readonly object Sync = new object();
         private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
 
@@ -57,6 +63,11 @@ namespace FACM.Services
 
         internal static void AppendBounded(string path, string text)
         {
+            lock (Sync) AppendBoundedCore(path, text);
+        }
+
+        private static void AppendBoundedCore(string path, string text)
+        {
             if (string.IsNullOrWhiteSpace(path) || string.IsNullOrEmpty(text)) return;
 
             var bytes = Utf8NoBom.GetByteCount(text);
@@ -67,6 +78,8 @@ namespace FACM.Services
             var directory = Path.GetDirectoryName(fullPath);
             if (string.IsNullOrWhiteSpace(directory)) return;
             Directory.CreateDirectory(directory);
+            if (!OwnedFileRetention.IsPlainDirectory(directory)) return;
+            if (File.Exists(fullPath) && (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0) return;
 
             long existingBytes = 0;
             if (File.Exists(fullPath))
@@ -98,13 +111,38 @@ namespace FACM.Services
             {
                 if (!File.Exists(path)) return true;
                 var rotated = RotatedPath(path);
-                if (File.Exists(rotated)) File.Delete(rotated);
+                if (File.Exists(rotated))
+                {
+                    if ((File.GetAttributes(rotated) & FileAttributes.ReparsePoint) != 0) return false;
+                    File.Delete(rotated);
+                }
                 File.Move(path, rotated);
                 return true;
             }
             catch
             {
                 return false;
+            }
+        }
+
+        private static bool TryDailyDate(string name, out DateTime date)
+        {
+            var match = DailyName.Match(name ?? string.Empty);
+            date = default(DateTime);
+            return match.Success && DateTime.TryParseExact(match.Groups[2].Value, "yyyyMMdd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        }
+
+        internal static StorageSweepResult MaintainDailyLogs(string directory, DateTime now,
+            bool preview, CancellationToken token, string expectedPlan = null)
+        {
+            lock (Sync)
+            {
+                var today = now.Date;
+                return OwnedFileRetention.Sweep(directory, name => TryDailyDate(name, out _),
+                    file => TryDailyDate(file.Name, out var date) && date < today.AddDays(1 - DailyLogRetentionDays),
+                    file => TryDailyDate(file.Name, out var date) && date >= today.AddDays(-1),
+                    DailyLogRetentionDays * 4, DailyLogBudget, preview, token, expectedPlan);
             }
         }
 
@@ -138,6 +176,15 @@ namespace FACM.Services
                 AppendBounded(path, new string('z', (int)MaxLogBytes + 1));
                 if (new FileInfo(path).Length != before)
                     throw new InvalidOperationException("Bounded AppLog accepted an oversized single entry.");
+
+                var yesterday = Path.Combine(root, "compact-20260924.log");
+                var unrelated = Path.Combine(root, "facm-20269999.log");
+                File.WriteAllText(yesterday, "diagnostic");
+                File.WriteAllText(unrelated, "not-owned");
+                var sweep = MaintainDailyLogs(root, new DateTime(2026, 9, 25), false, CancellationToken.None);
+                if (sweep.DeletedFiles != 2 || File.Exists(path) || File.Exists(rotated) ||
+                    !File.Exists(yesterday) || !File.Exists(unrelated))
+                    throw new InvalidOperationException("Daily log retention changed the diagnostic or filename contract.");
             }
             finally
             {

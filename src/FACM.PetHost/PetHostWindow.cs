@@ -147,6 +147,42 @@ internal sealed class PetHostWindow : Window
     {
         _ = _ipc.SendEventAsync("click");
     }
+ 
+    private static void MaintainGeneratedGraphCache(CancellationToken token)
+    {
+        try
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName("FACM.PetHost");
+            try { if (processes.Length > 1) return; }
+            finally { foreach (var process in processes) process.Dispose(); }
+            var directory = PetHostPaths.CacheDirectory;
+            if (!FACM.Services.OwnedTreeBudget.IsPlainDirectory(directory)) return;
+            var entries = new DirectoryInfo(directory).EnumerateFileSystemInfos().Take(4097).ToArray();
+            if (entries.Length > 4096) return;
+            var files = entries.OfType<FileInfo>().Where(file =>
+                System.Text.RegularExpressions.Regex.IsMatch(file.Name, @"^[0-9]+_[0-9]+_[0-9]+\.png$") &&
+                (file.Attributes & FileAttributes.ReparsePoint) == 0).OrderBy(file => file.LastWriteTimeUtc).ToArray();
+            long bytes = files.Sum(file => file.Length);
+            var now = DateTime.UtcNow;
+            var removed = 0;
+            foreach (var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                if (removed >= 128) break;
+                if (file.LastWriteTimeUtc > now) continue;
+                if (bytes <= 512L * 1024 * 1024 && file.LastWriteTimeUtc >= now.AddDays(-30)) break;
+                var actual = new FileInfo(file.FullName);
+                if (!FACM.Services.OwnedTreeBudget.IsPlainDirectory(directory) ||
+                    (actual.Attributes & FileAttributes.ReparsePoint) != 0 || actual.Length != file.Length ||
+                    actual.LastWriteTimeUtc != file.LastWriteTimeUtc) continue;
+                try { actual.Delete(); bytes -= file.Length; removed++; }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+    }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -162,6 +198,7 @@ internal sealed class PetHostWindow : Window
             await bootstrapper.EnsureAsync(progress, _lifetime.Token);
 
             SetStatus("正在解析动作配置…");
+            MaintainGeneratedGraphCache(_lifetime.Token);
             GraphCore.CachePath = PetHostPaths.CacheDirectory;
             Directory.CreateDirectory(GraphCore.CachePath);
 

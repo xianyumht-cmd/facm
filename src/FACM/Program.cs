@@ -290,7 +290,7 @@ namespace FACM
                 var leagueHub = new LeagueHubModule(leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, personalStats, mayhem, leagueGameRepair);
                 var cleanup = new CleanupModule();
                 var shell = new ShellModule(startCleanup, settings, tools, online, pets, leagueDashboard, leaguePlayer, leagueLive, mayhem, cleanup, leagueEfficiency);
-                using (var host = CreateHost(settings, cloudSync, usageTelemetry, tools, online, pets, performance, leagueClient, leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, leagueGameRepair, personalStats, mayhem, leagueHub, cleanup, shell))
+                using (var host = CreateHost(startCleanup, settings, cloudSync, usageTelemetry, tools, online, pets, performance, leagueClient, leagueDashboard, leaguePlayer, leagueLive, leagueAdvisor, leagueEfficiency, leagueGameRepair, personalStats, mayhem, leagueHub, cleanup, shell))
                 {
                     try
                     {
@@ -354,6 +354,7 @@ namespace FACM
         }
 
         private static FacmHost CreateHost(
+            bool cleanupOnly,
             SettingsModule settings,
             CloudSyncModule cloudSync,
             UsageTelemetryModule usageTelemetry,
@@ -377,6 +378,7 @@ namespace FACM
             var host = new FacmHost();
             host.Register(new CompactMenuEnhancerModule());
             host.Register(settings);
+            if (!cleanupOnly) host.Register(new StorageMaintenanceModule());
             host.Register(new GgmanAutoSyncModule(settings, leagueClient, leagueDashboard));
             host.Register(cloudSync);
             host.Register(usageTelemetry);

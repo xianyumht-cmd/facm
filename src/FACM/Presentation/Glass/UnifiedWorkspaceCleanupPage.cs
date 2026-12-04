@@ -1,3 +1,7 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using FACM.AppHost.Modules;
 using FACM.Services;
@@ -7,6 +11,7 @@ namespace FACM.Presentation.Glass
     internal sealed partial class UnifiedWorkspaceForm
     {
         private UnifiedWorkspaceCleanupAdapter _cleanupAdapter;
+        private CancellationTokenSource _storageCensusRequest;
 
         private UnifiedWorkspaceCleanupAdapter CleanupAdapter
         {
@@ -33,6 +38,47 @@ namespace FACM.Presentation.Glass
         }
 
         internal void SyncUnifiedCleanupState() { CleanupAdapter.Sync(); }
+
+        internal async void RefreshUnifiedStorageCensus()
+        {
+            if (!CanPublishOnRoute("cleanup")) return;
+            CancelUnifiedStorageCensus();
+            var request = new CancellationTokenSource();
+            _storageCensusRequest = request;
+            try
+            {
+                var snapshot = await Task.Run(() => StorageCensus.CaptureUi(request.Token), request.Token);
+                if (!request.IsCancellationRequested && ReferenceEquals(_storageCensusRequest, request) &&
+                    CanPublishOnRoute("cleanup"))
+                    _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(snapshot));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Storage census deferred: " + error.GetType().Name);
+                if (ReferenceEquals(_storageCensusRequest, request) && CanPublishOnRoute("cleanup"))
+                    _browser.CoreWebView2.PostWebMessageAsJson("{\"type\":\"storage-census\",\"unavailable\":true}");
+            }
+            finally
+            {
+                if (ReferenceEquals(_storageCensusRequest, request)) _storageCensusRequest = null;
+                request.Dispose();
+            }
+        }
+
+        internal async void PreviewUnifiedStorageCleanup()
+        {
+            if (!CanPublishOnRoute("cleanup")) return;
+            await StorageManagementUi.OpenAsync(this, () => CanPublishOnRoute("cleanup"), false);
+            if (CanPublishOnRoute("cleanup")) RefreshUnifiedStorageCensus();
+        }
+
+        internal void CancelUnifiedStorageCensus()
+        {
+            var request = _storageCensusRequest;
+            _storageCensusRequest = null;
+            if (request != null) request.Cancel();
+        }
         internal void ResetCleanupPreview() { if (_cleanupAdapter != null) _cleanupAdapter.ResetPreview(); }
         internal void DetectUnifiedCleanupDirectory() { CleanupAdapter.DetectDirectory(); }
         internal void OpenUnifiedDriverRepair() { CleanupAdapter.OpenDriverRepair(); }

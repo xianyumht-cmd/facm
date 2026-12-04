@@ -1,3 +1,7 @@
+## 2026-12-04 — P0 data lifecycle governance
+
+DLM prioritizes safe bounded writes and owner-specific cleanup, not indiscriminate deletion. Keep shared legacy WebView2 profiles, unique rollback, corrupt or conflicting user history, and unproven old components. Fresh browser profile and verified migrations use portable roots. Manual cleanup is explicit and fingerprint-confirmed. Third-party live caches use soft maintenance targets. Initial thresholds are engineering policy pending field measurement. Final signed release requires five exact-head checks.
+
 ## 2026-12-04 — Local ESC primary configuration
 
 Owner requires one device-local primary, explicit replacement, and optional automatic application after switching League accounts, without a GGman account or CloudBase. Store `esc-primary.json` and rolling `esc-recovery.json` directly beside GGman.exe; default local auto application off; no unconditional game-process exclusion for this local workflow. Report file verification separately from real in-game reload. Existing cloud restore constraints and legacy backups are retained; active cloud auto restore blocks conflicting local application rather than silently changing cloud preferences. See [plan](LOCAL-ESC-SYNC-PLAN.md).

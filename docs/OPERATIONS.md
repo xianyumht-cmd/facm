@@ -1,3 +1,7 @@
+## 2026-12-04 — DLM audit and verification
+
+Run `scripts/Inspect-StorageWriters.ps1` in checkout; CI fails on unread or unassociated runtime candidates. Use Glass/Native software storage preview and confirm eligible logs/diagnostics/public/image caches; protected user history is not in manual deletion. Real Windows acceptance: compare before/after category bytes, check partial/unknown states, migration conflicts, cold chat and capture maintenance, active desktop pet and WebView2, update success/failure rollback, resource cost. No measured savings claimed. Release only through signed publisher and verified manifest.
+
 ## 2026-12-04 — Local ESC primary configuration verification
 
 Use My GGman → game configuration sync; save after game settings have reached disk, switch accounts, apply manually or opt in to automatic application, verify actual files and separately verify the next game loads the desired settings. `esc-primary.json` and `esc-recovery.json` beside GGman.exe are important user data, not cache. Preserve historical `data/esc-backups` files. Do not require game shutdown for local operations; handle actual sharing violations, retry within the bounded automatic attempt budget, and report rollback or verification failures. Run host and Glass smoke/route fixtures and all normal release gates. Do not activate online/version.json manually. See [plan](LOCAL-ESC-SYNC-PLAN.md).

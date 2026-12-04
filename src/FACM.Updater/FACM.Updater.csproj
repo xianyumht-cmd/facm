@@ -13,4 +13,7 @@
     <DebugType>portable</DebugType>
     <DebugSymbols>true</DebugSymbols>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FACM/Services/UpdateDirectoryLease.cs" Link="Storage/UpdateDirectoryLease.cs" />
+  </ItemGroup>
 </Project>

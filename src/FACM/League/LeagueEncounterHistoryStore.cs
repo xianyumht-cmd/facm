@@ -160,7 +160,8 @@ namespace FACM.League
                 if (added == 0) return 0;
                 state.Games = state.Games.OrderByDescending(p => p.UpdatedUtc)
                     .ThenByDescending(p => p.GameId).Take(MaximumEntries).ToList();
-                SaveState(state);
+                // Keep the largest prefix of recent records that fits the existing byte contract.
+                SaveWithinCapacity(state);
                 return added;
             }
         }
@@ -247,9 +248,34 @@ namespace FACM.League
             return state;
         }
 
+        private void SaveWithinCapacity(LeagueEncounterHistoryState state)
+        {
+            var recent = state.Games;
+            var low = 1;
+            var high = recent.Count;
+            string best = null;
+            while (low <= high)
+            {
+                var middle = low + (high - low) / 2;
+                state.Games = recent.Take(middle).ToList();
+                string text;
+                try { text = _json.Serialize(state); }
+                catch (InvalidOperationException) { high = middle - 1; continue; }
+                if (Encoding.UTF8.GetByteCount(text) <= MaximumBytes)
+                { best = text; low = middle + 1; }
+                else high = middle - 1;
+            }
+            if (best == null) throw new InvalidOperationException("Encounter history size limit reached.");
+            WriteState(best);
+        }
+
         private void SaveState(LeagueEncounterHistoryState state)
         {
-            var body = _json.Serialize(state);
+            WriteState(_json.Serialize(state));
+        }
+
+        private void WriteState(string body)
+        {
             if (Encoding.UTF8.GetByteCount(body) > MaximumBytes)
                 throw new InvalidOperationException("Encounter history size limit reached.");
             Directory.CreateDirectory(Path.GetDirectoryName(_path));

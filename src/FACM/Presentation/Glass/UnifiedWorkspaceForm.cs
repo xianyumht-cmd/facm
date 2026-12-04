@@ -42,6 +42,7 @@ namespace FACM.Presentation.Glass
         private readonly WebView2 _browser;
         private readonly Panel _loadingSurface;
         private readonly System.Windows.Forms.Timer _startupTimer;
+        private readonly System.Windows.Forms.Timer _storageBrowserTimer;
         private readonly Stopwatch _startupStopwatch = new Stopwatch();
         private bool _starting;
         private bool _resourcesReleased;
@@ -87,6 +88,13 @@ namespace FACM.Presentation.Glass
                 DefaultBackgroundColor = palette.Background
             };
             _loadingSurface = CreateLoadingSurface(ui, palette);
+            _storageBrowserTimer = new System.Windows.Forms.Timer { Interval = 60000 };
+            _storageBrowserTimer.Tick += async delegate
+            {
+                if (!_ready || _closing || IsDisposed || _browserUnavailable || !Visible) return;
+                var core = _browser.CoreWebView2;
+                if (core != null && !core.IsSuspended) await UnifiedWebView2Bundle.MaintainProfileCacheAsync(core);
+            };
             _startupTimer = new System.Windows.Forms.Timer { Interval = StartupTimeoutMs };
             _startupTimer.Tick += delegate
             {
@@ -251,6 +259,8 @@ namespace FACM.Presentation.Glass
             VisibleChanged -= HandleWorkspaceVisibility;
             _startupTimer.Stop();
             _startupTimer.Dispose();
+            _storageBrowserTimer.Stop();
+            _storageBrowserTimer.Dispose();
             UnifiedWorkspaceShardCatalog.CancelOutside(this, null);
             UnhookCloudEvents();
             UnhookLocalStats();
@@ -402,6 +412,7 @@ namespace FACM.Presentation.Glass
             _startupTimer.Stop();
             _startupStopwatch.Stop();
             _ready = true;
+            _storageBrowserTimer.Start();
             _loadingSurface.Hide();
             AppLog.Info("Unified workspace WebView2 HTML content ready; startup=" +
                 _startupStopwatch.ElapsedMilliseconds + "ms.");

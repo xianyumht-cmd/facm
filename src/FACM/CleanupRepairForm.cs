@@ -147,6 +147,11 @@ namespace FACM
             flow.Location = new Point(18, 39);
             flow.Size = new Size(670, 36);
             flow.AutoEllipsis = false;
+            var storage = CreateButton("软件存储", FacmButtonTone.Secondary); // ui-text-contract: allow
+            storage.Location = new Point(580, 8);
+            storage.Size = new Size(118, 28);
+            storage.Click += async delegate { await StorageManagementUi.OpenAsync(this, () => !IsDisposed, true); };
+            flowCard.Controls.Add(storage);
             flowCard.Controls.Add(flowTitle);
             flowCard.Controls.Add(flow);
             root.Controls.Add(flowCard, 0, 3);

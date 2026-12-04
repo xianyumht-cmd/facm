@@ -1278,6 +1278,17 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   <section id="cleanupPage">
     <h2>清理与修复</h2>
     <div id="cleanupSetup">
+    <div class="guide-card">
+      <strong>GGman 软件存储</strong>
+      <small id="storageCensusSummary" role="status" aria-live="polite">尚未扫描软件数据</small>
+      <small id="storageCensusVolume"></small>
+      <small id="storageCensusMaintenance"></small>
+      <small>自动维护受管理的旧日志、缓存、诊断包、到期聊天与精彩捕获以及无活动引用的更新包；不清理主要配置或游戏文件。</small>
+      <small>容量规则：日志128 MiB · 诊断80 MiB · 公开数据及海斗图片各256 MiB · 聊天128 MiB · 精彩捕获256 MiB · 旧配置备份64 MiB。活跃或不可核实数据优先保护。</small>
+      <div id="storageCensusGroups"></div>
+      <button id="storageCensusRefresh" data-action="storage-census">扫描软件存储</button>
+      <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
+    </div>
     <div class="guide-results">
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
       <div class="guide-card"><strong>当前权限</strong><small id="cleanupPrivilege">正在检测</small></div>
@@ -2619,6 +2630,11 @@ document.addEventListener("click",function(event){
     if(target.dataset.action==="local-esc-save"&&localEscExists&&!window.confirm("确定使用当前游戏配置替换已保存的主要配置？"))return;
     localEscBusy(true);post(target.dataset.action);return;
   }
+  if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
+  if(target.dataset.action==="storage-census"){
+    get("storageCensusSummary").textContent="正在统计软件数据";get("storageCensusGroups").replaceChildren();
+    get("storageCensusRefresh").disabled=true;post("storage-census");return;
+  }
   if(target.dataset.action==="cleanup-refresh"){post("cleanup-refresh");return;}
   if(target.dataset.action==="cleanup-select"){post("cleanup-select");return;}
   if(target.dataset.action==="cleanup-detect"){
@@ -2928,6 +2944,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile-unavailable"){
     get("profileStatus").textContent="本地统计服务尚未就绪";get("profileAccountList").replaceChildren();return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="storage-census"){renderStorageCensus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-state"){renderCleanupState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-preview"){renderCleanupPreview(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-complete"){
@@ -3395,7 +3412,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   else if(value==="detail:quick-messages")setMode("quick-messages","quick-messages");
   else if(value==="detail:efficiency-advanced")setMode("efficiency-advanced","efficiency-advanced");
   else if(value==="detail:profile")setMode("profile","profile");
-  else if(value==="detail:cleanup")setMode("cleanup","cleanup");
+  else if(value==="detail:cleanup"){setMode("cleanup","cleanup");get("storageCensusRefresh").disabled=false;}
   else if(value==="detail:cloud-sync")setMode("cloud-sync","cloud-sync");
   else if(value==="detail:updates")setMode("updates","updates");
   else if(value==="detail:mayhem")setMode("mayhem","mayhem");
@@ -3553,6 +3570,36 @@ function clearCleanupReview(){
   get("cleanupSetup").hidden=false;
   get("cleanupStatus").hidden=false;
   get("cleanupConfirm").disabled=true;
+}
+function renderStorageCensus(data){
+  get("storageCensusRefresh").disabled=false;
+  var output=get("storageCensusGroups");output.replaceChildren();
+  get("storageCensusVolume").textContent="";
+  get("storageCensusMaintenance").textContent="";
+  if(data.unavailable||!Array.isArray(data.groups)){
+    get("storageCensusSummary").textContent="暂时无法统计软件数据";return;
+  }
+  var labels={"app-config":"主要配置","app-data":"持久数据","app-logs":"运行日志","app-runtime":"运行资源",
+    "legacy-chat":"原位置聊天归档","legacy-highlights":"原位置精彩捕获","legacy-ranking":"原位置排行缓存",
+    "legacy-reminders":"原位置好友提醒","legacy-webview":"原位置浏览器数据","legacy-webview-native":"原位置浏览器组件",
+    "legacy-pethost":"原位置桌宠数据","legacy-webview-preview":"原位置预览浏览器"};
+  var bytes=0,partial=false;
+  function fmt(value){return value>=1073741824?(value/1073741824).toFixed(2)+" GiB":(value/1048576).toFixed(2)+" MiB";}
+  data.groups.forEach(function(group){
+    if(!Object.prototype.hasOwnProperty.call(labels,group.Id))return;
+    var count=Number(group.Files)||0,size=Number(group.Bytes)||0;
+    var complete=group.State==="complete"||group.State==="not_present";
+    if(!complete)partial=true;bytes+=Math.max(0,size);
+    var row=document.createElement("div");row.className="tool-row";
+    var label=document.createElement("span");label.textContent=labels[group.Id];
+    var amount=document.createElement("small");
+    amount.textContent=group.State==="not_present"?"未检测到":(!complete&&count===0?"未知":(!complete?"至少 ":"")+fmt(size)+" · "+count+" 项");
+    row.appendChild(label);row.appendChild(amount);output.appendChild(row);
+  });
+  get("storageCensusSummary").textContent=(partial?"已观测至少 ":"已盘点数据 ")+fmt(bytes)+(partial?"（部分目录尚未完整统计）":"");
+  get("storageCensusVolume").textContent=data.availableBytes==null?"程序所在磁盘可用空间未知":"程序所在磁盘可用 "+fmt(Number(data.availableBytes));
+  var last=data.maintainedUtc?new Date(data.maintainedUtc):null;
+  get("storageCensusMaintenance").textContent=last&&!isNaN(last.getTime())?"最近自动维护："+last.toLocaleString():"尚无自动维护结果";
 }
 function renderCleanupState(data){
   get("cleanupPath").textContent=data.previewActive?"":data.valid?data.path:"尚未设置有效的游戏安装目录";

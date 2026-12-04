@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Diagnostics;
+using FACM.Services;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -19,7 +21,9 @@ namespace FACM.League
         private static readonly TimeSpan Retention = TimeSpan.FromDays(30);
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly object FileGate = new object();
+        private const long ArchiveBudget = 128L * 1024 * 1024;
         private readonly string _directory;
+        private readonly string _legacy;
         private readonly Func<DateTimeOffset> _clock;
 
         internal sealed class Row
@@ -42,10 +46,12 @@ namespace FACM.League
             internal string Query;
         }
 
-        internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null)
+        internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null, string legacyDirectory = null)
         {
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            _directory = directory ?? (string.IsNullOrWhiteSpace(local) ? null : Path.Combine(local, "GGman", "ConversationArchive"));
+            _directory = directory ?? Path.Combine(RuntimePaths.DataDirectory, "conversation-archive");
+            _legacy = legacyDirectory ?? (directory == null && !string.IsNullOrWhiteSpace(local) ?
+                Path.Combine(local, "GGman", "ConversationArchive") : null);
             _clock = clock ?? (() => DateTimeOffset.UtcNow);
         }
 
@@ -70,6 +76,7 @@ namespace FACM.League
             lock (FileGate)
             {
                 token.ThrowIfCancellationRequested();
+                if (_legacy != null) MigrateAccount(Path.Combine(_legacy, Path.GetFileName(file)), file, key, token);
                 if (clear)
                 {
                     Delete(file);
@@ -78,7 +85,7 @@ namespace FACM.League
                 var now = _clock();
                 var stored = Read(file, key);
                 var cutoff = now.Subtract(Retention);
-                var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks && x.SavedAt <= now.UtcTicks)
+                var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks)
                     .ToDictionary(x => x.Key, StringComparer.Ordinal);
                 var saved = 0;
                 if (snapshot != null)
@@ -111,8 +118,7 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (retained.Length == 0) Delete(file);
                 else if (snapshot != null || retained.Length != stored.Count)
-                    WriteAtomic(file, ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(retained)), key,
-                        DataProtectionScope.CurrentUser), token);
+                    SaveArchive(file, key, retained, snapshot != null, token);
                 var result = Search(retained, query);
                 result.Saved = saved;
                 if (exportPath != null && result.Matched > 0)
@@ -146,10 +152,12 @@ namespace FACM.League
                 row.Conversation.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        private List<Row> Read(string path, byte[] key)
+        private static List<Row> Read(string path, byte[] key)
         {
             try
             {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+                    !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path))) throw new InvalidDataException();
                 using (var stream = File.OpenRead(path))
                 {
                     if (stream.Length <= 0 || stream.Length > MaxFileBytes) throw new InvalidDataException();
@@ -171,10 +179,178 @@ namespace FACM.League
             catch (DirectoryNotFoundException) { return new List<Row>(); }
         }
 
+        private static bool TryKey(string name, out byte[] key)
+        {
+            key = null;
+            if (name.Length != 47 || !name.EndsWith(".bin", StringComparison.Ordinal)) return false;
+            try
+            {
+                var encoded = name.Substring(0, 43);
+                key = Convert.FromBase64String(encoded.Replace('_', '/').Replace('-', '+') + "=");
+                return key.Length == 32 && Convert.ToBase64String(key).Replace('/', '_').Replace('+', '-').TrimEnd('=') == encoded;
+            }
+            catch (FormatException) { return false; }
+        }
+
+        private static bool RegularFileExists(string path)
+        {
+            try
+            {
+                var attrs = File.GetAttributes(path);
+                if ((attrs & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0 ||
+                    !OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path))) throw new InvalidDataException();
+                return true;
+            }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+
+        private static void MigrateAccount(string source, string destination, byte[] key, CancellationToken token)
+        {
+            if (!RegularFileExists(source)) return;
+            // Never transfer an archive whose account key cannot decrypt its contents.
+            Read(source, key);
+            if (RegularFileExists(destination)) Read(destination, key);
+            if (!PortableFileMigration.MoveVerified(source, destination, MaxFileBytes, token))
+                throw new IOException("聊天归档迁移未完成或存在冲突，已保留原数据。");
+        }
+
+        private static long Measure(string directory, CancellationToken token)
+        {
+            if (string.IsNullOrEmpty(directory)) return 0;
+            try { File.GetAttributes(directory); }
+            catch (DirectoryNotFoundException) { return 0; }
+            catch (FileNotFoundException) { return 0; }
+            if (!OwnedFileRetention.IsPlainDirectory(directory)) throw new IOException("聊天归档目录不可用。");
+            long bytes = 0;
+            int examined = 0;
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
+            {
+                token.ThrowIfCancellationRequested();
+                if (++examined > OwnedFileRetention.ScanLimit) throw new IOException("聊天归档容量无法完整核实。");
+                if (!TryKey(file.Name, out _)) continue;
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("聊天归档包含不可核实的文件。");
+                bytes = checked(bytes + file.Length);
+            }
+            return bytes;
+        }
+
+        private void SaveArchive(string file, byte[] key, Row[] rows, bool adding, CancellationToken token)
+        {
+            var bytes = ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(rows)), key, DataProtectionScope.CurrentUser);
+            var oldBytes = RegularFileExists(file) ? new FileInfo(file).Length : 0;
+            if (adding && bytes.LongLength > oldBytes &&
+                Measure(_directory, token) + Measure(_legacy, token) - oldBytes + bytes.LongLength > ArchiveBudget)
+                throw new IOException("聊天归档已达到容量上限，请先导出或删除不需要的记录。");
+            WriteAtomic(file, bytes, token);
+        }
+
+        internal static StorageSweepResult MaintainArchives(CancellationToken token)
+        {
+            return new LeagueConversationArchive().Maintain(token);
+        }
+
+        private StorageSweepResult Maintain(CancellationToken token)
+        {
+            var store = this;
+            if (!Monitor.TryEnter(FileGate)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var result = new StorageSweepResult();
+                var watch = Stopwatch.StartNew();
+                var cutoff = _clock().Subtract(Retention).UtcTicks;
+                foreach (var directory in new[] { store._directory, store._legacy })
+                {
+                    if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory)) continue;
+                    if (!OwnedFileRetention.IsPlainDirectory(directory))
+                    { result.State = "unsafe_directory"; continue; }
+                    foreach (var file in new DirectoryInfo(directory).EnumerateFiles())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (++result.Examined > OwnedFileRetention.ScanLimit || watch.Elapsed > TimeSpan.FromSeconds(3))
+                        { result.State = "partial_scan_budget"; return result; }
+                        if (!TryKey(file.Name, out var key)) continue;
+                        try
+                        {
+                            if ((file.Attributes & FileAttributes.ReparsePoint) != 0)
+                            { result.Skipped++; result.State = "partial_metadata"; continue; }
+                            var before = file.Length;
+                            result.ObservedFiles++; result.ObservedBytes += before;
+                            var rows = Read(file.FullName, key);
+                            var retained = rows.Where(row => row.SavedAt > cutoff).ToArray();
+                            if (retained.Length == 0 && rows.Count > 0)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                Delete(file.FullName);
+                                result.DeletedFiles++; result.DeletedBytes += before;
+                            }
+                            else if (retained.Length != rows.Count)
+                            {
+                                WriteAtomic(file.FullName, ProtectedData.Protect(
+                                    Utf8.GetBytes(Serializer().Serialize(retained)), key, DataProtectionScope.CurrentUser), token);
+                                result.DeletedBytes += Math.Max(0, before - new FileInfo(file.FullName).Length);
+                            }
+                            if (directory == store._legacy && File.Exists(file.FullName))
+                                MigrateAccount(file.FullName, Path.Combine(store._directory, file.Name), key, token);
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch { result.Skipped++; result.State = "partial_metadata"; }
+                    }
+                }
+                if (Measure(store._directory, token) + Measure(store._legacy, token) > ArchiveBudget &&
+                    result.State == "complete") result.State = "protected_over_budget";
+                return result;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { return new StorageSweepResult { State = "unavailable" }; }
+            finally { Monitor.Exit(FileGate); }
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "GGman-ArchiveRetention-" + Guid.NewGuid().ToString("N"));
+            var portable = Path.Combine(root, "portable");
+            var legacy = Path.Combine(root, "legacy");
+            Directory.CreateDirectory(legacy);
+            Directory.CreateDirectory(portable);
+            try
+            {
+                var now = DateTimeOffset.UtcNow;
+                var key = Digest("fixture\\naccount");
+                var name = Convert.ToBase64String(key).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin";
+                var source = Path.Combine(legacy, name);
+                var target = Path.Combine(portable, name);
+                var rows = new[]
+                {
+                    new Row { Key = Convert.ToBase64String(Digest("old")), Conversation = "fixture", Sender = "fixture",
+                        Body = "expired", SavedAt = now.AddDays(-31).UtcTicks },
+                    new Row { Key = Convert.ToBase64String(Digest("new")), Conversation = "fixture", Sender = "fixture",
+                        Body = "recent", SavedAt = now.AddDays(-1).UtcTicks }
+                };
+                WriteAtomic(source, ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(rows)), key,
+                    DataProtectionScope.CurrentUser), CancellationToken.None);
+                var otherKey = Digest("invalid");
+                var invalid = Path.Combine(legacy, Convert.ToBase64String(otherKey).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin");
+                File.WriteAllBytes(invalid, new byte[] { 1, 2, 3 });
+                var store = new LeagueConversationArchive(portable, () => now, legacy);
+                store.Maintain(CancellationToken.None);
+                var kept = Read(target, key);
+                if (File.Exists(source) || !File.Exists(invalid) || kept.Count != 1 || kept[0].Body != "recent")
+                    throw new InvalidOperationException("Archive maintenance lost live or unreadable history.");
+                store.Maintain(CancellationToken.None);
+                if (Read(target, key).Count != 1) throw new InvalidOperationException("Archive maintenance is not idempotent.");
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         private static void WriteAtomic(string path, byte[] bytes, CancellationToken token)
         {
             if (bytes.Length > MaxFileBytes) throw new InvalidDataException();
             Directory.CreateDirectory(Path.GetDirectoryName(path));
+            if (!OwnedFileRetention.IsPlainDirectory(Path.GetDirectoryName(path)) ||
+                (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
+                throw new IOException("归档路径不可用。");
+            StorageCapacity.RequireRoom(path, bytes.LongLength, StorageCapacity.OptionalReserveBytes);
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {

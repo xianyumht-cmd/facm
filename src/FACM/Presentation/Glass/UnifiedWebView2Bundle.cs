@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Linq;
+using System.Threading;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -18,6 +20,8 @@ namespace FACM.Presentation.Glass
         private const string LoaderResource = "FACM.Resources.WebView2.Loader.x64.dll";
         private static readonly object Sync = new object();
         private static bool _registered;
+        private static bool _cacheMaintenanceActive;
+        private static DateTime _lastCacheMaintenanceUtc;
         private static IntPtr _nativeHandle;
         [ThreadStatic] private static Task<CoreWebView2Environment> _environment;
 
@@ -33,10 +37,45 @@ namespace FACM.Presentation.Glass
             PrepareNativeLoader();
             if (!IsRuntimeAvailable(null)) throw new InvalidOperationException("WebView2 Evergreen Runtime unavailable.");
 #endif
-            var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FACM", "UnifiedWorkspaceWebView2");
+            var data = ResolveProfileDirectory();
             _environment = CoreWebView2Environment.CreateAsync(null, data);
             return _environment;
+        }
+
+        private static string ResolveProfileDirectory()
+        {
+            var portable = Path.Combine(RuntimePaths.RuntimeDirectory, "webview-profile");
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var legacy = string.IsNullOrWhiteSpace(local) ? null : Path.Combine(local, "FACM", "UnifiedWorkspaceWebView2");
+            // Existing shared profiles may contain browser-owned state or be in use
+            // by another installation. Do not copy or delete them while attached.
+            var chosen = Directory.Exists(portable) || string.IsNullOrEmpty(legacy) || !Directory.Exists(legacy)
+                ? portable : legacy;
+            Directory.CreateDirectory(chosen);
+            if (!OwnedTreeBudget.IsPlainDirectory(chosen))
+                throw new IOException("WebView2 profile directory is not safe.");
+            return chosen;
+        }
+
+        internal static async Task MaintainProfileCacheAsync(CoreWebView2 core)
+        {
+            if (core == null) return;
+            lock (Sync)
+            {
+                if (_cacheMaintenanceActive || DateTime.UtcNow - _lastCacheMaintenanceUtc < TimeSpan.FromHours(24)) return;
+                _cacheMaintenanceActive = true;
+            }
+            try
+            {
+                // Supported runtime cache API: never touch cookies, local storage, or browser database files.
+                var profile = core.Profile;
+                if (profile == null) return;
+                await profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache,
+                    new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc), DateTime.UtcNow.AddDays(-7));
+                lock (Sync) _lastCacheMaintenanceUtc = DateTime.UtcNow;
+            }
+            catch (Exception error) { AppLog.Info("WebView2 cache maintenance deferred: " + error.GetType().Name); }
+            finally { lock (Sync) _cacheMaintenanceActive = false; }
         }
 
         internal static void InvalidateEnvironment(Task<CoreWebView2Environment> expected)
@@ -79,13 +118,13 @@ namespace FACM.Presentation.Glass
                 if (_nativeHandle != IntPtr.Zero) return;
                 var bytes = ReadResource(LoaderResource);
                 var hash = Sha256(bytes);
-                var root = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "FACM", "WebView2Native", hash);
+                var root = Path.Combine(RuntimePaths.RuntimeDirectory, "webview-native", hash);
                 Directory.CreateDirectory(root);
+                if (!OwnedTreeBudget.IsPlainDirectory(root)) throw new IOException("WebView2 loader directory is not safe.");
                 var target = Path.Combine(root, "WebView2Loader.dll");
                 if (!File.Exists(target))
                 {
+                    StorageCapacity.RequireRoom(root, bytes.LongLength, StorageCapacity.OptionalReserveBytes);
                     var staged = Path.Combine(root, Guid.NewGuid().ToString("N") + ".partial");
                     try
                     {
@@ -102,6 +141,9 @@ namespace FACM.Presentation.Glass
                         catch { }
                     }
                 }
+                if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0 ||
+                    new FileInfo(target).Length != bytes.LongLength)
+                    throw new InvalidOperationException("Cached native WebView2 loader size or path mismatch.");
                 var onDisk = Sha256(File.ReadAllBytes(target));
                 if (!string.Equals(hash, onDisk, StringComparison.Ordinal))
                     throw new InvalidOperationException("Cached native WebView2 loader integrity check failed.");
@@ -110,6 +152,30 @@ namespace FACM.Presentation.Glass
                     throw new InvalidOperationException("Cannot load embedded x64 WebView2Loader.dll; win32=" +
                         Marshal.GetLastWin32Error());
                 _nativeHandle = module;
+                try { RetireOldLoaders(Path.GetDirectoryName(root), hash); }
+                catch (Exception error) { AppLog.Info("WebView2 loader maintenance deferred: " + error.GetType().Name); }
+            }
+        }
+
+        private static void RetireOldLoaders(string parent, string current)
+        {
+            var directories = new DirectoryInfo(parent).EnumerateDirectories().Take(65)
+                .OrderByDescending(dir => dir.LastWriteTimeUtc).ToArray();
+            if (directories.Length > 64) return;
+            var retained = 0;
+            foreach (var dir in directories)
+            {
+                if (dir.Name == current || dir.Name.Length != 64 || !dir.Name.All(Uri.IsHexDigit) ||
+                    !OwnedTreeBudget.IsPlainDirectory(dir.FullName)) continue;
+                var dll = Path.Combine(dir.FullName, "WebView2Loader.dll");
+                var snapshot = OwnedTreeBudget.Inspect(dir.FullName, CancellationToken.None);
+                if (snapshot.Files.Count != 1 || snapshot.Directories.Count != 1 ||
+                    snapshot.Bytes > 4L * 1024 * 1024 || !File.Exists(dll) ||
+                    !string.Equals(Sha256(File.ReadAllBytes(dll)), dir.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (retained++ == 0 || dir.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-30)) continue;
+                try { OwnedTreeBudget.RetireVerified(dir.FullName, snapshot, CancellationToken.None); }
+                catch (IOException) { } // A loaded module or changed file is not removable.
+                catch (UnauthorizedAccessException) { }
             }
         }
 
