@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.98",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.98/FACM.exe",
   "sha256": "9C3C7091688AA46F5D8046E0251B1D3D68D7DBD8D91E5FC506DB63943A1A592D",
   "release_notes": "GGman 3.5.98 非强制更新。新增本地存储容量治理和软件存储预览确认，限制日志、诊断、缓存与下载增长，维护到期聊天及精彩捕获，保护主要配置、历史数据、活跃任务及唯一回滚；完善便携数据迁移、桌宠资源容量限制和更新器事务保护。",
-  "published_at": "2026-12-04T09:04:46.8273983+00:00"
+  "published_at": "2026-12-04T09:04:56.1379782+00:00"
 }

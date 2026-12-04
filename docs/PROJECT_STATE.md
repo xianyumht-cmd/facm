@@ -2609,15 +2609,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.97
-- GitHub Release：v3.5.97
+- 版本：GGman 3.5.98
+- GitHub Release：v3.5.98
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：5f14117d1a225d5cb632d1c9393343c958a609d4
-- 发布元数据提交：8c5c84124f71c569fc3179cba0792ab4a80c7605
-- Release GGman.exe SHA-256：E18BB75361A4751F8A380E3158E0271AF7E127D6B7520B0368ABAAC156DDC061
-- release_notes：GGman 3.5.97 非强制更新。恢复我的 GGman 中的本地游戏配置同步：保存主要配置、一键应用、换号后自动应用。配置保存在程序所在目录，无需登录云端；覆盖前备份，写入后校验。
+- 发布基础 main：3ca081d27b02b0824a08efc4b1e9f46234b479a5
+- 发布元数据提交：0e05c37bba733f7e5ebc3f14017eb91a36b8513f
+- Release GGman.exe SHA-256：9C3C7091688AA46F5D8046E0251B1D3D68D7DBD8D91E5FC506DB63943A1A592D
+- release_notes：GGman 3.5.98 非强制更新。新增本地存储容量治理和软件存储预览确认，限制日志、诊断、缓存与下载增长，维护到期聊天及精彩捕获，保护主要配置、历史数据、活跃任务及唯一回滚；完善便携数据迁移、桌宠资源容量限制和更新器事务保护。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
