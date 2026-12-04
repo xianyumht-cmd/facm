@@ -33,6 +33,7 @@ namespace FACM.AppHost
                 CloudIdentityStore.ValidateForSmokeTest();
                 CloudBaseClient.ValidateForSmokeTest();
                 AppLog.ValidateForSmokeTest();
+                OwnedFileRetention.ValidateForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();
