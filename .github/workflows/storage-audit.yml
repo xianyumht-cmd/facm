@@ -1,0 +1,27 @@
+name: GGman Storage Audit
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enumerate storage ownership candidates
+        shell: pwsh
+        run: ./scripts/Inspect-StorageWriters.ps1 -OutputPath "$env:RUNNER_TEMP/storage-audit.json"
+      - name: Upload metadata-only inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ggman-storage-audit
+          path: ${{ runner.temp }}/storage-audit.json
+          if-no-files-found: error
+          retention-days: 7
