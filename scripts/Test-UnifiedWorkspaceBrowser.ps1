@@ -491,6 +491,8 @@ scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
 sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
 scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
 sendFixture('detail:cleanup');
+document.querySelector('#storageCleanupPreview').click();
+scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
 document.querySelector('#storageCensusRefresh').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-census';
 sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files:2,Bytes:1048576},

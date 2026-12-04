@@ -99,14 +99,14 @@ namespace FACM.Services
         }
 
         internal static StorageSweepResult MaintainManagedBundles(string directory, DateTime utcNow,
-            string protectedName, bool preview, CancellationToken token)
+            string protectedName, bool preview, CancellationToken token, string expectedPlan = null)
         {
             lock (ManagedExportGate)
                 return OwnedFileRetention.Sweep(directory, name => TryManagedBundleTime(name, out _),
                     file => TryManagedBundleTime(file.Name, out var time) && time < utcNow.AddDays(-30),
                     file => string.Equals(file.Name, protectedName, StringComparison.Ordinal) ||
                         (TryManagedBundleTime(file.Name, out var time) && time > utcNow),
-                    MaxManagedBundles, ManagedBundleBudget, preview, token);
+                    MaxManagedBundles, ManagedBundleBudget, preview, token, expectedPlan);
         }
 
         internal static DiagnosticsExportReceipt Export(

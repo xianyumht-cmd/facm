@@ -134,7 +134,7 @@ namespace FACM.Services
         }
 
         internal static StorageSweepResult MaintainDailyLogs(string directory, DateTime now,
-            bool preview, CancellationToken token)
+            bool preview, CancellationToken token, string expectedPlan = null)
         {
             lock (Sync)
             {
@@ -142,7 +142,7 @@ namespace FACM.Services
                 return OwnedFileRetention.Sweep(directory, name => TryDailyDate(name, out _),
                     file => TryDailyDate(file.Name, out var date) && date < today.AddDays(1 - DailyLogRetentionDays),
                     file => TryDailyDate(file.Name, out var date) && date >= today.AddDays(-1),
-                    DailyLogRetentionDays * 4, DailyLogBudget, preview, token);
+                    DailyLogRetentionDays * 4, DailyLogBudget, preview, token, expectedPlan);
             }
         }
 

@@ -442,22 +442,23 @@ namespace FACM.League
         }
 
         private static StorageSweepResult TrimCache(string directory, int entryLimit, long byteLimit,
-            CancellationToken token = default(CancellationToken))
+            CancellationToken token = default(CancellationToken), bool preview = false, string expectedPlan = null)
         {
             var now = DateTime.UtcNow;
             return OwnedFileRetention.Sweep(directory, OwnedCacheName,
                 file => now < file.LastWriteTimeUtc || now - file.LastWriteTimeUtc > StaleCacheAge ||
                     file.Length <= 0 || file.Length > MaximumBodyBytes,
-                file => false, entryLimit, byteLimit, false, token);
+                file => false, entryLimit, byteLimit, preview, token, expectedPlan);
         }
 
-        internal static StorageSweepResult MaintainDiskCache(CancellationToken token)
+        internal static StorageSweepResult MaintainDiskCache(CancellationToken token, bool preview = false, string expectedPlan = null)
         {
             if (!CacheWriteGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
             try
             {
                 var directory = Path.Combine(RuntimePaths.CacheDirectory, "league-public");
-                var result = TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token);
+                var result = TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token, preview, expectedPlan);
+                if (preview || expectedPlan != null) return result;
                 var now = DateTime.UtcNow;
                 var temporaryResult = OwnedFileRetention.Sweep(directory, name =>
                     name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&

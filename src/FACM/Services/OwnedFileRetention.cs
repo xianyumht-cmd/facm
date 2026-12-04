@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Text;
+using System.Security.Cryptography;
+using System.Globalization;
 
 namespace FACM.Services
 {
@@ -18,6 +21,7 @@ namespace FACM.Services
         internal int DeletedFiles;
         internal long DeletedBytes;
         internal int Skipped;
+        internal string PlanHash;
 
         internal StorageSweepResult Include(StorageSweepResult other)
         {
@@ -71,7 +75,7 @@ namespace FACM.Services
 
         internal static StorageSweepResult Sweep(string directory, Func<string, bool> owns,
             Func<FileInfo, bool> expired, Func<FileInfo, bool> protect, int maxFiles, long maxBytes,
-            bool preview, CancellationToken token)
+            bool preview, CancellationToken token, string expectedPlan = null)
         {
             if (owns == null || expired == null || protect == null || maxFiles < 0 || maxBytes < 0)
                 throw new ArgumentException("Invalid storage retention policy.");
@@ -121,40 +125,58 @@ namespace FACM.Services
 
             var count = result.ObservedFiles;
             var bytes = result.ObservedBytes;
+            var plan = new List<Entry>();
             foreach (var entry in entries.Where(x => !x.Protected)
                 .OrderByDescending(x => x.Expired).ThenBy(x => x.Modified)
                 .ThenBy(x => x.Name, StringComparer.Ordinal))
             {
                 token.ThrowIfCancellationRequested();
                 if (!entry.Expired && count <= maxFiles && bytes <= maxBytes) break;
-                if (result.PlannedFiles >= DeleteLimit || watch.Elapsed >= WorkLimit)
+                if (plan.Count >= DeleteLimit || watch.Elapsed >= WorkLimit)
                 { result.State = "partial_delete_budget"; break; }
-
-                result.PlannedFiles++;
-                result.PlannedBytes += entry.Bytes;
-                if (!preview)
-                {
-                    try
-                    {
-                        if (!IsPlainDirectory(directory))
-                        { result.State = "unsafe_directory"; break; }
-                        var file = new FileInfo(entry.Path);
-                        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
-                            file.Length != entry.Bytes || file.LastWriteTimeUtc != entry.Modified ||
-                            !owns(file.Name) || protect(file))
-                        { result.Skipped++; result.State = "partial_changed"; continue; }
-
-                        file.Delete();
-                        result.DeletedFiles++;
-                        result.DeletedBytes += entry.Bytes;
-                    }
-                    catch { result.Skipped++; result.State = "partial_delete"; continue; }
-                }
+                plan.Add(entry);
                 count--;
                 bytes -= entry.Bytes;
+                result.PlannedFiles++;
+                result.PlannedBytes += entry.Bytes;
             }
             if (result.State == "complete" && (count > maxFiles || bytes > maxBytes))
                 result.State = "protected_over_budget";
+            using (var sha = SHA256.Create())
+            {
+                var signature = new StringBuilder();
+                foreach (var entry in plan)
+                    signature.Append(entry.Name.Length).Append(':').Append(entry.Name).Append(':')
+                        .Append(entry.Bytes.ToString(CultureInfo.InvariantCulture)).Append(':')
+                        .Append(entry.Modified.Ticks.ToString(CultureInfo.InvariantCulture)).AppendLine();
+                result.PlanHash = Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(signature.ToString())));
+            }
+            if (preview) return result;
+            if (expectedPlan != null && !string.Equals(expectedPlan, result.PlanHash, StringComparison.Ordinal))
+            {
+                result.State = "plan_changed";
+                result.Skipped = result.PlannedFiles;
+                return result;
+            }
+            foreach (var entry in plan)
+            {
+                token.ThrowIfCancellationRequested();
+                if (watch.Elapsed >= WorkLimit) { result.State = "partial_delete_budget"; break; }
+                try
+                {
+                    if (!IsPlainDirectory(directory))
+                    { result.State = "unsafe_directory"; break; }
+                    var file = new FileInfo(entry.Path);
+                    if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                        file.Length != entry.Bytes || file.LastWriteTimeUtc != entry.Modified ||
+                        !owns(file.Name) || protect(file))
+                    { result.Skipped++; result.State = "partial_changed"; continue; }
+                    file.Delete();
+                    result.DeletedFiles++;
+                    result.DeletedBytes += entry.Bytes;
+                }
+                catch { result.Skipped++; result.State = "partial_delete"; }
+            }
             return result;
         }
 
@@ -179,7 +201,14 @@ namespace FACM.Services
                 if (preview.State != "complete" || preview.ObservedFiles != 3 || preview.ObservedBytes != 30 ||
                     preview.PlannedFiles != 1 || preview.DeletedFiles != 0 || !File.Exists(old))
                     throw new InvalidOperationException("Storage retention preview contract failed.");
-                var actual = Sweep(root, owns, expired, protect, 2, 20, false, CancellationToken.None);
+                File.AppendAllText(old, "changed");
+                var changed = Sweep(root, owns, expired, protect, 2, 20, false, CancellationToken.None, preview.PlanHash);
+                if (changed.State != "plan_changed" || changed.DeletedFiles != 0 || !File.Exists(old))
+                    throw new InvalidOperationException("Storage confirmation accepted changed files.");
+                File.WriteAllBytes(old, new byte[10]);
+                File.SetLastWriteTimeUtc(old, now.AddDays(-10));
+                preview = Sweep(root, owns, expired, protect, 2, 20, true, CancellationToken.None);
+                var actual = Sweep(root, owns, expired, protect, 2, 20, false, CancellationToken.None, preview.PlanHash);
                 if (actual.DeletedFiles != 1 || actual.DeletedBytes != 10 || File.Exists(old) ||
                     !File.Exists(pinned) || !File.Exists(recent) || !File.Exists(unrelated))
                     throw new InvalidOperationException("Storage retention touched protected or unrelated files.");

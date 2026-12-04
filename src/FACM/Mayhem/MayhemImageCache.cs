@@ -363,22 +363,23 @@ namespace FACM.Mayhem
         }
 
         private static StorageSweepResult TrimDiskCache(string directory, DateTime now, int entryLimit, long byteLimit,
-            CancellationToken token = default(CancellationToken))
+            CancellationToken token = default(CancellationToken), bool preview = false, string expectedPlan = null)
         {
             return OwnedFileRetention.Sweep(directory, OwnedCacheName,
                 file => now < file.LastWriteTimeUtc || now - file.LastWriteTimeUtc > DiskLifetime ||
                     file.Length < 64 || file.Length > MaximumImageBytes,
-                file => false, entryLimit, byteLimit, false, token);
+                file => false, entryLimit, byteLimit, preview, token, expectedPlan);
         }
 
-        internal static StorageSweepResult MaintainDiskCache(CancellationToken token)
+        internal static StorageSweepResult MaintainDiskCache(CancellationToken token, bool preview = false, string expectedPlan = null)
         {
             if (!DiskWriteGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
             try
             {
                 var directory = Path.Combine(RuntimePaths.CacheDirectory, "mayhem-images");
                 var now = DateTime.UtcNow;
-                var result = TrimDiskCache(directory, now, DiskEntryLimit, DiskByteLimit, token);
+                var result = TrimDiskCache(directory, now, DiskEntryLimit, DiskByteLimit, token, preview, expectedPlan);
+                if (preview || expectedPlan != null) return result;
                 var temporaryResult = OwnedFileRetention.Sweep(directory, name =>
                     name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&
                     name[68] == '.' && name.Substring(69, 32).All(Uri.IsHexDigit) &&

@@ -1286,6 +1286,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <small>自动维护受管理的旧日志、缓存、诊断包和无活动引用的更新包，不清理主要配置或游戏文件。</small>
       <div id="storageCensusGroups"></div>
       <button id="storageCensusRefresh" data-action="storage-census">扫描软件存储</button>
+      <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
     </div>
     <div class="guide-results">
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
@@ -2628,6 +2629,7 @@ document.addEventListener("click",function(event){
     if(target.dataset.action==="local-esc-save"&&localEscExists&&!window.confirm("确定使用当前游戏配置替换已保存的主要配置？"))return;
     localEscBusy(true);post(target.dataset.action);return;
   }
+  if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
   if(target.dataset.action==="storage-census"){
     get("storageCensusSummary").textContent="正在统计软件数据";get("storageCensusGroups").replaceChildren();
     get("storageCensusRefresh").disabled=true;post("storage-census");return;

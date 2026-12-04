@@ -66,6 +66,13 @@ namespace FACM.Presentation.Glass
             }
         }
 
+        internal async void PreviewUnifiedStorageCleanup()
+        {
+            if (!CanPublishOnRoute("cleanup")) return;
+            await StorageManagementUi.OpenAsync(this, () => CanPublishOnRoute("cleanup"), false);
+            if (CanPublishOnRoute("cleanup")) RefreshUnifiedStorageCensus();
+        }
+
         internal void CancelUnifiedStorageCensus()
         {
             var request = _storageCensusRequest;
