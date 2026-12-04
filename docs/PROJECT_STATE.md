@@ -2605,15 +2605,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.96
-- GitHub Release：v3.5.96
+- 版本：GGman 3.5.97
+- GitHub Release：v3.5.97
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：3d647013764ca7112ce2a72c27d7c7cde70b7887
-- 发布元数据提交：8d070da68e6ce170c833dc4c36d4b644ddd21622
-- Release GGman.exe SHA-256：01DAD0277DA4B1E7C2ACB559D0B2E2E54E9CF1D6D0A0AE573D170D3A2486CEF3
-- release_notes：GGman 3.5.96 非强制更新。新增可收放搜索侧栏，37个功能入口；首页显示真实游戏阶段、常用自动化开关和快捷操作，移除品牌标题栏。沿用原有功能、皮肤及安全操作限制。 修复桌宠素材下载超时，分离本地渲染回归与外部素材可用性检查。
+- 发布基础 main：5f14117d1a225d5cb632d1c9393343c958a609d4
+- 发布元数据提交：8c5c84124f71c569fc3179cba0792ab4a80c7605
+- Release GGman.exe SHA-256：E18BB75361A4751F8A380E3158E0271AF7E127D6B7520B0368ABAAC156DDC061
+- release_notes：GGman 3.5.97 非强制更新。恢复我的 GGman 中的本地游戏配置同步：保存主要配置、一键应用、换号后自动应用。配置保存在程序所在目录，无需登录云端；覆盖前备份，写入后校验。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
