@@ -18,6 +18,21 @@ namespace FACM.Services
         internal int DeletedFiles;
         internal long DeletedBytes;
         internal int Skipped;
+
+        internal StorageSweepResult Include(StorageSweepResult other)
+        {
+            if (other.State != "complete" && other.State != "not_present")
+                State = other.State;
+            Examined += other.Examined;
+            ObservedFiles += other.ObservedFiles;
+            ObservedBytes += other.ObservedBytes;
+            PlannedFiles += other.PlannedFiles;
+            PlannedBytes += other.PlannedBytes;
+            DeletedFiles += other.DeletedFiles;
+            DeletedBytes += other.DeletedBytes;
+            Skipped += other.Skipped;
+            return this;
+        }
     }
 
     // A caller must own the directory and hold its writer gate. No recursion, wildcards
