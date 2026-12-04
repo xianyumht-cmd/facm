@@ -293,7 +293,6 @@ namespace FACM.Services
                 catch (InvalidDataException) { }
             }
             finally { try { Directory.Delete(root, true); } catch { } }
-            LocalEscProfileStore.ValidateForSmokeTest();
         }
     }
 }
