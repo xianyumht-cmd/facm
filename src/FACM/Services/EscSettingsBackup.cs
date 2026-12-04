@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace FACM.Services
@@ -184,8 +185,9 @@ namespace FACM.Services
             return Restore(bundle, selectedPath, null);
         }
 
-        internal static string Restore(EscSettingsBundle bundle, string selectedPath, string recoveryPath)
+        internal static string Restore(EscSettingsBundle bundle, string selectedPath, string recoveryPath, CancellationToken token = default(CancellationToken))
         {
+            token.ThrowIfCancellationRequested();
             Validate(bundle);
             var directory = FindConfigDirectory(selectedPath);
             var previous = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -213,6 +215,7 @@ namespace FACM.Services
             {
                 foreach (var file in bundle.Files)
                 {
+                    token.ThrowIfCancellationRequested();
                     var path = Path.Combine(directory, file.Name);
                     RejectLink(path);
                     byte[] old;
@@ -223,6 +226,7 @@ namespace FACM.Services
                     WriteAtomic(path, Convert.FromBase64String(file.Data));
                     written.Add(file);
                 }
+                token.ThrowIfCancellationRequested();
                 if (!GameProfileStore.MatchesEsc(Capture(directory), bundle))
                     throw new IOException("配置替换后校验失败。");
             }
@@ -236,7 +240,7 @@ namespace FACM.Services
                         var path = Path.Combine(directory, file.Name);
                         RejectLink(path);
                         // Do not overwrite a newer external writer during recovery.
-                        if (!File.Exists(path) || Hash(File.ReadAllBytes(path)) != file.Sha256)
+                        if (!File.Exists(path) || !string.Equals(Hash(File.ReadAllBytes(path)), file.Sha256, StringComparison.OrdinalIgnoreCase))
                         { rollbackFailed = true; continue; }
                         byte[] old;
                         if (previous.TryGetValue(file.Name, out old)) WriteAtomic(path, old);
@@ -282,6 +286,7 @@ namespace FACM.Services
                 catch (InvalidDataException) { }
             }
             finally { try { Directory.Delete(root, true); } catch { } }
+            LocalEscProfileStore.ValidateForSmokeTest();
         }
     }
 }
