@@ -496,6 +496,20 @@ namespace FACM.League
             var smaller = LeagueLobbyWindowPlacement.Scale(original, left, false);
             Require(bigger.HasValue && bigger.Value.Size == new Size(1408, 792) && left.Contains(bigger.Value) &&
                 smaller.HasValue && smaller.Value.Size == new Size(1152, 648), "Resize only proportionally within the working area.");
+            var firstMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-ONE");
+            var secondMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-TWO");
+            Require(firstMonitor == LeagueLobbyWindowPlacement.MonitorKey("monitor-device-one") &&
+                firstMonitor != secondMonitor && !firstMonitor.Contains("DEVICE-ONE") &&
+                LeagueLobbyWindowPlacement.MonitorKey("") == null, "Device keys should be normalized and not expose interface names.");
+            var scoped = LeagueLobbyWindowPlacement.Capture(firstMonitor, new Rectangle(-1600, 160, 1280, 720), left);
+            var restored = LeagueLobbyWindowPlacement.Parse(scoped.Encode());
+            Require(restored.HasMonitorInterface && restored.FindDisplay(new[] { secondMonitor, firstMonitor }) == 1 &&
+                restored.FindDisplay(new[] { secondMonitor, null }) == -1 &&
+                restored.FindDisplay(new[] { firstMonitor, firstMonitor }) == -1 &&
+                LeagueLobbyWindowPlacement.Parse("monitor-v1:bad|0|0|1280|720") == null,
+                "Renumbered displays preserve the target; disconnected or ambiguous devices never substitute another monitor.");
+            Require(!saved.HasMonitorInterface && saved.FindDisplay(new[] { "DISPLAY1", "display2" }) == 1,
+                "Legacy placement records retain GDI device-name selection.");
             var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=" + saved.Encode() });
             Require(settings.LeagueLobbyWindowPlacement == saved.Encode() &&
                 Array.IndexOf(settings.BuildLines(), "LeagueLobbyWindowPlacement=" + saved.Encode()) >= 0 &&

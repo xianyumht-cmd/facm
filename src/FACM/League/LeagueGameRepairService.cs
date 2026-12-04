@@ -479,11 +479,21 @@ namespace FACM.League
                         screen = screens[(index + 1) % screens.Length];
                     }
                     Rectangle? bounds;
+                    string targetMonitor = null;
                     if (action == "window-load-placement")
                     {
                         var saved = LeagueLobbyWindowPlacement.Parse(_settings?.LeagueLobbyWindowPlacement);
                         if (saved == null) return Result(false, false, "no-placement", "没有有效的大厅位置记录", "placement-unavailable");
-                        screen = screens.FirstOrDefault(x => string.Equals(x.DeviceName, saved.Display, StringComparison.OrdinalIgnoreCase)) ?? screen;
+                        var matching = saved.FindDisplay(Array.ConvertAll(screens, x => saved.HasMonitorInterface
+                            ? LeagueWindowNative.ReadMonitorKey(x.DeviceName) : x.DeviceName));
+                        if (matching < 0 && saved.HasMonitorInterface)
+                            return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorUnavailable),
+                                "saved-monitor-unavailable");
+                        if (matching >= 0)
+                        {
+                            screen = screens[matching];
+                            if (saved.HasMonitorInterface) targetMonitor = saved.Display;
+                        }
                         bounds = saved.Resolve(screen.WorkingArea);
                     }
                     else if (action == "window-smaller" || action == "window-larger")
@@ -497,9 +507,13 @@ namespace FACM.League
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
                     var requested = bounds.Value;
+                    var targetArea = screen.WorkingArea;
                     var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
                     {
-                        if (!target.TryReadNormalBounds(out var actual) || actual != before) return false;
+                        if (!target.TryReadNormalBounds(out var actual) || actual != before ||
+                            targetMonitor != null && (!string.Equals(targetMonitor, LeagueWindowNative.ReadMonitorKey(screen.DeviceName),
+                                StringComparison.Ordinal) || !Screen.AllScreens.Any(x => x.DeviceName == screen.DeviceName &&
+                                    x.WorkingArea == targetArea))) return false;
                         return target.SetNormalBounds(desired);
                     }, out var geometryChanged);
                     if (!target.TryReadNormalBounds(out var after))
@@ -528,8 +542,9 @@ namespace FACM.League
                     if (owner == null || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
                         !LeagueWindowNative.TryGetBounds(owner.Handle, out var bounds)) return null;
                     var screen = Screen.FromHandle(owner.Handle);
+                    var display = LeagueWindowNative.ReadMonitorKey(screen.DeviceName) ?? screen.DeviceName;
                     if (!owner.IsCurrent() || !LeagueWindowNative.TryGetBounds(owner.Handle, out var observed) || observed != bounds) return null;
-                    return LeagueLobbyWindowPlacement.Capture(screen.DeviceName, bounds, screen.WorkingArea)?.Encode();
+                    return LeagueLobbyWindowPlacement.Capture(display, bounds, screen.WorkingArea)?.Encode();
                 }
             }, token);
             if (saved == null) return Result(false, false, "no-placement", "请先将大厅恢复为完整可见的普通窗口", "capture-unavailable");
@@ -980,6 +995,38 @@ namespace FACM.League
 
         private static class LeagueWindowNative
         {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+            private struct MonitorDevice
+            {
+                internal int Size;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
+                internal uint Flags;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string DeviceId;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string DeviceKey;
+            }
+
+            [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool EnumMonitorDevices(string adapter, uint index, ref MonitorDevice device, uint flags);
+
+            internal static string ReadMonitorKey(string adapter)
+            {
+                const uint activeMonitor = 1, getDeviceInterfaceName = 1;
+                if (string.IsNullOrWhiteSpace(adapter)) return null;
+                string key = null;
+                for (uint i = 0; i < 16; i++)
+                {
+                    var device = new MonitorDevice { Size = Marshal.SizeOf(typeof(MonitorDevice)) };
+                    if (!EnumMonitorDevices(adapter, i, ref device, getDeviceInterfaceName)) return key;
+                    if ((device.Flags & activeMonitor) == 0) continue;
+                    var current = LeagueLobbyWindowPlacement.MonitorKey(device.DeviceId);
+                    if (current == null || key != null) return null;
+                    key = current;
+                }
+                return null;
+            }
+
             [StructLayout(LayoutKind.Sequential)]
             private struct FlashInfo
             {
