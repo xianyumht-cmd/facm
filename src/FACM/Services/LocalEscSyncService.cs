@@ -41,6 +41,8 @@ namespace FACM.Services
             Current = this;
         }
 
+        internal bool Enabled { get { return _settings.LocalEscAutoApplyEnabled; } }
+
         private bool CloudConflict
         {
             get { return !_settings.LocalOnlyMode && _settings.GameAutoRestoreEnabled &&
@@ -68,18 +70,19 @@ namespace FACM.Services
             };
         }
 
-        private void Publish(string result)
+        private string Publish(string result)
         {
             lock (_observation)
             {
-                if (_disposed) return;
+                if (_disposed) return result;
                 _result = result;
             }
             var changed = Changed;
-            if (changed == null) return;
-            foreach (Action handler in changed.GetInvocationList())
-                try { handler(); } catch (Exception error)
-                { AppLog.Info("Local ESC state notification deferred: " + error.GetType().Name); }
+            if (changed != null)
+                foreach (Action handler in changed.GetInvocationList())
+                    try { handler(); } catch (Exception error)
+                    { AppLog.Info("Local ESC state notification deferred: " + error.GetType().Name); }
+            return result;
         }
 
         internal void SetEnabled(bool enabled)
@@ -103,36 +106,37 @@ namespace FACM.Services
             Publish(enabled ? "enabled" : "disabled");
         }
 
-        internal async Task ExecuteAsync(bool save)
+        internal async Task<string> ExecuteAsync(bool save, string selectedDirectory = null)
         {
-            if (_disposed) return;
+            if (_disposed) return "unavailable";
             try
             {
-                await ExecuteCoreAsync(save, _lifetime.Token).ConfigureAwait(false);
+                return await ExecuteCoreAsync(save, _lifetime.Token, selectedDirectory).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { return "cancelled"; }
             catch (Exception error)
             {
                 AppLog.Info("Local ESC action failed: " + error.GetType().Name);
-                Publish("failed");
+                return Publish("failed");
             }
         }
 
-        private async Task ExecuteCoreAsync(bool save, CancellationToken token)
+        private async Task<string> ExecuteCoreAsync(bool save, CancellationToken token, string selectedDirectory = null)
         {
             await _operations.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                if (!save && CloudConflict) { Publish("conflict"); return; }
-                if (!save && _store.Read() == null) { Publish("missing"); return; }
+                if (!save && CloudConflict) return Publish("conflict");
+                if (!save && _store.Read() == null) return Publish("missing");
                 Publish("working");
-                var directory = await Task.Run(() => _locate(token), token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(directory)) { Publish("directory-missing"); return; }
+                var directory = await Task.Run(() => string.IsNullOrWhiteSpace(selectedDirectory)
+                    ? _locate(token) : EscGameDirectoryLocator.ResolveCandidate(selectedDirectory), token).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(directory)) return Publish("directory-missing");
                 token.ThrowIfCancellationRequested();
                 if (save)
                 {
                     await Task.Run(() => _store.Save(directory), token).ConfigureAwait(false);
-                    Publish("saved");
+                    return Publish("saved");
                 }
                 else
                 {
@@ -142,7 +146,7 @@ namespace FACM.Services
                         if (CloudConflict) throw new InvalidOperationException("Cloud restore is enabled.");
                         return _store.Apply(directory, token);
                     }, token).ConfigureAwait(false);
-                    Publish(changed ? "applied" : "unchanged");
+                    return Publish(changed ? "applied" : "unchanged");
                 }
             }
             finally { _operations.Release(); }
@@ -178,8 +182,9 @@ namespace FACM.Services
                     if (!_settings.LocalEscAutoApplyEnabled || CloudConflict) return;
                     try
                     {
-                        await ExecuteCoreAsync(false, token).ConfigureAwait(false);
-                        return;
+                        var result = await ExecuteCoreAsync(false, token).ConfigureAwait(false);
+                        if (result != "directory-missing" || attempt == 2) return;
+                        await _delay(1500, token).ConfigureAwait(false);
                     }
                     catch (IOException) when (attempt < 2)
                     {
