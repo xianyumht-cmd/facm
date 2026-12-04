@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Services;
+using FACM.Mayhem;
 
 namespace FACM.Pets
 {
@@ -37,6 +38,8 @@ namespace FACM.Pets
         private static readonly string ModelsDirectory = Path.Combine(RuntimePaths.RuntimeDirectory, "pet-models");
         private static readonly HttpClient DownloadClient = CreateDownloadClient();
         private static readonly SemaphoreSlim ActivationGate = new SemaphoreSlim(1, 1);
+        private const long InstallerLimit = 512L * 1024 * 1024;
+        private const long ModelLimit = 128L * 1024 * 1024;
 
         public static async Task<PetActivationResult> ActivateAsync(PetDefinition pet, IProgress<PetSetupProgress> progress, CancellationToken token)
         {
@@ -263,16 +266,21 @@ namespace FACM.Pets
             var target = Path.Combine(EngineDirectory, SanitizeFileName(name));
             if (File.Exists(target) && (expectedSize <= 0 || new FileInfo(target).Length == expectedSize)) return target;
 
+            if (expectedSize > InstallerLimit) throw new InvalidDataException("桌宠安装包超过容量限制。");
+            MaintainInstallersCore(target, token);
             var temporary = target + ".download";
-            TryDelete(temporary);
-            await DownloadFileAsync(url, temporary, 6, 40, progress, "正在下载桌宠组件", token).ConfigureAwait(false);
-            var length = new FileInfo(temporary).Length;
-            if (length < 1024L * 1024L) throw new InvalidDataException("桌宠组件下载文件体积异常。");
-            if (expectedSize > 0 && length != expectedSize)
-                throw new InvalidDataException("桌宠组件下载未完成，请重试。");
-            TryDelete(target);
-            File.Move(temporary, target);
-            return target;
+            try
+            {
+                TryDelete(temporary);
+                await DownloadFileAsync(url, temporary, 6, 40, progress, "正在下载桌宠组件", token).ConfigureAwait(false);
+                var length = new FileInfo(temporary).Length;
+                if (length < 1024L * 1024L || (expectedSize > 0 && length != expectedSize))
+                    throw new InvalidDataException("桌宠组件下载不完整或大小异常。");
+                if (File.Exists(target)) File.Replace(temporary, target, null);
+                else File.Move(temporary, target);
+                return target;
+            }
+            finally { TryDelete(temporary); }
         }
 
         private static async Task<Dictionary<string, object>> ReadReleaseAsync(CancellationToken token)
@@ -308,11 +316,15 @@ namespace FACM.Pets
             if (IsValidVrm(path)) return path;
 
             var temporary = path + ".download";
-            TryDelete(temporary);
-            await DownloadFileAsync(pet.ModelUrl, temporary, 60, 87, progress, "正在下载 " + pet.Name, token).ConfigureAwait(false);
-            if (!IsValidVrm(temporary)) throw new InvalidDataException("下载的桌宠资源格式无效。");
-            TryDelete(path);
-            File.Move(temporary, path);
+            try
+            {
+                TryDelete(temporary);
+                await DownloadFileAsync(pet.ModelUrl, temporary, 60, 87, progress, "正在下载 " + pet.Name, token).ConfigureAwait(false);
+                if (!IsValidVrm(temporary)) throw new InvalidDataException("下载的桌宠资源格式无效。");
+                if (File.Exists(path)) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally { TryDelete(temporary); }
 
             using (var sha = SHA256.Create())
             using (var stream = File.OpenRead(path))
@@ -329,7 +341,8 @@ namespace FACM.Pets
         {
             try
             {
-                if (!File.Exists(path) || new FileInfo(path).Length < 512L * 1024L) return false;
+                if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 ||
+                    new FileInfo(path).Length < 512L * 1024L || new FileInfo(path).Length > ModelLimit) return false;
                 var bytes = new byte[4];
                 using (var stream = File.OpenRead(path))
                 {
@@ -513,15 +526,15 @@ namespace FACM.Pets
             try
             {
                 using (var request = new HttpRequestMessage(HttpMethod.Get, url))
-                using (var response = await DownloadClient.SendAsync(request, token).ConfigureAwait(false))
+                using (var response = await DownloadClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
                     if (!response.IsSuccessStatusCode)
                     {
                         AppLog.Info("Desktop pet release endpoint returned HTTP " + (int)response.StatusCode + ": " + url);
                         return null;
                     }
-                    var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(text);
+                    var text = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 2 * 1024 * 1024).ConfigureAwait(false);
+                    return new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.DeserializeObject(text);
                 }
             }
             catch (OperationCanceledException)
@@ -542,6 +555,14 @@ namespace FACM.Pets
             {
                 response.EnsureSuccessStatusCode();
                 var total = response.Content.Headers.ContentLength;
+                var limit = target.EndsWith(".msi.download", StringComparison.OrdinalIgnoreCase) ? InstallerLimit : ModelLimit;
+                var directory = Path.GetDirectoryName(target);
+                if (!OwnedTreeBudget.IsPlainDirectory(directory) ||
+                    (File.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0))
+                    throw new IOException("桌宠资源目录不可用。");
+                if (total.HasValue && total.Value > limit) throw new InvalidDataException("桌宠下载超过容量限制。");
+                OwnedTreeBudget.RequireRoom(directory, total ?? limit, limit == InstallerLimit ? 2L * InstallerLimit : 10L * ModelLimit,
+                    StorageCapacity.OptionalReserveBytes, token);
                 using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                 using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
                 {
@@ -550,6 +571,7 @@ namespace FACM.Pets
                     int read;
                     while ((read = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
                     {
+                        if (received + read > limit) throw new InvalidDataException("桌宠下载超过容量限制。");
                         await output.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
                         received += read;
                         var ratio = total.HasValue && total.Value > 0 ? Math.Min(1D, received / (double)total.Value) : 0D;
@@ -560,6 +582,36 @@ namespace FACM.Pets
                     }
                 }
             }
+        }
+
+        private static bool ManagedInstaller(string name)
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(name,
+                @"^desktop[-_ ]?homunculus[-_ .][a-zA-Z0-9_. -]+\.msi(?:\.download)?$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        }
+
+        private static StorageSweepResult MaintainInstallersCore(string protectedPath, CancellationToken token)
+        {
+            var now = DateTime.UtcNow;
+            return OwnedFileRetention.Sweep(EngineDirectory, ManagedInstaller,
+                file => file.LastWriteTimeUtc < now.AddDays(file.Name.EndsWith(".download", StringComparison.OrdinalIgnoreCase) ? -1 : -30),
+                file => string.Equals(file.FullName, protectedPath, StringComparison.OrdinalIgnoreCase) || file.LastWriteTimeUtc > now,
+                2, 2L * InstallerLimit, false, token);
+        }
+
+        internal static StorageSweepResult MaintainDownloads(CancellationToken token)
+        {
+            if (!ActivationGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
+            try
+            {
+                var now = DateTime.UtcNow;
+                var models = new HashSet<string>(PetCatalog.All.Select(pet => pet.Id + ".vrm.download"), StringComparer.OrdinalIgnoreCase);
+                return MaintainInstallersCore(null, token).Include(OwnedFileRetention.Sweep(ModelsDirectory, name => models.Contains(name),
+                    file => file.LastWriteTimeUtc < now.AddDays(-1), file => file.LastWriteTimeUtc > now,
+                    int.MaxValue, long.MaxValue, false, token));
+            }
+            finally { ActivationGate.Release(); }
         }
 
         private static string ReadString(Dictionary<string, object> source, string key)

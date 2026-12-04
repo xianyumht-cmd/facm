@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Services;
+using FACM.Mayhem;
 
 namespace FACM.Pets
 {
@@ -20,6 +21,8 @@ namespace FACM.Pets
         private const int PresentMethodSettingId = 550932728; // 0x20D690F8 OGL_CPL_PREFER_DXPRESENT_ID
         private const int PreferNativeValue = 0;
         private const int AutoValue = 2;
+        private const long ArchiveLimit = 64L * 1024 * 1024;
+        private const long ExtractLimit = 128L * 1024 * 1024;
         private static readonly string ToolDirectory = Path.Combine(RuntimePaths.RuntimeDirectory, "nvidia-profile-inspector");
         private static readonly string MarkerPath = Path.Combine(ToolDirectory, "facm-native-present-applied.txt");
         private static readonly HttpClient Client = CreateClient();
@@ -128,11 +131,11 @@ namespace FACM.Pets
             if (!string.IsNullOrWhiteSpace(existing)) return existing;
 
             using (var request = new HttpRequestMessage(HttpMethod.Get, ReleaseApi))
-            using (var response = await Client.SendAsync(request, token).ConfigureAwait(false))
+            using (var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
             {
                 response.EnsureSuccessStatusCode();
-                var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                var release = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json) as Dictionary<string, object>;
+                var json = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 2 * 1024 * 1024).ConfigureAwait(false);
+                var release = new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.DeserializeObject(json) as Dictionary<string, object>;
                 var asset = FindZipAsset(release);
                 if (asset == null) throw new InvalidOperationException("未找到 NVIDIA 兼容工具下载资源。");
                 var url = ReadString(asset, "browser_download_url");
@@ -145,10 +148,14 @@ namespace FACM.Pets
                 if (!File.Exists(zipPath) || (expectedSize > 0 && new FileInfo(zipPath).Length != expectedSize))
                 {
                     var temporary = zipPath + ".download";
-                    TryDelete(temporary);
-                    await DownloadAsync(url, temporary, expectedSize, progress, token).ConfigureAwait(false);
-                    TryDelete(zipPath);
-                    File.Move(temporary, zipPath);
+                    try
+                    {
+                        TryDelete(temporary);
+                        await DownloadAsync(url, temporary, expectedSize, progress, token).ConfigureAwait(false);
+                        if (File.Exists(zipPath)) File.Replace(temporary, zipPath, null);
+                        else File.Move(temporary, zipPath);
+                    }
+                    finally { TryDelete(temporary); }
                 }
 
                 ExtractZipSafely(zipPath, ToolDirectory);
@@ -182,6 +189,10 @@ namespace FACM.Pets
             {
                 response.EnsureSuccessStatusCode();
                 var total = response.Content.Headers.ContentLength ?? (expectedSize > 0 ? expectedSize : (long?)null);
+                if (expectedSize > ArchiveLimit || (total.HasValue && total.Value > ArchiveLimit))
+                    throw new InvalidDataException("NVIDIA 工具包超过容量限制。");
+                OwnedTreeBudget.RequireRoom(ToolDirectory, total ?? ArchiveLimit, 256L * 1024 * 1024,
+                    StorageCapacity.OptionalReserveBytes, token);
                 using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                 using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
                 {
@@ -190,6 +201,7 @@ namespace FACM.Pets
                     int read;
                     while ((read = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
                     {
+                        if (received + read > ArchiveLimit) throw new InvalidDataException("NVIDIA 工具包超过容量限制。");
                         await output.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
                         received += read;
                         if (progress != null && total.HasValue && total.Value > 0)
@@ -213,9 +225,14 @@ namespace FACM.Pets
         private static void ExtractZipSafely(string zipPath, string destination)
         {
             var root = Path.GetFullPath(destination).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!OwnedTreeBudget.IsPlainDirectory(destination) || (File.GetAttributes(zipPath) & FileAttributes.ReparsePoint) != 0 ||
+                new FileInfo(zipPath).Length > ArchiveLimit) throw new InvalidDataException("NVIDIA 工具包路径或容量异常。");
             using (var stream = File.OpenRead(zipPath))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, false))
             {
+                var size = archive.Entries.Sum(entry => entry.Length);
+                if (archive.Entries.Count > 1024 || size > ExtractLimit) throw new InvalidDataException("NVIDIA 工具解压容量异常。");
+                OwnedTreeBudget.RequireRoom(destination, size, 256L * 1024 * 1024, StorageCapacity.OptionalReserveBytes, CancellationToken.None);
                 foreach (var entry in archive.Entries)
                 {
                     var target = Path.GetFullPath(Path.Combine(destination, entry.FullName));
@@ -227,6 +244,9 @@ namespace FACM.Pets
                         continue;
                     }
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    if (!OwnedTreeBudget.IsPlainDirectory(Path.GetDirectoryName(target)) ||
+                        (File.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0))
+                        throw new InvalidDataException("NVIDIA 工具解压路径异常。");
                     using (var input = entry.Open())
                     using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
                         input.CopyTo(output);

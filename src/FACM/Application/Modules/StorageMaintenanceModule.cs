@@ -42,6 +42,7 @@ namespace FACM.AppHost.Modules
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
                 RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
                     RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
+                RunLane(reports, "desktop-pet-downloads", () => DesktopHomunculusManager.MaintainDownloads(token), token);
                 RunLane(reports, "pet-host-bundles", () => PetHostBundleLoader.MaintainBundles(token), token);
                 RunLane(reports, "animal-art", () => AnimalPetArtService.MaintainCache(token), token);
                 RunLane(reports, "animal-sprites", () => SpritePetAssetService.MaintainCache(token), token);
