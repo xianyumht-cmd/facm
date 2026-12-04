@@ -31,6 +31,7 @@ namespace FACM.Services
         {
             "PersistedSettings.json", "game.cfg", "input.ini"
         };
+        private static readonly object RestoreGate = new object();
         private static readonly JavaScriptSerializer Serializer = new JavaScriptSerializer
         {
             MaxJsonLength = 512 * 1024
@@ -186,6 +187,12 @@ namespace FACM.Services
         }
 
         internal static string Restore(EscSettingsBundle bundle, string selectedPath, string recoveryPath, CancellationToken token = default(CancellationToken))
+        {
+            lock (RestoreGate)
+                return RestoreCore(bundle, selectedPath, recoveryPath, token);
+        }
+
+        private static string RestoreCore(EscSettingsBundle bundle, string selectedPath, string recoveryPath, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Validate(bundle);
