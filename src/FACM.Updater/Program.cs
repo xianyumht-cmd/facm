@@ -18,6 +18,8 @@ namespace FACM.Updater
         private const string SelfTestArgument = "--self-test";
         private const int MoveFileReplaceExisting = 0x1;
         private const int MoveFileWriteThrough = 0x8;
+        private const long MaxLogBytes = 4L * 1024 * 1024;
+        private static readonly Encoding LogEncoding = new UTF8Encoding(false);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
@@ -325,6 +327,12 @@ namespace FACM.Updater
                     "fallback replacement did not produce the complete candidate");
                 RequireSelfTest(string.Equals(ComputeSha256(backup), oldHash, StringComparison.OrdinalIgnoreCase),
                     "fallback replacement did not preserve a complete rollback image");
+                var log = Path.Combine(root, "update-installer.log");
+                using (var stream = File.Create(log)) stream.SetLength(MaxLogBytes);
+                AppendBoundedLog(log, "rotation");
+                RequireSelfTest(File.ReadAllText(log) == "rotation" &&
+                    new FileInfo(Path.Combine(root, "update-installer.1.log")).Length == MaxLogBytes,
+                    "updater log rotation did not bound append");
             }
             finally
             {
@@ -350,12 +358,33 @@ namespace FACM.Updater
                 var baseDirectory = Path.GetDirectoryName(Path.GetFullPath(destination));
                 var logs = Path.Combine(baseDirectory, "logs");
                 Directory.CreateDirectory(logs);
-                File.AppendAllText(
-                    Path.Combine(logs, "update-installer.log"),
-                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [INFO] " + message + Environment.NewLine,
-                    Encoding.UTF8);
+                for (var directory = new DirectoryInfo(logs); directory != null; directory = directory.Parent)
+                    if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                AppendBoundedLog(Path.Combine(logs, "update-installer.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [INFO] " + message + Environment.NewLine);
             }
             catch { }
+        }
+
+        private static void AppendBoundedLog(string path, string text)
+        {
+            var bytes = LogEncoding.GetByteCount(text);
+            if (bytes <= 0 || bytes > MaxLogBytes) return;
+            if (File.Exists(path))
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return;
+                if (new FileInfo(path).Length + bytes > MaxLogBytes)
+                {
+                    var rotated = Path.Combine(Path.GetDirectoryName(path), "update-installer.1.log");
+                    if (File.Exists(rotated))
+                    {
+                        if ((File.GetAttributes(rotated) & FileAttributes.ReparsePoint) != 0) return;
+                        File.Delete(rotated);
+                    }
+                    File.Move(path, rotated);
+                }
+            }
+            File.AppendAllText(path, text, LogEncoding);
         }
 
         private static void TryAppendFailure(string destination, Exception exception)
