@@ -407,6 +407,8 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 var directory = Path.GetDirectoryName(path);
                 Directory.CreateDirectory(directory);
+                if (!OwnedFileRetention.IsPlainDirectory(directory) ||
+                    (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)) return;
                 using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     for (var offset = 0; offset < bytes.Length;)
@@ -420,7 +422,7 @@ namespace FACM.League
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(path)) File.Replace(temporary, path, null);
                 else File.Move(temporary, path);
-                TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes);
+                TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token);
             }
             catch (OperationCanceledException) { throw; }
             catch { } // Persistence is optional; a valid response remains usable.
@@ -431,47 +433,38 @@ namespace FACM.League
             }
         }
 
-        private static void TrimCache(string directory, int entryLimit, long byteLimit)
+        private static bool OwnedCacheName(string name)
         {
+            return name.Length == 68 && name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) &&
+                name.Substring(0, 64).All(Uri.IsHexDigit);
+        }
+
+        private static StorageSweepResult TrimCache(string directory, int entryLimit, long byteLimit,
+            CancellationToken token = default(CancellationToken))
+        {
+            var now = DateTime.UtcNow;
+            return OwnedFileRetention.Sweep(directory, OwnedCacheName,
+                file => now < file.LastWriteTimeUtc || now - file.LastWriteTimeUtc > StaleCacheAge ||
+                    file.Length <= 0 || file.Length > MaximumBodyBytes,
+                file => false, entryLimit, byteLimit, false, token);
+        }
+
+        internal static StorageSweepResult MaintainDiskCache(CancellationToken token)
+        {
+            if (!CacheWriteGate.Wait(0, token)) return new StorageSweepResult { State = "writer_busy" };
             try
             {
+                var directory = Path.Combine(RuntimePaths.CacheDirectory, "league-public");
+                var result = TrimCache(directory, MaximumCacheEntries, MaximumCacheBytes, token);
                 var now = DateTime.UtcNow;
-                var entries = new List<FileInfo>();
-                long bytes = 0;
-                foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*.bin"))
-                {
-                    try
-                    {
-                        // Only manage this transport's SHA-256 cache filenames.
-                        var name = Path.GetFileNameWithoutExtension(file.Name);
-                        if (name.Length != 64 || name.Any(ch => !Uri.IsHexDigit(ch))) continue;
-                        var age = now - file.LastWriteTimeUtc;
-                        var size = file.Length;
-                        if (age < TimeSpan.Zero || age > StaleCacheAge || size <= 0 || size > MaximumBodyBytes)
-                        {
-                            file.Delete();
-                            continue;
-                        }
-                        entries.Add(file);
-                        bytes += size;
-                    }
-                    catch { }
-                }
-                var count = entries.Count;
-                foreach (var file in entries.OrderBy(x => x.LastWriteTimeUtc).ThenBy(x => x.Name, StringComparer.Ordinal))
-                {
-                    if (count <= entryLimit && bytes <= byteLimit) break;
-                    try
-                    {
-                        var size = file.Length;
-                        file.Delete();
-                        bytes -= size;
-                        count--;
-                    }
-                    catch { }
-                }
+                OwnedFileRetention.Sweep(directory, name =>
+                    name.Length == 105 && OwnedCacheName(name.Substring(0, 68)) &&
+                    name.Substring(68, 5) == ".tmp-" && name.Substring(73).All(Uri.IsHexDigit),
+                    file => now - file.LastWriteTimeUtc > TimeSpan.FromDays(1), file => false,
+                    int.MaxValue, long.MaxValue, false, token);
+                return result;
             }
-            catch { }
+            finally { CacheWriteGate.Release(); }
         }
 
         private static void ValidateCacheForSmokeTest()
