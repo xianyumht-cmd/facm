@@ -48,7 +48,7 @@ namespace FACM.Services
                 new { Id = "app-runtime", Paths = new[] { Path.Combine(root, "runtime") } },
                 new { Id = "legacy-chat", Paths = Legacy(local, "GGman", "ConversationArchive") },
                 new { Id = "legacy-highlights", Paths = Legacy(local, "GGman", "Highlights") },
-                new { Id = "legacy-ranking", Paths = Legacy(local, "GGman", "cache") },
+                new { Id = "legacy-ranking", Paths = Legacy(local, "GGman", Path.Combine("cache", "mayhem-top10-v1.json")) },
                 new { Id = "legacy-reminders", Paths = Legacy(local, "GGman", "friend-presence.txt") },
                 new { Id = "legacy-webview", Paths = Legacy(local, "FACM", "UnifiedWorkspaceWebView2") },
                 new { Id = "legacy-webview-native", Paths = Legacy(local, "FACM", "WebView2Native") }
@@ -136,7 +136,7 @@ namespace FACM.Services
 
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                 {
-                    if (census.Examined >= EntryLimit || watch.Elapsed >= WorkLimit)
+                    if (depth >= DepthLimit || census.Examined >= EntryLimit || watch.Elapsed >= WorkLimit)
                     { census.State = "partial_budget"; break; }
                     Observe(entry, depth + 1, census, watch, token, ref present);
                 }
@@ -174,6 +174,25 @@ namespace FACM.Services
                     !report.Contains("StorageGroup=legacy-chat;State=unavailable;") ||
                     report.Contains("private-name") || report.Contains(root))
                     throw new InvalidOperationException("Storage census lost count accuracy or exposed paths.");
+
+                var local = Path.Combine(root, "local");
+                var rankCache = Path.Combine(local, "GGman", "cache");
+                Directory.CreateDirectory(rankCache);
+                File.WriteAllBytes(Path.Combine(rankCache, "another-owner.bin"), new byte[99]);
+                var noRanking = Capture(root, local, CancellationToken.None);
+                if (!noRanking.Contains("StorageGroup=legacy-ranking;State=not_present;ObservedFiles=0;ObservedBytes=0;"))
+                    throw new InvalidOperationException("Storage census included an unrelated legacy cache file.");
+                File.WriteAllBytes(Path.Combine(rankCache, "mayhem-top10-v1.json"), new byte[5]);
+
+                var deep = Path.Combine(root, "data");
+                for (var i = 0; i < DepthLimit; i++) deep = Path.Combine(deep, "d");
+                Directory.CreateDirectory(deep);
+                File.WriteAllBytes(Path.Combine(deep, "excluded-private.bin"), new byte[100]);
+                var limited = Capture(root, local, CancellationToken.None);
+                if (!limited.Contains("StorageGroup=legacy-ranking;State=complete;ObservedFiles=1;ObservedBytes=5;") ||
+                    !limited.Contains("StorageGroup=app-data;State=partial_budget;ObservedFiles=1;ObservedBytes=11;") ||
+                    limited.Contains("excluded-private"))
+                    throw new InvalidOperationException("Storage census crossed its depth or ownership boundary.");
             }
             finally { Directory.Delete(root, true); }
         }
