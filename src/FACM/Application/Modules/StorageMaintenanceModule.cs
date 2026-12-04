@@ -37,12 +37,21 @@ namespace FACM.AppHost.Modules
                     RuntimePaths.LogsDirectory, DateTime.Now, false, token), token);
                 RunLane(reports, "public-cache", () => LeaguePublicDataTransport.MaintainDiskCache(token), token);
                 RunLane(reports, "mayhem-images", () => MayhemImageCache.MaintainDiskCache(token), token);
+                RunLane(reports, "diagnostic-zips", () => DiagnosticsExportService.MaintainManagedBundles(
+                    RuntimePaths.DiagnosticsDirectory, DateTime.UtcNow, null, false, token), token);
+                var census = StorageCensus.Capture(RuntimePaths.BaseDirectory,
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), token);
                 var summary = "StorageMaintenanceUtc=" + DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture) +
-                    Environment.NewLine + string.Join(Environment.NewLine, reports);
+                    Environment.NewLine + string.Join(Environment.NewLine, reports) + Environment.NewLine + census;
                 lock (StatusGate) _lastSummary = summary;
                 AppLog.Info("Storage maintenance pass completed; lanes=" + reports.Count);
             }
             catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                lock (StatusGate) _lastSummary = "StorageMaintenance=unavailable";
+                AppLog.Info("Storage maintenance deferred: " + error.GetType().Name);
+            }
             finally { Interlocked.Exchange(ref _running, 0); }
         }
 
