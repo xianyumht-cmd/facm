@@ -135,7 +135,7 @@ Tencent 16.23 `rcp-fe-lol-postgame.js` offsets 163000–163215 identify Gameflow
 
 ## Postgame team totals (G1)
 
-Tencent 16.23 `rcp-fe-lol-postgame.js` offsets 4915–5265 define `TOTAL_DAMAGE_DEALT_TO_CHAMPIONS`, `GOLD_EARNED`, `MINIONS_KILLED` and `NEUTRAL_MINIONS_KILLED` as separate scoreboard statistics. GGman compares team totals per metric for verified two-team CLASSIC and ARAM matches and explicitly labels combined CS. Missing values suppress only the affected comparison. The existing Gameflow and scoreboard game-ID checks apply to this projection without additional reads. An actual League Client placement and additional metrics remain open.
+Tencent 16.23 `rcp-fe-lol-postgame.js` offsets 4915–5265 define `TOTAL_DAMAGE_DEALT_TO_CHAMPIONS`, `GOLD_EARNED`, `MINIONS_KILLED` and `NEUTRAL_MINIONS_KILLED` as separate scoreboard statistics. The same enum defines TOTAL_DAMAGE_TAKEN at 5063 and VISION_SCORE at 5206; the controller uses VISION_SCORE in its category list at 349339. GGman compares damage, gold, combined CS, damage taken and vision totals per metric for verified two-team CLASSIC and ARAM matches. Damage taken and vision are separate optional lines and are not inferred from other metrics. Missing values suppress only the affected comparison. The existing Gameflow and scoreboard game-ID checks apply to this projection without additional reads. An actual League Client placement and additional metrics remain open.
 
 ## Current-match timeline and reference rating (G1)
 

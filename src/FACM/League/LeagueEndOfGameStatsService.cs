@@ -28,7 +28,7 @@ namespace FACM.League
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
         internal bool IsBot;
-        internal long? NeutralMinions;
+        internal long? NeutralMinions, DamageTaken, VisionScore;
         internal int? Subteam, Placement;
     }
 
@@ -67,13 +67,15 @@ namespace FACM.League
             var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
             var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
             if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
-            var result = new List<string>(3);
+            var result = new List<string>(5);
             AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareDamage);
             AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareGold);
             AddComparison(result, allies, enemies, x => x.MinionsKnown && x.NeutralMinions.HasValue
                 ? x.MinionsKilled + (decimal)x.NeutralMinions.Value : (decimal?)null, UiTextKeys.LeaguePostgameCompareCs);
+            AddComparison(result, allies, enemies, x => x.DamageTaken, UiTextKeys.LeaguePostgameCompareDamageTaken);
+            AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
             return result;
         }
 
@@ -222,6 +224,8 @@ namespace FACM.League
                             MinionsKnown = minionsKnown,
                             MinionsKilled = minionsKnown ? (int)minions : 0,
                             NeutralMinions = neutralKnown ? neutral : (long?)null,
+                            DamageTaken = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_TAKEN", out var damageTaken) ? damageTaken : (long?)null,
+                            VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
                             IsBot = ReadBool(member, "botPlayer") == true,
                             Subteam = mode == "CHERRY" ? LeagueCherryTeams.ValidSubteamId(ReadCount(stats, "PLAYER_SUBTEAM")) : null,
                             Placement = mode == "CHERRY" ? LeagueCherryTeams.ValidPlacement(ReadCount(stats, "PLAYER_SUBTEAM_PLACEMENT")) : null
