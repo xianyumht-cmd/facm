@@ -131,7 +131,7 @@ namespace FACM.Presentation.Glass
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 if (path == LeagueDashboardDetailsService.SummonerPath)
-                    return Task.FromResult(Encoding.UTF8.GetBytes("{\\"puuid\\":\\"fixture-self\\"}"));
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"puuid\":\"fixture-self\"}"));
                 if (!path.StartsWith("/lol-match-history/v1/products/lol/fixture-self/matches?", StringComparison.Ordinal))
                     return Task.FromResult<byte[]>(null);
                 PageToken = token;
