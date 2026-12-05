@@ -839,7 +839,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><button data-social-action="FriendPresenceOn" disabled>开启上下线提醒</button><button data-social-action="FriendPresenceOff" disabled>关闭上下线提醒</button></div>
         <div class="actions"><button data-social-action="OpenFriendChat" disabled>打开所选好友私聊</button></div>
         <div class="actions"><button data-social-action="Block" disabled>屏蔽玩家</button><button data-social-action="Unblock" disabled>解除屏蔽</button></div>
-        <div id="socialStatus" class="muted" role="status" aria-live="polite"></div>
+        <div style="white-space:pre-line" id="socialStatus" class="muted" role="status" aria-live="polite"></div>
       </div>
       <div id="conversationPanel" hidden>
         <div class="tool-row"><strong id="conversationActive">—</strong><button data-chat-action="read">刷新会话</button></div>
@@ -1779,6 +1779,7 @@ function renderSocial(state){
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;
+  get("socialStatus").textContent="";
   get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialFilter").replaceChildren();get("socialText").value="";
   get("socialSearch").value="";get("socialSort").value="0";get("socialActivity").textContent="";get("socialActivity").hidden=true;
   get("socialBatchPanel").hidden=true;get("socialBatchList").replaceChildren();
