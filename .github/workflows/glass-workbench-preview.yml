@@ -370,3 +370,32 @@ jobs:
           path: artifacts/Compact-Public-Source-Probe/
           if-no-files-found: warn
           retention-days: 7
+
+  wake-probe:
+    name: Post one draft-only wake probe
+    needs: preview
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.event.action == 'synchronize' &&
+          github.event.before == '8fe7591919634f5be35f04b2a27982b5e5078ffe' &&
+          github.repository == 'xianyumht-cmd/facm' &&
+          github.event.pull_request.number == 384 &&
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'docs/pcr-action-audit-382' &&
+          github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post a neutral probe from the Actions bot
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROBE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$PROBE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api --method POST repos/xianyumht-cmd/facm/issues/384/comments \
+            -f body="GGman Actions wake probe (no action): $PROBE_SHA run $GITHUB_RUN_ID" --jq .id
