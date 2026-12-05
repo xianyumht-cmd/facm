@@ -132,6 +132,15 @@ try {
     $type.GetField('_loadedPage',$members).SetValue($form,$page)
     $search = $type.GetField('_championSearch',$members).GetValue($form)
     $checks = $type.GetField('_championChecks',$members).GetValue($form)
+    # Without a cached roster, match-wide IDs appear as numeric options.
+    $search.Text = '22'
+    if ($checks.Items.Count -ne 1 -or $checks.Items[0].ToString() -ne '#22') {
+        throw 'Native champion menu lost its offline numeric fallback.'
+    }
+    $names = [Collections.Generic.Dictionary[int,string]]::new()
+    $names.Add(22,'Ashe')
+    $names.Add(99,'Lux')
+    $service.GetType().GetField('_cachedChampionNames',$members).SetValue($service,$names)
     $search.Text = 'ashe'
     if ($checks.Items.Count -ne 1 -or $checks.Items[0].ToString() -notmatch '^Ashe') {
         throw 'Native champion menu search did not select the expected option.'
