@@ -118,6 +118,38 @@ try {
     Write-Output 'Native ready scoreboard modal return fixture passed.'
     $list.Items[1].Selected = $false
     if ($null -ne $selected.Invoke($form,$null)) { throw 'Cleared selection retained a match.' }
+
+    # Search narrows the choice menu, not the already applied match filter.
+    $first.ChampionId = 22
+    $first.ChampionName = 'Ashe'
+    $first.MatchChampionIds = [int[]]@(22)
+    $second.ChampionId = 99
+    $second.ChampionName = 'Lux'
+    $second.MatchChampionIds = [int[]]@(99)
+    $page = New-FixtureObject 'FACM.League.LeaguePlayerMatchPage' @()
+    $page.Matches.Add($second)
+    $page.Matches.Add($first)
+    $type.GetField('_loadedPage',$members).SetValue($form,$page)
+    $search = $type.GetField('_championSearch',$members).GetValue($form)
+    $checks = $type.GetField('_championChecks',$members).GetValue($form)
+    $search.Text = 'ashe'
+    if ($checks.Items.Count -ne 1 -or $checks.Items[0].ToString() -notmatch '^Ashe') {
+        throw 'Native champion menu search did not select the expected option.'
+    }
+    $checks.SetItemChecked(0,$true)
+    if ($rows.Count -ne 1 -or ![object]::ReferenceEquals($first,$rows[0])) {
+        throw 'Native checked champion filtered to the wrong match.'
+    }
+    $search.Text = 'lux'
+    if ($checks.Items.Count -ne 1 -or $checks.Items[0].ToString() -notmatch '^Lux' -or
+        $rows.Count -ne 1 -or ![object]::ReferenceEquals($first,$rows[0])) {
+        throw 'Changing choice search reset or switched the applied match filter.'
+    }
+    $search.Text = 'ashe'
+    if (!$checks.GetItemChecked(0)) { throw 'Returning to the option lost its checked state.' }
+    $checks.SetItemChecked(0,$false)
+    if ($rows.Count -ne 2) { throw 'Unchecking the option did not restore both matches.' }
+    Write-Output 'Native champion search and applied filter context passed.'
 } finally {
     $form.Dispose()
 }
