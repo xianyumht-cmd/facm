@@ -672,7 +672,7 @@ Native 来源：[LeaguePlayerForm.cs L910](https://github.com/xianyumht-cmd/facm
 - **生产数据层。** LeaguePlayerModule.Initialize 建立玩家数据、比赛详情、回放 owner；同一 _service 经 RuntimeCompanionReadService 暴露。近期页缓存由会话和目标约束，详情/样本补充按需读取。页面索引不能证明最后消费者已消失。[LeaguePlayerModule.cs L40](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Application/Modules/LeaguePlayerModule.cs#L40)；[LeaguePlayerDataService.cs L446](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerDataService.cs#L446)。
 - **候选 D4。** #374 的 LeagueDraftEvidenceCollector.ReadHistoryOutcomeAsync 使用精确 GameId 的本地详情，禁用 SGP 回退与目录补载，还核对队列、模式及可用英雄字段；它不读取首页的第一张卡。因此保留该服务契约，且不把草稿采样记为线上后台。[LeagueDraftEvidenceCollector.cs L330](https://github.com/xianyumht-cmd/facm/blob/ecbae60851a7bef2a0d873606d178eaaaf3ee47e/src/FACM/League/LeagueDraftEvidenceCollector.cs#L330)。
 - **离线准入结果。** Glass 宿主已经覆盖同一合成玩家在两个区域选择同一 gameId 时的迟到回调，以及旧导出修订冻结。不同主体、真实保存与完整返回路径另验；没有基础入口达到撤除准入。
-- **仍待补**：两端搜索/快捷键与回退状态、其他动态窗口菜单的逐项闭包、隐藏后的后台请求测量，以及国服同版本的官方入口、操作步骤与结果。当前没有材料能证明普通战绩、回放、赛后社交等与全部 GGman 步骤等价。继续保持 F1 和原排除，#383 仍独立后置。
+- **仍待补**：两端完整宿主快捷键与回退状态（下方已列通过的子集）、其他动态窗口菜单的逐项闭包、隐藏后的后台请求测量，以及国服同版本的官方入口、操作步骤与结果。当前没有材料能证明普通战绩、回放、赛后社交等与全部 GGman 步骤等价。继续保持 F1 和原排除，#383 仍独立后置。
 
 ### 同编号切换后的导出防线
 
@@ -685,3 +685,7 @@ Windows 测试脚本直接调用已编译的 Glass 宿主导出入口：用同�
 ### Native 计分板返回
 
 候选 `1b97dda` 以合成对局直接运行编译后的 Native 窗体：双击经过排序的列表，显示真实计分板并用其关闭按钮返回，再断言忙状态清除、选中仍是同一个精确 ID。该提交的 [Windows 检查](https://github.com/xianyumht-cmd/facm/actions/runs/47539082995) 打印了通过标记，五项检查均通过。此测试未启动国服客户端，不证明真实回放或官方入口等价；下一项先看两种前端的搜索和返回是否保留任务上下文。
+
+### 战绩搜索与返回证据
+
+候选 `3b26602` 的 [Windows 检查](https://github.com/xianyumht-cmd/facm/actions/runs/47541635195) 同时确认：Native 英雄选项在无目录时可按数字查，有缓存时可按名称查；切换选项搜索不会切换已应用的对局过滤，取消勾选恢复两行。Glass 在真实 Edge 中收到模拟宿主返回时保留搜索词、排序和精确对局编号；输入法组合中的 Escape 不返回，搜索框第一次 Escape 本地清空，第二次才请求返回。此为按钮、筛选和 Web→宿主命令的离线覆盖，不等于真实宿主路由或国服流程与官方入口已经等价。该提交五项检查通过。下一步先测普通战绩页隐藏后是否还发起该页独占查询，不关闭共享选人助手与复盘服务。
