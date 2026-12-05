@@ -83,16 +83,33 @@ namespace FACM.League
         internal LeagueConversationSnapshot Conversation;
     }
 
+    internal enum FriendRemovalOutcome { NotExecuted, AttemptedUnverified, Confirmed, Rejected }
+
     internal sealed class LeagueFriendRemovalResult
     {
         internal int Requested, Removed;
+        internal FriendRemovalOutcome[] Outcomes = Array.Empty<FriendRemovalOutcome>();
         internal string State;
         internal LeagueSocialSnapshot Snapshot;
 
         internal string Status()
         {
-            return LeagueQueueText.Format(UiTextKeys.LeagueSocialBatchProgress, Removed, Requested) + " · " +
+            var summary = LeagueQueueText.Format(UiTextKeys.LeagueSocialBatchProgress, Removed, Requested) + " · " +
                 LeagueSocialManagementService.Status(State);
+            var lines = new StringBuilder(summary);
+            for (var i = 0; i < Outcomes.Length; i++)
+            {
+                string key;
+                switch (Outcomes[i])
+                {
+                    case FriendRemovalOutcome.Confirmed: key = UiTextKeys.LeagueSocialItemConfirmed; break;
+                    case FriendRemovalOutcome.Rejected: key = UiTextKeys.LeagueSocialItemRejected; break;
+                    case FriendRemovalOutcome.AttemptedUnverified: key = UiTextKeys.LeagueSocialItemUnverified; break;
+                    default: key = UiTextKeys.LeagueSocialItemNotExecuted; break;
+                }
+                lines.AppendLine().Append(LeagueQueueText.Format(key, i + 1));
+            }
+            return lines.ToString();
         }
     }
 
@@ -427,6 +444,7 @@ namespace FACM.League
                 return result;
             var targets = indices.Select(expected.At).ToArray();
             if (targets.Any(row => !CanQueueRemoval(expected, row))) return result;
+            result.Outcomes = new FriendRemovalOutcome[targets.Length];
 
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -435,8 +453,9 @@ namespace FACM.League
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(25));
                     var current = expected;
-                    foreach (var target in targets)
+                    for (var position = 0; position < targets.Length; position++)
                     {
+                        var target = targets[position];
                         budget.Token.ThrowIfCancellationRequested();
                         var index = current.Friends?.FindIndex(row => row.Id == target.Id && row.Puuid == target.Puuid) ?? -1;
                         if (index < 0 || !CanQueueRemoval(current, current.Friends[index]))
@@ -446,7 +465,10 @@ namespace FACM.League
                         }
                         // Each step uses the ordinary fresh-state and readback checks.
                         var removed = await ApplyUnderGateAsync(current, LeagueSocialAction.RemoveFriend,
-                            index + 1, -1, string.Empty, budget.Token).ConfigureAwait(false);
+                            index + 1, -1, string.Empty, budget.Token,
+                            () => result.Outcomes[position] = FriendRemovalOutcome.AttemptedUnverified).ConfigureAwait(false);
+                        if (removed.State == "confirmed") result.Outcomes[position] = FriendRemovalOutcome.Confirmed;
+                        if (removed.State == "rejected") result.Outcomes[position] = FriendRemovalOutcome.Rejected;
                         result.State = removed.State;
                         result.Snapshot = removed.Snapshot;
                         if (removed.State != "confirmed") break;
@@ -471,7 +493,7 @@ namespace FACM.League
         }
 
         private async Task<LeagueSocialResult> ApplyUnderGateAsync(LeagueSocialSnapshot expected, LeagueSocialAction action,
-            int index, int group, string text, CancellationToken token)
+            int index, int group, string text, CancellationToken token, Action onWriteAttempt = null)
         {
             if (IsPresenceAction(action))
                 return group == -1 && text == string.Empty
@@ -494,6 +516,7 @@ namespace FACM.League
                         return Result("unverified", fresh);
                     ct.ThrowIfCancellationRequested();
                     _uncertain = fresh;
+                    onWriteAttempt?.Invoke();
                     var response = await _write.TryApplySocialAsync(fresh, action, index, group, text, ct).ConfigureAwait(false);
                     if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
                     { _uncertain = null; return Result("rejected", fresh); }
