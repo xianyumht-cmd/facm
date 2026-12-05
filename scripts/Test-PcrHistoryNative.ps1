@@ -70,6 +70,52 @@ try {
     $context.Session = $null
     $doubleClick.Invoke($list,@([EventArgs]::Empty))
     if ($context.Calls -ne 1) { throw 'Stale selection dispatched another detail read.' }
+    # Re-enter with a ready synthetic result. Drive the real modal message
+    # loop through its own close button and verify the list is usable on return.
+    $context.Session = $session
+    $first.GameMode = 'ARAM'
+    $first.GameDurationSeconds = 1200
+    $status.SetValue($response,[Enum]::Parse($status.FieldType,'Ready'))
+    $resultType.GetField('Match',$members).SetValue($response,$first)
+    $participantType = $asm.GetType('FACM.League.LeaguePlayerMatchParticipant',$true)
+    $participantList = [Activator]::CreateInstance([Collections.Generic.List[int]].GetGenericTypeDefinition().MakeGenericType($participantType))
+    $resultType.GetField('Participants',$members).SetValue($response,$participantList)
+    $scoreboardType = $asm.GetType('FACM.League.LeagueEncounterMatchScoreboardDialog',$true)
+    $modal = @{ Seen=$false; Forced=$false; Watch=[Diagnostics.Stopwatch]::StartNew() }
+    $timer = [Windows.Forms.Timer]::new()
+    $timer.Interval = 40
+    $tick = [EventHandler]({
+        $dialog = [Windows.Forms.Application]::OpenForms | Where-Object {
+            $_.GetType() -eq $scoreboardType
+        } | Select-Object -First 1
+        if ($null -eq $dialog) { return }
+        if ($modal.Watch.ElapsedMilliseconds -gt 3000) {
+            $modal.Forced = $true
+            $dialog.Close()
+        } elseif ($dialog.Visible -and $null -ne $dialog.CancelButton) {
+            $modal.Seen = $true
+            $dialog.CancelButton.PerformClick()
+        }
+    }.GetNewClosure())
+    $timer.add_Tick($tick)
+    try {
+        $timer.Start()
+        $doubleClick.Invoke($list,@([EventArgs]::Empty))
+    } finally {
+        $timer.Stop()
+        $timer.remove_Tick($tick)
+        $timer.Dispose()
+    }
+    $returned = $type.GetField('_statusLabel',$members).GetValue($form)
+    if (!$modal.Seen -or $modal.Forced -or
+        $returned.Text -ne $ui.Get('LeaguePlayerMatchDetailReady') -or
+        $type.GetField('_replayRunning',$members).GetValue($form) -or
+        ![object]::ReferenceEquals($first,$selected.Invoke($form,$null)) -or
+        $context.Calls -ne 2 -or $context.Id -ne $first.GameId -or
+        $context.Owner -ne 'fixture-self' -or $context.Subject -ne 'fixture-self') {
+        throw 'Native scoreboard failed to return to the original selection and release its busy state.'
+    }
+    Write-Output 'Native ready scoreboard modal return fixture passed.'
     $list.Items[1].Selected = $false
     if ($null -ne $selected.Invoke($form,$null)) { throw 'Cleared selection retained a match.' }
 } finally {
