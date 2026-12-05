@@ -24,6 +24,7 @@ namespace FACM.League
             GgmanPortableSettingsStore.Validate(new GgmanPortableSettingsProfile { Settings = cloud });
             ValidateDirectEvents();
             ValidateInitialSessionFence();
+            ValidateDisabledSessionTransitions();
 
             var api = new Presence { Availability = "chat" };
             using (var controller = NewController(api))
@@ -134,6 +135,51 @@ namespace FACM.League
                 controller.ObserveEventAsync("away", CancellationToken.None, second).GetAwaiter().GetResult();
                 Require(api.Writes == 2 && api.ScopedWrites == 2 && api.Availability == "offline",
                     "Current stream must retain event-driven correction.");
+            }
+        }
+
+        private static void ValidateDisabledSessionTransitions()
+        {
+            var first = new LeagueClientSession("fixture", 1, 12345, "fixture-only", "https", "smoke");
+            var replacement = new LeagueClientSession("fixture", 2, 12345, "fixture-only", "https", "smoke");
+            var current = first;
+            var disconnected = new LeagueDashboardPhaseState { Connected = false };
+            var connected = new LeagueDashboardPhaseState { Connected = true, Phase = "Lobby" };
+            var api = new Presence { Availability = "chat", CurrentSession = () => current };
+            using (var controller = new LeagueOfflineStatusLockController(
+                new LeaguePresenceService(api, api, TimeSpan.Zero, TimeSpan.Zero), sessionProvider: () => current))
+            {
+                controller.Configure(true);
+                // Disable in the second read, after observing online presence but before submitting a write.
+                api.BeforeRead = count => { if (count == 2) controller.Configure(false); };
+                controller.ObserveInitial(connected);
+                controller.AwaitCurrentForSmokeTestAsync().GetAwaiter().GetResult();
+                Require(api.Reads == 2 && api.Writes == 0 && api.ScopedWrites == 0 && api.Availability == "chat",
+                    "Disabling during correction must stop the pending write.");
+
+                api.BeforeRead = null;
+                controller.ObserveConnection(disconnected);
+                controller.ObserveInitial(connected);
+                controller.ObserveEventAsync("chat", CancellationToken.None, first).GetAwaiter().GetResult();
+                controller.AwaitCurrentForSmokeTestAsync().GetAwaiter().GetResult();
+                Require(api.Reads == 2 && api.Writes == 0 && api.Availability == "chat",
+                    "Reconnecting the same session must not undo manual online status while disabled.");
+
+                controller.ObserveConnection(disconnected);
+                current = replacement;
+                api.Availability = "online";
+                controller.ObserveInitial(connected);
+                controller.ObserveEventAsync("chat", CancellationToken.None, first).GetAwaiter().GetResult();
+                controller.ObserveEventAsync("online", CancellationToken.None, replacement).GetAwaiter().GetResult();
+                controller.AwaitCurrentForSmokeTestAsync().GetAwaiter().GetResult();
+                Require(api.Reads == 2 && api.Writes == 0 && api.ScopedWrites == 0 && api.Availability == "online",
+                    "Replacement and delayed old-session events must not change presence while disabled.");
+
+                controller.Configure(true);
+                controller.ObserveInitial(connected);
+                controller.AwaitCurrentForSmokeTestAsync().GetAwaiter().GetResult();
+                Require(api.Writes == 1 && api.ScopedWrites == 1 && api.Availability == "offline",
+                    "Explicit re-enable must restore correction for the current session only.");
             }
         }
 
