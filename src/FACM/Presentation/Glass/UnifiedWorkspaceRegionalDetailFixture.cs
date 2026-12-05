@@ -74,6 +74,7 @@ namespace FACM.Presentation.Glass
                 SynchronizationContext.SetSynchronizationContext(original);
             }
             ValidateOrdinaryRouteOwnership(module, performance, session);
+            ValidateHiddenPublicationAndWarmResume(module, performance, session);
         }
 
         private static void ValidateOrdinaryRouteOwnership(LeaguePlayerModule module, PerformanceModule performance,
@@ -117,6 +118,47 @@ namespace FACM.Presentation.Glass
                 // The shell never initialized this form, so it has no window resources to release.
                 GC.SuppressFinalize(workspace);
                 SynchronizationContext.SetSynchronizationContext(original);
+            }
+        }
+
+        private static void ValidateHiddenPublicationAndWarmResume(LeaguePlayerModule module,
+            PerformanceModule performance, LeagueClientSession session)
+        {
+            var api = new HeldPageApi();
+            SetFixtureField(module, "_service", new LeaguePlayerDataService(api, performance.Budgets,
+                null, null, () => session));
+            var messages = new List<string>();
+            var visible = true;
+            // Model only the visibility component of the production form's
+            // _canPublish predicate. Do not claim a real WebView was hidden.
+            var adapter = new UnifiedWorkspaceHistoryAdapter(() => visible, () => false,
+                messages.Add, () => { }, () => { });
+            var oldContext = SynchronizationContext.Current;
+            var pump = new CallbackPump();
+            SynchronizationContext.SetSynchronizationContext(pump);
+            try
+            {
+                adapter.Start(module, 10, true);
+                pump.Until(() => api.PageCalls == 1);
+                visible = false;
+                Require(!api.PageToken.IsCancellationRequested, "The in-flight read was not held.");
+                api.Release.TrySetResult(Encoding.UTF8.GetBytes("{\"games\":{\"gameCount\":0,\"games\":[]}}"));
+                pump.Until(() => pump.Pending == 0);
+                Require(api.PageCalls == 1 && messages.Count == 0 && adapter.Snapshot == null,
+                    "A hidden result published or caused another list read.");
+                visible = true;
+                adapter.Start(module, 10, false);
+                pump.Until(() => pump.Pending == 0);
+                Require(api.PageCalls == 1 && messages.Count == 1 &&
+                    messages[0].Contains("\"type\":\"history-details\"") && adapter.Snapshot != null,
+                    "The warm visible refresh did not publish without another list read.");
+                Console.WriteLine("Glass history visibility predicate fixture passed: hidden publish 0, warm list reads 0.");
+            }
+            finally
+            {
+                adapter.Cancel();
+                api.Release.TrySetResult(null);
+                SynchronizationContext.SetSynchronizationContext(oldContext);
             }
         }
 
