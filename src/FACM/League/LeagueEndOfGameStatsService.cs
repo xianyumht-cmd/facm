@@ -28,7 +28,7 @@ namespace FACM.League
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
         internal bool IsBot;
-        internal long? NeutralMinions;
+        internal long? NeutralMinions, DamageTaken, VisionScore;
         internal int? Subteam, Placement;
     }
 
@@ -43,6 +43,7 @@ namespace FACM.League
         public int QueueId { get; set; }
         public string QueueType { get; set; }
         public bool? RankedResultWon { get; set; }
+        internal bool? VerifiedTeamResultWon { get; set; }
         public IReadOnlyList<LeagueEndOfGamePlayerLine> Players { get; set; }
         internal bool CanCompareTeams, CanCompareArena;
 
@@ -66,13 +67,15 @@ namespace FACM.League
             var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
             var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
             if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
-            var result = new List<string>(3);
+            var result = new List<string>(5);
             AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareDamage);
             AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareGold);
             AddComparison(result, allies, enemies, x => x.MinionsKnown && x.NeutralMinions.HasValue
                 ? x.MinionsKilled + (decimal)x.NeutralMinions.Value : (decimal?)null, UiTextKeys.LeaguePostgameCompareCs);
+            AddComparison(result, allies, enemies, x => x.DamageTaken, UiTextKeys.LeaguePostgameCompareDamageTaken);
+            AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
             return result;
         }
 
@@ -177,6 +180,8 @@ namespace FACM.League
             bool? rankedResultWon = null;
             var teams = root.ContainsKey("teams") ? root["teams"] as object[] : null;
             var mode = ReadString(root, "gameMode");
+            var twoTeamOutcome = (mode == "CLASSIC" || mode == "ARAM") && teams?.Length == 2;
+            bool? blueWon = null, redWon = null;
             var comparisonRoster = (mode == "CLASSIC" || mode == "ARAM") && teams?.Length == 2 &&
                 ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") != true;
             if (teams != null)
@@ -188,6 +193,12 @@ namespace FACM.League
                     var isPlayerTeam = ReadBool(team, "isPlayerTeam") == true;
                     if (isPlayerTeam) playerTeams++;
                     var teamId = (int)ReadDouble(team, "teamId");
+                    var teamWon = ReadBool(team, "isWinningTeam");
+                    if (twoTeamOutcome && TryReadNonnegativeLong(team, "teamId", out var outcomeTeam))
+                    {
+                        if (outcomeTeam == 100) blueWon = teamWon;
+                        else if (outcomeTeam == 200) redWon = teamWon;
+                    }
                     var members = team.ContainsKey("players") ? team["players"] as object[] : null;
                     comparisonRoster &= members?.Length == 5 && TryReadNonnegativeLong(team, "teamId", out var strictTeamId) &&
                         (strictTeamId == 100 || strictTeamId == 200);
@@ -221,6 +232,8 @@ namespace FACM.League
                             MinionsKnown = minionsKnown,
                             MinionsKilled = minionsKnown ? (int)minions : 0,
                             NeutralMinions = neutralKnown ? neutral : (long?)null,
+                            DamageTaken = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_TAKEN", out var damageTaken) ? damageTaken : (long?)null,
+                            VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
                             IsBot = ReadBool(member, "botPlayer") == true,
                             Subteam = mode == "CHERRY" ? LeagueCherryTeams.ValidSubteamId(ReadCount(stats, "PLAYER_SUBTEAM")) : null,
                             Placement = mode == "CHERRY" ? LeagueCherryTeams.ValidPlacement(ReadCount(stats, "PLAYER_SUBTEAM_PLACEMENT")) : null
@@ -230,7 +243,7 @@ namespace FACM.League
                         localListedOnOwnTeam |= line.IsLocalPlayer && isPlayerTeam;
                         if (line.IsLocalPlayer && isPlayerTeam && ReadBool(member, "leaver") != true &&
                             ReadBool(member, "wasAfk") != true && ReadBool(stats, "WAS_AFK") != true)
-                            rankedResultWon = ReadBool(team, "isWinningTeam");
+                            rankedResultWon = teamWon;
                         players.Add(line);
                     }
                 }
@@ -239,6 +252,9 @@ namespace FACM.League
             long gameId;
             if (!TryReadNonnegativeLong(root, "gameId", out gameId) || gameId == 0 || players.Count == 0)
                 return LeagueEndOfGameSummary.Unavailable;
+            var verifiedResult = playerTeams == 1 && players.Count(player => player.IsLocalPlayer) == 1 &&
+                ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") == false
+                ? rankedResultWon : null;
             var summary = new LeagueEndOfGameSummary
             {
                 Available = true,
@@ -247,9 +263,10 @@ namespace FACM.League
                 GameMode = mode,
                 QueueId = (int)ReadDouble(root, "queueId"),
                 QueueType = ReadString(root, "queueType"),
-                RankedResultWon = playerTeams == 1 && players.FindAll(player => player.IsLocalPlayer).Count == 1 &&
-                    ReadBool(root, "ranked") == true && ReadBool(root, "invalid") == false &&
-                    ReadBool(root, "gameEndedInEarlySurrender") == false ? rankedResultWon : null,
+                RankedResultWon = ReadBool(root, "ranked") == true ? verifiedResult : null,
+                // Draft calibration needs an unambiguous binary outcome, not only the displayed local flag.
+                VerifiedTeamResultWon = twoTeamOutcome && blueWon.HasValue && redWon.HasValue && blueWon != redWon
+                    ? verifiedResult : null,
                 Players = players,
                 CanCompareTeams = comparisonRoster && playerTeams == 1 && localListedOnOwnTeam,
                 CanCompareArena = mode == "CHERRY" && ReadBool(root, "invalid") != true && ReadBool(root, "gameEndedInEarlySurrender") != true

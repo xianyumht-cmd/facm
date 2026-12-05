@@ -33,6 +33,38 @@ $edge = @(
 if (-not $edge) { throw 'Edge missing from Windows visual runner.' }
 $target = New-Item -ItemType Directory -Path 'artifacts/Visual-Checks' -Force
 Add-Type -AssemblyName System.Drawing
+
+function Wait-VisualPng([string]$Path, [string]$Label) {
+  # Edge is a GUI executable; it can finish writing after the invocation returns.
+  # A plateau in file size is not proof that the output stream is closed.
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $iend = '00-00-00-00-49-45-4E-44-AE-42-60-82'
+  $lastState = 'not created'
+  do {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+      $stream = $null
+      try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+        $lastState = "$($stream.Length) bytes; PNG not complete"
+        if ($stream.Length -gt 1536) {
+          $null = $stream.Seek(-12, [System.IO.SeekOrigin]::End)
+          $footer = [byte[]]::new(12)
+          if ($stream.Read($footer, 0, $footer.Length) -eq $footer.Length -and [System.BitConverter]::ToString($footer) -eq $iend) { return }
+        }
+      } catch [System.IO.IOException] {
+        $lastState = 'not yet exclusively readable'
+      } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+      }
+    }
+    Start-Sleep -Milliseconds 250
+  } while ($clock.Elapsed.TotalSeconds -lt 25)
+  throw "${Label} screenshot missing or incomplete (25 s; $lastState)."
+}
+
+function Clear-VisualPng([string]$Path) {
+  if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+}
 $cases = @(
   @{ Mode='home'; Width=342; Height=410; Tag='home-v2-collapsed' },
   @{ Mode='home'; Width=420; Height=400 },
@@ -120,16 +152,9 @@ document.body.appendChild(marker);
   $edgeArgs = @('--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--hide-scrollbars',"--user-data-dir=$profile","--screenshot=$imagePath","--window-size=$windowSize")
   if ($scene.Dpi) { $edgeArgs += "--force-device-scale-factor=$($scene.Dpi.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
   $edgeArgs += $uri
+  Clear-VisualPng $imagePath
   & $edge @edgeArgs
-  $previousSize = -1
-  $stable = $false
-  for ($attempt=0; $attempt -lt 40; $attempt++) {
-    $size = if (Test-Path -LiteralPath $imagePath) { (Get-Item $imagePath).Length } else { 0 }
-    if ($size -gt 1536 -and $size -eq $previousSize) { $stable = $true; break }
-    $previousSize = $size
-    Start-Sleep -Milliseconds 250
-  }
-  if (-not $stable) { throw "Unified browser screenshot missing: $mode" }
+  Wait-VisualPng $imagePath "Unified browser ($caseName)"
   $image = [System.Drawing.Bitmap]::FromFile($imagePath)
   try {
     $sample = $image.GetPixel(20,70)
@@ -315,16 +340,9 @@ $companionPng=Join-Path $target.FullName 'champselect-companion.png'
 Set-Content -LiteralPath $companionPath -Value $companionPage -Encoding utf8 -NoNewline
 $companionUri=([System.Uri]::new($companionPath)).AbsoluteUri
 $companionProfile=Join-Path $env:RUNNER_TEMP 'ggman-companion-browser-fixture'
+Clear-VisualPng $companionPng
 & $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$companionProfile" "--screenshot=$companionPng" '--window-size=380,480' $companionUri
-$companionPrevious=-1
-$companionStable=$false
-for ($attempt=0; $attempt -lt 40; $attempt++) {
-  $size=if (Test-Path -LiteralPath $companionPng) { (Get-Item -LiteralPath $companionPng).Length } else { 0 }
-  if ($size -gt 1536 -and $size -eq $companionPrevious) { $companionStable=$true; break }
-  $companionPrevious=$size
-  Start-Sleep -Milliseconds 250
-}
-if (-not $companionStable) { throw 'Champion Select overlay screenshot missing or incomplete.' }
+Wait-VisualPng $companionPng 'Champion Select overlay'
 $picture=[System.Drawing.Bitmap]::FromFile($companionPng)
 try {
   $mark=$picture.GetPixel(4,4)
@@ -1128,14 +1146,15 @@ var socialSearch=document.querySelector('#socialSearch'),socialSort=document.que
 var socialActivity=document.querySelector('#socialActivity');
 var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,maxRemoval:8,selected:1,
  friendOrders:[[2,1],[1,2],[2,1]],rows:[
- {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
- {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线',canQueueRemoval:true},
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',rosterLabel:'好友 · Zulu#CN1 · 游戏中 · Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
+ {index:2,label:'好友 · Alpha#CN1',kind:'friend',rosterLabel:'好友 · Alpha#CN1 · 离线',activity:'离线',canQueueRemoval:true},
  {index:3,label:'分组 · Team',kind:'group'}]};
 sendFixture(rosterFixture);
 socialText.value='draft note';
 socialSort.value='3';socialSort.dispatchEvent(new Event('change'));
-socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.value==='1'&&
- socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
+socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.options[0].textContent.includes('离线')&&
+ socialTarget.options[1].textContent.includes('游戏中')&&socialTarget.options[2].textContent==='分组 · Team'&&
+ socialTarget.value==='1'&&socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
 socialSearch.value='alpha#cn1';socialSearch.dispatchEvent(new Event('input'));
 var removeFriend=document.querySelector('[data-social-action="RemoveFriend"]');
 socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='2'&&
@@ -1297,6 +1316,20 @@ sendFixture('detail:client-status');
 startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+var fieldButton=document.querySelector('#fieldDiagnosticExport');
+var draftConsentButton=document.querySelector('#draftEvidenceToggle');
+var fieldResult=document.querySelector('#fieldDiagnosticResult');
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled;
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:false});
+var fieldCommands=window.__sceneCommands.length;
+fieldButton.click();fieldButton.click();draftConsentButton.click();
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled&&
+ window.__sceneCommands.slice(fieldCommands).join(',')==='field-diagnostics,draft-evidence-toggle';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Stop fixture',
+  busy:false,collectionEnabled:true,summary:'<b>Saved fixture</b>'});
+startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
+ draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
+ !fieldResult.querySelector('b');
 sendFixture('home');
 var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
 var actualRoutes=Array.from(document.querySelectorAll('#other .tile:not(.subroute)')).map(x=>x.dataset.route);
@@ -1387,14 +1420,9 @@ foreach ($skin in $skins) {
   Set-Content -LiteralPath $htmlPath -Value $page -Encoding utf8 -NoNewline
   $uri=([System.Uri]::new($htmlPath)).AbsoluteUri
   $profile=Join-Path $env:RUNNER_TEMP "ggman-skin-$($skin.Id)"
+  Clear-VisualPng $imagePath
   & $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$profile" "--screenshot=$imagePath" '--window-size=420,400' $uri
-  $previous=-1;$stable=$false
-  for($attempt=0;$attempt -lt 40;$attempt++){
-    $size=if(Test-Path -LiteralPath $imagePath){(Get-Item -LiteralPath $imagePath).Length}else{0}
-    if($size -gt 1536 -and $size -eq $previous){$stable=$true;break}
-    $previous=$size;Start-Sleep -Milliseconds 250
-  }
-  if(-not $stable){throw "Skin screenshot missing: $($skin.Id)"}
+  Wait-VisualPng $imagePath "Skin ($($skin.Id))"
   $bitmap=[System.Drawing.Bitmap]::FromFile($imagePath)
   try{
     $marker=$bitmap.GetPixel(4,4)

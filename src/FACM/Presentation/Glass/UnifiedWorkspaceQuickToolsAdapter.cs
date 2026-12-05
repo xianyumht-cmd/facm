@@ -947,7 +947,8 @@ namespace FACM.Presentation.Glass
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
-                    index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
+                    index = i + 1, label = x.Label, rosterLabel = x.Activity == null ? null : x.RosterLabel,
+                    kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
                     activity = x.Activity?.Describe(x.Availability),
                     canQueueRemoval = LeagueSocialManagementService.HasRemovalIdentity(snapshot, x) &&

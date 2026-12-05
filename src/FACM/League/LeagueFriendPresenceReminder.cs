@@ -104,7 +104,7 @@ namespace FACM.League
             private readonly SemaphoreSlim _signal = new SemaphoreSlim(0, 1);
             private readonly object _signalGate = new object();
             private bool _pending, _ready;
-            private int _delivery;
+            private int _delivery, _accountEpoch, _previousEpoch;
             private Reading _previous;
 
             internal Observer(LeagueFriendPresenceReminder owner, LeagueClientSession session)
@@ -121,8 +121,9 @@ namespace FACM.League
                 }
             }
 
-            internal void VerifyAccount()
+            internal void VerifyAccount(bool resetBaseline = false)
             {
+                if (resetBaseline) Interlocked.Increment(ref _accountEpoch);
                 Interlocked.Increment(ref _delivery);
                 Signal();
             }
@@ -144,6 +145,7 @@ namespace FACM.League
 
             internal async Task SampleAsync(CancellationToken token)
             {
+                var epoch = Volatile.Read(ref _accountEpoch);
                 Reading next = null;
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
@@ -153,8 +155,10 @@ namespace FACM.League
                     catch (Exception error) { AppLog.Info("Friend presence observation unavailable: " + error.GetType().Name); }
                 }
                 token.ThrowIfCancellationRequested();
-                var previous = _previous;
+                if (epoch != Volatile.Read(ref _accountEpoch)) return;
+                var previous = _previousEpoch == epoch ? _previous : null;
                 _previous = next;
+                _previousEpoch = epoch;
                 if (next == null)
                 {
                     Interlocked.Increment(ref _delivery);
@@ -177,7 +181,8 @@ namespace FACM.League
                     UiTextKeys.LeagueFriendPresenceOnline : UiTextKeys.LeagueFriendPresenceOffline, x.Name)).ToList();
                 if (changed.Length > 3) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueFriendPresenceMore, changed.Length - 3));
                 _owner._notify(string.Join(Environment.NewLine, lines), () =>
-                    !token.IsCancellationRequested && Volatile.Read(ref _delivery) == delivery &&
+                    !token.IsCancellationRequested && epoch == Volatile.Read(ref _accountEpoch) &&
+                    Volatile.Read(ref _delivery) == delivery &&
                     LeagueEncounterReplayService.SessionMatches(_session, _owner._cached()) && _owner.CurrentRevision(next.Revision));
             }
 

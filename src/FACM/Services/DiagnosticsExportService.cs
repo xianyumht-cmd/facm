@@ -109,12 +109,21 @@ namespace FACM.Services
                     MaxManagedBundles, ManagedBundleBudget, preview, token, expectedPlan);
         }
 
+        public static DiagnosticsExportReceipt ExportFieldCurrent(string lobbyEvidence)
+        {
+            RuntimePaths.Initialize();
+            return Export(RuntimePaths.LogsDirectory, RuntimePaths.DiagnosticsDirectory, DateTime.Now,
+                ResolveAppVersion(), CaptureHealth(includeConnectionDetails: false),
+                LeagueClientDiagnosticEvidence.Capture(DateTime.UtcNow) + Environment.NewLine + lobbyEvidence,
+                includeLogs: false);
+        }
+
         internal static DiagnosticsExportReceipt Export(
             string logsDirectory,
             string outputDirectory,
             DateTime localNow,
             string appVersion,
-            string health = null, string leagueEvidence = null)
+            string health = null, string leagueEvidence = null, bool includeLogs = true)
         {
             if (string.IsNullOrWhiteSpace(logsDirectory)) throw new ArgumentException("Logs directory is required.", nameof(logsDirectory));
             if (string.IsNullOrWhiteSpace(outputDirectory)) throw new ArgumentException("Diagnostics output directory is required.", nameof(outputDirectory));
@@ -128,7 +137,7 @@ namespace FACM.Services
             long totalInput = 0;
 
             // Fixed priority allowlist. Current-day evidence wins when the 8 MiB aggregate bound is reached.
-            foreach (var name in BuildAllowedLogNames(localNow))
+            foreach (var name in includeLogs ? BuildAllowedLogNames(localNow) : Enumerable.Empty<string>())
             {
                 var path = Path.Combine(logsRoot, name);
                 if (!File.Exists(path)) continue;
@@ -164,6 +173,9 @@ namespace FACM.Services
             }
 
             var summary = BuildSummary(localNow, appVersion, selectedLogs.Count, skipped, totalInput) +
+                (includeLogs ? string.Empty : "FieldEvidence=observation_only" + Environment.NewLine +
+                    "PromotionVisibility=manual_observation_pending" + Environment.NewLine +
+                    "CosmeticPreview=manual_observation_pending" + Environment.NewLine) +
                 (health ?? "HealthProbe=not_run" + Environment.NewLine);
             if (summary.Length > MaxSummaryChars)
                 summary = summary.Substring(0, MaxSummaryChars - 24) + Environment.NewLine + "[summary-truncated]";
@@ -265,7 +277,7 @@ namespace FACM.Services
             return safe;
         }
 
-        private static string CaptureHealth()
+        private static string CaptureHealth(bool includeConnectionDetails = true)
         {
             var builder = new StringBuilder();
             builder.AppendLine("HealthSchema=3");
@@ -311,12 +323,12 @@ namespace FACM.Services
             builder.AppendLine("LCUProbeTransport=direct_loopback");
             builder.AppendLine("LCUProbeDiscovery=validated_runtime_candidates");
             var watch = Stopwatch.StartNew();
-            try { CaptureLcuHealthAsync(builder).GetAwaiter().GetResult(); }
+            try { CaptureLcuHealthAsync(builder, includeConnectionDetails).GetAwaiter().GetResult(); }
             finally { builder.Append("LCUProbeElapsedMs=").AppendLine(watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)); }
             return builder.ToString();
         }
 
-        private static async Task CaptureLcuHealthAsync(StringBuilder builder)
+        private static async Task CaptureLcuHealthAsync(StringBuilder builder, bool includeConnectionDetails)
         {
             try
             {
@@ -342,8 +354,11 @@ namespace FACM.Services
                     return;
                 }
                 builder.Append("LCUProbeSource=").AppendLine(session.Source);
-                builder.Append("LCUProbePort=").AppendLine(session.Port.ToString(CultureInfo.InvariantCulture));
-                builder.Append("LCUProbePid=").AppendLine(session.ProcessId.ToString(CultureInfo.InvariantCulture));
+                if (includeConnectionDetails)
+                {
+                    builder.Append("LCUProbePort=").AppendLine(session.Port.ToString(CultureInfo.InvariantCulture));
+                    builder.Append("LCUProbePid=").AppendLine(session.ProcessId.ToString(CultureInfo.InvariantCulture));
+                }
                 if (discovery.LastEvidence == "listener_owned")
                     builder.Append("LCUProbeTcp=").AppendLine(await ProbeLoopbackTcpAsync(session.Port).ConfigureAwait(false));
                 else builder.AppendLine("LCUProbeTcp=not_run_owner_unconfirmed");
@@ -520,6 +535,7 @@ namespace FACM.Services
             LeagueCacheDiagnostic.ValidateForSmokeTest();
             LeagueClientDiagnosticEvidence.ValidateForSmokeTest();
             LeagueStartupDiagnostic.ValidateForSmokeTest();
+            LeagueLobbyFieldEvidence.ValidateForSmokeTest();
             long readBytes;
             using (var oversized = new MemoryStream(new byte[9]))
                 if (ReadBoundedLog(oversized, 8, out readBytes) != null || readBytes != 9)
@@ -559,6 +575,17 @@ namespace FACM.Services
                 if (ClassifyProbePhase("\"ChampSelect\"") != "ChampSelect" ||
                     ClassifyProbePhase("\"private-account-data\"") != "unknown")
                     throw new InvalidOperationException("Diagnostics phase probe must classify only known phases.");
+                var field = Export(logs, output, now, "3.5.93-smoke", "HealthSchema=3",
+                    "LeagueClientEvidenceSchema=4", includeLogs: false);
+                if (field.LogFilesIncluded != 0 || field.LogFilesSkipped != 0)
+                    throw new InvalidOperationException("Field evidence export included app logs.");
+                using (var fieldStream = File.OpenRead(field.BundlePath))
+                using (var fieldZip = new ZipArchive(fieldStream, ZipArchiveMode.Read, false))
+                {
+                    if (fieldZip.Entries.Count != 2 || fieldZip.GetEntry("league-client-evidence.txt") == null ||
+                        fieldZip.GetEntry("summary.txt") == null)
+                        throw new InvalidOperationException("Field evidence ZIP included unexpected files.");
+                }
                 var aggregates = new StringBuilder();
                 LeagueReadMetrics.AppendDiagnostics(aggregates);
                 var receipt = Export(logs, output, now, "3.5.19-smoke",

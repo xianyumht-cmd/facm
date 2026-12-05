@@ -22,6 +22,7 @@ namespace FACM.League
         internal string Body;
         internal string Availability;
         internal bool FriendsChanged;
+        internal bool SelfAccountBoundary;
     }
 
     internal static class LeagueChatEventStream
@@ -155,7 +156,8 @@ namespace FACM.League
                 {
                     var availability = eventType == "Delete" ? "" : Text(data, "availability");
                     if (availability.Length > 32) return false;
-                    message = new LeagueChatMessageEvent { Availability = availability };
+                    message = new LeagueChatMessageEvent { Availability = availability,
+                        SelfAccountBoundary = eventType == "Create" || eventType == "Delete" };
                     return true;
                 }
                 if (eventType != "Create") return false;

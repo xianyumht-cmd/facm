@@ -35,6 +35,16 @@ def main():
                            for cell in body.split("|")[1:])}
         if excluded != EXCLUDED:
             raise ValueError(f"{name} owner exclusion drift: {sorted(excluded ^ EXCLUDED)}")
+    playbook = (LCU / "FEATURE-PLAYBOOK.md").read_text(encoding="utf-8")
+    ledger_text = (LCU / "CAPABILITY-LEDGER.md").read_text(encoding="utf-8")
+    playbook_ids = re.findall(r"^### (\d+\.\d+) ", playbook, re.M)
+    ledger_playbook_ids = re.findall(r"^\| (\d+(?:\.\d+)?) \|", ledger_text, re.M)
+    if len(playbook_ids) != 29 or len(set(playbook_ids)) != 29 or ledger_playbook_ids != playbook_ids + ["6", "7"]:
+        raise ValueError("Playbook inventory drift")
+    l1 = ledger_text.split("## Additional L1 groups", 1)[-1]
+    if len(re.findall(r"^\| [^|-][^|]+ \|", l1, re.M)) != 7:  # Header and six group rows.
+        raise ValueError("L1 group inventory drift")
+    print("Playbook traceability verified: 29 numbered sections, 2 unnumbered operations and 6 L1 groups.")
     active = Counter(key[0] for key in expected - EXCLUDED)
     print("HLMD traceability verified: 61 original, 53 active, 8 owner-excluded; "
           + "/".join(group + str(active[group]) for group in ORIGINAL))

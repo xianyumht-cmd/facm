@@ -24,6 +24,9 @@ namespace FACM.League
         internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(10);
         internal static readonly TimeSpan MissingPhaseRetryDelay = TimeSpan.FromSeconds(2);
         internal const int MaxPhasePreflightAttempts = 3;
+        private static readonly TimeSpan ContextBudget = TimeSpan.FromSeconds(5);
+        private enum ContextCheck { Ready, MatchUnavailable, PatcherUnavailable, ClientRepairing, MatchChanged }
+
 
         private readonly ILeagueClientApi _read;
         private readonly ILeagueGameflowReconnectWriteApi _write;
@@ -158,19 +161,14 @@ namespace FACM.League
             {
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    var gameId = await ReadGameIdAsync(expectedPhase, deadline.Token).ConfigureAwait(false);
-                    if (gameId <= 0) return LeagueReconnectOutcome.Unavailable;
-                    var repairing = ParseRepairing(await _read.TryGetBytesAsync(PatcherPath, deadline.Token).ConfigureAwait(false));
-                    deadline.Token.ThrowIfCancellationRequested();
-                    if (!repairing.HasValue) return LeagueReconnectOutcome.Unavailable;
-                    if (repairing.Value) return LeagueReconnectOutcome.ClientRepairing;
-                    var latestGameId = await ReadGameIdAsync(expectedPhase, deadline.Token).ConfigureAwait(false);
+                    deadline.CancelAfter(ContextBudget);
+                    var context = await CheckContextAsync(expectedPhase, deadline.Token).ConfigureAwait(false);
+                    if (context == ContextCheck.ClientRepairing) return LeagueReconnectOutcome.ClientRepairing;
+                    if (context != ContextCheck.Ready) return LeagueReconnectOutcome.Unavailable;
                     lock (_sync)
                     {
                         if (_disposed || revision != _observationRevision ||
-                            !LeagueMatchmakingAutomationController.SameOwner(expected, _sessionProvider?.Invoke()) ||
-                            latestGameId != gameId)
+                            !LeagueMatchmakingAutomationController.SameOwner(expected, _sessionProvider?.Invoke()))
                             return LeagueReconnectOutcome.Unavailable;
                         if (_writeAttemptedThisPhase || _writeInFlight) return LeagueReconnectOutcome.AlreadyRequested;
                         deadline.Token.ThrowIfCancellationRequested();
@@ -238,16 +236,31 @@ namespace FACM.League
                         phase == null ? "failed_unavailable" : "phase_mismatch", watch.ElapsedMilliseconds);
                     return;
                 }
-                CompactTraceLog.Record(trace, "reconnect", "preflight", "ok", watch.ElapsedMilliseconds);
-
-                lock (_sync)
+                using (var preflight = CancellationTokenSource.CreateLinkedTokenSource(episode.Token))
                 {
-                    if (_disposed || !_enabled || !_inReconnect || !ReferenceEquals(_episode, episode) ||
-                        !SameEpisodeSession()) return;
-                    if (_writeAttemptedThisPhase || _writeInFlight) return;
-                    ClaimWrite(trace);
+                    preflight.CancelAfter(ContextBudget);
+                    ContextCheck context;
+                    try { context = await CheckContextAsync("Reconnect", preflight.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!episode.IsCancellationRequested)
+                    {
+                        CompactTraceLog.Record(trace, "reconnect", "preflight", "context_timeout", watch.ElapsedMilliseconds);
+                        return;
+                    }
+                    if (context != ContextCheck.Ready)
+                    {
+                        CompactTraceLog.Record(trace, "reconnect", "preflight", context.ToString(), watch.ElapsedMilliseconds);
+                        return;
+                    }
+                    lock (_sync)
+                    {
+                        if (_disposed || !_enabled || !_inReconnect || !ReferenceEquals(_episode, episode) ||
+                            !SameEpisodeSession() || preflight.IsCancellationRequested) return;
+                        if (_writeAttemptedThisPhase || _writeInFlight || _manualPending) return;
+                        ClaimWrite(trace);
+                    }
                 }
 
+                CompactTraceLog.Record(trace, "reconnect", "preflight", "ok", watch.ElapsedMilliseconds);
                 await SubmitAsync(expected, trace, episode.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (episode.IsCancellationRequested)
@@ -353,6 +366,18 @@ namespace FACM.League
                     return true;
             }
             return unknown ? (bool?)null : false;
+        }
+
+        private async Task<ContextCheck> CheckContextAsync(string phase, CancellationToken token)
+        {
+            var initialGame = await ReadGameIdAsync(phase, token).ConfigureAwait(false);
+            if (initialGame <= 0) return ContextCheck.MatchUnavailable;
+            var repairing = ParseRepairing(await _read.TryGetBytesAsync(PatcherPath, token).ConfigureAwait(false));
+            token.ThrowIfCancellationRequested();
+            if (!repairing.HasValue) return ContextCheck.PatcherUnavailable;
+            if (repairing.Value) return ContextCheck.ClientRepairing;
+            var latestGame = await ReadGameIdAsync(phase, token).ConfigureAwait(false);
+            return latestGame == initialGame ? ContextCheck.Ready : ContextCheck.MatchChanged;
         }
 
         private async Task<long> ReadGameIdAsync(string phase, CancellationToken token)

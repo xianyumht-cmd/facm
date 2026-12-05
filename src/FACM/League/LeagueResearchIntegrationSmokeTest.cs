@@ -282,7 +282,10 @@ namespace FACM.League
 
             var upcoming = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"platformmaintenance\",\"countdown\":0.25}"), now);
             var due = LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":0}"), now);
-            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && due?.Upcoming == false &&
+            Require(upcoming?.Upcoming == true && upcoming.ObservedAtUtc == now && upcoming.RemainingSecondsAtObservation == 1 &&
+                upcoming.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceMaintenanceRemainingAtRead, 1)) &&
+                due?.Upcoming == false && !due.RemainingSecondsAtObservation.HasValue &&
+                LeagueServiceStatusService.ParseMaintenance(Bytes("{\"countdown\":2147483648}"), now) == null &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":null,\"countdown\":-1}"), now)?.Upcoming == false &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":\"LcuAlphaDisabled\",\"countdown\":0}"), now) == null &&
                 LeagueServiceStatusService.ParseMaintenance(Bytes("{\"reason\":true,\"countdown\":0}"), now) == null &&
@@ -293,7 +296,7 @@ namespace FACM.League
 
             var independent = new FakeClient { ServiceNoticeFailure = true, ShutdownBody = "{\"countdown\":20}" };
             result = new LeagueInsightService(independent).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
-            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.Upcoming == true && result.ServiceStatus == null &&
+            Require(independent.ShutdownReads == 1 && result.MaintenanceNotice?.RemainingSecondsAtObservation == 20 && result.ServiceStatus == null &&
                 result.Queue.Available && LeagueInsightPresentation.Project(result, "Matchmaking")["server"].StartsWith(result.MaintenanceNotice.Summary, StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(result, "EndOfGame")["server"].Contains(result.MaintenanceNotice.Summary),
                 "A failed ticker suppressed an independent maintenance notice or leaked it to the postgame surface.");
@@ -414,6 +417,15 @@ namespace FACM.League
                 friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
                 friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
                 "Only display game context from recognized current presence, preserving independent rank and level.");
+            var inGame = UiTextRuntime.Text(UiTextKeys.LeagueSocialInGame);
+            Require(friends[0].RosterLabel.Contains("Zulu#CN1 · " + inGame + " · Weekly duo") &&
+                !friends[0].Label.Contains(inGame) &&
+                friends[1].RosterLabel.Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialOffline)) &&
+                !friends[1].RosterLabel.Contains(inGame) &&
+                friends[2].RosterLabel.Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialUnknownPresence)) &&
+                groups[0].RosterLabel == groups[0].Label &&
+                !view.Filter(LeagueFriendRosterSort.Default, -1, inGame).Any(),
+                "Compact roster activity must not change searchable labels, indices, or offline evidence.");
             Require(LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":\"a\",\"availability\":\"chat\"}]"),
                 "friend")[0].Activity == null, "Background friend consumers must avoid the management projection.");
         }
@@ -651,12 +663,13 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
                     var stats = new Dictionary<string, long> { ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = own ? 0 : 4,
-                        ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1 };
+                        ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
+                        ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
                     return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
                         botPlayer = false, stats };
@@ -672,15 +685,19 @@ namespace FACM.League
             var teamSummary = result.TeamComparison();
             Require(teamSummary.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamage, "0", "20"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareGold, "50", "40"),
-                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30") }),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamageTaken, "50", "60"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareVision, "0", "15") }),
                 "Postgame comparisons did not retain sorted team identity, known zero or total lane and jungle CS.");
             var insight = new LeagueInsightSnapshot { EndOfGame = result };
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
             result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
-            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2] }),
+            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4] }),
                 "One missing stat must suppress only that metric, with no fabricated zero total.");
+            Require(Read(BuildTeam(200, false, invalidVision: true), BuildTeam(100, true)).TeamComparison()
+                    .SequenceEqual(teamSummary.Take(4)), "An invalid vision value must leave the other verified totals unchanged.");
             Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,
@@ -1512,9 +1529,24 @@ namespace FACM.League
             api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("WARD_SKIN")] =
                 "[{\"itemId\":21,\"ownershipType\":\"OWNED\"}]";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.CollectionCountsComplete &&
+                result.Rewards.AssetRows.Contains("可兑换种类 · 未知") && result.Rewards.AssetRows.Contains("新增种类 · 未知") &&
+                result.Rewards.AssetRows.Contains("已拥有头像 · 1"),
+                "Missing loot indicators must not turn a partial read into a complete overview.");
+
+            api.ExtraRows = api.ExtraRows.Replace(@"""type"":""CURRENCY""}",
+                @"""type"":""CURRENCY"",""isNew"":false,""redeemableStatus"":""NOT_REDEEMABLE""}");
+            api.AssetMissionBody = @"[{""title"":""Mission without status""}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("任务 · 1") &&
+                result.Rewards.AssetRows.Contains("已完成任务 · 未知") && result.Rewards.AssetRows.Contains("进行中任务 · 未知"),
+                "An observed mission count does not prove the completed or in-progress counts.");
+            api.AssetMissionBody = @"[{""title"":""Known mission"",""status"":""COMPLETED""}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-overview" && result.Rewards.CollectionCountsComplete &&
                 result.Rewards.AssetRows.Contains("已拥有头像 · 1") && result.Rewards.AssetRows.Contains("已拥有表情 · 0") &&
-                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") && api.Writes == 0,
+                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") &&
+                result.Rewards.AssetRows.Contains("已完成任务 · 1") && result.Rewards.AssetRows.Contains("可兑换种类 · 0") && api.Writes == 0,
                 "Collection overview counts distinct permanent ownership only, preserving known zero.");
             api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("EMOTE")] = "[{\"ownershipType\":\"OWNED\"}]";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
@@ -4018,7 +4050,7 @@ namespace FACM.League
             internal int MarkApplyLimit = int.MaxValue, MarkRegressionRead;
             internal bool ChangeSecondMarkOnFirstWrite;
             internal string RecipeBody, LastCraftRecipe, ExtraRows = "", MilestoneBody, ObjectivesBody;
-            internal string SeriesBody, SeriesMissionsBody, TftEventsBody;
+            internal string SeriesBody, SeriesMissionsBody, TftEventsBody, AssetMissionBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
             internal string SeriesBodyAfterChild, SeriesBodyAfterWrite, TftEventsBodyAfterRead;
@@ -4094,7 +4126,7 @@ namespace FACM.League
                     LegacyLootReads++;
                     return Task.FromResult(LegacyLootUnavailable ? null : Bytes(Inventory()));
                 }
-                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes("[]"));
+                if (path == LeagueRewardsOverviewService.MissionsPath) return Task.FromResult(Bytes(AssetMissionBody ?? "[]"));
                 if (path == LeagueRewardsOverviewService.ObjectivesPath) return Task.FromResult(Bytes(ObjectivesBody));
                 if (path == LeagueRewardsOverviewService.TftEventsPath)
                 {

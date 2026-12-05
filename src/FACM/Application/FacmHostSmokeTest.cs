@@ -48,6 +48,7 @@ namespace FACM.AppHost
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();
+                LeagueDraftEvidenceSmokeTest.Validate();
                 ToolBundleLoader.ValidateForSmokeTest();
                 FACM.Theming.FacmControlPrimitivesSmokeTest.Validate();
                 FACM.Mayhem.MayhemAutomaticGuideService.ValidateForSmokeTest();

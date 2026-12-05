@@ -41,6 +41,7 @@ namespace FACM.League
             ValidatePhaseCancellation();
             ValidateDisableAndFreshEpisode();
             ValidatePreflightAndFailureNoRetry();
+            ValidateAutomaticContextFence();
             ValidateMissingPhaseRecovery();
             ValidateSessionReplacement();
             ValidateDisposal();
@@ -238,6 +239,40 @@ namespace FACM.League
                 Require(write.Count == 1 && clock.Pending.Count == 2,
                     "Failed HTTP reconnect must not blindly retry inside the same phase.");
             }
+        }
+
+        private static void ValidateAutomaticContextFence()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 1, 2999, "fixture", "https", "test");
+            int Run(FakeRead read, bool replaceOwnerOnSessionRead = false)
+            {
+                var clock = new FakeClock();
+                var current = owner;
+                var write = new FakeWrite();
+                if (replaceOwnerOnSessionRead)
+                    read.OnSessionRead = () =>
+                        current = new LeagueClientSession("LeagueClientUx", 2, 2999, "fixture", "https", "test");
+                using (var controller = new LeagueGameflowReconnectController(read, write, clock, () => current))
+                {
+                    controller.Configure(true);
+                    controller.Observe(Reconnecting());
+                    clock.Release(0);
+                    controller.PendingForSmokeTest.GetAwaiter().GetResult();
+                    controller.Observe(Reconnecting());
+                    if (!replaceOwnerOnSessionRead)
+                        Require(clock.Pending.Count == 1, "A failed automatic preflight rearmed the same observation.");
+                    return write.Count;
+                }
+            }
+
+            Require(Run(new FakeRead { Patcher = "[{\"action\":\"Repairing\"}]" }) == 0 &&
+                Run(new FakeRead { Patcher = "[{}]" }) == 0 && Run(new FakeRead { GameId = 0 }) == 0,
+                "Automatic reconnect dispatched without a match and verified non-repairing patcher state.");
+            var changing = new FakeRead();
+            changing.OnSessionRead = () => changing.GameId++;
+            Require(Run(changing) == 0 && Run(new FakeRead(), true) == 0,
+                "Automatic reconnect did not reject a replaced game or session.");
+            Require(Run(new FakeRead()) == 1, "A stable automatic reconnect should dispatch once.");
         }
 
         private static void ValidateMissingPhaseRecovery()

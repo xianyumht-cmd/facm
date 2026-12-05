@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateModeAndPositionMapping();
             ValidateCancellation();
             ValidateLoadingMatchup();
+            ValidateLoadingAdmissionAsync().GetAwaiter().GetResult();
             ValidateRecommendationPageLayout();
             Require(LeagueBuildAdvisorUiBridge.HasTrayAccessForSmokeTest(), "Build Advisor lost tray access contract.");
         }
@@ -315,6 +316,54 @@ namespace FACM.League
             }
         }
 
+        private static async Task ValidateLoadingAdmissionAsync()
+        {
+            var lcu = new LoadingLeagueApi();
+            var opgg = new FakeOpggApi();
+            using (var service = new LeagueBuildAdvisorDataService(lcu, new PerformanceBudgetProvider(), opgg))
+            {
+                var hold = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lcu.HoldPhaseRead = hold.Task;
+                var holder = service.RefreshAsync(false, CancellationToken.None);
+                var pending = service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => true, CancellationToken.None);
+                Require(!holder.IsCompleted && !pending.IsCompleted && opgg.Paths.Count == 0,
+                    "Loading guide was dropped or fetched public data while a refresh held admission.");
+                hold.SetResult(Encoding.UTF8.GetBytes("\"GameStart\""));
+                await holder.ConfigureAwait(false);
+                await pending.ConfigureAwait(false);
+                Require(opgg.Paths.Count == 2, "A briefly busy advisor prevented the one loading guide prefetch.");
+
+                hold = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lcu.HoldPhaseRead = hold.Task;
+                holder = service.RefreshAsync(false, CancellationToken.None);
+                var stillLoading = true;
+                pending = service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => stillLoading, CancellationToken.None);
+                stillLoading = false;
+                hold.SetResult(Encoding.UTF8.GetBytes("\"GameStart\""));
+                await holder.ConfigureAwait(false);
+                await pending.ConfigureAwait(false);
+                Require(opgg.Paths.Count == 2, "A retired loading window fetched recommendations after admission.");
+
+                hold = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                lcu.HoldPhaseRead = hold.Task;
+                holder = service.RefreshAsync(false, CancellationToken.None);
+                using (var cancel = new CancellationTokenSource())
+                {
+                    pending = service.PrefetchLoadingMatchupAsync(lcu.AssetSession, () => true, cancel.Token);
+                    cancel.Cancel();
+                    try
+                    {
+                        await pending.ConfigureAwait(false);
+                        throw new InvalidOperationException("A queued loading guide ignored cancellation.");
+                    }
+                    catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+                    finally { hold.TrySetResult(Encoding.UTF8.GetBytes("\"GameStart\"")); }
+                }
+                await holder.ConfigureAwait(false);
+                Require(opgg.Paths.Count == 2, "Cancelling queued admission must not consume a public request.");
+            }
+        }
+
         private sealed class LoadingLeagueApi : ILeagueClientApi, ILeagueClientAssetSessionSource
         {
             private readonly FakeLeagueApi _catalog = new FakeLeagueApi();
@@ -324,12 +373,19 @@ namespace FACM.League
             public long GameId = 9000000001;
             public bool Ambiguous;
             public string LocalPuuid = "local-puuid";
+            public Task<byte[]> HoldPhaseRead;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
                 string json;
-                if (path == LeagueDashboardPhaseService.PhasePath) json = "\"" + Phase + "\"";
+                if (path == LeagueDashboardPhaseService.PhasePath)
+                {
+                    var pending = HoldPhaseRead;
+                    HoldPhaseRead = null;
+                    if (pending != null) return pending;
+                    json = "\"" + Phase + "\"";
+                }
                 else if (path == LeagueDashboardDetailsService.SummonerPath)
                     json = "{\"puuid\":\"" + LocalPuuid + "\"}";
                 else if (path == LeagueLiveDataService.GameflowSessionPath)

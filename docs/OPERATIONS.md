@@ -22,6 +22,10 @@ For PR #376 verify the unchanged four home tiles and complete 23-route index, se
 
 Verify the four metrics and the nearby confirmation/cancel controls in the existing Cleanup route and Native fallback. Use temporary mixed-scope fixtures for `--facm-host-test`. The fixtures cover the former 350/351 boundary, 432, 1,000 and 10,000 targets, changed targets, protection and actual deletes. The Glass browser contract covers a compact confirmation layout, and the Native contract checks 100%, 150% and 200% layout scaling. Review real-user confirmation on an actual Windows display independently of automated CI.
 
+## 2026-12-03 — Real-client field evidence and draft sample location
+
+Use the follow-up candidate's Client status field export or the native More menu for a redacted local ZIP. Use the [consolidated field checklist](lcu/WINDOWS-FIELD-VALIDATION.md) for human visual confirmation, controlled before/after experiments and real sample analysis. The separate optional draft collector writes only to `data/draft-evidence.jsonl`; the evaluator accepts the file directly. The field ZIP and the published 3.5.93 release contain separate evidence; the new runtime capture is a follow-up candidate.
+
 ## 2026-12-03 — Consolidated HLMD Windows evidence
 
 Follow the [Windows field checklist](lcu/WINDOWS-FIELD-VALIDATION.md) for B1, B4, D4, I2, I3, I7 and I8. Run the lobby diagnostic from the interactive Windows desktop, compare baseline/changed/restored stages and retain both raw capture metrics and separate visible/load observations. Keep matched draft input and My Matches files local. Share only aggregated evaluator output. Verify copied source anchors with the [source locator](lcu/source-index/README.md).

@@ -30,7 +30,8 @@ namespace FACM.League
         private readonly LeagueClientSessionProvider _sessions;
         private readonly SemaphoreSlim _lobbyLifecycleGate;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
-        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(new WindowsLeagueDesktopPlatform());
+        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(
+            new WindowsLeagueDesktopPlatform(), windowObserved: LeagueGameRepairService.ObserveRecoveredUxWindow);
         private volatile bool _disposed;
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 

@@ -133,10 +133,12 @@ namespace FACM.Services
 
         private static LeagueStartupLoginEvidence ClassifyLoginEvidence(Dictionary<string, object> data, string state)
         {
-            if (data.TryGetValue("error", out var raw) && raw is Dictionary<string, object> error &&
-                error.TryGetValue("messageId", out var rawId) && rawId is string messageId &&
-                !string.IsNullOrWhiteSpace(messageId))
+            if (data.TryGetValue("error", out var raw) && raw != null)
             {
+                if (!(raw is Dictionary<string, object> error) ||
+                    !error.TryGetValue("messageId", out var rawId) || !(rawId is string messageId) ||
+                    string.IsNullOrWhiteSpace(messageId))
+                    return LeagueStartupLoginEvidence.UnrecognizedError;
                 switch (messageId)
                 {
                     case "LOGGED_IN_ELSEWHERE": return LeagueStartupLoginEvidence.LoggedInElsewhere;
@@ -394,8 +396,17 @@ namespace FACM.Services
                     !output.ToString().Contains("fixture-message-id") && !output.ToString().Contains("fixture-state"));
                 Require(handler.Seen.Count == 4);
 
+                foreach (var malformed in new[] { "{}", "{\"messageId\":42}", "\"fixture-malformed-error\"" })
+                {
+                    handler.Seen.Clear(); output.Clear();
+                    handler.LoginBody = "{\"state\":\"IN_PROGRESS\",\"error\":" + malformed + "}";
+                    var uncertain = ObserveAsync(client, CancellationToken.None, () => true, output).GetAwaiter().GetResult();
+                    Require(handler.Seen.Count == 4 && uncertain.LoginEvidence == LeagueStartupLoginEvidence.UnrecognizedError &&
+                        uncertain.LoginQueue == null && !output.ToString().Contains("fixture-malformed-error"));
+                }
+
                 handler.Seen.Clear(); output.Clear();
-                handler.LoginBody = "{\"state\":\"IN_PROGRESS\"}";
+                handler.LoginBody = "{\"state\":\"IN_PROGRESS\",\"error\":null}";
                 handler.QueueBody = "{\"estimatedPositionInQueue\":432123,\"maxDisplayedPosition\":1000," +
                     "\"approximateWaitTimeSeconds\":72.5,\"puuid\":\"fixture-secret\"}";
                 var queued = ObserveAsync(client, CancellationToken.None, () => true, output).GetAwaiter().GetResult();

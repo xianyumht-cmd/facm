@@ -87,6 +87,7 @@ namespace FACM.League
         internal const string CherryAugmentsPath = "/lol-game-data/assets/v1/cherry-augments.json";
         internal const string DefaultOpggTier = "all";
         internal static readonly TimeSpan BuildCacheDuration = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan LoadingGuideAdmissionLimit = TimeSpan.FromSeconds(1);
         private const int AlternativeRowLimit = 3;
         private static readonly TimeSpan CatalogCacheDuration = TimeSpan.FromMinutes(30);
         private static readonly TimeSpan VersionCacheDuration = TimeSpan.FromMinutes(30);
@@ -294,9 +295,12 @@ namespace FACM.League
 
         internal async Task PrefetchLoadingMatchupAsync(LeagueClientSession session, Func<bool> isCurrent, CancellationToken token)
         {
-            if (!await _requestGate.WaitAsync(0, token).ConfigureAwait(false)) return;
+            if (!isCurrent() || !IsSameLoadingSession(session)) return;
+            // Give a short in-flight refresh a chance to finish without consuming the loading window.
+            if (!await _requestGate.WaitAsync(LoadingGuideAdmissionLimit, token).ConfigureAwait(false)) return;
             try
             {
+                token.ThrowIfCancellationRequested();
                 ThrowIfDisposed();
                 if (!isCurrent() || !IsSameLoadingSession(session)) return;
                 _loadingMatchup = null;

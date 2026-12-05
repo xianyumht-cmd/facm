@@ -140,11 +140,16 @@ namespace FACM.Presentation.Glass
     {
         public string Id { get { return "league.client-status"; } }
         public string Route { get { return "client-status"; } }
-        public bool Recognizes(string message) { return message == "startup-diagnostics"; }
+        public bool Recognizes(string message) { return message == "startup-diagnostics" || message == "field-diagnostics" || message == "draft-evidence-toggle"; }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
         { workspace.OpenClientStatus(pushHistory); }
         public void Ready(UnifiedWorkspaceForm workspace) { workspace.SyncStartupDiagnostic(); }
-        public void Handle(UnifiedWorkspaceForm workspace, string message) { workspace.CheckStartupDiagnostic(); }
+        public void Handle(UnifiedWorkspaceForm workspace, string message)
+        {
+            if (message == "field-diagnostics") workspace.ExportFieldDiagnostic();
+            else if (message == "draft-evidence-toggle") workspace.ToggleDraftEvidence();
+            else workspace.CheckStartupDiagnostic();
+        }
         public void CancelOutside(UnifiedWorkspaceForm workspace, string nextRoute)
         { if (nextRoute != Route) workspace.CancelStartupDiagnostic(); }
     }

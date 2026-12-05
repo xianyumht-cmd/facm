@@ -79,6 +79,8 @@ namespace FACM.Services
         public const string LeaguePostgameCompareDamage = "LeaguePostgameCompareDamage";
         public const string LeaguePostgameCompareGold = "LeaguePostgameCompareGold";
         public const string LeaguePostgameCompareCs = "LeaguePostgameCompareCs";
+        public const string LeaguePostgameCompareDamageTaken = "LeaguePostgameCompareDamageTaken";
+        public const string LeaguePostgameCompareVision = "LeaguePostgameCompareVision";
         public const string LeaguePostgameArenaPlacement = "LeaguePostgameArenaPlacement";
         public const string LeaguePostgameArenaDamage = "LeaguePostgameArenaDamage";
         public const string LeaguePostgameArenaGold = "LeaguePostgameArenaGold";
@@ -427,8 +429,18 @@ namespace FACM.Services
         public const string LeagueDashboardPerformance = "LeagueDashboardPerformance";
         public const string LeagueDashboardRefresh = "LeagueDashboardRefresh";
         public const string LeagueStartupRun = "LeagueStartupRun";
+        public const string LeagueFieldCaptureRun = "LeagueFieldCaptureRun";
+        public const string LeagueFieldCapturePending = "LeagueFieldCapturePending";
+        public const string LeagueFieldCaptureSaved = "LeagueFieldCaptureSaved";
+        public const string LeagueFieldCaptureFailed = "LeagueFieldCaptureFailed";
+        public const string LeagueDraftEvidenceStart = "LeagueDraftEvidenceStart";
+        public const string LeagueDraftEvidenceUnavailable = "LeagueDraftEvidenceUnavailable";
+        public const string LeagueDraftEvidenceStop = "LeagueDraftEvidenceStop";
+        public const string LeagueDraftEvidenceConsent = "LeagueDraftEvidenceConsent";
         public const string LeagueUxRecoveryStarted = "LeagueUxRecoveryStarted";
         public const string LeagueUxRecoveryRestarted = "LeagueUxRecoveryRestarted";
+        public const string LeagueUxRecoveryWindowObserved = "LeagueUxRecoveryWindowObserved";
+        public const string LeagueLobbySavedMonitorUnavailable = "LeagueLobbySavedMonitorUnavailable";
         public const string LeagueUxRecoveryProtected = "LeagueUxRecoveryProtected";
         public const string LeagueUxRecoveryChanged = "LeagueUxRecoveryChanged";
         public const string LeagueUxRecoveryRejected = "LeagueUxRecoveryRejected";
@@ -1146,6 +1158,7 @@ namespace FACM.Services
         public const string LeagueServiceNoticeCounts = "LeagueServiceNoticeCounts";
         public const string LeagueServiceNoticePartial = "LeagueServiceNoticePartial";
         public const string LeagueServiceMaintenanceUpcoming = "LeagueServiceMaintenanceUpcoming";
+        public const string LeagueServiceMaintenanceRemainingAtRead = "LeagueServiceMaintenanceRemainingAtRead";
         public const string LeagueServiceMaintenanceDue = "LeagueServiceMaintenanceDue";
         public const string LeagueQueueRestrictionUnknown = "LeagueQueueRestrictionUnknown";
         public const string LeagueQueueRestrictionUnscoped = "LeagueQueueRestrictionUnscoped";

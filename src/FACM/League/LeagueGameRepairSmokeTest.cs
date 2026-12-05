@@ -281,7 +281,13 @@ namespace FACM.League
             var session = new LeagueClientSession(ux.Name, ux.Id, 45000, "fixture", "https", "test");
             var backendSession = new LeagueClientSession(backend.Name, backend.Id, 45000, "fixture", "https", "test");
             var desktop = new UxDesktop { Processes = new[] { backend, ux } };
-            var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask);
+            LeagueProcessSnapshot visibleOwner = null;
+            var windowChecks = 0;
+            var recovery = new LeagueClientUxRecovery(desktop, token => Task.CompletedTask, observed =>
+            {
+                windowChecks++;
+                return observed.Matches(visibleOwner);
+            });
             string path = null;
             var sends = 0;
             LeagueGameRepairResult Run(Func<LeagueProcessSnapshot[]> after = null, int? reply = 200, string phase = "\"Lobby\"",
@@ -305,6 +311,16 @@ namespace FACM.League
             Require(Run(() => { observations++; return new[] { backend, next }; }, reply: null).State == "restarted" &&
                 sends == 1 && observations == 2,
                 "Restart readback must use two matching observations and distinguish PID reuse from the original process.");
+            visibleOwner = ux;
+            var wrongWindow = Run(() => new[] { backend, next });
+            Require(wrongWindow.Success && wrongWindow.Diagnostic.EndsWith(";window=unconfirmed") && windowChecks == 2,
+                "A stale window of the previous process instance was accepted.");
+            visibleOwner = next;
+            var visible = Run(() => new[] { backend, next });
+            Require(visible.Success && visible.Diagnostic.EndsWith(";window=observed") &&
+                visible.Message == UiTextRuntime.Text(UiTextKeys.LeagueUxRecoveryWindowObserved) && windowChecks == 3,
+                "An observed replacement window was not distinguished from process-only confirmation.");
+            visibleOwner = null;
             var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
             Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
                 "Another pre-existing UX was counted as a replacement.");
@@ -380,7 +396,7 @@ namespace FACM.League
 
         private static void ValidateWindowAttributeChanges()
         {
-            var state = new LeagueWindowAttributeChange();
+            var state = new LeagueWindowAttributeChange<int>(value => value == -2);
             var fixture = new AttributeFixture { Value = -1 };
             Require(state.Apply(217, fixture.Read, fixture.Write, out var changed) && changed && state.Pending &&
                 state.Apply(179, fixture.Read, fixture.Write, out changed) && changed &&
@@ -437,6 +453,17 @@ namespace FACM.League
             var count = writes;
             Require(state.Restore(read, write, out _) && writes == count && observed == second,
                 "Do not overwrite a later manual adjustment.");
+            var manual = new Rectangle(240, 250, 1280, 720);
+            foreach (var acknowledged in new[] { false, true })
+            {
+                observed = original;
+                Require(state.Apply(first, read, write, out _), "Establish an owned change before a racing adjustment.");
+                Require(!state.Apply(second, read, value => { observed = manual; return acknowledged; }, out _) &&
+                    !state.Pending, "A racing manual geometry is not owned just because it appeared during write readback.");
+                count = writes;
+                Require(state.Restore(read, write, out _) && writes == count && observed == manual,
+                    "Restore leaves the unexplained manual geometry untouched.");
+            }
             var pin = new LeagueWindowAttributeChange<bool>();
             var pinned = false;
             LeagueWindowAttributeRead<bool> readPin = (out bool value) => { value = pinned; return !blocked; };
@@ -480,6 +507,20 @@ namespace FACM.League
             var smaller = LeagueLobbyWindowPlacement.Scale(original, left, false);
             Require(bigger.HasValue && bigger.Value.Size == new Size(1408, 792) && left.Contains(bigger.Value) &&
                 smaller.HasValue && smaller.Value.Size == new Size(1152, 648), "Resize only proportionally within the working area.");
+            var firstMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-ONE");
+            var secondMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-TWO");
+            Require(firstMonitor == LeagueLobbyWindowPlacement.MonitorKey("monitor-device-one") &&
+                firstMonitor != secondMonitor && !firstMonitor.Contains("DEVICE-ONE") &&
+                LeagueLobbyWindowPlacement.MonitorKey("") == null, "Device keys should be normalized and not expose interface names.");
+            var scoped = LeagueLobbyWindowPlacement.Capture(firstMonitor, new Rectangle(-1600, 160, 1280, 720), left);
+            var restored = LeagueLobbyWindowPlacement.Parse(scoped.Encode());
+            Require(restored.HasMonitorInterface && restored.FindDisplay(new[] { secondMonitor, firstMonitor }) == 1 &&
+                restored.FindDisplay(new[] { secondMonitor, null }) == -1 &&
+                restored.FindDisplay(new[] { firstMonitor, firstMonitor }) == -1 &&
+                LeagueLobbyWindowPlacement.Parse("monitor-v1:bad|0|0|1280|720") == null,
+                "Renumbered displays preserve the target; disconnected or ambiguous devices never substitute another monitor.");
+            Require(!saved.HasMonitorInterface && saved.FindDisplay(new[] { "DISPLAY1", "display2" }) == 1,
+                "Legacy placement records retain GDI device-name selection.");
             var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=" + saved.Encode() });
             Require(settings.LeagueLobbyWindowPlacement == saved.Encode() &&
                 Array.IndexOf(settings.BuildLines(), "LeagueLobbyWindowPlacement=" + saved.Encode()) >= 0 &&

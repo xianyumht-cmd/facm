@@ -153,6 +153,10 @@ namespace FACM.League
         internal int?[] OwnedCollectionCounts;
         internal bool CollectionCountsComplete => OwnedCollectionCounts != null &&
             OwnedCollectionCounts.Length == LeagueRewardsOverviewService.CollectionAssetTypes.Length && OwnedCollectionCounts.All(x => x.HasValue);
+        internal bool AssetOverviewComplete => AssetOverviewLoaded && OwnedChampions.HasValue && OwnedSkins.HasValue &&
+            RiotPoints.HasValue && AssetBlueEssence.HasValue && LootCounts != null && LootRows != null &&
+            LootKinds.HasValue && LootUnits.HasValue && RedeemableKinds.HasValue && NewLootKinds.HasValue &&
+            MissionsAvailable && MissionStatusKnown && CollectionCountsComplete;
         internal string[] AssetRows
         {
             get
@@ -889,9 +893,7 @@ namespace FACM.League
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     fresh.AssetViewRequested = true;
                     fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
-                    return Result(fresh.OwnedChampions.HasValue && fresh.OwnedSkins.HasValue && fresh.RiotPoints.HasValue &&
-                        fresh.AssetBlueEssence.HasValue && fresh.LootCounts != null && fresh.MissionsAvailable &&
-                        fresh.CollectionCountsComplete ? "asset-overview" : "asset-partial", fresh);
+                    return Result(fresh.AssetOverviewComplete ? "asset-overview" : "asset-partial", fresh);
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { return Result("asset-partial"); }
             }

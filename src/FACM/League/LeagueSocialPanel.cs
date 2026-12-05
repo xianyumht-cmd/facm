@@ -235,7 +235,7 @@ namespace FACM.League
                 if (_roster != null)
                     _target.Items.AddRange(_roster.Filter((LeagueFriendRosterSort)_sort.SelectedIndex,
                         Selected(_filter, -1), _search.Text).Select(index => new Choice
-                        { Index = index, Label = _roster.At(index).Label }).ToArray());
+                        { Index = index, Label = _roster.At(index).RosterLabel }).ToArray());
                 _target.SelectedItem = _target.Items.Cast<Choice>().FirstOrDefault(x => x.Index == selected);
                 if (selectFirst && _target.SelectedIndex < 0 && _target.Items.Count > 0) _target.SelectedIndex = 0;
             }

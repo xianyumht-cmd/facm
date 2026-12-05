@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace FACM.League
+{
+    internal sealed class LeagueLobbyFieldEvidence
+    {
+        internal const string EventSubmenuPath = "/lol-client-config/v3/client-config/lol.client_settings.event_hub.submenu";
+        internal const string DisabledSkinsPath = "/lol-platform-config/v1/namespaces/DisabledChampionSkins/DisabledChampionSkins";
+        internal const int SampleChampion = 22;
+
+        private readonly ILeagueClientApi _client;
+        private readonly Func<LeagueClientSession> _session;
+        private readonly Func<bool> _eligible;
+        private readonly LeaguePlayerDataService _player;
+
+        internal LeagueLobbyFieldEvidence(ILeagueClientApi client, Func<LeagueClientSession> session, Func<bool> eligible,
+            LeaguePlayerDataService player)
+        {
+            _client = client;
+            _session = session;
+            _eligible = eligible;
+            _player = player;
+        }
+
+        internal async Task<string> CaptureAsync()
+        {
+            if (!_eligible()) return "LobbyFieldProbe=idle_lobby_required";
+            var owner = _session();
+            if (owner == null) return "LobbyFieldProbe=client_unavailable";
+
+            using (var budget = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+            {
+                var token = budget.Token;
+                try
+                {
+                    var summoner = await ReadSummonerAsync(token).ConfigureAwait(false);
+                    if (summoner <= 0) return "LobbyFieldProbe=account_unavailable";
+                    if (!_eligible() || !LeagueEncounterReplayService.SessionMatches(owner, _session()))
+                        return "LobbyFieldProbe=context_changed";
+                    var config = await ReadAsync(EventSubmenuPath, token).ConfigureAwait(false);
+                    var disabled = await ReadAsync(DisabledSkinsPath, token).ConfigureAwait(false);
+                    var skins = await ReadAsync("/lol-champions/v1/inventories/" +
+                        summoner.ToString(CultureInfo.InvariantCulture) + "/champions/" +
+                        SampleChampion.ToString(CultureInfo.InvariantCulture), token).ConfigureAwait(false);
+                    var confirmed = await ReadSummonerAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (confirmed != summoner || !_eligible() || !LeagueEncounterReplayService.SessionMatches(owner, _session()))
+                        return "LobbyFieldProbe=context_changed";
+                    return Describe(config, skins, disabled);
+                }
+                catch (OperationCanceledException) { return "LobbyFieldProbe=timeout"; }
+                catch (Exception error)
+                {
+                    FACM.Services.AppLog.Info("Lobby field probes unavailable: " + error.GetType().Name);
+                    return "LobbyFieldProbe=unavailable";
+                }
+            }
+        }
+
+        private async Task<long> ReadSummonerAsync(CancellationToken token)
+        {
+            var data = await _client.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false);
+            return _player.ParseProfile(data)?.SummonerId ?? 0;
+        }
+
+        private async Task<object> ReadAsync(string path, CancellationToken token)
+        {
+            var bytes = await _client.TryGetBytesAsync(path, token).ConfigureAwait(false);
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return null;
+            try
+            {
+                return new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes));
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+
+        internal static string Describe(object config, object inventory, object disabledData)
+        {
+            var builder = new StringBuilder();
+            builder.AppendLine("LobbyFieldProbe=observed");
+            var enabled = Get(config, "enabled") as bool?;
+            builder.Append("B1EventSubmenuConfig=").AppendLine(enabled.HasValue ? enabled.Value ? "enabled" : "disabled" : "unavailable");
+            builder.AppendLine("B1EventSubmenuScope=config_only");
+            var disabled = disabledData as object[];
+            var haveDisabledList = disabled != null && disabled.Length <= 4096 && disabled.All(value => value is int && (int)value > 0);
+            var disabledIds = haveDisabledList ? new HashSet<int>(disabled.Cast<int>()) : null;
+            builder.Append("I8DisabledSkinList=").AppendLine(haveDisabledList ? "observed" : "unavailable");
+            var skins = Get(inventory, "skins") as object[];
+            if (!(Get(inventory, "id") is int id) || id != SampleChampion || skins == null || skins.Length > 128)
+            {
+                builder.AppendLine("I8CatalogSample=unavailable");
+                return builder.ToString();
+            }
+
+            var duplicates = new HashSet<int>(skins.Select(skin => Get(skin, "id")).OfType<int>()
+                .Where(skinId => skinId > 0 && skinId / 1000 == SampleChampion)
+                .GroupBy(skinId => skinId).Where(group => group.Count() > 1).Select(group => group.Key));
+            var owned = 0;
+            var unownedWithArt = 0;
+            var excluded = 0;
+            var unknown = 0;
+            foreach (var skin in skins)
+            {
+                if (!(Get(skin, "id") is int skinId) || skinId <= 0 || skinId / 1000 != SampleChampion || duplicates.Contains(skinId))
+                {
+                    unknown++;
+                    continue;
+                }
+                if (disabledIds?.Contains(skinId) == true)
+                {
+                    excluded++;
+                    continue;
+                }
+                var status = Get(Get(skin, "ownership"), "owned") as bool?;
+                if (status == true) owned++;
+                else if (status == false && HasSplashReference(skin)) unownedWithArt++;
+                else unknown++;
+            }
+            builder.AppendLine("I8CatalogSample=inventory_only");
+            builder.Append("I8OwnedRows=").AppendLine(owned.ToString(CultureInfo.InvariantCulture));
+            builder.Append("I8UnownedRowsWithArtReference=").AppendLine(unownedWithArt.ToString(CultureInfo.InvariantCulture));
+            builder.Append("I8RowsExcludedByConfig=").AppendLine(haveDisabledList
+                ? excluded.ToString(CultureInfo.InvariantCulture) : "unavailable");
+            builder.Append("I8UnqualifiedRows=").AppendLine(unknown.ToString(CultureInfo.InvariantCulture));
+            return builder.ToString();
+        }
+
+        private static object Get(object value, string key) =>
+            value is IDictionary<string, object> obj && obj.TryGetValue(key, out var result) ? result : null;
+
+        private static bool HasSplashReference(object skin)
+        {
+            var path = Get(skin, "uncenteredSplashPath") as string;
+            return !string.IsNullOrEmpty(path) && path.StartsWith("/lol-game-data/assets/", StringComparison.Ordinal) &&
+                path.Length <= 256 && !path.Contains("..") && path.IndexOfAny(new[] { '?', '#', '\\' }) < 0;
+        }
+
+        internal static void ValidateForSmokeTest()
+        {
+            var json = new JavaScriptSerializer();
+            var config = json.DeserializeObject("{\"enabled\":false}");
+            var disabled = json.DeserializeObject("[22002]");
+            var sample = json.DeserializeObject("{\"id\":22,\"skins\":[" +
+                "{\"id\":22001,\"ownership\":{\"owned\":true}}," +
+                "{\"id\":22002,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/disabled.jpg\"}," +
+                "{\"id\":22003,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/preview.jpg\"}," +
+                "{\"id\":22004,\"uncenteredSplashPath\":\"/lol-game-data/assets/unknown.jpg\"}]}");
+            var evidence = Describe(config, sample, disabled);
+            foreach (var expected in new[] { "B1EventSubmenuConfig=disabled", "I8OwnedRows=1", "I8UnownedRowsWithArtReference=1",
+                "I8RowsExcludedByConfig=1", "I8UnqualifiedRows=1" })
+                if (!evidence.Contains(expected)) throw new InvalidOperationException("Lobby field projection changed.");
+            var noConfig = Describe(config, sample, null);
+            var emptyConfig = Describe(config, sample, Array.Empty<object>());
+            if (!noConfig.Contains("I8DisabledSkinList=unavailable") ||
+                !noConfig.Contains("I8RowsExcludedByConfig=unavailable") ||
+                !noConfig.Contains("I8UnownedRowsWithArtReference=2") ||
+                !emptyConfig.Contains("I8DisabledSkinList=observed") ||
+                !emptyConfig.Contains("I8RowsExcludedByConfig=0"))
+                throw new InvalidOperationException("Unknown disabled-skin coverage became a confirmed empty list.");
+            var duplicate = json.DeserializeObject("{\"id\":22,\"skins\":[" +
+                "{\"id\":22003,\"ownership\":{\"owned\":true}}," +
+                "{\"id\":22003,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/preview.jpg\"}]}");
+            var duplicateEvidence = Describe(config, duplicate, disabled);
+            if (!duplicateEvidence.Contains("I8OwnedRows=0") ||
+                !duplicateEvidence.Contains("I8UnownedRowsWithArtReference=0") ||
+                !duplicateEvidence.Contains("I8UnqualifiedRows=2") || duplicateEvidence.Contains("22003"))
+                throw new InvalidOperationException("Ambiguous duplicate skin ownership was counted or disclosed.");
+            if (evidence.Contains(".jpg") || evidence.Contains("22003") ||
+                !Describe(null, null, null).Contains("I8CatalogSample=unavailable"))
+                throw new InvalidOperationException("Lobby field export disclosed raw inventory or lost availability.");
+        }
+    }
+}

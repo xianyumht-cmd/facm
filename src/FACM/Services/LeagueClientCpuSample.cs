@@ -27,15 +27,15 @@ namespace FACM.Services
             internal bool Complete;
         }
 
-        internal static void Append(StringBuilder output, string[] names, int processLimit)
+        internal static void Append(StringBuilder output, string[] names, int processLimit, int? desktop)
         {
             try
             {
-                var first = Capture(names, processLimit);
+                var first = Capture(names, processLimit, desktop);
                 var any = false;
                 foreach (var group in first) any |= group.Samples.Count != 0;
                 if (any) Thread.Sleep(SampleDelayMs);
-                var second = Capture(names, processLimit);
+                var second = Capture(names, processLimit, desktop);
                 var capacity = Math.Max(1, Environment.ProcessorCount);
                 output.AppendLine("CpuSampleScope=machine_logical_processor_normalized;LogicalProcessors=" + capacity.ToString(CultureInfo.InvariantCulture));
                 output.AppendLine("GGmanWebViewCpuScope=host_descendants_snapshot");
@@ -72,7 +72,7 @@ namespace FACM.Services
             catch (Exception error) { output.AppendLine("CpuSample=unavailable_" + error.GetType().Name); }
         }
 
-        private static Group[] Capture(string[] names, int limit)
+        private static Group[] Capture(string[] names, int limit, int? desktop)
         {
             var result = new Group[names.Length + 2];
             for (var i = 0; i < names.Length; i++)
@@ -82,9 +82,11 @@ namespace FACM.Services
                 try
                 {
                     processes = Process.GetProcessesByName(group.Name);
-                    group.Detected = processes.Length;
+                    var scoped = LeagueClientDiagnosticEvidence.SelectDesktopProcesses(processes, desktop,
+                        LeagueClientDiagnosticEvidence.ReadProcessSession, out var scopeComplete);
+                    group.Detected = scoped.Count;
                     var attempted = 0;
-                    foreach (var process in processes)
+                    foreach (var process in scoped)
                     {
                         if (attempted++ >= limit) break;
                         try
@@ -93,7 +95,7 @@ namespace FACM.Services
                         }
                         catch (Exception) { }
                     }
-                    group.Complete = group.Samples.Count == group.Detected;
+                    group.Complete = scopeComplete && group.Samples.Count == group.Detected;
                 }
                 catch (Exception) { group.Complete = false; }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }

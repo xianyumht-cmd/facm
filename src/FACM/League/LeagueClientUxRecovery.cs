@@ -19,11 +19,14 @@ namespace FACM.League
         private static readonly string[] Names = { Backend, Ux, "League of Legends", "League of Legends(TM)" };
         private readonly ILeagueDesktopPlatform _platform;
         private readonly Func<CancellationToken, Task> _wait;
+        private readonly Func<LeagueProcessSnapshot, bool> _windowObserved;
 
-        internal LeagueClientUxRecovery(ILeagueDesktopPlatform platform, Func<CancellationToken, Task> wait = null)
+        internal LeagueClientUxRecovery(ILeagueDesktopPlatform platform, Func<CancellationToken, Task> wait = null,
+            Func<LeagueProcessSnapshot, bool> windowObserved = null)
         {
             _platform = platform;
             _wait = wait ?? (token => Task.Delay(450, token));
+            _windowObserved = windowObserved;
         }
 
         internal async Task<LeagueGameRepairResult> RunAsync(LeagueClientSession session,
@@ -55,7 +58,9 @@ namespace FACM.League
             if (code >= 400 && code < 500) return Result("rejected", code);
             var transition = await WaitForTransitionAsync(before, staged, operation).ConfigureAwait(false);
             if (transition != "absent")
-                return Result(transition == "new" ? (launch ? "started" : "restarted") : transition, code);
+                return IsReplacement(transition)
+                    ? Result(launch ? "started" : "restarted", code, transition == "window")
+                    : Result(transition, code);
 
             // Finish an explicit restart after its first command even if the view has closed.
             // The second command still requires fresh evidence from the original backend.
@@ -70,8 +75,8 @@ namespace FACM.League
                     code = await send(LaunchPath, operation).ConfigureAwait(false);
                     if (code == NotSubmitted || code >= 400 && code < 500) return Result("incomplete", code);
                 }
-                return Result(await WaitForTransitionAsync(before, false, operation).ConfigureAwait(false) == "new"
-                    ? "restarted" : "incomplete", code);
+                var completed = await WaitForTransitionAsync(before, false, operation).ConfigureAwait(false);
+                return IsReplacement(completed) ? Result("restarted", code, completed == "window") : Result("incomplete", code);
             }
             catch (Exception error) when (error is OperationCanceledException || error is HttpRequestException ||
                 error is IOException || error is InvalidDataException || error is InvalidOperationException)
@@ -98,12 +103,14 @@ namespace FACM.League
                     replacement = null;
                     continue;
                 }
-                if (candidate.Matches(replacement)) return "new";
+                if (candidate.Matches(replacement))
+                    return _windowObserved?.Invoke(candidate) == true ? "window" : "new";
                 replacement = candidate;
             }
             return "unconfirmed";
         }
 
+        private static bool IsReplacement(string transition) => transition == "new" || transition == "window";
         private static bool IsIdle(string phase) => phase?.Trim() == "\"None\"" || phase?.Trim() == "\"Lobby\"";
         private static bool SameUx(LeagueProcessSnapshot before, LeagueProcessSnapshot after) =>
             before == null ? after == null : before.Matches(after);
@@ -128,7 +135,7 @@ namespace FACM.League
             internal bool GameActive;
         }
 
-        internal static LeagueGameRepairResult Result(string state, int? code = null)
+        internal static LeagueGameRepairResult Result(string state, int? code = null, bool windowObserved = false)
         {
             var success = state == "started" || state == "restarted";
             string key;
@@ -146,8 +153,10 @@ namespace FACM.League
             }
             return new LeagueGameRepairResult
             {
-                State = state, Success = success, Changed = success || state == "incomplete", Message = UiTextRuntime.Text(key),
-                Diagnostic = "ux-recovery=" + state + ";http=" + (code ?? 0)
+                State = state, Success = success, Changed = success || state == "incomplete",
+                Message = UiTextRuntime.Text(success && windowObserved ? UiTextKeys.LeagueUxRecoveryWindowObserved : key),
+                Diagnostic = "ux-recovery=" + state + ";http=" + (code ?? 0) +
+                    (success ? ";window=" + (windowObserved ? "observed" : "unconfirmed") : string.Empty)
             };
         }
     }

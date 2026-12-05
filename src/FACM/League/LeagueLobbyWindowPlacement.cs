@@ -1,14 +1,38 @@
 using System;
 using System.Drawing;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace FACM.League
 {
     internal sealed class LeagueLobbyWindowPlacement
     {
         private const int Unit = 10000;
+        private const string MonitorPrefix = "monitor-v1:";
         internal string Display;
         internal int X, Y, Width, Height;
+        internal bool HasMonitorInterface => Display?.StartsWith(MonitorPrefix, StringComparison.Ordinal) == true;
+
+        internal static string MonitorKey(string deviceInterface)
+        {
+            if (string.IsNullOrWhiteSpace(deviceInterface) || deviceInterface.Length >= 127) return null;
+            using (var hash = SHA256.Create())
+                return MonitorPrefix + BitConverter.ToString(hash.ComputeHash(
+                    Encoding.UTF8.GetBytes(deviceInterface.ToUpperInvariant()))).Replace("-", "");
+        }
+
+        internal int FindDisplay(string[] keys)
+        {
+            var match = -1;
+            for (var i = 0; i < keys.Length; i++)
+            {
+                if (!string.Equals(Display, keys[i], StringComparison.OrdinalIgnoreCase)) continue;
+                if (match >= 0) return -1;
+                match = i;
+            }
+            return match;
+        }
 
         internal static LeagueLobbyWindowPlacement Capture(string display, Rectangle bounds, Rectangle area)
         {
@@ -24,11 +48,20 @@ namespace FACM.League
         private static bool ValidSize(Size size) => size.Width >= 640 && size.Height >= 360 && size.Width <= 16384 &&
             size.Height <= 16384 && Math.Abs(size.Width / (double)size.Height - 16.0 / 9.0) <= 0.045;
 
+        private static bool ValidMonitorKey(string key)
+        {
+            if (!key.StartsWith(MonitorPrefix, StringComparison.Ordinal)) return true;
+            if (key.Length != MonitorPrefix.Length + 64) return false;
+            for (var i = MonitorPrefix.Length; i < key.Length; i++)
+                if ((key[i] < '0' || key[i] > '9') && (key[i] < 'A' || key[i] > 'F')) return false;
+            return true;
+        }
+
         internal static LeagueLobbyWindowPlacement Parse(string raw)
         {
             if (string.IsNullOrEmpty(raw) || raw.Length > 200) return null;
             var parts = raw.Split('|');
-            if (parts.Length != 5 || !ValidDisplay(parts[0]) ||
+            if (parts.Length != 5 || !ValidDisplay(parts[0]) || !ValidMonitorKey(parts[0]) ||
                 !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var x) ||
                 !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var y) ||
                 !int.TryParse(parts[3], NumberStyles.None, CultureInfo.InvariantCulture, out var width) ||
