@@ -51,3 +51,6 @@ try {
     $clear.Invoke($extras,$null)
 }
 Write-Output 'Glass host same-ID export generation fence passed.'
+$regionalFixture = $asm.GetType('FACM.Presentation.Glass.UnifiedWorkspaceRegionalDetailFixture',$true)
+$regionalFixture.GetMethod('Run',[Reflection.BindingFlags]'NonPublic,Static').Invoke($null,$null)
+Write-Output 'Glass host delayed same-ID regional detail fixture passed.'
