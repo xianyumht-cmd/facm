@@ -73,6 +73,71 @@ namespace FACM.Presentation.Glass
                 api.ReleaseA.TrySetResult(null);
                 SynchronizationContext.SetSynchronizationContext(original);
             }
+            ValidateOrdinaryRouteOwnership(module, performance, session);
+        }
+
+        private static void ValidateOrdinaryRouteOwnership(LeaguePlayerModule module, PerformanceModule performance,
+            LeagueClientSession session)
+        {
+            var api = new HeldPageApi();
+            SetFixtureField(module, "_service", new LeaguePlayerDataService(api, performance.Budgets,
+                null, null, () => session));
+            var messages = new List<string>();
+            var adapter = new UnifiedWorkspaceHistoryAdapter(() => true, () => false,
+                messages.Add, () => { }, () => { });
+            // The cancellation path only touches the already-created adapter. No WebView
+            // or window is initialized by this fixture.
+            var workspace = (UnifiedWorkspaceForm)System.Runtime.Serialization.FormatterServices
+                .GetUninitializedObject(typeof(UnifiedWorkspaceForm));
+            SetFixtureField(workspace, "_historyAdapter", adapter);
+            var shard = new PlayerHistoryShard();
+            var original = SynchronizationContext.Current;
+            var pump = new CallbackPump();
+            SynchronizationContext.SetSynchronizationContext(pump);
+            try
+            {
+                adapter.Start(module, 10, true);
+                pump.Until(() => api.PageCalls == 1);
+                shard.CancelOutside(workspace, "player-advanced");
+                Require(!api.PageToken.IsCancellationRequested,
+                    "Advanced history must keep the ordinary page request it can reuse.");
+                shard.CancelOutside(workspace, "dashboard");
+                Require(api.PageToken.IsCancellationRequested,
+                    "Leaving both history routes must cancel the ordinary read.");
+                api.Release.TrySetResult(null);
+                pump.Until(() => pump.Pending == 0);
+                Require(api.PageCalls == 1 && messages.Count == 0 && adapter.Snapshot == null,
+                    "Leaving history caused a retry or published an old response.");
+                Console.WriteLine("Glass ordinary history router ownership fixture passed: one read, no retry or stale publish.");
+            }
+            finally
+            {
+                adapter.Cancel();
+                api.Release.TrySetResult(null);
+                // The shell never initialized this form, so it has no window resources to release.
+                GC.SuppressFinalize(workspace);
+                SynchronizationContext.SetSynchronizationContext(original);
+            }
+        }
+
+        private sealed class HeldPageApi : ILeagueClientApi
+        {
+            private int _pageCalls;
+            internal int PageCalls { get { return Volatile.Read(ref _pageCalls); } }
+            internal CancellationToken PageToken;
+            internal readonly TaskCompletionSource<byte[]> Release =
+                new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                if (path == LeagueDashboardDetailsService.SummonerPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\\"puuid\\":\\"fixture-self\\"}"));
+                if (!path.StartsWith("/lol-match-history/v1/products/lol/fixture-self/matches?", StringComparison.Ordinal))
+                    return Task.FromResult<byte[]>(null);
+                PageToken = token;
+                Interlocked.Increment(ref _pageCalls);
+                return Release.Task;
+            }
         }
 
         private static LeagueRemotePlayerHistoryResult Page(string region)
