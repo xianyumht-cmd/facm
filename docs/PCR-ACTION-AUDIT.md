@@ -671,9 +671,13 @@ Native 来源：[LeaguePlayerForm.cs L910](https://github.com/xianyumht-cmd/facm
 
 - **生产数据层。** LeaguePlayerModule.Initialize 建立玩家数据、比赛详情、回放 owner；同一 _service 经 RuntimeCompanionReadService 暴露。近期页缓存由会话和目标约束，详情/样本补充按需读取。页面索引不能证明最后消费者已消失。[LeaguePlayerModule.cs L40](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Application/Modules/LeaguePlayerModule.cs#L40)；[LeaguePlayerDataService.cs L446](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerDataService.cs#L446)。
 - **候选 D4。** #374 的 LeagueDraftEvidenceCollector.ReadHistoryOutcomeAsync 使用精确 GameId 的本地详情，禁用 SGP 回退与目录补载，还核对队列、模式及可用英雄字段；它不读取首页的第一张卡。因此保留该服务契约，且不把草稿采样记为线上后台。[LeagueDraftEvidenceCollector.cs L330](https://github.com/xianyumht-cmd/facm/blob/ecbae60851a7bef2a0d873606d178eaaaf3ee47e/src/FACM/League/LeagueDraftEvidenceCollector.cs#L330)。
-- **下一项达到离线实施准入的候选**是剩余的「跨区域同号 + 迟到回调」宿主 fixture。两个合成区域、同一 gameId、不同主体，覆盖详情、返回、导出资格；成功条件是旧请求不能发布且无额外生产读取。改动可独立回滚。源代码已给出成员资格、会话和代际边界，现有单场 fixture 留有可测缺口。没有基础入口达到撤除准入。
+- **离线准入结果。** Glass 宿主已经覆盖同一合成玩家在两个区域选择同一 gameId 时的迟到回调，以及旧导出修订冻结。不同主体、真实保存与完整返回路径另验；没有基础入口达到撤除准入。
 - **仍待补**：Native Ready 计分板到返回的完整窗口消息循环、两端搜索/快捷键与回退状态、其他动态窗口菜单的逐项闭包、隐藏后的后台请求测量，以及国服同版本的官方入口、操作步骤与结果。当前没有材料能证明普通战绩、回放、赛后社交等与全部 GGman 步骤等价。继续保持 F1 和原排除，#383 仍独立后置。
 
 ### 同编号切换后的导出防线
 
 Windows 测试脚本直接调用已编译的 Glass 宿主导出入口：用同一个十进制比赛 ID 和两个不同结果对象模拟切换，清除所选项和重新选中后，旧修订都不能进入导出门；新修订能进入身份验证，但无客户端所有者时明确拒绝，不打开文件选择器。此例只验证宿主导出修订门，未覆盖跨区查询服务的迟到回调或真实保存。
+
+### 跨区迟到详情回归
+
+[候选 0e8c480](https://github.com/xianyumht-cmd/facm/commit/0e8c480803ea02ca6894e523d18990b43d082d43) 用同一合成玩家和两个区域、相同且超出 JS 安全整数范围的比赛编号，运行编译后的 Glass 宿主、模块与详情服务。A 区由假上游挂起，切换至 B 后验证 A 被取消，再放行仍然返回的 A；只允许 B 发布详情并获得新的导出修订。Windows 上[精确 Glass CI](https://github.com/xianyumht-cmd/facm/actions/runs/47537807123) 同时通过此用例与旧导出门用例；该提交的五项检查通过。测试只使用合成会话与假上游，未启动国服客户端、未执行保存、未验证不同账号或整页返回，也不能证明两端官方入口等价。
