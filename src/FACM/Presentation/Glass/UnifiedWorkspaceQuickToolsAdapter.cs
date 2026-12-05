@@ -891,7 +891,8 @@ namespace FACM.Presentation.Glass
                 else if (batch)
                 {
                     var result = await module.RemoveFriendsAsync(expected, batchIndices, source.Token);
-                    if (SocialCurrent(module, source)) PublishSocial(result.Snapshot, result.Status());
+                    if (SocialCurrent(module, source) && ReferenceEquals(_socialSnapshot, expected))
+                        PublishSocial(result.Snapshot, result.Status());
                 }
                 else
                 {
