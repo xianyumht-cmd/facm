@@ -14,6 +14,7 @@ on:
       - 'scripts/Start-Compact-Browser.ps1'
       - 'scripts/Start-Compact-WebView2.cmd'
       - 'scripts/Test-UnifiedWorkspaceBrowser.ps1'
+      - 'scripts/Test-PcrHistoryGlassHost.ps1'
       - '.github/workflows/glass-workbench-preview.yml'
   workflow_dispatch:
 
@@ -136,6 +137,12 @@ jobs:
         run: |
           msbuild FACM.sln /restore /m /p:Configuration=Release /p:Platform="Any CPU" /p:UseGlassWorkbenchPreview=true /p:ContinuousIntegrationBuild=true /v:minimal
           if ($LASTEXITCODE -ne 0) { throw 'Glass candidate build failed.' }
+
+      - name: Check Glass host history export with an offline fixture
+        if: github.event_name == 'pull_request'
+        shell: powershell
+        run: |
+          & .\scripts\Test-PcrHistoryGlassHost.ps1 -AssemblyPath 'src/FACM/bin/Release/net48/GGman.exe'
 
       - name: Validate unified single-window route and back contract
         shell: pwsh
@@ -363,3 +370,59 @@ jobs:
           path: artifacts/Compact-Public-Source-Probe/
           if-no-files-found: warn
           retention-days: 7
+
+  relay-draft-ci:
+    name: Notify when this draft's CI is ready
+    needs: preview
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+          github.repository == 'xianyumht-cmd/facm' &&
+          github.event.pull_request.number == 384 &&
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'docs/pcr-action-audit-382' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    concurrency:
+      group: ggman-draft-ci-relay-${{ github.event.pull_request.head.sha }}
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Recheck the exact draft and notify once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$DRAFT_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          repo='xianyumht-cmd/facm'
+          for attempt in {1..19}; do
+            current=$(gh api "repos/$repo/pulls/384" --jq 'select(.draft and .state == "open") | .head.sha')
+            [[ "$current" == "$DRAFT_HEAD" ]] || exit 0
+            runs=$(gh api --method GET "repos/$repo/actions/runs" -f head_sha="$DRAFT_HEAD" -f event=pull_request -F per_page=100)
+            states=$(jq -r --arg sha "$DRAFT_HEAD" '
+              [.workflow_runs[] | select(.head_sha == $sha)] as $runs |
+              [328504840, 333635995, 440583914] | .[] as $id |
+              ([$runs[] | select(.workflow_id == $id)] | max_by([.run_number, .run_attempt]) | .status // "missing")
+            ' <<<"$runs")
+            if [[ "$states" == $'completed\ncompleted\ncompleted' ]]; then
+              break
+            fi
+            if [[ "$attempt" == 19 ]]; then
+              echo 'Other checks are not ready; leave this head to the scheduled fallback.'
+              exit 0
+            fi
+            sleep 15
+          done
+          prefix="GGman draft CI ready: $DRAFT_HEAD run "
+          comments=$(gh api --paginate "repos/$repo/issues/384/comments" --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+          if grep -F "$prefix" <<<"$comments" >/dev/null; then
+            echo 'This head already has a CI signal.'
+            exit 0
+          fi
+          current=$(gh api "repos/$repo/pulls/384" --jq 'select(.draft and .state == "open") | .head.sha')
+          [[ "$current" == "$DRAFT_HEAD" ]] || exit 0
+          gh api --method POST "repos/$repo/issues/384/comments" \
+            -f body="$prefix$GITHUB_RUN_ID" --jq .id
