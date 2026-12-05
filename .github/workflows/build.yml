@@ -156,6 +156,15 @@ jobs:
             throw "League history synthetic smoke failed with exit code $($smoke.ExitCode)"
           }
 
+      - name: Check Native and Glass history handoff with offline fixtures
+        if: github.event_name == 'pull_request'
+        shell: powershell
+        run: |
+          & .\scripts\Test-PcrHistoryNative.ps1 -AssemblyPath $env:OUTPUT_EXE
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          python scripts/Test-PcrHistoryGlass.py $edge
+          if ($LASTEXITCODE -ne 0) { throw "Glass history fixture failed ($LASTEXITCODE)" }
+
       - name: Run host, response lifetime, performance and update contracts
         shell: pwsh
         run: |
