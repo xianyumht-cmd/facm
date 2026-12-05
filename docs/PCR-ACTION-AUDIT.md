@@ -4,6 +4,8 @@
 
 **证据和决策口径。** 下列生产项表示该提交具有入口或实现。每行官方同版本国服 UI 的入口、步骤和结果均待证；好友逐项删除、鼠标移动恢复在线是 #382 记录的用户观察，缺少可绑定版本的材料。历史 JS 定位和离线 fixture 只能证明契约或投影。未找到同版本材料时暂缓撤除；数据、后台消费者和回归须逐一签出。保留表示保护其用户任务；合并及撤除候选均须产品验收。
 
+> 更新：下文「首个实施切片」已形成独立草稿 #385；最新的合并反证、双端离线 fixture 与下一项准入决定见本页「补审」。
+
 ## 优先链路
 
 |动作 ID / 入口|实现、依赖与现状|建议处置与离线判据|
@@ -607,3 +609,62 @@ L1 六组分别为资产与领取、完整好友管理、比赛数据导出、�
 2. 用替身覆盖零项、取消、重复、8/9、第二项拒绝、超时、换号、中途取消、重复点击。计数包括调用与回读，终端状态逐项断言。分别核对 Native 和 Glass。随后再决定是否合并任何独立入口。
 3. 已查 [Glass 浏览器 fixture](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/scripts/Test-UnifiedWorkspaceBrowser.ps1) 有 revision=9 时提交 [2,1]、revision=10 清空预览；[锁定 smoke](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueOfflineStatusLockSmokeTest.cs) 有初始在线、断线、稳定不轮询、旧流不写；[玩家 smoke](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerSmokeTest.cs) 和 HistoryAdapter.ValidateForSmokeTest 是战绩回归入口。本轮仅查源码，未执行这些测试。待 Windows Build、Glass Candidate、UI Text、Mayhem、HLMD、DLM/storage 的对应离线门禁，以及旧路由返回、冻结名单、两端逐项结果和选定同局交接验收。
 4. 后续每个撤除提案附官方同版本证据、Native/Glass 导航差异、最后消费者（可见页/事件/定时/存储）、断网及换号回归、恢复入口方式。未证的后台独占性和未核实的 Native 专属入口保留。真实国服等价性、本地 Windows 交互、内存与 CPU 收益均待证。
+
+## 补审 · 从最近记录进入所选比赛复盘
+
+本节覆盖 main `0520c5699c233632fdb8740e2cad7dd6b90bd555`。#374 的草稿为 `ecbae60851a7bef2a0d873606d178eaaaf3ee47e`。#385 的逐项回执是独立候选，其五项 CI 对应 `5fb208f9cb5ac037f66f869541c8521ca0211d51`。此前 C1–C440 是控件索引；N1–N37 是导航索引。下面按用户的起点、结果和失败条件判定任务是否相同。
+
+### 两个前端实际如何到达复盘
+
+|步骤|Native|Glass|
+|---|---|---|
+|打开自己的近期记录|Shell 的 League 根进入 Hub，Player 工厂取得 LeaguePlayerForm。Shown 发起刷新，LoadRecentMatchesAsync 绑定当前账号，虚拟列表显示 _rows。|首页或侧栏的 player 打开基础页。PlayerHistoryShard.Ready 请求 10 条，HistoryAdapter 的快照供两条路由使用。recent 保持已读取顺序；击杀/KDA 排序、搜索和结果过滤会改变首行。|
+|指定某场|详情按钮与比赛行双击均进入 ShowSelectedDetailAsync。SelectedReplayMatch 只接受一个有效索引，取当前 _rows 的对象。无选择、无会话、正在加载或正在执行回放时中止。|点击某张比赛卡才产生 history-open-detail:<字符串 ID>。页面验证当前行集合，宿主 OpenRecentMatchDetail 检查当前路由、更新/清理互斥、19 位以内十进制 ID 和 ContainsMatch。普通「筛选与战绩详情」只导航，不携带选中比赛。|
+|将身份交给详情|委托参数是发起时会话、本机 owner、查询主体和选中对象。返回后再次核对窗体生命期、会话及同一选择对象；只有 Ready 打开 ScoreboardDialog。普通「浏览历史」则打开以当前玩家为主体的独立历史表单。|宿主保留共享 history 快照，打开 player-advanced，先发 history-select-local，再用同一字符串调用 LoadAdvancedHistoryDetail。StartLocal 检查已加载页和会话，按 GameId 查找并创建可取消的 12 秒请求。JS 仅接受处于高级页且存在于本地 ID 集合的选择。|
+|看结果及后续动作|计分板中的导出、分享、回放依赖详情与资格；对局分析按钮的输入是整个已筛选样本，结果不是一场计分板。|详情 Ready 后才渲染可用复盘。时间线、雷达、区域详情和导出各有命令；保存状态同时校验比赛 ID 和 revision。区域搜索持有独立结果，不能把本地 ID 当远端身份。|
+|离开、换号或异步晚到|离开表单取消 lifetime 与采集；详情返回时重新检查对象和会话。远端主体另传，需防止将查询对象当作登录账号。|加载更多先取消详情及区域读取；离开允许的两条路由时取消历史读取。详情使用代际和会话检查。新高级列表清空上次选择；丢失成员资格不能仅凭旧 ID 重新选中。|
+
+证据：[LeagueHubForm.cs L62](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueHubForm.cs#L62), [LeaguePlayerModule.cs L60](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Application/Modules/LeaguePlayerModule.cs#L60), [LeaguePlayerForm.cs L1078](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerForm.cs#L1078), [UnifiedWorkspaceHistoryShards.cs L6](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Presentation/Glass/UnifiedWorkspaceHistoryShards.cs#L6), [UnifiedWorkspaceHistoryPage.cs L37](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Presentation/Glass/UnifiedWorkspaceHistoryPage.cs#L37), [UnifiedWorkspaceHistoryDetailAdapter.cs L34](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Presentation/Glass/UnifiedWorkspaceHistoryDetailAdapter.cs#L34), [GGman-Unified-Workspace.html L4225](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Presentation/Glass/GGman-Unified-Workspace.html#L4225)。
+
+**合并决定：暂缓。** 在按击杀排序后，首行可变为较早一局；搜索还可令最新一局根本不在可见结果内。把现有入口统一跳到高级页会丢失行选择，把首行直接传入又会选错比赛。Native 按选中对象打开计分板，而两端的整页浏览会话、筛选和分页均有独立用途。即使保留数据层，丢失调用上下文也会造成回归。审批合并前还须证明旧首页、侧栏、搜索、返回及手动浏览的每条路径都能到达原任务，且本地/远端同号、空页、晚到结果和账号切换不会串场。
+
+### 离线输入、执行边界和验收
+
+|场景|输入与预期|现有证据及边界|
+|---|---|---|
+|基本交接及 ID 精度|A 为 9007199254740993、击杀 1；B 为 9007199254740992、击杀 9。近期顺序 A/B，按击杀为 B/A，筛 A 后只能向宿主提交 A 的完整字符串。|新增 Glass fixture 运行实际 HTML、点击真实控件，以本地 WebView 消息替身记录命令；向高级页交付 B 的晚到结果不能呈现，随后 A 的 Ready 应呈现，替换为空页后旧选择失效。|
+|Native 的第二行与会话失效|将虚拟列表设为 B/A，双击第二行应只把 A、fixture-self 主体与 owner 交给现有详情委托。无选择不能取得比赛。移除当前会话后再次双击不能读取。|新增 Windows STA fixture 构造实际 Player 窗体与现有假 API，传回 Unavailable 以阻止打开窗口，再运行既有超时/会话缓存、稀疏详情、远端历史测试。Ready 弹窗、点击返回后的焦点/滚动位置另验。|
+|切区同号、晚到、空页|区域甲和乙的合成记录具有相同 GameId；选择甲、发起详情、切乙，再交付甲的结果，期望乙的页面保持原状，且不能导出甲。|现有 Browser 脚本已覆盖单个大 ID、区域操作、选定结果和导出 revision。上述跨区域同号的完整宿主重放仍缺，不能据此审批路由替换。|
+|现有消费者的读量|初次进入、选择同页记录、详情返回、翻页、刷新各记一次缓存命中/读取；按查询主体与区域区分。|HistoryAdapter 有分页重叠去重 smoke，Player smoke 有切号及远端页隔离断言。未量化生产命中率、网络差值或内存收益。|
+
+Windows 复现：在仓库根目录对已构建的同版本程序集执行 `powershell -STA -File scripts/Test-PcrHistoryNative.ps1 -AssemblyPath src/FACM/bin/Release/net48/GGman.exe`。Glass 执行 `python scripts/Test-PcrHistoryGlass.py <本机 Edge 或 Chromium 可执行文件>`。后者生成临时 HTML 与临时浏览器配置，页面沿用原 connect-src 限制。Windows PR 构建运行这两项。直接读取源码并执行 JS 行渲染与点击处理片段，已验证 A/B 排序、筛选、旧卡与读取中点击被拦截；这一小范围检查不覆盖真实 WebView2 宿主。CI 结果须按提交查询。
+
+既有 fixture：[Test-UnifiedWorkspaceBrowser.ps1 L1168](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/scripts/Test-UnifiedWorkspaceBrowser.ps1#L1168), [LeaguePlayerSmokeTest.cs L2066](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerSmokeTest.cs#L2066), [UnifiedWorkspaceHistoryAdapter.cs L260](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Presentation/Glass/UnifiedWorkspaceHistoryAdapter.cs#L260)。
+
+### Native 动态动作与后台消费者
+
+“Native 专属”在下表中指已定位的 WinForms 交互形态。对未逐项证明的 Glass 对应动作，记录差异待核，不推断整项能力独占。每项的国服同版本入口、操作序列及结果均待证。
+
+|用户任务|真实触发点与数据消费者|合并风险、处置和验收|
+|---|---|---|
+|按多名玩家/英雄筛选已加载战绩|Player 勾选列表和搜索更新 _selectedPlayers/_selectedChampions，ApplySimpleFilter 更新虚拟行；远端页另有按位置及参与者编辑。|保留选择上下文；单一搜索框无法表达同一谓词。核验清空、跨账号重置及视图切换。|
+|组合筛选多个条件|Player 的高级筛选按钮打开 LeagueAdvancedMatchHistoryForm，确定后核对打开时的账号再应用；远端页有自己的 EditAdvancedFilter。|保留树状谓词、取消及已有筛选。Glass 单值队列/胜负下拉未证明覆盖该操作。|
+|在筛选条件下继续查找并中止|StartCollectionAsync 要求有效筛选，读取本次采集设置，CollectMatchesAsync 以 linked token、进度、账号和会话运行；停止或关窗取消，切号清除旧页。|保留按任务发起的分页；这与首页“读取更多”有不同的停止条件。验证目标数、取消、中途切号零旧结果。|
+|对一组已选样本作分析或补充详情|分析按钮把筛选后的 _rows 传给 LeaguePlayerHistoryAnalysis.ShowAsync。用户可单独启动 hydrate、时间线分析或停止；窗体关闭取消，补充读取经 service 再验 owner。|保留样本、分母、未知值和取消；不能以某一场的高级计分板取代整组分析。|
+|查询另一个玩家再查看历史/分页|Riot 查询后 OpenRemotePlayerHistory，LeagueRemotePlayerHistoryForm 有前后页、详情、回放和资料入口；本机 owner 与目标身份分别传递。|保留远端独立对象和来源；同 ID、队列相同仍需核对主体和地区。|
+|查看资料分栏、排序专精|从自身/远端页打开 LeaguePlayerProfileDialog，按所选页 LoadSelectedAsync，专精表 ColumnClick 排序，关闭取消 lifetime。|按需资料消费者保留；普通资料页撤除候选不得影响此入口或发起额外读取。|
+|看赛后摘要并翻页|Efficiency 的 ReadPostgameReviewAsync 使用赛后快照和独立请求。成功后 TurnPostgameReviewPage 在已有结果中翻页。|当时的赛后快照与历史比赛键来源不同；保留门控，不将两种“复盘”视作同一入口。|
+|打开状态和刷新倒计时|Dashboard 拥有活动相关的 2/3/5/8 秒刷新、隐藏或最小化时 10 秒；单独的 1 秒重生计时器按条件启动，FormClosed 释放二者。|此后台成本属于 Dashboard 生命周期。删 Player 导航不能据此申报停两个定时器；测试打开、隐藏、返回、关闭。|
+|从动态候补按钮操作 / 打开高光管理|Live 对每个候补按钮绑定 capturedId，窗口关闭释放缓存图像；capture 按钮打开独立高光表单。|保留由实际快照产生的动态入口；撤除固定导航不能留下旧对象可执行。|
+|查看推荐后显式应用|Recommendation 的刷新与 ApplySelectedAsync 分离；离开取消 lifetime。|普通展示待证；应用动作需保留所选项及回执。不同前端间仍缺同一预览数据回归。|
+|单次改在线状态、签名或外观|Presence 按钮捕获具体 mode，签名和排位状态分别保存。资料定制表单分别应用已选皮肤、移除徽章、清除令牌或表情。|分别核实状态读写与展示；这些表单不能代替已保护的离线锁控制器。|
+|读取故障记录或执行选定修复|GameRepairForm 动态 action row 指向独立操作；读取近期故障、重启确认和启动恢复各自持有取消边界。|保留诊断入口及动作确认；只读查看不能合并成会执行修复的点击。|
+
+Native 来源：[LeaguePlayerForm.cs L910](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerForm.cs#L910), [LeagueRemotePlayerHistoryForm.cs L684](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueRemotePlayerHistoryForm.cs#L684), [LeaguePlayerHistoryAnalysis.cs L1757](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerHistoryAnalysis.cs#L1757), [LeaguePlayerProfileDialog.cs L207](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerProfileDialog.cs#L207), [LeagueEfficiencyForm.cs L1314](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueEfficiencyForm.cs#L1314), [LeagueDashboardForm.cs L602](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueDashboardForm.cs#L602), [LeagueLiveForm.cs L430](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueLiveForm.cs#L430), [LeagueRecommendationForm.cs L237](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueRecommendationForm.cs#L237), [LeaguePresenceForm.cs L191](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePresenceForm.cs#L191), [LeagueProfileCustomizationForm.cs L141](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueProfileCustomizationForm.cs#L141), [LeagueGameRepairForm.cs L277](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeagueGameRepairForm.cs#L277)。
+
+### 共享所有权、候选与准入决定
+
+- **生产数据层。** LeaguePlayerModule.Initialize 建立玩家数据、比赛详情、回放 owner；同一 _service 经 RuntimeCompanionReadService 暴露。近期页缓存由会话和目标约束，详情/样本补充按需读取。页面索引不能证明最后消费者已消失。[LeaguePlayerModule.cs L40](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/Application/Modules/LeaguePlayerModule.cs#L40)；[LeaguePlayerDataService.cs L446](https://github.com/xianyumht-cmd/facm/blob/0520c5699c233632fdb8740e2cad7dd6b90bd555/src/FACM/League/LeaguePlayerDataService.cs#L446)。
+- **候选 D4。** #374 的 LeagueDraftEvidenceCollector.ReadHistoryOutcomeAsync 使用精确 GameId 的本地详情，禁用 SGP 回退与目录补载，还核对队列、模式及可用英雄字段；它不读取首页的第一张卡。因此保留该服务契约，且不把草稿采样记为线上后台。[LeagueDraftEvidenceCollector.cs L330](https://github.com/xianyumht-cmd/facm/blob/ecbae60851a7bef2a0d873606d178eaaaf3ee47e/src/FACM/League/LeagueDraftEvidenceCollector.cs#L330)。
+- **下一项达到离线实施准入的候选**是剩余的「跨区域同号 + 迟到回调」宿主 fixture。两个合成区域、同一 gameId、不同主体，覆盖详情、返回、导出资格；成功条件是旧请求不能发布且无额外生产读取。改动可独立回滚。源代码已给出成员资格、会话和代际边界，现有单场 fixture 留有可测缺口。没有基础入口达到撤除准入。
+- **仍待补**：Native Ready 计分板到返回的完整窗口消息循环、两端搜索/快捷键与回退状态、其他动态窗口菜单的逐项闭包、隐藏后的后台请求测量，以及国服同版本的官方入口、操作步骤与结果。当前没有材料能证明普通战绩、回放、赛后社交等与全部 GGman 步骤等价。继续保持 F1 和原排除，#383 仍独立后置。
