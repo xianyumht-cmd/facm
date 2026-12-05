@@ -182,7 +182,9 @@ namespace FACM.League
         private readonly LeagueWindowAttributeChange<Rectangle> _boundsChange = new LeagueWindowAttributeChange<Rectangle>();
         private readonly LeagueWindowAttributeChange<bool> _pinChange = new LeagueWindowAttributeChange<bool>();
         private readonly LeagueWindowAttributeChange _frameChange = new LeagueWindowAttributeChange();
-        private readonly LeagueWindowAttributeChange _opacityChange = new LeagueWindowAttributeChange();
+        // TryReadOpacity returns -2 only for this verified window owner's incomplete layer.
+        private readonly LeagueWindowAttributeChange<int> _opacityChange =
+            new LeagueWindowAttributeChange<int>(value => value == -2);
         private long _windowChangeGeneration;
         private readonly AppSettings _settings;
         private readonly Func<LeagueDashboardPhaseState> _phase;

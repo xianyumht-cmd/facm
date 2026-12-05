@@ -396,7 +396,7 @@ namespace FACM.League
 
         private static void ValidateWindowAttributeChanges()
         {
-            var state = new LeagueWindowAttributeChange();
+            var state = new LeagueWindowAttributeChange<int>(value => value == -2);
             var fixture = new AttributeFixture { Value = -1 };
             Require(state.Apply(217, fixture.Read, fixture.Write, out var changed) && changed && state.Pending &&
                 state.Apply(179, fixture.Read, fixture.Write, out changed) && changed &&
@@ -453,6 +453,17 @@ namespace FACM.League
             var count = writes;
             Require(state.Restore(read, write, out _) && writes == count && observed == second,
                 "Do not overwrite a later manual adjustment.");
+            var manual = new Rectangle(240, 250, 1280, 720);
+            foreach (var acknowledged in new[] { false, true })
+            {
+                observed = original;
+                Require(state.Apply(first, read, write, out _), "Establish an owned change before a racing adjustment.");
+                Require(!state.Apply(second, read, value => { observed = manual; return acknowledged; }, out _) &&
+                    !state.Pending, "A racing manual geometry is not owned just because it appeared during write readback.");
+                count = writes;
+                Require(state.Restore(read, write, out _) && writes == count && observed == manual,
+                    "Restore leaves the unexplained manual geometry untouched.");
+            }
             var pin = new LeagueWindowAttributeChange<bool>();
             var pinned = false;
             LeagueWindowAttributeRead<bool> readPin = (out bool value) => { value = pinned; return !blocked; };
