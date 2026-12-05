@@ -57,7 +57,7 @@ namespace FACM.League
             _sort.SelectedIndex = 0;
             _group = new ComboBox { Width = 160, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialGroup) };
             _text = new TextBox { Width = 260, MaxLength = 128, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialInput) };
-            _status = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+            _status = new Label { AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = FacmDesignSystem.TextMuted };
             _activity = new Label { AutoSize = true, MaximumSize = new Size(420, 0), ForeColor = FacmDesignSystem.TextMuted };
             _body.Controls.Add(new Label { Text = searchLabel, AutoSize = true });
             _body.Controls.Add(_search); _body.Controls.Add(_sort); _body.Controls.Add(_filter);
@@ -276,8 +276,9 @@ namespace FACM.League
                 if (removeBatch)
                 {
                     var indices = _batch.Items.Cast<Choice>().Select(choice => choice.Index).ToArray();
-                    var result = await _module.RemoveFriendsAsync(_snapshot, indices, source.Token);
-                    if (Current(source)) Render(result.Snapshot, result.Status());
+                    var expected = _snapshot;
+                    var result = await _module.RemoveFriendsAsync(expected, indices, source.Token);
+                    if (Current(source) && ReferenceEquals(_snapshot, expected)) Render(result.Snapshot, result.Status());
                 }
                 else if (action.HasValue)
                 {
@@ -321,6 +322,7 @@ namespace FACM.League
             _roster = null;
             if (IsDisposed) return;
             _body.Visible = false;
+            _status.Text = string.Empty;
             _populating = true;
             try
             {
