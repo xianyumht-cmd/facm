@@ -14,6 +14,7 @@ on:
       - 'scripts/Start-Compact-Browser.ps1'
       - 'scripts/Start-Compact-WebView2.cmd'
       - 'scripts/Test-UnifiedWorkspaceBrowser.ps1'
+      - 'scripts/Test-PcrHistoryGlassHost.ps1'
       - '.github/workflows/glass-workbench-preview.yml'
   workflow_dispatch:
 
@@ -136,6 +137,12 @@ jobs:
         run: |
           msbuild FACM.sln /restore /m /p:Configuration=Release /p:Platform="Any CPU" /p:UseGlassWorkbenchPreview=true /p:ContinuousIntegrationBuild=true /v:minimal
           if ($LASTEXITCODE -ne 0) { throw 'Glass candidate build failed.' }
+
+      - name: Check Glass host history export with an offline fixture
+        if: github.event_name == 'pull_request'
+        shell: powershell
+        run: |
+          & .\scripts\Test-PcrHistoryGlassHost.ps1 -AssemblyPath 'src/FACM/bin/Release/net48/GGman.exe'
 
       - name: Validate unified single-window route and back contract
         shell: pwsh
