@@ -56,6 +56,33 @@ try {
   deliver({type:"history-advanced-list",rows:[],error:true});
   deliver({type:"history-select-local",id:newest});
   check(get("advancedHistoryDetail").hidden, "missing membership after list replacement");
+  // The bridge records the actual browser requests; the route echo below
+  // is synthetic and does not claim to test native host navigation.
+  const key = (target, name, options = {}) => target.dispatchEvent(new KeyboardEvent(
+    "keydown", {key:name,bubbles:true,cancelable:true,...options}));
+  const beforeBack = window.pcrCommands.length;
+  get("routeTitle").dispatchEvent(new KeyboardEvent("keydown", {
+    key:"Escape",bubbles:true,cancelable:true,isComposing:true
+  }));
+  check(window.pcrCommands.length === beforeBack, "IME escape must not leave analysis");
+  key(get("routeTitle"), "ArrowLeft", {altKey:true});
+  check(window.pcrCommands.length === beforeBack + 1 &&
+    window.pcrCommands.at(-1) === "back", "analysis keyboard back command");
+  deliver("detail:player");
+  deliver({type:"history-details", name:"Fixture", rows:[row(newest,"A",1),row(older,"B",9)]});
+  check(get("historySearch").value === "A" && get("historySort").value === "kills",
+    "return lost search or sort");
+  check(cards().length === 1 && cards()[0].dataset.recentGameId === newest,
+    "return replaced the exact filtered match");
+  const beforeClear = window.pcrCommands.length;
+  key(get("historySearch"), "Escape");
+  check(get("historySearch").value === "" && window.pcrCommands.length === beforeClear &&
+    cards().length === 2 && cards()[0].dataset.recentGameId === older,
+    "Escape in a populated search must clear locally and preserve sort");
+  key(get("historySearch"), "Escape");
+  check(window.pcrCommands.length === beforeClear + 1 && window.pcrCommands.at(-1) === "back",
+    "Escape after clearing search must navigate back");
+
   document.documentElement.dataset.pcrResult = "pass";
 } catch (error) {
   document.documentElement.dataset.pcrResult = "fail";
@@ -84,7 +111,7 @@ def main():
         root = next((line for line in rendered.splitlines() if "<html " in line), "")
         if 'data-pcr-result="pass"' not in root:
             raise SystemExit("Glass history fixture failed: " + root[:500])
-    print("Glass history selection, review and invalidation passed")
+    print("Glass history selection, review, invalidation and keyboard return passed")
 
 if __name__ == "__main__":
     main()
