@@ -29,6 +29,10 @@ namespace FACM.Services
         public const string LeagueSocialBatchRemoveChoice = "LeagueSocialBatchRemoveChoice";
         public const string LeagueSocialBatchDelete = "LeagueSocialBatchDelete";
         public const string LeagueSocialBatchTitle = "LeagueSocialBatchTitle";
+        public const string LeagueSocialItemConfirmed = "LeagueSocialItemConfirmed";
+        public const string LeagueSocialItemRejected = "LeagueSocialItemRejected";
+        public const string LeagueSocialItemUnverified = "LeagueSocialItemUnverified";
+        public const string LeagueSocialItemNotExecuted = "LeagueSocialItemNotExecuted";
         public const string LeagueSocialBatchProgress = "LeagueSocialBatchProgress";
         public const string LeagueSocialSearch = "LeagueSocialSearch";
         public const string LeagueSocialSort = "LeagueSocialSort";

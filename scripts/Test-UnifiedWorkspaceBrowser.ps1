@@ -1153,8 +1153,12 @@ batchUnmark.click();
 socialPass=socialPass&&batchList.options.length===1&&batchList.options[0].value==='2';
 batchAdd.click();batchDelete.click();
 socialPass=socialPass&&batchDelete.disabled&&window.__sceneCommands.at(-1)==='room:social:remove:{"Revision":9,"Indices":[2,1]}';
-sendFixture(Object.assign({},rosterFixture,{revision:10,sameOwner:true}));
-socialPass=socialPass&&batchList.options.length===0;
+var afterSubmit=window.__sceneCommands.length;
+batchDelete.click();
+var receiptText='第 1 项 · 已确认删除\n第 2 项 · 已尝试，结果未核实\n第 3 项 · 未执行';
+sendFixture(Object.assign({},rosterFixture,{revision:10,sameOwner:true,status:receiptText}));
+socialPass=socialPass&&window.__sceneCommands.length===afterSubmit&&batchList.options.length===0&&
+ document.querySelector('#socialStatus').textContent===receiptText;
 socialSearch.value='absent';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
 sendFixture({type:'social-state',revision:11,available:true,hasFriends:false,sameOwner:false,filter:-1,

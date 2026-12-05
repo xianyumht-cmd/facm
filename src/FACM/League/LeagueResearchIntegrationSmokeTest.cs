@@ -549,10 +549,34 @@ namespace FACM.League
             Require(result.State == "rejected" && result.Removed == 1 && result.Requested == 3 &&
                 api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-2" }),
                 "A confirmed partial batch must stop on rejection and preserve exact progress.");
+            Require(result.Outcomes.SequenceEqual(new[] { FriendRemovalOutcome.Confirmed, FriendRemovalOutcome.Rejected,
+                FriendRemovalOutcome.NotExecuted }), "Only an explicit refusal may be reported as rejected.");
             api.Self = "next-account";
             result = service.RemoveFriendsAsync(result.Snapshot, new[] { 2 }, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && result.Removed == 0 && api.RemovalAttempts.Count == 2,
                 "A changed account must receive none of the pending writes.");
+
+            Require(result.Outcomes.All(x => x == FriendRemovalOutcome.NotExecuted), "Stale account attempted a removal.");
+
+            api = new SocialFixture();
+            api.FriendIds.AddRange(new[] { "friend-2", "friend-3" });
+            api.AfterRemoval = () => api.Apply = false;
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, new[] { 1, 2, 3 }, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Outcomes.SequenceEqual(new[] { FriendRemovalOutcome.Confirmed, FriendRemovalOutcome.AttemptedUnverified,
+                FriendRemovalOutcome.NotExecuted }) && api.RemovalAttempts.SequenceEqual(new[] { "friend-1", "friend-2" }),
+                "An unverified second removal must preserve the first receipt and leave the third untouched.");
+
+            api = new SocialFixture();
+            api.FriendIds.AddRange(Enumerable.Range(2, 8).Select(i => "friend-" + i));
+            service = new LeagueSocialManagementService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            result = service.RemoveFriendsAsync(snapshot, Enumerable.Range(1, 9).ToArray(), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Outcomes.Length == 0 && api.Writes == 0, "Oversized selection dispatched work.");
+            result = service.RemoveFriendsAsync(snapshot, Enumerable.Range(1, 8).ToArray(), CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.Outcomes.Length == 8 && result.Outcomes.All(x => x == FriendRemovalOutcome.Confirmed) && api.Writes == 8,
+                "Eight selected friends must receive exactly eight confirmed receipts.");
 
             api = new SocialFixture { Apply = false };
             api.FriendIds.Add("friend-2");
