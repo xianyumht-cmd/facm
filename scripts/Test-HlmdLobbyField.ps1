@@ -236,7 +236,9 @@ function Compare-FieldCaptures($Captures) {
             [guid]$capture.trialId -eq [guid]::Empty -or $capture.clientBuild -notmatch '^[0-9]+(\.[0-9]+){1,4}$' -or
             $capture.surface -cnotin @('landing', 'activity', 'esports', 'skin-recommendations', 'livestream', 'store') -or
             $null -eq $capture.sampledAtUtc -or
+            ($capture.intervals -isnot [int] -and $capture.intervals -isnot [long]) -or
             $capture.intervals -lt 10 -or $capture.intervals -gt 120 -or
+            ($capture.settleSeconds -isnot [int] -and $capture.settleSeconds -isnot [long]) -or
             $capture.settleSeconds -lt 0 -or $capture.settleSeconds -gt 60) {
             throw 'Invalid capture metadata.'
         }
@@ -406,6 +408,17 @@ function Test-FieldCapture {
         $comparison.metrics.desktopClientTotal.cpuPercentOneCore.restoredMinusBaseline -ne 0 -or
         $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {
         throw 'Comparison lost stage direction, restored evidence, or missingness.'
+    }
+    foreach ($key in @('intervals', 'settleSeconds')) {
+        $original = $captures[1].$key
+        foreach ($invalid in @($null, [string]$original, ([double]$original + 0.5))) {
+            $captures[1].$key = $invalid
+            $rejected = $false
+            try { $null = Compare-FieldCaptures $captures }
+            catch { $rejected = $_.Exception.Message -eq 'Invalid capture metadata.' }
+            if (!$rejected) { throw "Non-integer capture metadata was accepted: $key." }
+        }
+        $captures[1].$key = $original
     }
     $captures[1].discardedCadenceIntervals = 2
     $rejected = $false
