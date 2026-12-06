@@ -352,11 +352,31 @@ jobs:
         shell: pwsh
         env:
           CANDIDATE_SOURCE: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:CANDIDATE_SOURCE -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing exact draft source SHA.' }
+          if ($env:CANDIDATE_SOURCE -cnotmatch '^[0-9a-f]{40}$' -or $env:CANDIDATE_BASE -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Missing exact draft head or base SHA.'
+          }
+          $builtCommit = [string](git rev-parse HEAD)
+          if ($LASTEXITCODE -ne 0 -or $builtCommit -cne $env:GITHUB_SHA) {
+            throw 'Checked-out commit disagrees with the pull request build revision.'
+          }
+          # cat-file reads the raw merge parents even in a depth-one checkout.
+          $header = @(git cat-file -p HEAD)
+          if ($LASTEXITCODE -ne 0 -or $header.Count -lt 4 -or
+              $header[0] -cnotmatch '^tree [0-9a-f]{40}$' -or
+              $header[1] -cne "parent $env:CANDIDATE_BASE" -or
+              $header[2] -cne "parent $env:CANDIDATE_SOURCE" -or
+              $header[3] -cmatch '^parent ') {
+            throw 'Candidate checkout is not the exact draft-head/base test merge.'
+          }
+          $builtTree = $header[0].Substring(5)
           $source = Get-Item -LiteralPath 'artifacts/GGman.exe'
           $buildInfo = Get-Content -LiteralPath 'artifacts/BUILD-INFO.json' -Raw | ConvertFrom-Json
+          if ([string]$buildInfo.commit -cne $builtCommit) {
+            throw 'Candidate build metadata names a different checked-out commit.'
+          }
           $hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
           if ($source.Length -le 0 -or $source.Length -ne $buildInfo.size_bytes -or $hash -cne $buildInfo.sha256) {
             throw 'Candidate binary disagrees with its build metadata.'
@@ -374,7 +394,12 @@ jobs:
             [ordered]@{
               purpose = 'offline_asset_name_rehearsal_not_a_release'
               source_head = $env:CANDIDATE_SOURCE
-              build_commit = $buildInfo.commit
+              source_base = $env:CANDIDATE_BASE
+              build_commit = $builtCommit
+              build_tree = $builtTree
+              workflow_run = $env:GITHUB_RUN_ID
+              workflow_attempt = $env:GITHUB_RUN_ATTEMPT
+              signature_status = $buildInfo.signature_status
               size_bytes = $source.Length
               sha256 = $hash
               names_verified = @('GGman.exe', 'FACM.exe')
