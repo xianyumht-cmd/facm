@@ -95,9 +95,14 @@ namespace FACM.League
             var day = now.Date;
             _samples.RemoveAll(x => day - x.Day >= Retention);
             foreach (var bucket in _samples.GroupBy(x => x.Platform + "|" + x.Queue).ToArray())
-                foreach (var old in bucket.Reverse().Skip(BucketCapacity).ToArray()) _samples.Remove(old);
-            if (_samples.Count > Capacity) _samples.RemoveRange(0, _samples.Count - Capacity);
+                foreach (var old in NewestFirst(bucket).Skip(BucketCapacity).ToArray()) _samples.Remove(old);
+            if (_samples.Count > Capacity)
+                foreach (var old in NewestFirst(_samples).Skip(Capacity).ToArray()) _samples.Remove(old);
         }
+
+        private static IEnumerable<Sample> NewestFirst(IEnumerable<Sample> rows) =>
+            // Prefer the latest UTC day even if the system clock rolled back; break same-day ties by observation order.
+            rows.Reverse().OrderByDescending(row => row.Day);
 
         internal void Record(string platform, int queue, DateTime now, double seconds, double gap, bool completed)
         {
@@ -147,8 +152,8 @@ namespace FACM.League
             {
                 // A read after a wall-clock correction must not erase observations made on a later day.
                 var day = now.Date;
-                rows = _samples.Where(x => x.Platform == platform && x.Queue == queue &&
-                    x.Day <= day && day - x.Day < Retention).Reverse().Take(BucketCapacity).ToArray();
+                rows = NewestFirst(_samples.Where(x => x.Platform == platform && x.Queue == queue &&
+                    x.Day <= day && day - x.Day < Retention)).Take(BucketCapacity).ToArray();
             }
             var completed = rows.Where(x => x.Completed).ToArray();
             var summary = new LeagueQueueHistorySummary
@@ -619,6 +624,21 @@ namespace FACM.League
                 restored.Summarize("HN1", 450, now.AddDays(14), null).Completed != 0 ||
                 restored.Summarize("HN1", 450, now, null).Completed != 2)
                 throw new InvalidOperationException("Clock corrections lost bounded queue history or bypassed its visibility window.");
+
+            // Capacity is a bound, not permission for a run of backdated samples to erase a later day.
+            for (var i = 0; i < 48; i++) restored.Record("HN1", 450, now, 20, 0, true);
+            for (var i = 0; i < 48; i++) restored.Record("HN1", 450, earlier, 110, 0, true);
+            var full = new LeagueQueueHistory(path).Summarize("HN1", 450, now, null);
+            if (full.Completed != 48 || full.MedianLow != 20 || full.MedianHigh != 20)
+                throw new InvalidOperationException("Backdated samples displaced newer queue observations at the bucket limit.");
+
+            var global = new LeagueQueueHistory(null);
+            for (var queue = 1; queue <= 6; queue++)
+                for (var i = 0; i < 40; i++) global.Record("HN1", queue, now, 20, 0, true);
+            for (var i = 0; i < 48; i++) global.Record("HN1", 450, earlier, 110, 0, true);
+            if (global.Summarize("HN1", 1, now, null).Completed != 40 ||
+                global.Summarize("HN1", 450, earlier, null).Completed != 16)
+                throw new InvalidOperationException("Backdated samples displaced newer observations at the global limit.");
         }
 
         private static void ValidateDurationBoundary(string path, DateTime now)
