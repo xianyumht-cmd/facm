@@ -78,7 +78,7 @@ namespace FACM.League
         private static readonly string[] Divisions = { "IV", "III", "II", "I" };
 
         internal string Status, Mode, Queue, Party, Tier, Division, RankedQueue;
-        internal int? Champion, Level, Map;
+        internal int? Champion, Level, Map, GameElapsedSecondsAtRead;
         private string _partyOccupancy;
         private int? _openPartyQueue;
         internal int Rank
@@ -91,7 +91,8 @@ namespace FACM.League
             }
         }
 
-        internal static LeagueFriendRosterActivity Parse(Dictionary<string, object> friend, string availability)
+        internal static LeagueFriendRosterActivity Parse(Dictionary<string, object> friend, string availability,
+            long? observedAtMs = null)
         {
             var lol = Value(friend, "lol") as Dictionary<string, object>;
             var tier = Code(lol, "rankedLeagueTier");
@@ -110,6 +111,8 @@ namespace FACM.League
             var hosting = status != null && status.StartsWith("hosting_", StringComparison.Ordinal) && status.Length > 8;
             var inMatch = status == "championSelect" || status == "inGame" || status == "spectating";
             if (inMatch) result.Champion = Positive(lol, "championId");
+            if (status == "inGame" && observedAtMs.HasValue)
+                result.GameElapsedSecondsAtRead = ReadGameElapsed(Value(lol, "timeStamp"), observedAtMs.Value);
             if (inMatch || status == "inQueue" || hosting)
             {
                 result.Mode = Code(lol, "gameMode");
@@ -137,6 +140,17 @@ namespace FACM.League
                 }
             }
             return result;
+        }
+
+        private static int? ReadGameElapsed(object value, long observedAtMs)
+        {
+            // The social panel subtracts the reported lol.timeStamp from its own Unix-millisecond clock.
+            long start;
+            if (value is long number) start = number;
+            else if (!(value is string text) || text.Length > 15 ||
+                !long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out start)) return null;
+            if (start <= 0 || start > observedAtMs || observedAtMs - start > 5400000) return null;
+            return (int)((observedAtMs - start) / 1000);
         }
 
         private static Dictionary<string, object> ReadParty(string text)
@@ -221,6 +235,10 @@ namespace FACM.League
             var activity = ActivityLabel();
             if (activity != null && (Status != "spectating" || availability != "spectating"))
                 labels.Add(activity);
+            if (GameElapsedSecondsAtRead.HasValue)
+                labels.Add(LeagueQueueText.Format(UiTextKeys.LeagueSocialGameElapsedAtRead,
+                    GameElapsedSecondsAtRead.Value / 60,
+                    (GameElapsedSecondsAtRead.Value % 60).ToString("00", CultureInfo.InvariantCulture)));
             if (Mode != null) labels.Add(Mode);
             if (Queue != null && Queue != Mode) labels.Add(Queue);
             if (Champion.HasValue) labels.Add(Text(UiTextKeys.LeagueLiveChampion) + " #" + Champion.Value);

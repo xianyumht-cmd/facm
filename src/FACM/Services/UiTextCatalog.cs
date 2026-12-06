@@ -53,6 +53,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueSocialSelecting, "选人中"),
             Pair(UiTextKeys.LeagueSocialInQueue, "排队中"),
             Pair(UiTextKeys.LeagueSocialInGame, "游戏中"),
+            Pair(UiTextKeys.LeagueSocialGameElapsedAtRead, "读取时对局已进行 {0}:{1}"),
             Pair(UiTextKeys.LeagueSocialSpectating, "观战中"),
             Pair(UiTextKeys.LeagueSocialHosting, "房间中"),
             Pair(UiTextKeys.LeagueSocialMap, "地图"),

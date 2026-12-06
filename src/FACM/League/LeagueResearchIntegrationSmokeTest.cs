@@ -479,6 +479,28 @@ namespace FACM.League
                 "Only display game context from recognized current presence, preserving independent rank and level.");
             Require(friends[3].Activity.Describe("away").Contains("2/5"),
                 "The explicit current open-party occupancy should appear in the friend detail.");
+            const long observed = 1780000000000L;
+            var game = new Dictionary<string, object> { { "gameStatus", "inGame" }, { "timeStamp", "1779999876500" } };
+            var activeFriend = new Dictionary<string, object> { { "lol", game } };
+            var activity = LeagueFriendRosterActivity.Parse(activeFriend, "chat", observed);
+            Require(activity.GameElapsedSecondsAtRead == 123 && activity.Describe("chat").Contains(
+                    LeagueQueueText.Format(UiTextKeys.LeagueSocialGameElapsedAtRead, 2, "03")) &&
+                !LeagueFriendRosterActivity.Parse(activeFriend, "offline", observed).GameElapsedSecondsAtRead.HasValue &&
+                !LeagueFriendRosterActivity.Parse(activeFriend, "mobile", observed).GameElapsedSecondsAtRead.HasValue,
+                "A friend game duration requires current desktop presence and a verified timestamp.");
+            game["gameStatus"] = "championSelect";
+            Require(!LeagueFriendRosterActivity.Parse(activeFriend, "chat", observed).GameElapsedSecondsAtRead.HasValue,
+                "Champion selection must not show a game duration.");
+            game["gameStatus"] = "inGame";
+            foreach (var invalidTime in new object[] { null, "1779999876500.5", observed + 1, observed - 5400001, 1780000000L })
+            {
+                game["timeStamp"] = invalidTime;
+                Require(!LeagueFriendRosterActivity.Parse(activeFriend, "chat", observed).GameElapsedSecondsAtRead.HasValue,
+                    "Missing, malformed or implausible game timestamps must not turn into a duration.");
+            }
+            game["timeStamp"] = observed;
+            Require(LeagueFriendRosterActivity.Parse(activeFriend, "chat", observed).GameElapsedSecondsAtRead == 0,
+                "An observed start at the poll time is a known zero duration.");
             var party = new Dictionary<string, object> { { "gameStatus", "outOfGame" }, { "ptyType", "open" }, { "pty", "not-json" } };
             var partyFriend = new Dictionary<string, object> { { "lol", party } };
             Require(LeagueFriendRosterActivity.Parse(partyFriend, "chat").Party == null,

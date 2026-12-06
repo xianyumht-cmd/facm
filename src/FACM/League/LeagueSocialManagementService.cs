@@ -168,6 +168,7 @@ namespace FACM.League
             if (entries == null || entries.Length > 3000) return null;
             var result = new List<LeagueSocialRow>();
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            long? observedAtMs = includeActivity && kind == "friend" ? (long?)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : null;
             foreach (var entry in entries)
             {
                 var row = entry as Dictionary<string, object>;
@@ -192,7 +193,7 @@ namespace FACM.League
                 result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note, SummonerId = summonerId,
                     Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
                     Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = availability,
-                    Activity = includeActivity && kind == "friend" ? LeagueFriendRosterActivity.Parse(row, availability) : null });
+                    Activity = includeActivity && kind == "friend" ? LeagueFriendRosterActivity.Parse(row, availability, observedAtMs) : null });
             }
             return result.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         }

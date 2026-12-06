@@ -47,6 +47,7 @@ namespace FACM.Services
         public const string LeagueSocialSelecting = "LeagueSocialSelecting";
         public const string LeagueSocialInQueue = "LeagueSocialInQueue";
         public const string LeagueSocialInGame = "LeagueSocialInGame";
+        public const string LeagueSocialGameElapsedAtRead = "LeagueSocialGameElapsedAtRead";
         public const string LeagueSocialSpectating = "LeagueSocialSpectating";
         public const string LeagueSocialHosting = "LeagueSocialHosting";
         public const string LeagueSocialMap = "LeagueSocialMap";
