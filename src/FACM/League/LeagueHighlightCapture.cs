@@ -173,12 +173,23 @@ namespace FACM.League
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
                 { Increment(false); return; }
-                if (picture) Increment(pendingPicture != null && _store.Commit(pendingPicture, match.Game, eventId, ".png", token, PublishFile));
-                if (clip) Increment(pendingClip != null && _store.Commit(pendingClip, match.Game, eventId, ".avi", token, PublishFile));
+                if (picture) Increment(TryCommitMedia(_store, pendingPicture, match.Game, eventId, ".png", token, PublishFile));
+                if (clip) Increment(TryCommitMedia(_store, pendingClip, match.Game, eventId, ".avi", token, PublishFile));
             }
             catch (IOException) { Increment(false); }
             catch (UnauthorizedAccessException) { Increment(false); }
             finally { _store.Abandon(pendingPicture); _store.Abandon(pendingClip); }
+        }
+
+        internal static bool TryCommitMedia(LeagueHighlightStore store, string pending, long game, int eventId,
+            string extension, CancellationToken token, Func<Action, bool> publish = null)
+        {
+            token.ThrowIfCancellationRequested();
+            if (pending == null) return false;
+            // One failed final move must not discard the already staged sibling format.
+            try { return store.Commit(pending, game, eventId, extension, token, publish); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         internal static async Task<string> StageMediaAsync(LeagueHighlightStore store, Func<Stream, Task<bool>> write,

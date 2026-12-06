@@ -86,6 +86,32 @@ namespace FACM.League
                         "A stage failure for one format must not prevent staging the other.");
                 }
                 finally { store.Abandon(picture); }
+                var png = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(4);
+                    return Task.FromResult(true);
+                }, CancellationToken.None).ConfigureAwait(false);
+                var clip = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(5);
+                    return Task.FromResult(true);
+                }, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    Require(png != null && clip != null &&
+                        !LeagueHighlightCapture.TryCommitMedia(store, png, 42, 1, ".png", CancellationToken.None,
+                            _ => throw new IOException("Fixture final picture move failed.")) &&
+                        LeagueHighlightCapture.TryCommitMedia(store, clip, 42, 1, ".avi", CancellationToken.None) &&
+                        Directory.GetFiles(directory, "*.png").Length == 0 &&
+                        File.ReadAllBytes(Directory.GetFiles(directory, "*.avi").Single()).SequenceEqual(new byte[] { 5 }),
+                        "An independent final move failure must not discard the other format.");
+                }
+                finally
+                {
+                    store.Abandon(png);
+                    store.Abandon(clip);
+                    foreach (var saved in Directory.GetFiles(directory, "*.avi")) File.Delete(saved);
+                }
                 using (var canceled = new CancellationTokenSource())
                 {
                     try
