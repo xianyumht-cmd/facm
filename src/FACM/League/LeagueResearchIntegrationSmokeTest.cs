@@ -219,6 +219,13 @@ namespace FACM.League
                 !LeagueQueueStatusService.ParseSearch(Bytes("{}"), DateTime.UtcNow, 10).LocalReadMilliseconds.HasValue &&
                 !LeagueQueueStatusService.ParseSearch(Bytes("{\"searchState\":\"Searching\"}"), DateTime.UtcNow, -1).LocalReadMilliseconds.HasValue,
                 "Missing queue durations were presented as numeric data.");
+            var fractional = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":59.9,""estimatedQueueTime"":0.25}"));
+            Require(fractional.ElapsedKnown && fractional.EstimateKnown &&
+                fractional.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusElapsed, 0, "59")) &&
+                fractional.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 1)) &&
+                !fractional.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown)),
+                "Queue display must not advance the observed elapsed time or round a positive estimate into unknown.");
             var found = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));
             Require(found.Available && found.SearchState == "Found" && found.EstimateKnown &&

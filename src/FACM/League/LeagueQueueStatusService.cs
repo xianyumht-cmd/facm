@@ -50,8 +50,9 @@ namespace FACM.League
             {
                 if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
                 var found = SearchState == "Found";
-                var queued = (int)Math.Round(SecondsInQueue);
-                var estimate = (int)Math.Round(EstimatedSeconds);
+                // Show elapsed whole seconds without jumping ahead of the observed wait.
+                var queued = (int)Math.Floor(SecondsInQueue);
+                var estimate = (int)Math.Ceiling(EstimatedSeconds);
                 var elapsedMinutes = queued / 60;
                 var elapsedSeconds = (queued % 60).ToString("00", CultureInfo.InvariantCulture);
                 var text = found ? (ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusFoundElapsed,
