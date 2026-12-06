@@ -178,6 +178,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueArchiveExported, "已将匹配的聊天消息导出为 JSON。"),
             Pair(UiTextKeys.LeagueArchiveFailed, "本地聊天历史操作失败，请检查文件访问权限后重试。"),
             Pair(UiTextKeys.LeagueArchiveResults, "共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条"),
+            Pair(UiTextKeys.LeagueArchiveMoreMatches, "还有 {0} 条匹配未载入，缩小搜索范围可查看。"),
             Pair(UiTextKeys.LeagueArchiveObservedChange, "再次保存时发现内容变化"),
             Pair(UiTextKeys.LeagueFriendPresenceEnable, "开启上下线提醒"),
             Pair(UiTextKeys.LeagueFriendPresenceDisable, "关闭上下线提醒"),

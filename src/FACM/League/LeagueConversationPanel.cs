@@ -294,6 +294,8 @@ namespace FACM.League
             _archiveCount.Text = LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
                 _archiveView.Count, _archiveView.Matched, lines.Count);
             if (hidden > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueConversationHiddenCount, hidden));
+            var notLoaded = _archiveView.Matched - _archiveView.Rows.Length;
+            if (notLoaded > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueArchiveMoreMatches, notLoaded));
             _archiveHistory.Lines = lines.ToArray();
         }
         private void ResetArchive()

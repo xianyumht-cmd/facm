@@ -1845,6 +1845,12 @@ function renderConversation(state){
     var values=archive?[Number(archive.count)||0,Number(archive.matched)||0,visible]:[];
     get("conversationArchiveSummary").textContent=summary?summary.replace(/\{([012])\}/g,function(_,index){return String(values[index]);}):"";
     appendHiddenCount(archiveRows,hidden);
+    var unlisted=archive&&Array.isArray(archive.rows)?values[1]-archive.rows.length:0;
+    if(unlisted>0){
+      var more=document.createElement("div");more.className="muted";
+      more.textContent=String(archive.moreMatchesTemplate||"还有 {0} 条匹配未载入，缩小搜索范围可查看。").replace("{0}",String(unlisted));
+      archiveRows.appendChild(more);
+    }
   }
   target.replaceChildren();preset.replaceChildren();
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});

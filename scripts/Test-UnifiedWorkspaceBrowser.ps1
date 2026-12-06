@@ -1099,21 +1099,23 @@ chatPass=chatPass&&!archiveSave.disabled;
 archiveSave.click();
 chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":5,"Index":1,"Action":"Save","Query":"","Confirm":false}';
 sendFixture({type:'conversation-state',revision:6,available:true,archiveAvailable:true,rows:[],presets:[],
- archive:{query:'',matched:1,count:4,summaryTemplate:'共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>',note:'再次保存时发现内容变化'}]}});
+ archive:{query:'',matched:3,count:4,summaryTemplate:'共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条',
+ moreMatchesTemplate:'还有 {0} 条匹配未载入，缩小搜索范围可查看。',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>',note:'再次保存时发现内容变化'}]}});
 var archiveQuery=document.querySelector('#conversationArchiveQuery'),archiveResults=document.querySelector('#conversationArchiveResults');
 var archiveSummary=document.querySelector('#conversationArchiveSummary');
 var archiveExport=document.querySelector('[data-chat-action="ArchiveExport"]'),archiveClear=document.querySelector('[data-chat-action="ArchiveClear"]');
 chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&!archiveExport.disabled&&archiveClear.disabled;
-chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化');
+chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化')&&archiveResults.textContent.includes('还有 2 条匹配未载入');
 var archiveKeywords=document.querySelector('#conversationDisplayKeywords');
 var beforeKeyword=window.__sceneCommands.length;
 archiveKeywords.value='img';archiveKeywords.dispatchEvent(new Event('input'));
 chatPass=chatPass&&!archiveKeywords.disabled&&!archiveExport.disabled&&archiveResults.textContent.includes('已隐藏 1 条消息')&&
- !archiveResults.textContent.includes('img src=x')&&archiveSummary.textContent==='共 4 条 · 匹配 1 条 · 已显示 0 条'&&
+ !archiveResults.textContent.includes('img src=x')&&archiveResults.textContent.includes('还有 2 条匹配未载入')&&
+ archiveSummary.textContent==='共 4 条 · 匹配 3 条 · 已显示 0 条'&&
  window.__sceneCommands.length===beforeKeyword;
 archiveKeywords.value='';archiveKeywords.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&
- archiveSummary.textContent==='共 4 条 · 匹配 1 条 · 已显示 1 条';
+ archiveSummary.textContent==='共 4 条 · 匹配 3 条 · 已显示 1 条';
 archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveExport.disabled;
 document.querySelector('[data-chat-action="ArchiveSearch"]').click();

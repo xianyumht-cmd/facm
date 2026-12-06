@@ -172,6 +172,7 @@ namespace FACM.Services
         public const string LeagueArchiveExported = "LeagueArchiveExported";
         public const string LeagueArchiveFailed = "LeagueArchiveFailed";
         public const string LeagueArchiveResults = "LeagueArchiveResults";
+        public const string LeagueArchiveMoreMatches = "LeagueArchiveMoreMatches";
         public const string LeagueArchiveObservedChange = "LeagueArchiveObservedChange";
         public const string LeagueFriendPresenceEnable = "LeagueFriendPresenceEnable";
         public const string LeagueFriendPresenceDisable = "LeagueFriendPresenceDisable";

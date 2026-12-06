@@ -167,6 +167,7 @@ namespace FACM.Presentation.Glass
                 {
                     query = archive.Query, matched = archive.Matched, count = archive.Count,
                     summaryTemplate = UiTextRuntime.Text(UiTextKeys.LeagueArchiveResults),
+                    moreMatchesTemplate = UiTextRuntime.Text(UiTextKeys.LeagueArchiveMoreMatches),
                     rows = archive.Rows.Select(row => new { conversation = row.Conversation, sender = row.Sender,
                         time = row.Timestamp, body = LeagueConversationService.DisplayBody(row.Body),
                         note = row.ObservedChange == null ? null : UiTextRuntime.Text(UiTextKeys.LeagueArchiveObservedChange) }).ToArray()
