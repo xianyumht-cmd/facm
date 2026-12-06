@@ -48,7 +48,7 @@ $sample = @{ TrialId = $trial; ClientBuild = $build; Surface = 'landing'; Second
 .\scripts\Test-HlmdLobbyField.ps1 -Compare baseline.json,changed.json,restored.json
 ```
 
-The comparator validates capture compatibility and reports both deltas relative to baseline. New captures record the sampling start and end; comparisons reject overlapping stages or a mix of old and new captures. All-legacy input still works but reports sampling windows as unverified. Record first usable frame with a timer from the same launch cue. Record resource loading only when an authorized diagnostic interface or trace confirms it. If the restored measure has drifted materially, repeat the trial under stable conditions. Metrics alone do not certify visual, load or navigation acceptance.
+The comparator validates capture compatibility and reports both deltas relative to baseline. New captures record the sampling start and end; comparisons reject overlapping stages or a mix of old and new captures. New capture windows that are materially shorter than the claimed one-second intervals are rejected. The comparison includes CPU and memory sample counts per metric and stage alongside the planned number of intervals. All-legacy input still works but reports sampling windows as unverified. Record first usable frame with a timer from the same launch cue. Record resource loading only when an authorized diagnostic interface or trace confirms it. If the restored measure has drifted materially, repeat the trial under stable conditions. Metrics alone do not certify visual, load or navigation acceptance.
 
 ## D4 offline calibration study
 

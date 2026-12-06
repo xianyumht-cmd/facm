@@ -225,6 +225,7 @@ function Compare-FieldCaptures($Captures) {
         if ($capture.trialId -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or
             [guid]$capture.trialId -eq [guid]::Empty -or $capture.clientBuild -notmatch '^[0-9]+(\.[0-9]+){1,4}$' -or
             $capture.surface -cnotin @('landing', 'activity', 'esports', 'skin-recommendations', 'livestream', 'store') -or
+            $null -eq $capture.sampledAtUtc -or
             $capture.intervals -lt 10 -or $capture.intervals -gt 120 -or
             $capture.settleSeconds -lt 0 -or $capture.settleSeconds -gt 60) {
             throw 'Invalid capture metadata.'
@@ -253,6 +254,9 @@ function Compare-FieldCaptures($Captures) {
             $end = [DateTimeOffset]$capture.sampledAtUtc
             if ($start -ge $end) { throw 'Invalid sampling window.' }
             if ($null -ne $previousEnd -and $start -lt $previousEnd) { throw 'Sampling windows overlap.' }
+            if (($end - $start).TotalSeconds -lt ($capture.intervals - 2)) {
+                throw 'Sampling window is shorter than the claimed one-second intervals.'
+            }
             $previousEnd = $end
         }
         $windowEvidence = 'confirmed_disjoint'
@@ -262,7 +266,8 @@ function Compare-FieldCaptures($Captures) {
         $changes = [ordered]@{}
         foreach ($metric in @('cpuPercentOneCore', 'averageWorkingSetMiB', 'averagePrivateMiB', 'peakWorkingSetMiB')) {
             $values = @{}
-            foreach ($capture in @($baseline, $byStage.changed, $byStage.restored)) {
+            $samples = @{}
+            foreach ($capture in $ordered) {
                 $row = $capture.metrics.$group
                 $used = if ($metric -eq 'cpuPercentOneCore') { $row.cpuSamples } else { $row.memorySamples }
                 $value = $row.$metric
@@ -274,6 +279,7 @@ function Compare-FieldCaptures($Captures) {
                         $used / $capture.intervals -lt $MinCoverage) { throw 'Invalid or under-sampled metric.' }
                 }
                 $values[$capture.stage] = $value
+                $samples[$capture.stage] = [int]$used
             }
             $first = $values.baseline
             $changed = $values.changed
@@ -282,6 +288,9 @@ function Compare-FieldCaptures($Captures) {
                 baseline = $first
                 changed = $changed
                 restored = $restored
+                baselineSamples = $samples.baseline
+                changedSamples = $samples.changed
+                restoredSamples = $samples.restored
                 changedMinusBaseline = $null
                 restoredMinusBaseline = $null
             }
@@ -300,6 +309,7 @@ function Compare-FieldCaptures($Captures) {
         clientBuild = $baseline.clientBuild
         surface = $baseline.surface
         samplingWindows = $windowEvidence
+        intervalsPerStage = $baseline.intervals
         metrics = $result
     }
 }
@@ -346,12 +356,20 @@ function Test-FieldCapture {
         }
     )
     $comparison = Compare-FieldCaptures $decoded
-    if ($comparison.samplingWindows -cne 'confirmed_disjoint' -or
+    if ($comparison.samplingWindows -cne 'confirmed_disjoint' -or $comparison.intervalsPerStage -ne 30 -or
+        $comparison.metrics.desktopClientTotal.cpuPercentOneCore.baselineSamples -ne 30 -or
+        $comparison.metrics.LeagueClient.cpuPercentOneCore.changedSamples -ne 0 -or
+        $comparison.metrics.LeagueClient.averagePrivateMiB.changedSamples -ne 30 -or
         $comparison.metrics.desktopClientTotal.cpuPercentOneCore.changedMinusBaseline -ne -15 -or
         $comparison.metrics.desktopClientTotal.cpuPercentOneCore.restoredMinusBaseline -ne 0 -or
         $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {
         throw 'Comparison lost stage direction, restored evidence, or missingness.'
     }
+    $captures[1].sampleStartedAtUtc = $stamp.AddSeconds(59).ToString('o')
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Sampling window is shorter than the claimed one-second intervals.' }
+    if (!$rejected) { throw 'A one-second window was accepted for 30 samples.' }
     $captures[1].sampleStartedAtUtc = $stamp.AddSeconds(-1).ToString('o')
     $rejected = $false
     try { $null = Compare-FieldCaptures $captures }
