@@ -354,6 +354,7 @@ namespace FACM.Services
                     return;
                 }
                 builder.Append("LCUProbeSource=").AppendLine(session.Source);
+                var startupOwnerStamp = ReadLcuStartupOwnerStamp(session);
                 if (includeConnectionDetails)
                 {
                     builder.Append("LCUProbePort=").AppendLine(session.Port.ToString(CultureInfo.InvariantCulture));
@@ -398,8 +399,18 @@ namespace FACM.Services
                     { builder.Append("LCUProbe=").AppendLine(LeagueClientApiClient.DescribeConnectionFailure(exception)); }
                     catch (Exception exception) { builder.Append("LCUProbe=error_").AppendLine(exception.GetType().Name); }
 
+                    if (!startupOwnerStamp.HasValue)
+                    {
+                        builder.AppendLine("StartupProbe=not_run_owner_unconfirmed");
+                        return;
+                    }
                     using (var startupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
-                        await LeagueStartupDiagnostic.CaptureAsync(lease.Client, builder, startupDeadline.Token).ConfigureAwait(false);
+                    {
+                        var result = await LeagueStartupDiagnostic.ObserveAsync(lease.Client, startupDeadline.Token,
+                            () => startupOwnerStamp == ReadLcuStartupOwnerStamp(session), builder).ConfigureAwait(false);
+                        if (result.Outcome == LeagueStartupProbeOutcome.ConnectionChanged)
+                            builder.AppendLine("StartupProbe=not_run_owner_changed");
+                    }
                 }
             }
             catch (OperationCanceledException) { builder.AppendLine("LCUProbe=timeout"); }
@@ -411,6 +422,18 @@ namespace FACM.Services
             {
                 builder.Append("LCUProbe=error_").AppendLine(exception.GetType().Name);
             }
+        }
+
+        private static long? ReadLcuStartupOwnerStamp(LeagueClientSession session)
+        {
+            try
+            {
+                using (var process = Process.GetProcessById(session.ProcessId))
+                    return !process.HasExited && string.Equals(process.ProcessName, session.ProcessName,
+                        StringComparison.OrdinalIgnoreCase) ? (long?)process.StartTime.ToUniversalTime().Ticks : null;
+            }
+            catch (Exception error) when (error is ArgumentException || error is InvalidOperationException ||
+                error is System.ComponentModel.Win32Exception) { return null; }
         }
 
         private static async Task<string> ProbeLoopbackTcpAsync(int port)

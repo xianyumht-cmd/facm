@@ -295,10 +295,6 @@ namespace FACM.Services
                 if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
                 if (attempted) elapsed[index] = watch.ElapsedMilliseconds - started;
-                if (report == null) continue;
-                report.Append(Labels[index]).Append('=').AppendLine(result);
-                report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(
-                    elapsed[index]?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
             }
             if (isCurrent != null && !isCurrent())
                 return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
@@ -312,6 +308,14 @@ namespace FACM.Services
             var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results, loginEvidence, loginQueue, elapsed);
             if (report != null)
             {
+                // A connection change discards the whole observation, including
+                // per-stage text; do not leave stale partial rows in the report.
+                for (var index = 0; index < results.Length; index++)
+                {
+                    report.Append(Labels[index]).Append('=').AppendLine(results[index]);
+                    report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(
+                        elapsed[index]?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
+                }
                 report.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
                     observed == Paths.Length ? "complete" : "partial");
                 report.Append("StartupAssessment=").AppendLine(snapshot.Assessment);
@@ -436,10 +440,11 @@ namespace FACM.Services
                     changed.Stages.Count == 0);
 
                 handler.Seen.Clear();
-                changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count < 4)
+                var changedReport = new StringBuilder("existing diagnostic rows");
+                changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count < 4, changedReport)
                     .GetAwaiter().GetResult();
                 Require(handler.Seen.Count == 4 && changed.Outcome == LeagueStartupProbeOutcome.ConnectionChanged &&
-                    changed.Stages.Count == 0);
+                    changed.Stages.Count == 0 && changedReport.ToString() == "existing diagnostic rows");
 
                 handler.Seen.Clear(); handler.AllReady = true;
                 var ready = ObserveAsync(client, CancellationToken.None, () => true).GetAwaiter().GetResult();
@@ -514,8 +519,9 @@ namespace FACM.Services
                     queued.LoginQueue.WaitSeconds.Value.Capped);
 
                 handler.Seen.Clear();
-                changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count < 5).GetAwaiter().GetResult();
-                Require(handler.Seen.Count == 5 && changed.Outcome == LeagueStartupProbeOutcome.ConnectionChanged && changed.LoginQueue == null);
+                changed = ObserveAsync(client, CancellationToken.None, () => handler.Seen.Count < 5, changedReport).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 5 && changed.Outcome == LeagueStartupProbeOutcome.ConnectionChanged &&
+                    changed.LoginQueue == null && changedReport.ToString() == "existing diagnostic rows");
 
                 handler.Seen.Clear(); handler.RejectConfig = true;
                 queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();
