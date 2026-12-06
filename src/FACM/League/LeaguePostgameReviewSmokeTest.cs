@@ -130,6 +130,15 @@ namespace FACM.League
                 review.EventsAtPage(1, true).Length == 2 && review.EventsAtPage(1, true).All(x => x.EndsWith(personal, StringComparison.Ordinal)) &&
                 !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
                 "Filtering must preserve only positively attributed personal events, never guess from team ownership.");
+            var plate = new LeagueMatchTimelineEvent { Type = "TURRET_PLATE_DESTROYED", Timestamp = 110000, KillerId = 1,
+                Data = new Dictionary<string, object> { ["laneType"] = "BOT_LANE", ["teamId"] = 200 } };
+            timeline.Events.Add(plate);
+            var plateLabel = "1:50 · " + UiTextRuntime.Text(UiTextKeys.LeagueTimelineTurretPlate) + " · BOT";
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Last() ==
+                plateLabel + " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) + " · " + personal &&
+                LeaguePostgameReview.Project(context, timeline).EventsAtPage(1).Last() == plateLabel,
+                "Show turret plates and source lane in the timeline, but only attribute them with verified player evidence.");
+            timeline.Events.Remove(plate);
             timeline.Events.RemoveRange(1, 2);
             Require(LeaguePostgameReview.Project(context, null, breakdown).PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");

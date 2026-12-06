@@ -225,7 +225,7 @@ namespace FACM.League
 
         private static string EventLabel(LeagueMatchTimelineEvent entry)
         {
-            if (entry.Type == "CHAMPION_SPECIAL_KILL")
+            if (entry.Type == "CHAMPION_SPECIAL_KILL" || entry.Type == "TURRET_PLATE_DESTROYED")
                 return LeagueMatchTimelineParser.SpecialEventDetail(entry, UiTextRuntime.Text);
             if (entry.Type == "ELITE_MONSTER_KILL")
             {
