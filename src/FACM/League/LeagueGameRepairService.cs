@@ -359,6 +359,14 @@ namespace FACM.League
             return observed == requested && workingArea.Contains(observed);
         }
 
+        internal static bool ConfirmWindowOnDisplay(Rectangle observed, Rectangle requested, Rectangle workingArea,
+            string observedDevice, string targetDevice)
+        {
+            // Identical work areas are not proof that Windows placed the window on the requested monitor.
+            return !string.IsNullOrEmpty(targetDevice) && string.Equals(observedDevice, targetDevice, StringComparison.Ordinal) &&
+                ConfirmWindowPosition(observed, requested, workingArea);
+        }
+
         internal static bool ContentSizeMatches(Size client, Size content)
         {
             return client.Width > 0 && client.Height > 0 && content.Width > 0 && content.Height > 0 &&
@@ -512,16 +520,25 @@ namespace FACM.League
                             : CenterWindow(before, targetArea);
                     }
                     if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
-                    if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
+                    var requested = bounds.Value;
+                    bool TargetAreaIsCurrent() => IsCurrentWorkingArea(screen.DeviceName, targetArea,
+                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)),
+                        targetMonitor, LeagueWindowNative.ReadMonitorKey);
+                    bool ConfirmTarget(Rectangle observed) =>
+                        ConfirmWindowOnDisplay(observed, requested, targetArea,
+                            Screen.FromHandle(target.Handle).DeviceName, screen.DeviceName) &&
+                        target.IsCurrent() && TargetAreaIsCurrent();
+                    if (requested == before)
+                    {
+                        if (!target.TryReadNormalBounds(out var unchanged) || !ConfirmTarget(unchanged))
+                            return Result(false, false, "window-unverified", "无法确认大厅在目标显示器上的位置", "display-unverified");
+                        return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
+                    }
                     SuppressWindowRepairLocked();
                     if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle) || !target.IsCurrent() ||
                         LeagueWindowNative.IsMinimized(target.Handle) || LeagueWindowNative.IsMaximized(target.Handle) ||
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
-                    var requested = bounds.Value;
-                    bool TargetAreaIsCurrent() => IsCurrentWorkingArea(screen.DeviceName, targetArea,
-                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)),
-                        targetMonitor, LeagueWindowNative.ReadMonitorKey);
                     var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
                     {
                         if (!target.TryReadNormalBounds(out var actual) || actual != before ||
@@ -530,8 +547,8 @@ namespace FACM.League
                     }, out var geometryChanged);
                     if (!target.TryReadNormalBounds(out var after))
                         return Result(false, geometryChanged, "window-unverified", "大厅位置未确认", "move-unverified");
-                    if (!moved || !TargetAreaIsCurrent() || !ConfirmWindowPosition(after, requested, targetArea))
-                        return Result(false, geometryChanged, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
+                    if (!moved || !ConfirmTarget(after))
+                        return Result(false, geometryChanged, "window-unverified", "大厅所在显示器、位置或尺寸与目标不一致", "bounds-mismatch");
                     if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
                         return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
                     return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :

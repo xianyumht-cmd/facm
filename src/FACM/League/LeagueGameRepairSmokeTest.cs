@@ -189,6 +189,12 @@ namespace FACM.League
                 !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1700, 160, 1280, 720), target, targetArea) &&
                 !LeagueGameRepairService.ConfirmWindowPosition(new Rectangle(-1600, 160, 1200, 675), target, targetArea),
                 "Do not report a rejected center or DPI-resized window as the exact requested position.");
+            Require(LeagueGameRepairService.ConfirmWindowOnDisplay(target, target, targetArea, "Display-A", "Display-A") &&
+                !LeagueGameRepairService.ConfirmWindowOnDisplay(target, target, targetArea, "Display-B", "Display-A") &&
+                !LeagueGameRepairService.ConfirmWindowOnDisplay(target, target, targetArea, null, null) &&
+                !LeagueGameRepairService.ConfirmWindowOnDisplay(new Rectangle(-1600, 160, 1200, 675), target, targetArea,
+                    "Display-A", "Display-A"),
+                "Identical coordinates cannot establish the correct monitor; both device and size must be observed.");
 
             var hdWork = new Rectangle(0, 0, 1920, 1040);
             Require(LeagueWindowRepairPlanner.IsSane(new Rectangle(120, 80, 1280, 720), hdWork),
