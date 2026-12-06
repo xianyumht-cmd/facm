@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using FACM.Performance;
 
 namespace FACM.League
 {
@@ -42,16 +43,19 @@ namespace FACM.League
                 {
                     var summoner = await ReadSummonerAsync(token).ConfigureAwait(false);
                     if (summoner <= 0) return "LobbyFieldProbe=account_unavailable";
-                    if (!_eligible() || !LeagueEncounterReplayService.SessionMatches(owner, _session()))
+                    if (!IsCurrent(owner))
                         return "LobbyFieldProbe=context_changed";
                     var config = await ReadAsync(EventSubmenuPath, token).ConfigureAwait(false);
+                    if (!IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
                     var disabled = await ReadAsync(DisabledSkinsPath, token).ConfigureAwait(false);
+                    if (!IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
                     var skins = await ReadAsync("/lol-champions/v1/inventories/" +
                         summoner.ToString(CultureInfo.InvariantCulture) + "/champions/" +
                         SampleChampion.ToString(CultureInfo.InvariantCulture), token).ConfigureAwait(false);
+                    if (!IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
                     var confirmed = await ReadSummonerAsync(token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    if (confirmed != summoner || !_eligible() || !LeagueEncounterReplayService.SessionMatches(owner, _session()))
+                    if (confirmed != summoner || !IsCurrent(owner))
                         return "LobbyFieldProbe=context_changed";
                     return Describe(config, skins, disabled);
                 }
@@ -62,6 +66,11 @@ namespace FACM.League
                     return "LobbyFieldProbe=unavailable";
                 }
             }
+        }
+
+        private bool IsCurrent(LeagueClientSession owner)
+        {
+            return _eligible() && LeagueEncounterReplayService.SessionMatches(owner, _session());
         }
 
         private async Task<long> ReadSummonerAsync(CancellationToken token)
@@ -146,6 +155,7 @@ namespace FACM.League
 
         internal static void ValidateForSmokeTest()
         {
+            ValidateCaptureStopsAfterContextChange();
             var json = new JavaScriptSerializer();
             var config = json.DeserializeObject("{\"enabled\":false}");
             var disabled = json.DeserializeObject("[22002]");
@@ -177,6 +187,49 @@ namespace FACM.League
             if (evidence.Contains(".jpg") || evidence.Contains("22003") ||
                 !Describe(null, null, null).Contains("I8CatalogSample=unavailable"))
                 throw new InvalidOperationException("Lobby field export disclosed raw inventory or lost availability.");
+        }
+
+        private static void ValidateCaptureStopsAfterContextChange()
+        {
+            foreach (var changedRead in new[] { 0, 2, 3, 4 })
+            {
+                var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-only", "https", "smoke");
+                var replacement = new LeagueClientSession("fixture", 2, 12345, "fixture-only", "https", "smoke");
+                var current = owner;
+                var eligible = true;
+                var api = new CaptureFixture(read =>
+                {
+                    if (read != changedRead) return;
+                    if (changedRead == 3) current = replacement;
+                    else eligible = false;
+                });
+                var service = new LeagueLobbyFieldEvidence(api, () => current, () => eligible,
+                    new LeaguePlayerDataService(api, new PerformanceBudgetProvider()));
+                var actual = service.CaptureAsync().GetAwaiter().GetResult();
+                if (changedRead == 0
+                    ? api.Reads != 5 || !actual.Contains("B1EventSubmenuConfig=enabled")
+                    : api.Reads != changedRead || actual != "LobbyFieldProbe=context_changed")
+                    throw new InvalidOperationException("Lobby field capture did not respect its context boundary.");
+            }
+        }
+
+        private sealed class CaptureFixture : ILeagueClientApi
+        {
+            private readonly Action<int> _afterRead;
+            internal int Reads { get; private set; }
+
+            internal CaptureFixture(Action<int> afterRead) { _afterRead = afterRead; }
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var json = path == LeaguePostGameAutomationController.CurrentSummonerPath ? "{\"summonerId\":123}"
+                    : path == EventSubmenuPath ? "{\"enabled\":true}"
+                    : path == DisabledSkinsPath ? "[]"
+                    : "{\"id\":22,\"skins\":[]}";
+                _afterRead(++Reads);
+                return Task.FromResult(Encoding.UTF8.GetBytes(json));
+            }
         }
     }
 }
