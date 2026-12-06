@@ -154,7 +154,16 @@ namespace FACM.League
         internal bool CollectionCountsComplete => OwnedCollectionCounts != null &&
             OwnedCollectionCounts.Length == LeagueRewardsOverviewService.CollectionAssetTypes.Length && OwnedCollectionCounts.All(x => x.HasValue);
         private bool AssetCurrencyCoverageComplete => LootCounts != null && LootRows != null &&
-            LootRows.Values.All(row => !string.IsNullOrEmpty(row.LootType));
+            LootRows.Values.All(row => !string.IsNullOrEmpty(row.LootType) &&
+                (!IsOtherAssetCurrency(row) || !AmbiguousAssetCurrency(row)));
+
+        private static bool IsOtherAssetCurrency(LeagueRewardDetail row) =>
+            row.LootType == "CURRENCY" && row.LootId != LeagueRewardsOverviewService.BlueCurrencyId &&
+            row.LootName != LeagueRewardsOverviewService.BlueCurrencyId;
+
+        private bool AmbiguousAssetCurrency(LeagueRewardDetail row) =>
+            AmbiguousLootIds?.Contains(row.LootId) == true ||
+            (row.LootName != null && AmbiguousLootNames?.Contains(row.LootName) == true);
         internal bool AssetOverviewComplete => AssetOverviewLoaded && OwnedChampions.HasValue && OwnedSkins.HasValue &&
             RiotPoints.HasValue && AssetBlueEssence.HasValue && AssetCurrencyCoverageComplete &&
             LootKinds.HasValue && LootUnits.HasValue && RedeemableKinds.HasValue && NewLootKinds.HasValue &&
@@ -178,9 +187,7 @@ namespace FACM.League
                             i < OwnedCollectionCounts.Length ? OwnedCollectionCounts[i] : null));
                 if (LootRows == null) { rows.Add("其他战利品货币 · 未知"); return rows.ToArray(); }
                 if (!AssetCurrencyCoverageComplete) rows.Add("其他战利品货币 · 部分未知");
-                var currencies = LootRows.Values.Where(x => x.LootType == "CURRENCY" && x.Count.HasValue &&
-                    AmbiguousLootIds?.Contains(x.LootId) != true &&
-                    x.LootId != LeagueRewardsOverviewService.BlueCurrencyId && x.LootName != LeagueRewardsOverviewService.BlueCurrencyId)
+                var currencies = LootRows.Values.Where(x => IsOtherAssetCurrency(x) && x.Count.HasValue && !AmbiguousAssetCurrency(x))
                     .OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.LootId, StringComparer.Ordinal).ToArray();
                 rows.AddRange(currencies.Take(480).Select(x => x.Name + " · " + AssetValue(x.Count)));
                 if (currencies.Length > 480) rows.Add("其他货币明细受限 · 共 " + currencies.Length + " 种");

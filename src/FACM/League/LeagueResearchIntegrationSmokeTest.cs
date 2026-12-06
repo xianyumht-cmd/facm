@@ -3289,6 +3289,17 @@ namespace FACM.League
                 partial.AssetRows.Contains("其他战利品货币 · 部分未知"),
                 "Partial assets must keep confirmed currency balances without treating duplicate rows as known.");
 
+            var aliases = LeagueRewardsOverviewService.Parse(Bytes(
+                @"[{""lootId"":""token_a"",""lootName"":""CURRENCY_shared"",""count"":14,""type"":""CURRENCY""}," +
+                @"{""lootId"":""token_b"",""lootName"":""CURRENCY_shared"",""count"":20,""type"":""CURRENCY""}," +
+                @"{""lootId"":""token_c"",""lootName"":""CURRENCY_unique"",""count"":9,""type"":""CURRENCY""}]"), Bytes("[]"));
+            aliases.AssetOverviewLoaded = true;
+            Require(aliases.LootCounts.Count == 3 && aliases.LootUnits == 43 &&
+                aliases.AssetRows.Contains("其他战利品货币 · 部分未知") &&
+                aliases.AssetRows.Any(x => x.EndsWith(" · 9", StringComparison.Ordinal)) &&
+                !aliases.AssetRows.Any(x => x.EndsWith(" · 14", StringComparison.Ordinal) || x.EndsWith(" · 20", StringComparison.Ordinal)),
+                "Different inventory keys with the same currency identity must not present two verified balances; inventory totals stay intact.");
+
             var api = new LootFixture { CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}", BlueWallet = 1234 };
             var champions = LeagueStoreCatalogSource.InventoryPath("CHAMPION");
             var skins = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
