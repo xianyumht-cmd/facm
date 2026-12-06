@@ -1211,9 +1211,14 @@ namespace FACM.League
                     result.Archive.Saved == 1 && System.IO.File.GetLastWriteTimeUtc(encrypted[0]) == beforeDuplicate &&
                     System.IO.File.ReadAllBytes(encrypted[0]).SequenceEqual(originalCiphertext),
                     "Duplicate save must confirm the existing row without rewriting the encrypted file.");
+                var fullWidthSearch = archive.Apply(platform, api.Self, null, "　ＰＲＥＶＩＯＵＳ　", false, null, token);
+                Require(fullWidthSearch.Matched == 1 && fullWidthSearch.Rows[0].Body == "previous" &&
+                    fullWidthSearch.Query == "ＰＲＥＶＩＯＵＳ" &&
+                    System.IO.File.ReadAllBytes(encrypted[0]).SequenceEqual(originalCiphertext),
+                    "Full-width input must find archived text without changing the query label or stored content.");
                 var detailReads = api.DetailReads;
                 var export = System.IO.Path.Combine(root, "history.json");
-                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "Ally", export, token).GetAwaiter().GetResult();
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "Ａｌｌｙ", export, token).GetAwaiter().GetResult();
                 var json = System.IO.File.ReadAllText(export);
                 Require(result.State == "archive-exported" && api.DetailReads == detailReads && json.Contains("previous") &&
                     !json.Contains("old-message") && !json.Contains("self-puuid"),

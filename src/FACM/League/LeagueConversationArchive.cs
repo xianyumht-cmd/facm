@@ -192,9 +192,10 @@ namespace FACM.League
 
         private static IEnumerable<Row> Filter(IEnumerable<Row> rows, string query)
         {
-            return rows.Where(row => row.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                row.Sender.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                row.Conversation.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+            var needle = LeagueSearchText.FoldWidth(query);
+            if (needle.Length == 0) return rows;
+            bool Matches(string field) => LeagueSearchText.FoldWidth(field).IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+            return rows.Where(row => Matches(row.Body) || Matches(row.Sender) || Matches(row.Conversation));
         }
 
         private static List<Row> Read(string path, byte[] key)

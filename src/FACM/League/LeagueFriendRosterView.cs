@@ -54,7 +54,7 @@ namespace FACM.League
 
         internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query, bool onlineOnly = false)
         {
-            query = FoldSearchWidth(query).Trim();
+            query = LeagueSearchText.FoldWidth(query).Trim();
             var pastedRiotId = CompactRiotId(query);
             return Order(sort).Where(index =>
             {
@@ -63,11 +63,11 @@ namespace FACM.League
                 if (onlineOnly && (row.Kind != "friend" || LeagueFriendPresenceReminder.IsOnline(row.Availability) != true)) return false;
                 if (query.Length == 0) return true;
                 if (row.Kind != "friend") return false;
-                var identity = FoldSearchWidth(row.DisplayIdentity);
+                var identity = LeagueSearchText.FoldWidth(row.DisplayIdentity);
                 return identity.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
                     (pastedRiotId != null && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrEmpty(row.Tag) &&
                         string.Equals(identity, pastedRiotId, StringComparison.OrdinalIgnoreCase)) ||
-                    FoldSearchWidth(row.Note).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                    LeagueSearchText.FoldWidth(row.Note).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
             });
         }
 
@@ -81,22 +81,6 @@ namespace FACM.League
             var tag = query.Substring(separator + 1).TrimStart();
             return name.Length == 0 || tag.Length == 0 ||
                 name.Length + tag.Length + 1 == query.Length ? null : name + "#" + tag;
-        }
-
-        private static string FoldSearchWidth(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            char[] folded = null;
-            for (var index = 0; index < text.Length; index++)
-            {
-                var value = text[index];
-                if (value == '\u3000' || value >= '\uff01' && value <= '\uff5e')
-                {
-                    if (folded == null) folded = text.ToCharArray();
-                    folded[index] = value == '\u3000' ? ' ' : (char)(value - 0xfee0);
-                }
-            }
-            return folded == null ? text : new string(folded);
         }
     }
 
