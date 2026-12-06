@@ -85,7 +85,10 @@ namespace FACM.League
 
         private async Task<object> ReadAsync(string path, CancellationToken token)
         {
-            var bytes = await _client.TryGetBytesAsync(path, token).ConfigureAwait(false);
+            // Independent optional sources do not invalidate each other; the caller still checks
+            // the account, session and idle phase before any result may enter the export.
+            var bytes = await LeagueInsightService.ReadGroupAsync(
+                ct => _client.TryGetBytesAsync(path, ct), token).ConfigureAwait(false);
             if (bytes == null || bytes.Length == 0 || bytes.Length > 256 * 1024) return null;
             try
             {
@@ -183,6 +186,7 @@ namespace FACM.League
         {
             ValidateCaptureStopsAfterContextChange();
             ValidateInventoryOwner();
+            ValidateIndependentSources();
             var json = new JavaScriptSerializer();
             var config = json.DeserializeObject("{\"enabled\":false}");
             var disabled = json.DeserializeObject("[22002]");
@@ -277,6 +281,29 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateIndependentSources()
+        {
+            var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-only", "https", "smoke");
+            foreach (var failedRead in new[] { 2, 3, 5 })
+            {
+                var api = new CaptureFixture(_ => { }) { FailedAtRead = failedRead };
+                var service = new LeagueLobbyFieldEvidence(api, () => owner, () => true,
+                    new LeaguePlayerDataService(api, new PerformanceBudgetProvider()));
+                var actual = service.CaptureAsync().GetAwaiter().GetResult();
+                if (api.Reads != 6 ||
+                    !actual.Contains("B1EventSubmenuConfig=" + (failedRead == 2 ? "unavailable" : "enabled")) ||
+                    !actual.Contains("I8DisabledSkinList=" + (failedRead == 3 ? "unavailable" : "observed")) ||
+                    !actual.Contains("I8CatalogSample=" + (failedRead == 5 ? "unavailable" : "inventory_only")))
+                    throw new InvalidOperationException("An optional field source failure suppressed independently verified evidence.");
+            }
+            var eligible = true;
+            var changed = new CaptureFixture(read => { if (read == 2) eligible = false; }) { FailedAtRead = 2 };
+            var guarded = new LeagueLobbyFieldEvidence(changed, () => owner, () => eligible,
+                new LeaguePlayerDataService(changed, new PerformanceBudgetProvider()));
+            if (guarded.CaptureAsync().GetAwaiter().GetResult() != "LobbyFieldProbe=context_changed" || changed.Reads != 2)
+                throw new InvalidOperationException("A failed optional source must not bypass the context boundary.");
+        }
+
         private sealed class CaptureFixture : ILeagueClientApi
         {
             private readonly Action<int> _afterRead;
@@ -284,6 +311,7 @@ namespace FACM.League
             internal int SummonerReads { get; private set; }
             internal int InventoryReads { get; private set; }
             internal int ChangedAtSummonerRead { get; set; }
+            internal int FailedAtRead { get; set; }
 
             internal CaptureFixture(Action<int> afterRead) { _afterRead = afterRead; }
 
@@ -296,6 +324,7 @@ namespace FACM.League
                     : path == DisabledSkinsPath ? "[]"
                     : "{\"id\":22,\"skins\":[]}";
                 _afterRead(++Reads);
+                if (Reads == FailedAtRead) throw new System.IO.IOException("Fixture source unavailable.");
                 return Task.FromResult(Encoding.UTF8.GetBytes(json));
             }
         }
