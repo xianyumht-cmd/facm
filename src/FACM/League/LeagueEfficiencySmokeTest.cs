@@ -258,6 +258,17 @@ namespace FACM.League
             Require(result.Status == "restarted" && platform.Kills.Count == 0,
                 "A replacement process during verification must remain running.");
 
+            var midCloseDesktop = Desktop();
+            midCloseDesktop.AfterKill = processId =>
+            {
+                if (processId == 20) midCloseDesktop.AddProcess(22, "LeagueClient");
+            };
+            result = Close(midCloseDesktop, new FakeQuit { StatusCode = 405 });
+            Require(result.Status == "restarted" && result.AffectedProcesses == 1 &&
+                midCloseDesktop.Kills.SequenceEqual(new[] { 20 }) &&
+                midCloseDesktop.IsProcessAlive(21) && midCloseDesktop.IsProcessAlive(22),
+                "A backend appearing during compatibility close must leave all remaining processes alone.");
+
             platform = Desktop();
             var replacement = new LeagueClientSession("LeagueClient", 20, 3011, "fixture-next", "https", "fixture");
             var session = owner;
@@ -420,6 +431,7 @@ namespace FACM.League
             private readonly Dictionary<int, LeagueProcessSnapshot> _alive = new Dictionary<int, LeagueProcessSnapshot>();
             private long _start;
             internal bool Unobservable, KeepRunning;
+            internal Action<int> AfterKill;
             internal readonly List<int> Kills = new List<int>();
             public void AddProcess(int id, string name)
             {
@@ -432,7 +444,10 @@ namespace FACM.League
             public bool Kill(LeagueProcessSnapshot target)
             {
                 Kills.Add(target.Id);
-                return !KeepRunning && _alive.TryGetValue(target.Id, out var current) && target.Matches(current) && _alive.Remove(target.Id);
+                var removed = !KeepRunning && _alive.TryGetValue(target.Id, out var current) &&
+                    target.Matches(current) && _alive.Remove(target.Id);
+                if (removed) AfterKill?.Invoke(target.Id);
+                return removed;
             }
         }
 
