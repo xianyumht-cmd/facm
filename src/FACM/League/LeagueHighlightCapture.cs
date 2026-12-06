@@ -189,8 +189,16 @@ namespace FACM.League
         internal bool CommitAndCount(LeagueHighlightStore store, string pending, long game, int eventId,
             bool picture, CancellationToken token, Func<Action, bool> publish = null)
         {
-            var saved = TryCommitMedia(store, pending, game, eventId, picture ? ".png" : ".avi", token, publish);
-            if (!saved) SkipCapture(UiTextKeys.LeagueHighlightSkipMedia);
+            var scopeRejected = false;
+            bool ObservePublication(Action move)
+            {
+                var allowed = publish(move);
+                scopeRejected = !allowed;
+                return allowed;
+            }
+            var saved = TryCommitMedia(store, pending, game, eventId, picture ? ".png" : ".avi", token,
+                publish == null ? null : new Func<Action, bool>(ObservePublication));
+            if (!saved) SkipCapture(scopeRejected ? UiTextKeys.LeagueHighlightSkipWindow : UiTextKeys.LeagueHighlightSkipMedia);
             else
             {
                 lock (_sync) { if (picture) _savedPictures++; else _savedClips++; }

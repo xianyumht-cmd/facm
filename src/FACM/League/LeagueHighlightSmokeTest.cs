@@ -134,13 +134,20 @@ namespace FACM.League
                 {
                     var focus = true;
                     bool Publish(Action move) => LeagueHighlightCapture.PublishIfForeground(move, () => focus);
-                    Require(LeagueHighlightCapture.TryCommitMedia(store, png, 42, 2, ".png", CancellationToken.None, Publish),
-                        "The armed game window must allow the first format to be committed.");
-                    focus = false;
-                    Require(!LeagueHighlightCapture.TryCommitMedia(store, clip, 42, 2, ".avi", CancellationToken.None, Publish) &&
-                        File.ReadAllBytes(Directory.GetFiles(directory, "*.png").Single()).SequenceEqual(new byte[] { 6 }) &&
-                        Directory.GetFiles(directory, "*.avi").Length == 0,
-                        "A focus change between final saves must not publish the second format or discard the first.");
+                    using (var capture = new LeagueHighlightCapture(() => false, null, null))
+                    {
+                        Require(capture.CommitAndCount(store, png, 42, 2, true, CancellationToken.None, Publish),
+                            "The armed game window must allow the first format to be committed.");
+                        focus = false;
+                        Require(!capture.CommitAndCount(store, clip, 42, 2, false, CancellationToken.None, Publish) &&
+                            File.ReadAllBytes(Directory.GetFiles(directory, "*.png").Single()).SequenceEqual(new byte[] { 6 }) &&
+                            Directory.GetFiles(directory, "*.avi").Length == 0,
+                            "A focus change between final saves must not publish the second format or discard the first.");
+                        var counts = capture.Current;
+                        Require(counts.SavedPictures == 1 && counts.SavedClips == 0 && counts.Skipped == 1 &&
+                            counts.LastSkipTextKey == FACM.Services.UiTextKeys.LeagueHighlightSkipWindow,
+                            "A final foreground rejection must not be reported as a disk or media encoding failure.");
+                    }
                 }
                 finally
                 {
