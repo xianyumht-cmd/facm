@@ -271,6 +271,18 @@ function Compare-FieldCaptures($Captures) {
         }
         $windowEvidence = 'confirmed_disjoint'
     }
+    $discardedByStage = [ordered]@{}
+    foreach ($capture in $ordered) {
+        $property = $capture.PSObject.Properties['discardedCadenceIntervals']
+        $discarded = $null
+        if ($null -ne $property) {
+            $discarded = $property.Value
+            if ($discarded -isnot [ValueType] -or $discarded -is [bool] -or
+                $discarded -lt 0 -or $discarded -gt $capture.intervals -or
+                $discarded -ne [Math]::Floor([double]$discarded)) { throw 'Invalid discarded cadence interval count.' }
+        }
+        $discardedByStage[$capture.stage] = $discarded
+    }
     $result = [ordered]@{}
     foreach ($group in ($Groups + 'desktopClientTotal')) {
         $changes = [ordered]@{}
@@ -283,6 +295,10 @@ function Compare-FieldCaptures($Captures) {
                 $value = $row.$metric
                 if ($used -isnot [ValueType] -or $used -is [bool] -or $used -lt 0 -or
                     $used -gt $capture.intervals -or $used -ne [Math]::Floor([double]$used)) { throw 'Invalid capture sample count.' }
+                $discarded = $discardedByStage[$capture.stage]
+                if ($null -ne $discarded -and $used -gt ($capture.intervals - $discarded)) {
+                    throw 'Sample count exceeds the intervals remaining after cadence filtering.'
+                }
                 if ($null -ne $value) {
                     if ($value -isnot [ValueType] -or $value -is [bool] -or
                         [double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -lt 0 -or
@@ -320,6 +336,7 @@ function Compare-FieldCaptures($Captures) {
         surface = $baseline.surface
         samplingWindows = $windowEvidence
         intervalsPerStage = $baseline.intervals
+        discardedCadenceIntervalsByStage = $discardedByStage
         metrics = $result
     }
 }
@@ -366,6 +383,7 @@ function Test-FieldCapture {
             clientBuild = '16.23'; surface = 'landing'; intervals = 30; settleSeconds = 5
             sampleStartedAtUtc = $stamp.AddMinutes($captures.Count).AddSeconds(-30).ToString('o')
             sampledAtUtc = $stamp.AddMinutes($captures.Count).ToString('o'); metrics = $rows
+            discardedCadenceIntervals = 0
         }
     }
     foreach ($capture in $captures) {
@@ -389,6 +407,26 @@ function Test-FieldCapture {
         $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {
         throw 'Comparison lost stage direction, restored evidence, or missingness.'
     }
+    $captures[1].discardedCadenceIntervals = 2
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Sample count exceeds the intervals remaining after cadence filtering.' }
+    if (!$rejected) { throw 'Discarded intervals contributed to reported coverage.' }
+    foreach ($row in $captures[1].metrics.Values) {
+        if ($row.cpuSamples -gt 28) { $row.cpuSamples = 28 }
+        $row.memorySamples = 28
+    }
+    $captures[2].PSObject.Properties.Remove('discardedCadenceIntervals')
+    $cadence = (Compare-FieldCaptures $captures).discardedCadenceIntervalsByStage
+    if ($cadence.baseline -ne 0 -or $cadence.changed -ne 2 -or $null -ne $cadence.restored) {
+        throw 'Comparison must distinguish known cadence losses from legacy unknown evidence.'
+    }
+    $captures[1].discardedCadenceIntervals = 31
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Invalid discarded cadence interval count.' }
+    if (!$rejected) { throw 'An impossible count of discarded intervals was accepted.' }
+    $captures[1].discardedCadenceIntervals = 0
     $captures[1].sampleStartedAtUtc = $stamp.AddSeconds(59).ToString('o')
     $rejected = $false
     try { $null = Compare-FieldCaptures $captures }
