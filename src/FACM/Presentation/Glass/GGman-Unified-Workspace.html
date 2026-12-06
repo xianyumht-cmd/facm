@@ -2973,6 +2973,15 @@ document.addEventListener("keydown",function(event){
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
   }
+  if(sidebarOpen&&target===get("toolSearch")&&event.key==="Enter"&&
+      !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&String(target.value).trim()){
+    event.preventDefault();
+    if(event.repeat)return;
+    var matches=Array.from(document.querySelectorAll("#other .tile:not([hidden]):not([disabled])"));
+    if(matches.length===1)matches[0].click();
+    else if(matches.length>1)matches[0].focus();
+    return;
+  }
   if(sidebarOpen&&(event.key==="ArrowDown"||event.key==="ArrowUp")&&
       !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
     var search=get("toolSearch");

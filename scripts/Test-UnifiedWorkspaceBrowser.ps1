@@ -1393,6 +1393,9 @@ indexPass=indexPass&&document.activeElement.dataset.route==='client-status'&&win
 document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
 indexPass=indexPass&&document.activeElement===search;
 search.value='战绩';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement.dataset.route==='player'&&window.__sceneCommands.length===toolKeysStart+1;
+search.focus();
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
 var firstSearchMatch=document.activeElement;
 firstSearchMatch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
@@ -1408,6 +1411,16 @@ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,canc
 indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
 sendFixture('sidebar:close');
 indexPass=indexPass&&document.activeElement===document.querySelector('#sidebarToggle')&&document.querySelector('#other').hidden;
+sendFixture('sidebar:open');
+var enterStart=window.__sceneCommands.length;
+search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===enterStart;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===enterStart+1&&window.__sceneCommands.at(-1)==='open:client-status';
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
+sendFixture('sidebar:close');
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
