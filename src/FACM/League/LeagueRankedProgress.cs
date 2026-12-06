@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using FACM.Services;
@@ -14,11 +15,19 @@ namespace FACM.League
         private const int Window = 8;
         private const int ScopeCapacity = 8;
         private const int ReceiptCapacity = 4 * Window;
-        private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
+        private static readonly long RetentionTicks = 7L * 24 * 60 * 60 * Stopwatch.Frequency;
+        private readonly Func<long> _timestamp;
         private readonly object _sync = new object();
         private readonly Dictionary<Tuple<string, string, string>, Bucket> _samples =
             new Dictionary<Tuple<string, string, string>, Bucket>();
         private readonly List<Tuple<string, string, string>> _scopeOrder = new List<Tuple<string, string, string>>();
+
+        internal LeagueRankedProgress(Func<long> timestamp = null)
+        {
+            // The receipts are only retained for this client lifetime. Wall clock changes
+            // must not delete or resurrect its already verified observation windows.
+            _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        }
 
         private sealed class Bucket
         {
@@ -31,7 +40,7 @@ namespace FACM.League
         {
             internal long GameId;
             internal int Delta;
-            internal DateTime Time;
+            internal long Tick;
         }
 
         private sealed class Estimate
@@ -71,9 +80,9 @@ namespace FACM.League
             var transition = receipt.Promoted != receipt.Demoted &&
                 game.RankedResultWon == receipt.Promoted;
             if (!valid && !transition) return;
-            var now = DateTime.UtcNow;
             lock (_sync)
             {
+                var now = _timestamp();
                 if (!_samples.TryGetValue(key, out var bucket))
                 {
                     if (!valid) return;
@@ -96,11 +105,11 @@ namespace FACM.League
                     bucket.Tier = receipt.Tier;
                 }
                 if (!valid) return;
-                rows.RemoveAll(sample => now < sample.Time || now - sample.Time >= Retention);
+                rows.RemoveAll(sample => !WithinRetention(sample, now));
                 if (rows.Any(sample => sample.GameId == game.GameId)) return;
                 _scopeOrder.Remove(key);
                 _scopeOrder.Add(key);
-                rows.Add(new Sample { GameId = game.GameId, Delta = receipt.LeaguePointsDelta, Time = now });
+                rows.Add(new Sample { GameId = game.GameId, Delta = receipt.LeaguePointsDelta, Tick = now });
                 if (rows.Count > 2 * Window) rows.RemoveAt(0);
             }
         }
@@ -108,13 +117,13 @@ namespace FACM.League
         internal string Describe(string platform, string account, string queue, string tier, bool showEmpty)
         {
             Sample[] rows;
-            var now = DateTime.UtcNow;
             lock (_sync)
             {
                 if (platform == null || string.IsNullOrEmpty(account) || tier == null ||
                     !_samples.TryGetValue(Tuple.Create(platform, account, queue), out var bucket) || bucket.Tier != tier)
                     return showEmpty ? LeagueQueueText.Format(UiTextKeys.LeagueRankedProgressInsufficient, 0, 0) : null;
-                rows = bucket.Rows.Where(sample => now >= sample.Time && now - sample.Time < Retention).ToArray();
+                var now = _timestamp();
+                rows = bucket.Rows.Where(sample => WithinRetention(sample, now)).ToArray();
             }
             if (rows.Length == 0 && !showEmpty) return null;
             var current = Summarize(rows.Skip(Math.Max(0, rows.Length - Window)));
@@ -132,6 +141,9 @@ namespace FACM.League
             }
             return text;
         }
+
+        private static bool WithinRetention(Sample sample, long now) =>
+            now >= sample.Tick && unchecked((ulong)now - (ulong)sample.Tick) < (ulong)RetentionTicks;
 
         private static bool IsSample(LeagueEndOfGameSummary game, LeagueLpChangeNotice receipt)
         {

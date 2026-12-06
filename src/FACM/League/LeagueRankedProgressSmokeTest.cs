@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -52,6 +53,34 @@ namespace FACM.League
                 "An invalid match may show its verified LP receipt but must not supply an estimate outcome.");
 
             ValidateEstimates();
+            ValidateRetention();
+        }
+
+        private static void ValidateRetention()
+        {
+            long tick = 10;
+            var model = new LeagueRankedProgress(() => tick);
+            var queue = LeagueRankedProgress.Solo;
+            var game = new LeagueEndOfGameSummary { Available = true, QueueType = queue, QueueId = 420,
+                RankedResultWon = true, GameId = 6000000100L };
+            var notice = new LeagueLpChangeNotice
+            {
+                Available = true, QueueType = queue, Tier = "GOLD", Division = "II", LeaguePoints = 50,
+                LeaguePointsDelta = 20, GameId = game.GameId, ProvisionalGamesRemaining = 0, AfkPenalty = 0, Consolation = 0
+            };
+            model.Record("HN1", "fixture-account", game, notice);
+            tick += 7L * 24 * 60 * 60 * Stopwatch.Frequency - 1;
+            Require(model.Describe("HN1", "fixture-account", queue, "GOLD", false)?.Contains("1 胜 / 0 负") == true,
+                "The LP context must remain available up to its elapsed retention boundary.");
+            tick++;
+            Require(model.Describe("HN1", "fixture-account", queue, "GOLD", false) == null,
+                "A scope must not display elapsed LP evidence past its retention boundary.");
+            game.GameId = notice.GameId = 6000000101L;
+            game.RankedResultWon = false;
+            notice.LeaguePointsDelta = -20;
+            model.Record("HN1", "fixture-account", game, notice);
+            Require(model.Describe("HN1", "fixture-account", queue, "GOLD", false)?.Contains("0 胜 / 1 负") == true,
+                "A new LP receipt must not revive expired evidence.");
         }
 
         private static void ValidateEstimates()
