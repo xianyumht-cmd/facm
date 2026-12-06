@@ -303,6 +303,18 @@ namespace FACM.League
                 "{\"severity\":\"warn\",\"heading\":\"" + new string('a', 100) + "\"}]"), now);
             Require(markup.Available && markup.Labels[0].Value == "Plain notice" && markup.Labels[1].Value.Length <= 81 &&
                 !markup.Summary.Contains("<b>"), "Unbounded or markup-bearing incident text reached presentation.");
+            var sameHeading = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"warn\",\"heading\":\"Maintenance\",\"message\":\"Queue delayed\"}," +
+                "{\"severity\":\"warn\",\"heading\":\"Maintenance\",\"message\":\"Sign-in paused\"}," +
+                "{\"severity\":\"info\",\"heading\":\"Maintenance\",\"message\":\"Queue delayed\"}]"), now);
+            Require(sameHeading.WarningCount == 2 && sameHeading.InfoCount == 1 &&
+                sameHeading.Labels.Select(x => x.Value).SequenceEqual(new[] { "Maintenance：Queue delayed", "Maintenance：Sign-in paused" }),
+                "Distinct notice details must survive a shared title without duplicating identical labels.");
+            var noDuplicateDetail = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"warn\",\"heading\":\"维护\",\"message\":\"维护\"}," +
+                "{\"severity\":\"info\",\"heading\":\"Status\",\"message\":\"<b>markup</b>\"}]"), now);
+            Require(noDuplicateDetail.Labels.Select(x => x.Value).SequenceEqual(new[] { "维护", "Status" }),
+                "An identical or non-plain detail must not duplicate or replace its title.");
             var scalar = char.ConvertFromUtf32(0x20000);
             var unicode = LeagueServiceStatusService.Parse(Bytes(
                 "[{\"severity\":\"info\",\"heading\":\"A" + scalar + "\\u202eB\"}]"), now);

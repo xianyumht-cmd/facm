@@ -141,7 +141,10 @@ namespace FACM.League
                     case "error": result.ErrorCount++; weight = 3; break;
                     default: result.UnknownCount++; continue;
                 }
-                var label = PlainLabel(ReadString(entry, "heading")) ?? PlainLabel(ReadString(entry, "message"));
+                var heading = PlainLabel(ReadString(entry, "heading"));
+                var detail = PlainLabel(ReadString(entry, "message"));
+                var label = heading == null ? detail : detail == null || detail == heading
+                    ? heading : heading + "：" + detail;
                 if (label != null) labels.Add(new KeyValuePair<int, string>(weight, label));
             }
             result.Available = rows.Length == 0 || result.InfoCount + result.WarningCount + result.ErrorCount > 0;
