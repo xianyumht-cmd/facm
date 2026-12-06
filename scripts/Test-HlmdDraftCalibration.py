@@ -153,6 +153,9 @@ def pair_outcome(row, outcomes):
     if earliest_end is not None and (not valid_int(row["outcomeAtMs"], 1, MAX_EPOCH_MS)
                                      or row["outcomeAtMs"] < earliest_end):
         raise ValueError("claimed outcome predates the exported match's possible completion")
+    if (earliest_end is not None and valid_int(row["observedAtMs"], 1, MAX_EPOCH_MS)
+            and row["observedAtMs"] >= earliest_end):
+        raise ValueError("draft observation is not before exported match completion")
     return {key: value for key, value in row.items() if key not in ("gameId", "selfChampion")} | {"won": match[2]}
 
 
@@ -515,7 +518,15 @@ def self_test():
         write([dict(pair, outcomeAtMs=1100)])
         kept, excluded = split_drafts(path, first, second, dated)
         assert not kept and excluded == 1  # The outcome crossing the first boundary cannot train either cohort.
-        assert pair_outcome(dict(pair, outcomeAtMs=1101), dated)["won"]
+        assert pair_outcome(dict(pair, observedAtMs=1099, outcomeAtMs=1101), dated)["won"]
+        for observed_at in (1100, 1101):
+            suspicious = dict(pair, observedAtMs=observed_at, outcomeAtMs=1200)
+            try:
+                pair_outcome(suspicious, dated)
+            except ValueError as exc:
+                assert "not before exported match completion" in str(exc) and known_match not in str(exc)
+            else:
+                raise AssertionError("accepted a draft observed after the exported game could have finished")
         write([pair, dict(pair, episode="c" * 32)])
         try:
             split_drafts(path, first, second, outcomes)
