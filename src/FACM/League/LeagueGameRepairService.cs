@@ -481,6 +481,7 @@ namespace FACM.League
                         screen = screens[(index + 1) % screens.Length];
                     }
                     Rectangle? bounds;
+                    Rectangle targetArea;
                     string targetMonitor = null;
                     if (action == "window-load-placement")
                     {
@@ -496,11 +497,16 @@ namespace FACM.League
                             screen = screens[matching];
                             if (saved.HasMonitorInterface) targetMonitor = saved.Display;
                         }
-                        bounds = saved.Resolve(screen.WorkingArea);
+                        targetArea = screen.WorkingArea;
+                        bounds = saved.Resolve(targetArea);
                     }
-                    else if (action == "window-smaller" || action == "window-larger")
-                        bounds = LeagueLobbyWindowPlacement.Scale(before, screen.WorkingArea, action == "window-larger");
-                    else bounds = CenterWindow(before, screen.WorkingArea);
+                    else
+                    {
+                        targetArea = screen.WorkingArea;
+                        bounds = action == "window-smaller" || action == "window-larger"
+                            ? LeagueLobbyWindowPlacement.Scale(before, targetArea, action == "window-larger")
+                            : CenterWindow(before, targetArea);
+                    }
                     if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
                     if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
                     SuppressWindowRepairLocked();
@@ -509,18 +515,19 @@ namespace FACM.League
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
                     var requested = bounds.Value;
-                    var targetArea = screen.WorkingArea;
+                    bool TargetAreaIsCurrent() =>
+                        IsCurrentWorkingArea(screen.DeviceName, targetArea, Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea))) &&
+                        (targetMonitor == null || string.Equals(targetMonitor, LeagueWindowNative.ReadMonitorKey(screen.DeviceName),
+                            StringComparison.Ordinal));
                     var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
                     {
                         if (!target.TryReadNormalBounds(out var actual) || actual != before ||
-                            targetMonitor != null && (!string.Equals(targetMonitor, LeagueWindowNative.ReadMonitorKey(screen.DeviceName),
-                                StringComparison.Ordinal) || !Screen.AllScreens.Any(x => x.DeviceName == screen.DeviceName &&
-                                    x.WorkingArea == targetArea))) return false;
+                            !TargetAreaIsCurrent()) return false;
                         return target.SetNormalBounds(desired);
                     }, out var geometryChanged);
                     if (!target.TryReadNormalBounds(out var after))
                         return Result(false, geometryChanged, "window-unverified", "大厅位置未确认", "move-unverified");
-                    if (!moved || !ConfirmWindowPosition(after, bounds.Value, screen.WorkingArea))
+                    if (!moved || !TargetAreaIsCurrent() || !ConfirmWindowPosition(after, requested, targetArea))
                         return Result(false, geometryChanged, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
                     if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
                         return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
@@ -811,6 +818,13 @@ namespace FACM.League
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
             var state = complete ? (latest.Length == 0 ? "none" : "observed") : "limited";
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
+        }
+
+        internal static bool IsCurrentWorkingArea(string device, Rectangle expected,
+            IEnumerable<(string Device, Rectangle Area)> screens)
+        {
+            var matching = screens.Where(x => string.Equals(x.Device, device, StringComparison.Ordinal)).Take(2).ToArray();
+            return matching.Length == 1 && matching[0].Area == expected;
         }
 
         private static string DescribeDesktopProcesses(LeagueProcessSnapshot[] inventory)

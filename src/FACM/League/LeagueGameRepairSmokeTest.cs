@@ -500,6 +500,14 @@ namespace FACM.League
 
         private static void ValidateLobbyPlacement()
         {
+            var working = new Rectangle(-1920, 0, 1920, 1040);
+            var changedArea = new Rectangle(-1920, 0, 1920, 1000);
+            Require(LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY2", working) }) &&
+                !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY2", changedArea) }) &&
+                !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY1", working) }) &&
+                !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY2", working), ("DISPLAY2", working) }),
+                "A changed, missing or ambiguous monitor work area must invalidate the planned window move.");
+
             var left = new Rectangle(-1920, 0, 1920, 1040);
             var saved = LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-1600, 160, 1280, 720), left);
             Require(saved != null && LeagueLobbyWindowPlacement.Parse(saved.Encode()).Resolve(left) == new Rectangle(-1600, 160, 1280, 720),
