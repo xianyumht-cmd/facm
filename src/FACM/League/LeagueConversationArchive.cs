@@ -117,6 +117,14 @@ namespace FACM.League
                         var body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray());
                         // A recycled message ID with a different timestamp is a fresh observation.
                         var sameObservation = old != null && old.Timestamp == timestamp;
+                        if (sameObservation && old.Body != body &&
+                            DateTimeOffset.TryParseExact(old.ObservedChange, "O", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out var lastChange) && lastChange > now)
+                        {
+                            // A rolled-back clock cannot order a conflicting body against the last verified edit.
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
                         rows[id] = new Row
                         {
                             Key = id, Conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250),
@@ -434,6 +442,31 @@ namespace FACM.League
                 var recovered = rollbackStore.Apply(platform, account, null, "original untimed archive row", false, null, token);
                 if (recovered.Rows.Single().SavedAt != now.UtcTicks)
                     throw new InvalidOperationException("Clock recovery did not restore the original untimed archive row.");
+
+                message.Id = "timed-rollback";
+                message.Time = now.AddHours(-1);
+                message.Body = "first timed archive body";
+                rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                message.Body = "confirmed edit before rollback";
+                var edit = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token).Rows.Single();
+                if (edit.ObservedChange == null)
+                    throw new InvalidOperationException("Could not seed a confirmed observation time for the archive edit.");
+
+                clock = now.AddMinutes(-5);
+                message.Body = "conflicting body after rollback";
+                var held = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
+                var preservedEdit = held.Rows.Single(row => row.Key == edit.Key);
+                if (held.Saved != 0 || !held.PreservedVerifiedRows || preservedEdit.Body != edit.Body ||
+                    preservedEdit.ObservedChange != edit.ObservedChange)
+                    throw new InvalidOperationException("A rolled-back clock rewrote the confirmed body or edit timestamp.");
+
+                clock = now.AddMinutes(1);
+                var resumed = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                var resumedEdit = resumed.Rows.Single();
+                if (resumed.Saved != 1 || resumed.PreservedVerifiedRows ||
+                    resumedEdit.Body != message.Body || resumedEdit.ObservedChange == edit.ObservedChange)
+                    throw new InvalidOperationException("A recovered clock did not allow a new archived edit.");
+
             }
             finally { Directory.Delete(root, true); }
         }
