@@ -79,6 +79,7 @@ namespace FACM.Services
         private static readonly string[] Paths = { Login, Config, Settings, Summoner };
         private static readonly string[] Labels = { "StartupLogin", "StartupPlatformConfig", "StartupSettings", "StartupSummoner" };
         private static readonly string[] LauncherNames = { "RiotClientServices", "RiotClientUx", "RiotClientUxRender" };
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
         internal static string CanonicalLauncherExe(string value)
         {
@@ -193,7 +194,7 @@ namespace FACM.Services
                     if (response.StatusCode == HttpStatusCode.NotFound) return ("endpoint_unavailable", none, false);
                     if (!response.IsSuccessStatusCode) return ("http_error", none, false);
                     if (response.Content == null) return ("unknown", none, false);
-                    var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 32768).ConfigureAwait(false);
+                    var body = await ReadLocalJsonAsync(response.Content, 32768, token).ConfigureAwait(false);
                     var status = ClassifyBody(index == 0, body, out var evidence);
                     var queueEligible = index == 0 && (evidence == LeagueStartupLoginEvidence.InProgress ||
                         evidence == none && (status == "not_succeeded" || body.Trim() == "null"));
@@ -212,7 +213,7 @@ namespace FACM.Services
                 using (var response = await client.GetAsync(LoginQueue, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
                     if (!response.IsSuccessStatusCode || response.Content == null) return null;
-                    var body = await CancelableHttpContentReader.ReadStringAsync(response.Content, token, 4096).ConfigureAwait(false);
+                    var body = await ReadLocalJsonAsync(response.Content, 4096, token).ConfigureAwait(false);
                     return ParseLoginQueue(body);
                 }
             }
@@ -221,6 +222,16 @@ namespace FACM.Services
             catch (IOException) { return null; }
             catch (InvalidDataException) { return null; }
             catch (InvalidOperationException) { return null; }
+            catch (DecoderFallbackException) { return null; }
+        }
+
+        private static async Task<string> ReadLocalJsonAsync(HttpContent content, int limit, CancellationToken token)
+        {
+            var bytes = await CancelableHttpContentReader.ReadBytesAsync(content, token, limit).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var offset = bytes.Length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
+            // A repaired replacement character could turn a damaged response into apparently valid evidence.
+            return StrictUtf8.GetString(bytes, offset, bytes.Length - offset);
         }
 
         private static LeagueLoginQueueObservation ParseLoginQueue(string body)
@@ -333,6 +344,7 @@ namespace FACM.Services
             internal bool Reject;
             internal bool MissingConfig, RejectConfig, OversizedLogin, AllReady;
             internal string LoginBody, QueueBody;
+            internal byte[] LoginBytes, QueueBytes;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -344,6 +356,13 @@ namespace FACM.Services
                     OversizedLogin && Seen.Count == 1 ? new string('x', 32769) : Seen.Count == 1 ?
                     LoginBody ?? "{\"state\":\"SUCCEEDED\",\"puuid\":\"fixture-private\",\"token\":\"fixture-secret\"}" :
                     Seen.Count == 2 && !AllReady ? "false" : "true");
+                var raw = request.RequestUri.AbsolutePath == Login ? LoginBytes :
+                    request.RequestUri.AbsolutePath == LoginQueue ? QueueBytes : null;
+                if (raw != null)
+                {
+                    response.Content.Dispose();
+                    response.Content = new ByteArrayContent(raw);
+                }
                 return Task.FromResult(response);
             }
         }
@@ -428,6 +447,17 @@ namespace FACM.Services
                     ready.Stages.Count == 4 && ready.Stages[0] == "succeeded" && ready.Stages[3] == "ready" &&
                     ready.StageElapsedMs.Count == 4 && ready.StageElapsedMs[0].HasValue && ready.StageElapsedMs[3].HasValue);
 
+                handler.Seen.Clear();
+                handler.LoginBytes = Encoding.UTF8.GetBytes("\uFEFF{\"state\":\"SUCCEEDED\",\"details\":\"正常🐝�\"}");
+                Require(ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult().Assessment == "readiness_observed");
+                handler.Seen.Clear();
+                handler.LoginBytes = Encoding.UTF8.GetBytes("{\"state\":\"SUCCEEDED\",\"details\":\"~\"}");
+                handler.LoginBytes[Array.IndexOf(handler.LoginBytes, (byte)'~')] = 0xff;
+                var damaged = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && damaged.Assessment == "login_unconfirmed" &&
+                    damaged.LoginQueue == null && damaged.Stages[3] == "ready");
+                handler.LoginBytes = null;
+
                 handler.Seen.Clear(); output.Clear();
                 handler.LoginBody = "{\"state\":\"FAILED\",\"error\":{\"messageId\":\"LOGGED_IN_ELSEWHERE\",\"details\":\"fixture-secret\"}}";
                 var failure = ObserveAsync(client, CancellationToken.None, () => true, output).GetAwaiter().GetResult();
@@ -467,6 +497,14 @@ namespace FACM.Services
                     queued.LoginQueue.WaitSeconds?.Value == 73 && !queued.LoginQueue.WaitSeconds.Value.Capped &&
                     queued.Assessment == "login_not_succeeded" && output.ToString().Contains("StartupLoginQueue=reported") &&
                     !output.ToString().Contains("432123") && !output.ToString().Contains("fixture-secret"));
+
+                handler.Seen.Clear();
+                handler.QueueBytes = Encoding.UTF8.GetBytes("{\"estimatedPositionInQueue\":42,\"details\":\"~\"}");
+                handler.QueueBytes[Array.IndexOf(handler.QueueBytes, (byte)'~')] = 0xff;
+                queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 5 && queued.Assessment == "login_not_succeeded" &&
+                    queued.LoginQueue == null && queued.LoginEvidence == LeagueStartupLoginEvidence.InProgress);
+                handler.QueueBytes = null;
 
                 handler.Seen.Clear(); handler.LoginBody = "null";
                 handler.QueueBody = "{\"estimatedPositionInQueue\":\"72\",\"approximateWaitTimeSeconds\":90.7,\"maxDisplayedWaitTimeSeconds\":60.5}";
