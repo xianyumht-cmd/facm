@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Services;
 
@@ -11,6 +13,7 @@ namespace FACM.League
     {
         internal static void Validate()
         {
+            ValidateScopedScoreboard();
             const long gameId = 4000000008L;
             var owner = new LeagueClientSession("LeagueClientUx", 10, 29010, "fixture", "https", "test", "HN1");
             var game = new LeagueEndOfGameSummary { Available = true, GameId = gameId, GameMode = "CLASSIC",
@@ -178,6 +181,45 @@ namespace FACM.League
             members.Last().VisionScore = 0;
             breakdown.Match.QueueId++;
             Require(LeaguePostgameReview.Project(context, null, breakdown) == null, "A conflicting Arena queue produced a rating.");
+        }
+
+        private static void ValidateScopedScoreboard()
+        {
+            const string flow = "{\"phase\":\"PreEndOfGame\",\"gameData\":{\"gameId\":8000000341,\"queue\":{\"id\":430,\"gameMode\":\"CLASSIC\"}}}";
+            var matching = flow.Replace("PreEndOfGame", "EndOfGame");
+            LeagueEndOfGameSummary Read(string after)
+            {
+                var service = new LeagueInsightService(new ScoreboardFixture(flow, after));
+                return service.ReadAsync("EndOfGame", CancellationToken.None).GetAwaiter().GetResult().EndOfGame;
+            }
+            Require(Read(matching)?.GameId == 8000000341L,
+                "A legitimate postgame phase transition lost its matching scoreboard.");
+            Require(Read(matching.Replace("CLASSIC", "ARAM")) == null && Read(matching.Replace("430", "440")) == null,
+                "A repeated match ID hid a conflicting postgame mode or queue.");
+            Require(Read(matching.Replace(",\"queue\":{\"id\":430,\"gameMode\":\"CLASSIC\"}", "")) != null,
+                "An absent queue field was incorrectly treated as a contradiction.");
+        }
+
+        private sealed class ScoreboardFixture : ILeagueClientApi
+        {
+            private readonly string _before, _after;
+            private int _reads;
+
+            internal ScoreboardFixture(string before, string after) { _before = before; _after = after; }
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueLiveDataService.GameflowSessionPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes(++_reads == 1 ? _before : _after));
+                if (path == LeagueEndOfGameStatsService.StatsPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes(
+                        "{\"gameId\":8000000341,\"gameMode\":\"CLASSIC\",\"queueId\":430,\"invalid\":false," +
+                        "\"gameLength\":1800,\"localPlayer\":{\"summonerId\":41}," +
+                        "\"teams\":[{\"teamId\":100,\"isPlayerTeam\":true,\"players\":[{\"summonerId\":41,\"championId\":22}]}," +
+                        "{\"teamId\":200,\"isPlayerTeam\":false,\"players\":[{\"summonerId\":42,\"championId\":23}]}]}"));
+                return Task.FromResult<byte[]>(null);
+            }
         }
 
         private static void Require(bool condition, string message)

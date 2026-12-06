@@ -207,6 +207,13 @@ namespace FACM.League
                 token).ConfigureAwait(false);
             if (ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
                 arenaFallback && afterMode != "CHERRY") return;
+            // A repeated match ID does not make conflicting mode or queue evidence interchangeable.
+            if (stats.GameMode == "CLASSIC" || stats.GameMode == "ARAM")
+            {
+                if (Conflicts(stats.GameMode, mode) || Conflicts(stats.GameMode, afterMode) ||
+                    Conflicts(queueId, afterQueueId) || Conflicts(stats.QueueId, queueId) ||
+                    Conflicts(stats.QueueId, afterQueueId)) return;
+            }
             stats.CanCompareArena &= mode == "CHERRY" && afterMode == "CHERRY" && queueId == afterQueueId &&
                 (queueId == 0 || stats.QueueId == 0 || stats.QueueId == queueId);
             if (stats.CanCompareArena && stats.QueueId == 0) stats.QueueId = queueId;
@@ -215,6 +222,12 @@ namespace FACM.League
                 LeagueRankedProgress.ReceiptMatches(stats, receipt))
                 result.RankedReceipt = receipt;
         }
+
+        private static bool Conflicts(string first, string second) =>
+            !string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(second) &&
+                !string.Equals(first, second, StringComparison.Ordinal);
+
+        private static bool Conflicts(int first, int second) => first > 0 && second > 0 && first != second;
 
         internal bool RecordRankedProgress(LeagueInsightSnapshot snapshot, LeagueClientSession session, string account)
         {
