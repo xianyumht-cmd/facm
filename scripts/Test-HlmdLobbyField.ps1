@@ -178,6 +178,7 @@ function Get-FieldCapture {
     finally { $current.Dispose() }
     if ($session -le 0) { throw 'Run in the interactive Windows session that owns the client.' }
     Start-Sleep -Seconds $SettleSeconds
+    $sampleStartedAtUtc = [DateTimeOffset]::UtcNow
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $before = Get-DesktopSample $session
     $beforeTotal = Get-DesktopTotal $before
@@ -206,7 +207,8 @@ function Get-FieldCapture {
         trialId = $TrialId.ToString()
         clientBuild = $ClientBuild
         surface = $Surface.ToLowerInvariant()
-        sampledAtUtc = [DateTime]::UtcNow.ToString('o')
+        sampleStartedAtUtc = $sampleStartedAtUtc.ToString('o')
+        sampledAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         intervals = $Seconds
         settleSeconds = $SettleSeconds
         metrics = $metrics
@@ -238,6 +240,22 @@ function Compare-FieldCaptures($Captures) {
     if (([DateTimeOffset]$baseline.sampledAtUtc) -ge ([DateTimeOffset]$byStage.changed.sampledAtUtc) -or
         ([DateTimeOffset]$byStage.changed.sampledAtUtc) -ge ([DateTimeOffset]$byStage.restored.sampledAtUtc)) {
         throw 'Capture timestamps must be in baseline, changed, restored order.'
+    }
+    $ordered = @($baseline, $byStage.changed, $byStage.restored)
+    $started = @($ordered | Where-Object { $null -ne $_.PSObject.Properties['sampleStartedAtUtc'] })
+    $windowEvidence = 'legacy_unverified'
+    if ($started.Count -gt 0) {
+        if ($started.Count -ne $ordered.Count) { throw 'Do not mix captures with and without sampling windows.' }
+        $previousEnd = $null
+        foreach ($capture in $ordered) {
+            if ([string]::IsNullOrWhiteSpace([string]$capture.sampleStartedAtUtc)) { throw 'Invalid sampling window.' }
+            $start = [DateTimeOffset]$capture.sampleStartedAtUtc
+            $end = [DateTimeOffset]$capture.sampledAtUtc
+            if ($start -ge $end) { throw 'Invalid sampling window.' }
+            if ($null -ne $previousEnd -and $start -lt $previousEnd) { throw 'Sampling windows overlap.' }
+            $previousEnd = $end
+        }
+        $windowEvidence = 'confirmed_disjoint'
     }
     $result = [ordered]@{}
     foreach ($group in ($Groups + 'desktopClientTotal')) {
@@ -281,6 +299,7 @@ function Compare-FieldCaptures($Captures) {
         trialId = $baseline.trialId
         clientBuild = $baseline.clientBuild
         surface = $baseline.surface
+        samplingWindows = $windowEvidence
         metrics = $result
     }
 }
@@ -311,6 +330,7 @@ function Test-FieldCapture {
         $captures += [pscustomobject]@{
             schema = 'hlmd-lobby-field-v1'; stage = $stageName; trialId = '00000000-0000-0000-0000-000000000001'
             clientBuild = '16.23'; surface = 'landing'; intervals = 30; settleSeconds = 5
+            sampleStartedAtUtc = $stamp.AddMinutes($captures.Count).AddSeconds(-30).ToString('o')
             sampledAtUtc = $stamp.AddMinutes($captures.Count).ToString('o'); metrics = $rows
         }
     }
@@ -326,10 +346,25 @@ function Test-FieldCapture {
         }
     )
     $comparison = Compare-FieldCaptures $decoded
-    if ($comparison.metrics.desktopClientTotal.cpuPercentOneCore.changedMinusBaseline -ne -15 -or
+    if ($comparison.samplingWindows -cne 'confirmed_disjoint' -or
+        $comparison.metrics.desktopClientTotal.cpuPercentOneCore.changedMinusBaseline -ne -15 -or
         $comparison.metrics.desktopClientTotal.cpuPercentOneCore.restoredMinusBaseline -ne 0 -or
         $null -ne $comparison.metrics.LeagueClient.cpuPercentOneCore.changedMinusBaseline) {
         throw 'Comparison lost stage direction, restored evidence, or missingness.'
+    }
+    $captures[1].sampleStartedAtUtc = $stamp.AddSeconds(-1).ToString('o')
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Sampling windows overlap.' }
+    if (!$rejected) { throw 'Two overlapping sampling stages were compared.' }
+    $captures[1].PSObject.Properties.Remove('sampleStartedAtUtc')
+    $rejected = $false
+    try { $null = Compare-FieldCaptures $captures }
+    catch { $rejected = $_.Exception.Message -eq 'Do not mix captures with and without sampling windows.' }
+    if (!$rejected) { throw 'Mixed sampling evidence was accepted.' }
+    foreach ($capture in @($captures[0], $captures[2])) { $capture.PSObject.Properties.Remove('sampleStartedAtUtc') }
+    if ((Compare-FieldCaptures $captures).samplingWindows -cne 'legacy_unverified') {
+        throw 'A legacy comparison must not claim verified sampling windows.'
     }
     $captures[1].metrics.desktopClientTotal.cpuSamples = 1
     $rejected = $false
