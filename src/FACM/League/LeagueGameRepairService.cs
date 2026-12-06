@@ -544,21 +544,28 @@ namespace FACM.League
         private async Task<LeagueGameRepairResult> SavePlacementAsync(CancellationToken token)
         {
             if (_settings == null) return Result(false, false, "unavailable", "本机窗口设置不可用", "settings-unavailable");
-            var saved = await Task.Run(() =>
+            var result = await Task.Run<(string Placement, bool MonitorUnverified)>(() =>
             {
                 lock (_sync)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (_disposed) return null;
+                    if (_disposed) return (null, false);
                     var owner = LeagueWindowNative.TryFindUniqueWindow();
-                    if (owner == null || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
-                        !LeagueWindowNative.TryGetBounds(owner.Handle, out var bounds)) return null;
+                    if (owner == null || !owner.TryReadNormalBounds(out var bounds)) return (null, false);
                     var screen = Screen.FromHandle(owner.Handle);
-                    var display = LeagueWindowNative.ReadMonitorKey(screen.DeviceName) ?? screen.DeviceName;
-                    if (!owner.IsCurrent() || !LeagueWindowNative.TryGetBounds(owner.Handle, out var observed) || observed != bounds) return null;
-                    return LeagueLobbyWindowPlacement.Capture(display, bounds, screen.WorkingArea)?.Encode();
+                    var area = screen.WorkingArea;
+                    var display = LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
+                    if (!CanSaveLobbyPlacement(screen.DeviceName, area, display,
+                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)), LeagueWindowNative.ReadMonitorKey))
+                        return (null, true);
+                    if (!owner.TryReadNormalBounds(out var observed) || observed != bounds) return (null, false);
+                    return (LeagueLobbyWindowPlacement.Capture(display, bounds, area)?.Encode(), false);
                 }
             }, token);
+            if (result.MonitorUnverified)
+                return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbyPlacementSaveMonitorUnverified),
+                    "placement-save-monitor-unverified");
+            var saved = result.Placement;
             if (saved == null) return Result(false, false, "no-placement", "请先将大厅恢复为完整可见的普通窗口", "capture-unavailable");
             string previous;
             lock (_sync)
@@ -827,6 +834,13 @@ namespace FACM.League
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
             var state = complete ? (latest.Length == 0 ? "none" : "observed") : "limited";
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
+        }
+
+        internal static bool CanSaveLobbyPlacement(string device, Rectangle expected, string monitorKey,
+            IEnumerable<(string Device, Rectangle Area)> screens, Func<string, string> readMonitorKey)
+        {
+            // GDI device names remain readable for legacy records, but cannot identify a new saved monitor.
+            return monitorKey != null && IsCurrentWorkingArea(device, expected, screens, monitorKey, readMonitorKey);
         }
 
         internal static bool IsCurrentWorkingArea(string device, Rectangle expected,

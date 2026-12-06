@@ -531,6 +531,15 @@ namespace FACM.League
                 !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, attached, "target",
                     device => device == "DISPLAY1" ? "target" : null),
                 "Restore must recheck a globally unique physical monitor without writing to a reassigned display.");
+            Require(LeagueGameRepairService.CanSaveLobbyPlacement("DISPLAY2", working, "target", attached,
+                    device => device == "DISPLAY2" ? "target" : "other") &&
+                !LeagueGameRepairService.CanSaveLobbyPlacement("DISPLAY2", working, null, attached, _ => null) &&
+                !LeagueGameRepairService.CanSaveLobbyPlacement("DISPLAY2", working, "target", attached, _ => "target") &&
+                !LeagueGameRepairService.CanSaveLobbyPlacement("DISPLAY2", working, "target", attached,
+                    device => device == "DISPLAY1" ? "target" : "replacement") &&
+                !LeagueGameRepairService.CanSaveLobbyPlacement("DISPLAY2", working, "target",
+                    new[] { ("DISPLAY2", new Rectangle(1, 1, 800, 600)) }, _ => "target"),
+                "Saving placement must reject unknown, duplicate or reassigned monitors and changed working areas.");
 
             var left = new Rectangle(-1920, 0, 1920, 1040);
             var saved = LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-1600, 160, 1280, 720), left);

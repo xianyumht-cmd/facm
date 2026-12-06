@@ -452,6 +452,7 @@ namespace FACM.Services
         public const string LeagueUxRecoveryRestarted = "LeagueUxRecoveryRestarted";
         public const string LeagueUxRecoveryWindowObserved = "LeagueUxRecoveryWindowObserved";
         public const string LeagueLobbySavedMonitorUnavailable = "LeagueLobbySavedMonitorUnavailable";
+        public const string LeagueLobbyPlacementSaveMonitorUnverified = "LeagueLobbyPlacementSaveMonitorUnverified";
         public const string LeagueUxRecoveryProtected = "LeagueUxRecoveryProtected";
         public const string LeagueUxRecoveryChanged = "LeagueUxRecoveryChanged";
         public const string LeagueUxRecoveryRejected = "LeagueUxRecoveryRejected";
