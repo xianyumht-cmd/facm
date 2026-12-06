@@ -50,6 +50,20 @@ namespace FACM.League
                 LeagueMatchTimelineParser.Parse(Bytes("{\"frames\":{}}"), 701, false) == null,
                 "Wrong game envelopes, mismatched frame identities, invalid chronology and malformed frame arrays must fail closed.");
 
+            const string fixtureLabel = "fixture-wire-label", localizedLabel = "\u6D4B\u8BD5";
+            var withLabel = Timeline.Replace("\"type\":\"CHAMPION_KILL\"", "\"type\":\"CHAMPION_KILL\",\"label\":\"" + fixtureLabel + "\"");
+            foreach (var sgp in new[] { false, true })
+            {
+                var body = sgp ? "{\"json\":" + withLabel + "}" : withLabel;
+                var localized = LeagueMatchTimelineParser.Parse(Bytes(body.Replace(fixtureLabel, localizedLabel)), 701, sgp);
+                Require(localized?.Events.Last().Data["label"] as string == localizedLabel,
+                    "Legitimate UTF-8 text must remain intact in either timeline envelope.");
+                var malformed = Bytes(body);
+                malformed[body.IndexOf(fixtureLabel, StringComparison.Ordinal)] = 0xff;
+                Require(LeagueMatchTimelineParser.Parse(malformed, 701, sgp) == null,
+                    "One corrupt text field must not yield a partially accepted timeline.");
+            }
+
             Require(LeagueTimelineMetrics.Series(parsed, new[] { 1 }, 0, false).SequenceEqual(new double?[] { 500, 700 }) &&
                 LeagueTimelineMetrics.Series(parsed, new[] { 1 }, 1, false).SequenceEqual(new double?[] { 0, 4 }) &&
                 LeagueTimelineMetrics.Series(parsed, new[] { 1, 2 }, 2, true).SequenceEqual(new double?[] { 0, 300 }) &&
