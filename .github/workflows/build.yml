@@ -382,6 +382,33 @@ jobs:
             throw 'Candidate binary disagrees with its build metadata.'
           }
 
+          # Read back the actual downloadable ZIP without extracting or executing it.
+          $zipFile = Get-Item -LiteralPath (Join-Path $PWD ($env:PACKAGE_NAME + '.zip'))
+          $metadata = Get-Item -LiteralPath 'artifacts/BUILD-INFO.json'
+          $metadataHash = (Get-FileHash -LiteralPath $metadata.FullName -Algorithm SHA256).Hash
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipFile.FullName)
+          try {
+            foreach ($expected in @(
+              @{ Name = 'GGman.exe'; Length = $source.Length; Hash = $hash },
+              @{ Name = 'BUILD-INFO.json'; Length = $metadata.Length; Hash = $metadataHash }
+            )) {
+              $entries = @($archive.Entries | Where-Object { $_.Name -ieq $expected.Name })
+              if ($entries.Count -ne 1 -or $entries[0].FullName -cne $expected.Name -or
+                  $entries[0].Length -ne $expected.Length) {
+                throw "Candidate ZIP has an absent, misplaced, duplicate, or incorrect $($expected.Name)."
+              }
+              $part = $entries[0].Open()
+              try {
+                if ((Get-FileHash -InputStream $part -Algorithm SHA256).Hash -cne $expected.Hash) {
+                  throw "Candidate ZIP $($expected.Name) does not match the staged file."
+                }
+              }
+              finally { $part.Dispose() }
+            }
+          }
+          finally { $archive.Dispose() }
+          $zipHash = (Get-FileHash -LiteralPath $zipFile.FullName -Algorithm SHA256).Hash
+
           $temp = Join-Path $env:RUNNER_TEMP ('hlmd-rehearsal-' + [guid]::NewGuid().ToString('N'))
           try {
             New-Item -ItemType Directory -Path $temp | Out-Null
@@ -403,6 +430,10 @@ jobs:
               size_bytes = $source.Length
               sha256 = $hash
               names_verified = @('GGman.exe', 'FACM.exe')
+              zip_name = $zipFile.Name
+              zip_size_bytes = $zipFile.Length
+              zip_sha256 = $zipHash
+              zip_entries_verified = @('GGman.exe', 'BUILD-INFO.json')
               production_manifest_changed = $false
             } | ConvertTo-Json | Set-Content -LiteralPath 'artifacts/HLMD-UPDATER-PREFLIGHT.json' -Encoding utf8
           }
