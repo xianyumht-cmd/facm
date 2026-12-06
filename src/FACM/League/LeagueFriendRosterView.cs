@@ -55,15 +55,32 @@ namespace FACM.League
         internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query, bool onlineOnly = false)
         {
             query = FoldSearchWidth(query).Trim();
+            var pastedRiotId = CompactRiotId(query);
             return Order(sort).Where(index =>
             {
                 var row = _rows[index - 1];
                 if (group >= 0 && (row.Kind != "friend" || row.Group != group)) return false;
                 if (onlineOnly && (row.Kind != "friend" || LeagueFriendPresenceReminder.IsOnline(row.Availability) != true)) return false;
-                return query.Length == 0 || row.Kind == "friend" &&
-                    (FoldSearchWidth(row.DisplayIdentity).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     FoldSearchWidth(row.Note).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (query.Length == 0) return true;
+                if (row.Kind != "friend") return false;
+                var identity = FoldSearchWidth(row.DisplayIdentity);
+                return identity.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (pastedRiotId != null && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrEmpty(row.Tag) &&
+                        string.Equals(identity, pastedRiotId, StringComparison.OrdinalIgnoreCase)) ||
+                    FoldSearchWidth(row.Note).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
             });
+        }
+
+        // Pasting a displayed Name # Tag may include spaces around the separator.
+        // Apply the shortcut to a complete Riot ID only, never to notes or action keys.
+        private static string CompactRiotId(string query)
+        {
+            var separator = query.IndexOf('#');
+            if (separator <= 0 || query.IndexOf('#', separator + 1) >= 0) return null;
+            var name = query.Substring(0, separator).TrimEnd();
+            var tag = query.Substring(separator + 1).TrimStart();
+            return name.Length == 0 || tag.Length == 0 ||
+                name.Length + tag.Length + 1 == query.Length ? null : name + "#" + tag;
         }
 
         private static string FoldSearchWidth(string text)

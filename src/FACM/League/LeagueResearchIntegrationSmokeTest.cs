@@ -484,6 +484,11 @@ namespace FACM.League
                 view.Filter(LeagueFriendRosterSort.Rank, -1, "Zulu#CN1").SequenceEqual(new[] { 1 }) &&
                 view.Filter(LeagueFriendRosterSort.Name, -1, "Zulu＃cn1").SequenceEqual(new[] { 1 }) &&
                 view.Filter(LeagueFriendRosterSort.Name, -1, "　Ｚｕｌｕ＃ＣＮ１　").SequenceEqual(new[] { 1 }) &&
+                view.Filter(LeagueFriendRosterSort.Name, 1, "　Ｚｕｌｕ　＃　ＣＮ１　", onlineOnly: true).SequenceEqual(new[] { 1 }) &&
+                !view.Filter(LeagueFriendRosterSort.Name, 2, "Zulu # CN1").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Name, -1, "ulu # CN1").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Name, -1, "Zulu # # CN1").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Name, -1, "Zulu #").Any() &&
                 view.Filter(LeagueFriendRosterSort.Name, -1, "Ｗｅｅｋｌｙ　ＤＵＯ").SequenceEqual(new[] { 1 }) &&
                 !view.Filter(LeagueFriendRosterSort.Name, -1, "好友").Any() &&
                 !view.Filter(LeagueFriendRosterSort.Name, -1, "CN1 · Weekly").Any() &&
