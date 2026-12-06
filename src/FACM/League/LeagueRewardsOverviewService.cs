@@ -2833,8 +2833,8 @@ namespace FACM.League
                 CurrencyConfigurationPath };
             var values = await Task.WhenAll(paths.Select(path => LeagueInsightService.ReadGroupAsync(
                 ct => _reader.TryGetBytesAsync(path, ct), token))).ConfigureAwait(false);
-            snapshot.OwnedChampions = LeagueStoreCatalogSource.ParseOwnedContent(values[0])?.Count;
-            snapshot.OwnedSkins = LeagueStoreCatalogSource.ParseOwnedContent(values[1])?.Count;
+            snapshot.OwnedChampions = LeagueStoreCatalogSource.ParseOwnedContent(values[0], requireConsistentOwnership: true)?.Count;
+            snapshot.OwnedSkins = LeagueStoreCatalogSource.ParseOwnedContent(values[1], requireConsistentOwnership: true)?.Count;
             snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP");
             var mode = ReadBlueWalletMode(values[3]);
             if (mode == true)
@@ -2855,7 +2855,7 @@ namespace FACM.League
                     var bodies = await Task.WhenAll(batch.Select(type => LeagueInsightService.ReadGroupAsync(
                         ct => _reader.TryGetBytesAsync(LeagueStoreCatalogSource.InventoryPath(type.Key), ct), token))).ConfigureAwait(false);
                     for (var i = 0; i < batch.Length; i++)
-                        counts[start + i] = LeagueStoreCatalogSource.ParseOwnedContent(bodies[i])?.Count;
+                        counts[start + i] = LeagueStoreCatalogSource.ParseOwnedContent(bodies[i], requireConsistentOwnership: true)?.Count;
                 }
                 snapshot.OwnedCollectionCounts = counts;
             }

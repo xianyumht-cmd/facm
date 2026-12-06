@@ -1612,6 +1612,16 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有表情 · 未知") &&
                 result.Rewards.AssetRows.Contains("已拥有头像 · 1"), "Malformed collection does not suppress other asset counts.");
+            var icons = LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON");
+            var initialIcons = api.StoreBodies[icons];
+            api.StoreBodies[icons] =
+                @"[{""itemId"":11,""ownershipType"":""RENTED""},{""itemId"":11,""ownershipType"":""OWNED""}]";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有头像 · 未知") &&
+                result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && api.Writes == 0 &&
+                LeagueStoreCatalogSource.ParseOwnedContent(Bytes(api.StoreBodies[icons])).Contains(11),
+                "Conflicting display data must not change the separate store parser or hide verified categories.");
+            api.StoreBodies[icons] = initialIcons;
             var originalCurrencyRows = api.ExtraRows;
             api.ExtraRows += @",{""lootId"":""UNKNOWN_count"",""type"":""CURRENCY""}";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();

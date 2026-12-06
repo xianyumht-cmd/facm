@@ -464,19 +464,30 @@ namespace FACM.League
             return result;
         }
 
-        internal static HashSet<long> ParseOwnedContent(byte[] bytes)
+        internal static HashSet<long> ParseOwnedContent(byte[] bytes, bool requireConsistentOwnership = false)
         {
             var rows = Rows(Json(bytes), 20000);
             if (rows == null) return null;
             var result = new HashSet<long>();
+            var nonOwned = requireConsistentOwnership ? new HashSet<long>() : null;
             foreach (var row in rows)
             {
                 var ownership = Text(Field(row, "ownershipType"), 64);
                 if (ownership == null) return null;
-                if (ownership != "OWNED") continue;
+                var owned = ownership == "OWNED";
+                if (!owned && nonOwned == null) continue;
                 var id = Count(Field(row, "itemId"));
                 if (!id.HasValue || id.Value == 0) return null;
-                result.Add(id.Value);
+                if (owned)
+                {
+                    if (nonOwned?.Contains(id.Value) == true) return null;
+                    result.Add(id.Value);
+                }
+                else
+                {
+                    if (result.Contains(id.Value)) return null;
+                    nonOwned.Add(id.Value);
+                }
             }
             return result;
         }
