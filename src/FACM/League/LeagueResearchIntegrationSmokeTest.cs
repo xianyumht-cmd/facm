@@ -416,7 +416,7 @@ namespace FACM.League
                 "{\"id\":\"b\",\"gameName\":\"Alpha\",\"groupId\":2,\"availability\":\"offline\",\"summonerLevel\":183," +
                 "\"lol\":{\"gameStatus\":\"inGame\",\"championId\":1,\"mapId\":11,\"rankedLeagueTier\":\"DIAMOND\",\"rankedLeagueDivision\":\"IV\"}}," +
                 "{\"id\":\"c\",\"gameName\":\"Beta\",\"groupId\":1,\"availability\":\"future\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"championId\":5}}," +
-                "{\"id\":\"d\",\"gameName\":\"Gamma\",\"groupId\":1,\"availability\":\"away\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"ptyType\":\"open\",\"pty\":\"{}\"}}" +
+                "{\"id\":\"d\",\"gameName\":\"Gamma\",\"groupId\":1,\"availability\":\"away\",\"lol\":{\"gameStatus\":\"hosting_Custom\",\"ptyType\":\"open\",\"pty\":\"{\\\"summoners\\\":[\\\"one\\\",\\\"two\\\"],\\\"maxPlayers\\\":5}\"}}" +
                 "]"), "friend", includeActivity: true);
             var groups = LeagueSocialManagementService.ParseRows(Bytes("[{\"id\":1,\"name\":\"Team\"}]"), "group");
             var snapshot = new LeagueSocialSnapshot { Friends = friends, Groups = groups };
@@ -442,6 +442,20 @@ namespace FACM.League
                 friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
                 friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
                 "Only display game context from recognized current presence, preserving independent rank and level.");
+            Require(friends[3].Activity.Describe("away").Contains("2/5"),
+                "The explicit current open-party occupancy should appear in the friend detail.");
+            var party = new Dictionary<string, object> { { "gameStatus", "outOfGame" }, { "ptyType", "open" }, { "pty", "not-json" } };
+            var partyFriend = new Dictionary<string, object> { { "lol", party } };
+            Require(LeagueFriendRosterActivity.Parse(partyFriend, "chat").Party == null,
+                "Malformed party details must not display an open party.");
+            party["pty"] = "{\"summoners\":[\"one\",\"two\"],\"maxPlayers\":1}";
+            Require(!LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("2/1"),
+                "An impossible member count must not be shown.");
+            party["pty"] = "{\"summoners\":[\"one\",\"two\"]}";
+            Require(!LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("2/"),
+                "Missing capacity must not be guessed from another queue.");
+            Require(LeagueFriendRosterActivity.Parse(partyFriend, "offline").Party == null,
+                "Offline friend data must not show retained party details.");
             snapshot.Owner = new RoomFixture().Owner; snapshot.Self = "self";
             friends[0].Puuid = "friend-a"; friends[1].Puuid = "friend-b";
             var reordered = new LeagueSocialSnapshot { Owner = snapshot.Owner, Self = snapshot.Self,

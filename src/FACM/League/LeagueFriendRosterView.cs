@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Web.Script.Serialization;
 using FACM.Services;
 
 namespace FACM.League
@@ -77,6 +78,7 @@ namespace FACM.League
 
         internal string Status, Mode, Queue, Party, Tier, Division, RankedQueue;
         internal int? Champion, Level, Map;
+        private string _partyOccupancy;
         internal int Rank
         {
             get
@@ -114,11 +116,33 @@ namespace FACM.League
             }
             result.Status = hosting ? "hosting" : status;
             var party = Code(lol, "ptyType");
-            var partyBody = Value(lol, "pty") as string;
-            if ((hosting || status == "outOfGame") && !string.IsNullOrWhiteSpace(partyBody) &&
-                partyBody.Length <= 16384 && (party == "open" || party == "closed"))
-                result.Party = party;
+            if ((hosting || status == "outOfGame") && (party == "open" || party == "closed"))
+            {
+                var partyData = ReadParty(Value(lol, "pty") as string);
+                if (partyData != null && partyData.Count != 0)
+                {
+                    result.Party = party;
+                    var maximum = Value(partyData, "maxPlayers");
+                    if (party == "open" && maximum is int capacity && capacity > 0 && capacity <= 20 &&
+                        Value(partyData, "summoners") is object[] members && members.Length > 0 &&
+                        members.Length <= capacity && members.All(x => x != null))
+                        result._partyOccupancy = members.Length.ToString(CultureInfo.InvariantCulture) + "/" +
+                            capacity.ToString(CultureInfo.InvariantCulture);
+                }
+            }
             return result;
+        }
+
+        private static Dictionary<string, object> ReadParty(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || text.Length > 16384) return null;
+            try
+            {
+                return new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 16 }
+                    .DeserializeObject(text) as Dictionary<string, object>;
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
 
         private static object Value(Dictionary<string, object> row, string key)
@@ -199,7 +223,8 @@ namespace FACM.League
             if (Rank > 0) labels.Add(Text(UiTextKeys.LeagueSocialReportedRank) + " " +
                 string.Join(" ", new[] { RankedQueue, Tier == "UNRANKED" ? Text(UiTextKeys.LeagueProfileUnranked) :
                     LeagueRankedQueueLine.TierLabel(Tier), Division }.Where(x => x != null)));
-            if (Party == "open") labels.Add(Text(UiTextKeys.LeagueSocialPartyOpen));
+            if (Party == "open") labels.Add(Text(UiTextKeys.LeagueSocialPartyOpen) +
+                (_partyOccupancy == null ? string.Empty : " " + _partyOccupancy));
             if (Party == "closed") labels.Add(Text(UiTextKeys.LeagueSocialPartyClosed));
             return string.Join(" · ", labels);
         }
