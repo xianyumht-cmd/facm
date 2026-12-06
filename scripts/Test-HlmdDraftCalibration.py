@@ -178,11 +178,16 @@ def split_drafts(path, calibration_start, evaluation_start, outcomes=None):
                     raise ValueError("one game maps to multiple draft episodes")
                 episode_key = (draft.patch, draft.queue, draft.outcome, draft.won, game)
                 if draft.episode not in episodes:
-                    episodes[draft.episode] = (episode_key, set())
+                    episodes[draft.episode] = (episode_key, {})
                 key, phases = episodes[draft.episode]
                 if key != episode_key or draft.phase in phases:
                     raise ValueError("duplicate or conflicting episode observation")
-                phases.add(draft.phase)
+                phases[draft.phase] = draft.observed
+                # File order is irrelevant; a phase from after finalization cannot
+                # serve as the earlier BAN_PICK observation for the same game.
+                if ("BAN_PICK" in phases and "FINALIZATION" in phases
+                        and phases["BAN_PICK"] > phases["FINALIZATION"]):
+                    raise ValueError("BAN_PICK observation follows FINALIZATION in the same episode")
             except json.JSONDecodeError as exc:
                 raise ValueError(f"line {line_number}: malformed JSON") from exc
             except (ValueError, RecursionError) as exc:
@@ -460,6 +465,23 @@ def self_test():
             assert "duplicate or conflicting" in str(exc)
         else:
             raise AssertionError("accepted duplicated episode")
+
+        final = dict(records[10], observedAtMs=24)
+        earlier = dict(final, phase="BAN_PICK", observedAtMs=20)
+        for ordered_rows in ([earlier, final], [final, earlier],
+                             [final, dict(earlier, observedAtMs=final["observedAtMs"])]):
+            write(ordered_rows)
+            phase_strata, excluded = split_drafts(path, first, second)
+            assert len(phase_strata) == 2 and excluded == 0
+        reversed_phase = dict(earlier, observedAtMs=25)
+        for ordered_rows in ([reversed_phase, final], [final, reversed_phase]):
+            write(ordered_rows)
+            try:
+                split_drafts(path, first, second)
+            except ValueError as exc:
+                assert "BAN_PICK observation follows FINALIZATION" in str(exc) and final["episode"] not in str(exc)
+            else:
+                raise AssertionError("accepted reversed episode phase times")
 
         directory = Path(temp) / "outcomes"
         directory.mkdir()
