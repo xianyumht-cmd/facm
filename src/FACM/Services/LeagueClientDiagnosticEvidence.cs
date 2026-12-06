@@ -495,8 +495,15 @@ namespace FACM.Services
                     output.AppendLine("Dump=" + app + ";State=unavailable");
                     return false;
                 }
-                if (info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
-                    info.LastWriteTimeUtc > utcNow.AddMinutes(1)) return false;
+                if (info.LastWriteTimeUtc < utcNow.AddDays(-7)) return false;
+                if (info.LastWriteTimeUtc > utcNow.AddMinutes(1))
+                {
+                    // A clock correction can put a recent dump outside the trusted age window.
+                    // Do not describe the folder as completely observed or read the uncertain file.
+                    unreadable = true;
+                    output.AppendLine("Dump=" + app + ";State=timestamp_unverified");
+                    return false;
+                }
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     var initialLength = stream.Length;
@@ -832,6 +839,15 @@ namespace FACM.Services
                     LocalDumpFolder(@"C:\folder:alternate") == null && LocalDumpFolder(@"\\?\C:\device") == null);
                 if (Path.DirectorySeparatorChar == '\\' && new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Fixed)
                     Require(string.Equals(LocalDumpFolder(configured + "\\"), configured, StringComparison.OrdinalIgnoreCase));
+                var future = Path.Combine(valid, "LeagueClientUx.exe.2.dmp");
+                File.WriteAllText(future, "must-not-be-read");
+                File.SetLastWriteTimeUtc(future, now.AddMinutes(15));
+                output.Clear();
+                AppendDumps(output, validSources.Values, now);
+                var withFuture = output.ToString();
+                Require(withFuture.Contains("Dump=LeagueClientUx.exe;State=timestamp_unverified") &&
+                    withFuture.Contains("DumpScan=partial") && withFuture.Contains("DumpIncluded=1") &&
+                    !withFuture.Contains("must-not-be-read") && !withFuture.Contains(".2.dmp"));
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
