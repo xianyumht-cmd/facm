@@ -601,6 +601,12 @@ namespace FACM.League
             var smaller = LeagueLobbyWindowPlacement.Scale(original, left, false);
             Require(bigger.HasValue && bigger.Value.Size == new Size(1408, 792) && left.Contains(bigger.Value) &&
                 smaller.HasValue && smaller.Value.Size == new Size(1152, 648), "Resize only proportionally within the working area.");
+            Require(!LeagueLobbyWindowPlacement.Scale(new Rectangle(-100, 10, 1280, 720),
+                    new Rectangle(0, 0, 1280, 720), true).HasValue &&
+                !LeagueLobbyWindowPlacement.Scale(new Rectangle(-100, 10, 640, 360), left, false).HasValue &&
+                LeagueLobbyWindowPlacement.Scale(new Rectangle(0, 0, 1280, 720),
+                    new Rectangle(0, 0, 1360, 765), true)?.Size == new Size(1360, 765),
+                "A resize at the limit must not move an unchanged window; a smaller available step may still resize.");
             var firstMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-ONE");
             var secondMonitor = LeagueLobbyWindowPlacement.MonitorKey("MONITOR-DEVICE-TWO");
             Require(firstMonitor == LeagueLobbyWindowPlacement.MonitorKey("monitor-device-one") &&

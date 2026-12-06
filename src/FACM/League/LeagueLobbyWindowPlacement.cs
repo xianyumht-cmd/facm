@@ -100,8 +100,11 @@ namespace FACM.League
         internal static Rectangle? Scale(Rectangle current, Rectangle area, bool larger)
         {
             var size = Fit(current.Size, area, larger ? 1.1 : 0.9);
-            if (!size.HasValue || (larger && size.Value.Width < current.Width) ||
-                (!larger && size.Value.Width > current.Width)) return null;
+            // At a size limit, an unchanged size is not a successful resize. Do not
+            // clamp the window's location as a side effect of a no-op.
+            if (!size.HasValue || size.Value == current.Size ||
+                (larger && (size.Value.Width < current.Width || size.Value.Height < current.Height)) ||
+                (!larger && (size.Value.Width > current.Width || size.Value.Height > current.Height))) return null;
             var value = size.Value;
             var left = current.Left + (current.Width - value.Width) / 2;
             var top = current.Top + (current.Height - value.Height) / 2;
