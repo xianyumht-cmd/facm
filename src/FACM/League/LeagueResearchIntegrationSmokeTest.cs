@@ -688,7 +688,7 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -696,7 +696,8 @@ namespace FACM.League
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
-                    if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? 0 : i);
+                    if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? (positiveTeamKills ? 1 : 0) : i);
+                    if (own && i == 0 && localAssists >= 0) stats.Add("ASSISTS", localAssists);
                     return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
                         botPlayer = false, stats };
                 }).ToArray() };
@@ -729,6 +730,18 @@ namespace FACM.League
                     .SequenceEqual(teamSummary.Take(5)), "A missing kill value must not appear as a confirmed zero.");
             Require(!result.Players[0].KdaKnown && result.Players[0].KillsKnown,
                 "Missing death and assist fields must not erase directly verified kills.");
+            var ownWithAssists = BuildTeam(100, true, localAssists: 2, positiveTeamKills: true);
+            var ownWithContradictoryAssists = BuildTeam(100, true, localAssists: 5, positiveTeamKills: true);
+            var expectedParticipation = LeagueQueueText.Format(UiTextKeys.LeaguePostgameKillParticipation,
+                0.6m.ToString("P0", System.Globalization.CultureInfo.CurrentCulture), 3, 5);
+            var withParticipation = Read(BuildTeam(200, false), ownWithAssists, "ARAM");
+            Require(withParticipation.TeamComparison().Last() == expectedParticipation &&
+                LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withParticipation }, "EndOfGame")["postgame"]
+                    .EndsWith(expectedParticipation, StringComparison.Ordinal) &&
+                !Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Contains(expectedParticipation) &&
+                Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Count == 6 &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, localAssists: 0)).TeamComparison().Count == 6,
+                "Kill participation needs a verified positive team total and a consistent local numerator.");
             Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,

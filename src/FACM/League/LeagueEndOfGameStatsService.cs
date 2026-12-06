@@ -27,7 +27,7 @@ namespace FACM.League
         public bool MinionsKnown { get; set; }
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
-        internal bool IsBot, KillsKnown;
+        internal bool IsBot, KillsKnown, AssistsKnown;
         internal long? NeutralMinions, DamageTaken, VisionScore;
         internal int? Subteam, Placement;
     }
@@ -67,7 +67,7 @@ namespace FACM.League
             var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
             var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
             if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
-            var result = new List<string>(6);
+            var result = new List<string>(7);
             AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareDamage);
             AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
@@ -78,6 +78,14 @@ namespace FACM.League
             AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
+            if (self[0].KillsKnown && self[0].AssistsKnown)
+            {
+                var teamKills = SumIfKnown(allies, x => x.KillsKnown ? x.Kills : (decimal?)null);
+                var involved = (long)self[0].Kills + self[0].Assists;
+                if (teamKills.HasValue && teamKills.Value > 0 && involved >= 0 && involved <= teamKills.Value)
+                    result.Add(LeagueQueueText.Format(UiTextKeys.LeaguePostgameKillParticipation,
+                        (involved / teamKills.Value).ToString("P0", CultureInfo.CurrentCulture), involved, teamKills.Value));
+            }
             return result;
         }
 
@@ -227,6 +235,7 @@ namespace FACM.League
                             KillsKnown = killsKnown,
                             Deaths = deathsKnown ? (int)deaths : 0,
                             Assists = assistsKnown ? (int)assists : 0,
+                            AssistsKnown = assistsKnown,
                             KdaKnown = killsKnown && deathsKnown && assistsKnown,
                             DamageKnown = damageKnown,
                             GoldKnown = goldKnown,
