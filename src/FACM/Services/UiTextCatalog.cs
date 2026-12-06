@@ -118,6 +118,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameReviewNext, "下一页"),
             Pair(UiTextKeys.LeaguePostgameReviewAllied, "己方"),
             Pair(UiTextKeys.LeaguePostgameReviewPersonal, "由你完成"),
+            Pair(UiTextKeys.LeaguePostgameReviewPersonalAssist, "我协助"),
             Pair(UiTextKeys.LeaguePostgameReviewEnemy, "对方"),
             Pair(UiTextKeys.LeaguePostgameReviewArenaSquad, "竞技场小队 {0}"),
             Pair(UiTextKeys.LeaguePostgameReviewElder, "远古巨龙"),

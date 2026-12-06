@@ -130,6 +130,27 @@ namespace FACM.League
                 review.EventsAtPage(1, true).Length == 2 && review.EventsAtPage(1, true).All(x => x.EndsWith(personal, StringComparison.Ordinal)) &&
                 !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
                 "Filtering must preserve only positively attributed personal events, never guess from team ownership.");
+            var assisted = new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 105000, KillerId = 2,
+                Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100,
+                    ["assistingParticipantIds"] = new object[] { 1, 3 } } };
+            timeline.Events.Add(assisted);
+            var assistLabel = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonalAssist);
+            review = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(review.EventsAtPage(1, true).Length == 3 && review.EventsAtPage(1, true).Last().EndsWith(assistLabel, StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
+                "An explicit verified allied objective assist belongs in the personal view, distinct from a finishing blow.");
+            foreach (var unverified in new[] { new object[] { 1, 1 }, new object[] { "1" }, new object[] { 1, 6 },
+                new object[] { 1, 2 }, new object[] { 1, 99 }, new object[] { 3 } })
+            {
+                assisted.Data["assistingParticipantIds"] = unverified;
+                Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                    "Malformed, conflicting or other-player assists must not count as personal.");
+            }
+            assisted.Data["assistingParticipantIds"] = new object[] { 1 };
+            assisted.Data["killerTeamId"] = 200;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                "Conflicting objective ownership must not mark an assist.");
+            timeline.Events.Remove(assisted);
             var plate = new LeagueMatchTimelineEvent { Type = "TURRET_PLATE_DESTROYED", Timestamp = 110000, KillerId = 1,
                 Data = new Dictionary<string, object> { ["laneType"] = "BOT_LANE", ["teamId"] = 200 } };
             timeline.Events.Add(plate);

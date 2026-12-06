@@ -120,11 +120,32 @@ namespace FACM.League
                         row += " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
                         personal.Add(row);
                     }
+                    else if (context.IsStandardTeams && killer?.TeamId == context.TeamId &&
+                        IsVerifiedObjectiveAssist(item, context.TeamId, history.Match.ParticipantId, participants))
+                    {
+                        row += " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonalAssist);
+                        personal.Add(row);
+                    }
                 }
                 rows.Add(row);
             }
             return new LeaguePostgameReview(rows.ToArray(), personal.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
                 ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()));
+        }
+
+        private static bool IsVerifiedObjectiveAssist(LeagueMatchTimelineEvent entry, int team, int selfId,
+            IReadOnlyDictionary<int, LeaguePlayerMatchParticipant> participants)
+        {
+            if (entry.Type != "ELITE_MONSTER_KILL" || entry.Data == null ||
+                !entry.Data.TryGetValue("assistingParticipantIds", out var raw) || !(raw is object[] ids) ||
+                ids.Length == 0 || ids.Length > 4) return false;
+            var seen = new HashSet<int>();
+            foreach (var value in ids)
+            {
+                if (!(value is int id) || id == entry.KillerId || !seen.Add(id) ||
+                    !participants.TryGetValue(id, out var player) || player.TeamId != team) return false;
+            }
+            return seen.Contains(selfId);
         }
 
         private static LeagueMatchTimelineEvent ReadLegacyFirstBlood(LeaguePostgameReviewContext context,
