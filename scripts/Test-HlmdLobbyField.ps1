@@ -88,7 +88,14 @@ function Get-CpuDelta($Before, $After, [double]$ElapsedMs) {
     return $delta
 }
 
+function Test-SamplingCadence([double]$ElapsedMs) {
+    # The target is one second. A stalled sampler or a resumed machine must
+    # not contribute an unrepresentative long average or falsely raise coverage.
+    return ($ElapsedMs -ge 750 -and $ElapsedMs -le 2000)
+}
+
 function Add-Observation($Aggregate, $Before, $After, [double]$ElapsedMs) {
+    if (!(Test-SamplingCadence $ElapsedMs)) { return $null }
     if ($After.Complete -and $After.Entries.Count -gt 0) {
         $working = 0L
         $private = 0L
@@ -184,12 +191,14 @@ function Get-FieldCapture {
     $beforeTotal = Get-DesktopTotal $before
     $last = $clock.Elapsed.TotalMilliseconds
     $aggregate = @{}
+    $discardedCadenceIntervals = 0
     foreach ($group in ($Groups + 'desktopClientTotal')) { $aggregate[$group] = New-Aggregate }
     for ($i = 0; $i -lt $Seconds; $i++) {
         Start-Sleep -Milliseconds 1000
         $after = Get-DesktopSample $session
         $now = $clock.Elapsed.TotalMilliseconds
         $elapsed = $now - $last
+        if (!(Test-SamplingCadence $elapsed)) { $discardedCadenceIntervals++ }
         foreach ($group in $Groups) {
             $null = Add-Observation $aggregate[$group] $before[$group] $after[$group] $elapsed
         }
@@ -210,6 +219,7 @@ function Get-FieldCapture {
         sampleStartedAtUtc = $sampleStartedAtUtc.ToString('o')
         sampledAtUtc = [DateTimeOffset]::UtcNow.ToString('o')
         intervals = $Seconds
+        discardedCadenceIntervals = $discardedCadenceIntervals
         settleSeconds = $SettleSeconds
         metrics = $metrics
     }
@@ -322,6 +332,20 @@ function Test-FieldCapture {
     $metrics = Convert-Metrics $stats 1
     if ($metrics.cpuPercentOneCore -ne 50 -or $metrics.peakWorkingSetMiB -ne 2) { throw 'Canonical sample failed.' }
     if ($null -ne (Convert-Metrics $stats 2).cpuPercentOneCore) { throw 'Insufficient samples produced an estimate.' }
+    $stalled = New-Aggregate
+    foreach ($gap in @(700.0, 2000.01, 15000.0, [double]::NaN, [double]::PositiveInfinity)) {
+        $null = Add-Observation $stalled $before $after $gap
+    }
+    if ($stalled.CpuSamples -ne 0 -or $stalled.MemorySamples -ne 0 -or $stalled.ObservedMs -ne 0) {
+        throw 'An off-cadence interval contributed to field metrics.'
+    }
+    foreach ($gap in @(750.0, 2000.0)) {
+        $null = Add-Observation $stalled $before $after $gap
+    }
+    $resumed = Convert-Metrics $stalled 2
+    if ($resumed.cpuSamples -ne 2 -or $resumed.memorySamples -ne 2 -or $resumed.cpuPercentOneCore -ne 36.36) {
+        throw 'An on-cadence sample did not resume normally with measured elapsed time.'
+    }
     $reusedId = @{ Complete = $true; Entries = @{ '12/2000' = @{ Cpu = 900 } } }
     if ($null -ne (Get-CpuDelta $before $reusedId 1000)) { throw 'A replaced process contributed to CPU.' }
     $empty = @{ Complete = $true; Entries = @{} }
