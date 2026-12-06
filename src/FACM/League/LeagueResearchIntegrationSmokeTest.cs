@@ -830,6 +830,12 @@ namespace FACM.League
             Require(view.State == "loaded" && view.Snapshot.Messages.Count == 1 &&
                 view.Snapshot.Members.Count == 1 && view.Snapshot.Messages[0].Sender == 3000000002L &&
                 api.Writes == 0, "Viewing a selected conversation must be read-only and preserve large sender IDs.");
+            var validUnicode = Bytes(@"[{""id"":""fixture"",""type"":""chat"",""body"":""你好🐝�""}]");
+            var damaged = Bytes(@"[{""id"":""fixture"",""type"":""chat"",""body"":""~""}]");
+            damaged[Array.IndexOf(damaged, (byte)'~')] = 0xff;
+            Require(LeagueConversationService.ParseMessages(validUnicode)?.Single().Body == "你好🐝�" &&
+                LeagueConversationService.ParseMessages(damaged) == null,
+                "A damaged chat response must not rewrite the transmitted body or erase valid Unicode.");
             var displayBody = LeagueConversationService.DisplayBody(view.Snapshot.Messages[0].Body);
             var keywords = LeagueConversationSnapshot.DisplayKeywords(" , previous ， 关键词 ,, ");
             Require(keywords.SequenceEqual(new[] { "previous", "关键词" }) &&

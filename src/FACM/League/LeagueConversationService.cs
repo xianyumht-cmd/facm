@@ -186,11 +186,13 @@ namespace FACM.League
             return phase == "None" || phase == "Lobby" || phase == "Matchmaking" || phase == "ReadyCheck" ||
                 phase == "ChampSelect" || IsPostgame(phase);
         }
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         private static object Parse(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return null;
             try { return new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024, RecursionLimit = 30 }
-                .DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+                .DeserializeObject(StrictUtf8.GetString(bytes)); }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }
