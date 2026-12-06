@@ -123,7 +123,14 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1].EndsWith(personal, StringComparison.Ordinal) &&
                 !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0].Contains(personal),
                 "Only a matching participant in same-game history can mark a personal objective.");
-            timeline.Events.RemoveAt(1);
+            timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 100000, KillerId = 6,
+                Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 200 } });
+            review = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(review.CanFilterPersonal && review.EventsAtPage(1).Length == 3 &&
+                review.EventsAtPage(1, true).Length == 2 && review.EventsAtPage(1, true).All(x => x.EndsWith(personal, StringComparison.Ordinal)) &&
+                !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
+                "Filtering must preserve only positively attributed personal events, never guess from team ownership.");
+            timeline.Events.RemoveRange(1, 2);
             Require(LeaguePostgameReview.Project(context, null, breakdown).PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");
             members[9].VisionScore = null;

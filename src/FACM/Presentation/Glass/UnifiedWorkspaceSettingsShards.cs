@@ -99,6 +99,7 @@ namespace FACM.Presentation.Glass
             LeagueLobbyRoomAction action;
             long value;
             return message == "room:review:read" || UnifiedWorkspaceQuickToolsAdapter.TryParsePostgameReviewPage(message, out _, out _) ||
+                UnifiedWorkspaceQuickToolsAdapter.TryParsePostgameReviewFilter(message, out _, out _) ||
                 UnifiedWorkspaceConversationAdapter.Recognizes(message) ||
                 UnifiedWorkspacePostgameSocialAdapter.Recognizes(message) ||
                 UnifiedWorkspaceQuickToolsAdapter.RecognizesSocialCommand(message) ||

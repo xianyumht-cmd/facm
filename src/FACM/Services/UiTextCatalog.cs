@@ -103,6 +103,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameReviewRatingTied, "按显示精度并列。各项满分为 KDA 1、胜负 1、伤害 3、承伤 2、治疗 2、补刀 2、经济 2、参团 2、视野 2"),
             Pair(UiTextKeys.LeaguePostgameReviewRatingFactors, "KDA {0}/1 · 胜负 {1}/1 · 伤害 {2}/3 · 承伤 {3}/2 · 治疗 {4}/2 · 补刀 {5}/2 · 经济 {6}/2 · 参团 {7}/2 · 视野 {8}/2"),
             Pair(UiTextKeys.LeaguePostgameReviewEmpty, "未读到可确认的关键事件"),
+            Pair(UiTextKeys.LeaguePostgameReviewOnlyMine, "仅看本人事件"),
+            Pair(UiTextKeys.LeaguePostgameReviewShowAll, "查看全部事件"),
             Pair(UiTextKeys.LeaguePostgameReviewPage, "第 {0} / {1} 页 · 事件 {2}–{3} / {4}"),
             Pair(UiTextKeys.LeaguePostgameReviewPrevious, "上一页"),
             Pair(UiTextKeys.LeaguePostgameReviewNext, "下一页"),

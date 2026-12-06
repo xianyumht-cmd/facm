@@ -22,6 +22,7 @@ namespace FACM.Presentation.Glass
         private CancellationTokenSource _postgameReviewCancellation;
         private LeaguePostgameReview _postgameReviewResult;
         private int _postgameReviewRevision;
+        private bool _postgameReviewPersonalOnly;
         private LeagueInsightSnapshot _insightSnapshot;
         private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
@@ -678,6 +679,19 @@ namespace FACM.Presentation.Glass
                 revision > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
         }
 
+        internal static bool TryParsePostgameReviewFilter(string request, out int revision, out bool personalOnly)
+        {
+            revision = 0;
+            personalOnly = false;
+            const string prefix = "room:review:filter:";
+            if (string.IsNullOrEmpty(request) || request.Length > prefix.Length + 19 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var parts = request.Substring(prefix.Length).Split(':');
+            if (parts.Length != 2 || (parts[1] != "all" && parts[1] != "personal") ||
+                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out revision) || revision <= 0) return false;
+            personalOnly = parts[1] == "personal";
+            return true;
+        }
+
         private async void ReadPostgameReview()
         {
             var expected = _insightSnapshot?.PostgameReview;
@@ -686,6 +700,7 @@ namespace FACM.Presentation.Glass
             var source = new CancellationTokenSource();
             _postgameReviewCancellation = source;
             _postgameReviewResult = null;
+            _postgameReviewPersonalOnly = false;
             _postgameReviewRevision++;
             try
             {
@@ -717,18 +732,32 @@ namespace FACM.Presentation.Glass
         {
             var review = _postgameReviewResult;
             _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", revision = _postgameReviewRevision,
-                page, pages = review?.PageCount ?? 1, events = review?.EventsAtPage(page), rating = review?.Rating,
-                status = review?.PageStatus(page) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
+                page, pages = review?.PageCountFor(_postgameReviewPersonalOnly) ?? 1,
+                events = review?.EventsAtPage(page, _postgameReviewPersonalOnly), rating = review?.Rating,
+                canFilterPersonal = review?.CanFilterPersonal == true, personalOnly = _postgameReviewPersonalOnly,
+                status = review?.PageStatus(page, _postgameReviewPersonalOnly) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
         }
 
         internal async void HandleRoom(string request)
         {
             if (request == "room:review:read") { ReadPostgameReview(); return; }
+            if (TryParsePostgameReviewFilter(request, out var filterRevision, out var personalOnly))
+            {
+                if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
+                    filterRevision == _postgameReviewRevision && _postgameReviewResult?.CanFilterPersonal == true &&
+                    personalOnly != _postgameReviewPersonalOnly && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                {
+                    _postgameReviewPersonalOnly = personalOnly;
+                    _postgameReviewRevision++;
+                    PublishPostgameReviewPage(1);
+                }
+                return;
+            }
             if (TryParsePostgameReviewPage(request, out var reviewRevision, out var reviewPage))
             {
                 if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
                     reviewRevision == _postgameReviewRevision && _postgameReviewResult != null &&
-                    reviewPage <= _postgameReviewResult.PageCount && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                    reviewPage <= _postgameReviewResult.PageCountFor(_postgameReviewPersonalOnly) && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
                     PublishPostgameReviewPage(reviewPage);
                 return;
             }
@@ -1063,6 +1092,12 @@ namespace FACM.Presentation.Glass
                 throw new InvalidOperationException("Home settings allowlist regression.");
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
             UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
+            if (!TryParsePostgameReviewFilter("room:review:filter:7:personal", out var filterRevision, out var personalOnly) ||
+                filterRevision != 7 || !personalOnly ||
+                !TryParsePostgameReviewFilter("room:review:filter:8:all", out _, out personalOnly) || personalOnly ||
+                TryParsePostgameReviewFilter("room:review:filter:0:personal", out _, out _) ||
+                TryParsePostgameReviewFilter("room:review:filter:7:arbitrary", out _, out _))
+                throw new InvalidOperationException("Postgame review filter command contract changed.");
             if (!TryParsePostgameReviewPage("room:review:page:7:2", out var reviewRevision, out var reviewPage) ||
                 reviewRevision != 7 || reviewPage != 2 || TryParsePostgameReviewPage("room:review:page:0:2", out _, out _) ||
                 TryParsePostgameReviewPage("room:review:page:7:0", out _, out _) ||

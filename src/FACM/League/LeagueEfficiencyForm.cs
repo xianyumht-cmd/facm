@@ -70,7 +70,8 @@ namespace FACM.League
         private Button _postgameReviewButton;
         private TextBox _postgameReviewText;
         private FlowLayoutPanel _postgameReviewNavigation;
-        private Button _postgameReviewPrevious, _postgameReviewNext;
+        private Button _postgameReviewPrevious, _postgameReviewNext, _postgameReviewFilter;
+        private bool _postgameReviewPersonalOnly;
         private LeaguePostgameReviewContext _postgameReview;
         private LeaguePostgameReview _postgameReviewResult;
         private int _postgameReviewPage;
@@ -660,6 +661,15 @@ namespace FACM.League
                         _postgameReviewNext.Click += delegate { TurnPostgameReviewPage(1); };
                         _postgameReviewNavigation.Controls.Add(_postgameReviewPrevious);
                         _postgameReviewNavigation.Controls.Add(_postgameReviewNext);
+                        _postgameReviewFilter = CreateButton(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewOnlyMine), 120, FacmButtonTone.Secondary);
+                        _postgameReviewFilter.Click += delegate
+                        {
+                            if (_postgameReviewResult?.CanFilterPersonal != true ||
+                                !_module.CanShowPostgameReview(_postgameReview)) return;
+                            _postgameReviewPersonalOnly = !_postgameReviewPersonalOnly;
+                            RenderPostgameReviewPage(1);
+                        };
+                        _postgameReviewNavigation.Controls.Add(_postgameReviewFilter);
                         row.Controls.Add(_postgameReviewNavigation, 0, 4);
                         _postgameSocialPanel = new LeaguePostgameSocialPanel(_module);
                         row.Controls.Add(_postgameSocialPanel, 0, 5);
@@ -1352,7 +1362,7 @@ namespace FACM.League
         private void TurnPostgameReviewPage(int step)
         {
             var page = _postgameReviewPage + step;
-            if (_postgameReviewResult == null || page < 1 || page > _postgameReviewResult.PageCount ||
+            if (_postgameReviewResult == null || page < 1 || page > _postgameReviewResult.PageCountFor(_postgameReviewPersonalOnly) ||
                 !_module.CanShowPostgameReview(_postgameReview)) return;
             RenderPostgameReviewPage(page);
         }
@@ -1361,19 +1371,26 @@ namespace FACM.League
         {
             var review = _postgameReviewResult;
             _postgameReviewPage = page;
-            _postgameReviewText.Lines = review.Rating.Concat(new[] { review.PageStatus(page) }).Concat(review.EventsAtPage(page))
+            var pages = review.PageCountFor(_postgameReviewPersonalOnly);
+            _postgameReviewText.Lines = review.Rating.Concat(new[] { review.PageStatus(page, _postgameReviewPersonalOnly) })
+                .Concat(review.EventsAtPage(page, _postgameReviewPersonalOnly))
                 .Where(line => !string.IsNullOrEmpty(line)).ToArray();
             _postgameReviewText.SelectionStart = 0;
             _postgameReviewText.ScrollToCaret();
             _postgameReviewPrevious.Enabled = page > 1;
-            _postgameReviewNext.Enabled = page < review.PageCount;
-            _postgameReviewNavigation.Visible = review.PageCount > 1;
+            _postgameReviewNext.Enabled = page < pages;
+            _postgameReviewPrevious.Visible = _postgameReviewNext.Visible = pages > 1;
+            _postgameReviewFilter.Visible = review.CanFilterPersonal;
+            _postgameReviewFilter.Text = UiTextRuntime.Text(_postgameReviewPersonalOnly ?
+                UiTextKeys.LeaguePostgameReviewShowAll : UiTextKeys.LeaguePostgameReviewOnlyMine);
+            _postgameReviewNavigation.Visible = pages > 1 || review.CanFilterPersonal;
         }
 
         private void ClearPostgameReviewPages()
         {
             _postgameReviewResult = null;
             _postgameReviewPage = 0;
+            _postgameReviewPersonalOnly = false;
             if (_postgameReviewNavigation != null && !_postgameReviewNavigation.IsDisposed) _postgameReviewNavigation.Hide();
         }
 

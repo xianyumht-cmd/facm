@@ -889,6 +889,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
           <button id="postgameReviewButton" data-action="postgame-review">查看本局回顾</button>
           <div id="postgameReviewRating" style="overflow-wrap:anywhere;white-space:pre-line"></div>
           <div id="postgameReviewStatus" class="muted" role="status"></div>
+          <button id="postgameReviewFilter" data-action="postgame-review-filter" hidden>仅看本人事件</button>
           <ol id="postgameReviewEvents" aria-label="关键事件" style="max-height:180px;overflow:auto"></ol>
           <div id="postgameReviewNavigation" class="actions" hidden>
             <button id="postgameReviewPrevious" data-postgame-review-step="-1" disabled>上一页</button>
@@ -1888,7 +1889,7 @@ function renderConversation(state){
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var postgameSocialState=null;
-var postgameReviewPaging=null,postgameReviewLastRevision=0;
+var postgameReviewPaging=null,postgameReviewLastRevision=0,postgameReviewPendingFilter=null;
 function resetPostgameSocial(){
   postgameSocialState=null;
   get("postgameSocialPanel").hidden=true;
@@ -2394,7 +2395,9 @@ function lootLoading(){
   get("lootActionStatus").textContent="读取中…";
 }
 function resetPostgameReview(visible){
-  postgameReviewPaging=null;
+  postgameReviewPaging=null;postgameReviewPendingFilter=null;
+  get("postgameReviewFilter").hidden=true;
+  get("postgameReviewFilter").disabled=true;
   get("postgameReviewCard").hidden=!visible;
   get("postgameReviewButton").disabled=!visible;
   get("postgameReviewStatus").textContent="";
@@ -2797,6 +2800,13 @@ document.addEventListener("click",function(event){
       target.disabled=true;
       get("postgameReviewStatus").textContent="读取中…";
       post("room:review:read");return;
+    }
+    if(target.dataset.action==="postgame-review-filter"){
+      if(target.disabled||!postgameReviewPaging||postgameReviewPendingFilter!==null)return;
+      postgameReviewPendingFilter=!postgameReviewPaging.personalOnly;
+      target.disabled=true;
+      get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
+      post("room:review:filter:"+postgameReviewPaging.revision+":"+(postgameReviewPendingFilter?"personal":"all"));return;
     }
     if(target.dataset.postgameReviewStep){
       if(target.disabled||!postgameReviewPaging)return;
@@ -3350,10 +3360,19 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       var review=e.data;
       if(!Number.isInteger(review.revision)||!Number.isInteger(review.page)||!Number.isInteger(review.pages)||
         review.page<1||review.page>review.pages)return;
-      if(postgameReviewPaging? review.revision!==postgameReviewPaging.revision||review.pages!==postgameReviewPaging.pages :
-        !get("postgameReviewButton").disabled||review.revision<=postgameReviewLastRevision||review.page!==1)return;
+      var personalOnly=review.personalOnly===true;
+      if(postgameReviewPendingFilter!==null){
+        if(!postgameReviewPaging||review.revision!==postgameReviewPaging.revision+1||review.page!==1||
+            personalOnly!==postgameReviewPendingFilter||review.canFilterPersonal!==true)return;
+        postgameReviewPendingFilter=null;
+      }else if(postgameReviewPaging? review.revision!==postgameReviewPaging.revision||review.pages!==postgameReviewPaging.pages||
+          personalOnly!==postgameReviewPaging.personalOnly :
+        !get("postgameReviewButton").disabled||review.revision<=postgameReviewLastRevision||review.page!==1||personalOnly)return;
       postgameReviewLastRevision=review.revision;
-      postgameReviewPaging={revision:review.revision,page:review.page,pages:review.pages};
+      postgameReviewPaging={revision:review.revision,page:review.page,pages:review.pages,personalOnly:personalOnly};
+      var filter=get("postgameReviewFilter");
+      filter.hidden=filter.disabled=review.canFilterPersonal!==true;
+      filter.textContent=personalOnly?"查看全部事件":"仅看本人事件";
       var events=get("postgameReviewEvents");events.replaceChildren();
       events.start=(review.page-1)*24+1;events.scrollTop=0;
       (Array.isArray(review.events)?review.events.slice(0,24):[]).forEach(function(text){

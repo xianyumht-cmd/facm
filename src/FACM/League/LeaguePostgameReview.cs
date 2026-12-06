@@ -49,36 +49,44 @@ namespace FACM.League
     internal sealed class LeaguePostgameReview
     {
         internal const int EventsPerPage = 24;
-        private readonly string[] _events;
+        private readonly string[] _events, _personalEvents;
         private readonly bool _hasTimeline;
         internal readonly string[] Rating;
 
-        private LeaguePostgameReview(string[] events, bool hasTimeline, string[] rating)
+        private LeaguePostgameReview(string[] events, string[] personalEvents, bool hasTimeline, string[] rating)
         {
             _events = events;
+            _personalEvents = personalEvents;
             _hasTimeline = hasTimeline;
             Rating = rating;
         }
 
-        internal int PageCount => Math.Max(1, (_events.Length + EventsPerPage - 1) / EventsPerPage);
+        internal bool CanFilterPersonal => _personalEvents.Length > 0;
+        internal int PageCount => PageCountFor(false);
 
-        internal string[] EventsAtPage(int page)
+        internal int PageCountFor(bool personalOnly) =>
+            Math.Max(1, ((personalOnly ? _personalEvents : _events).Length + EventsPerPage - 1) / EventsPerPage);
+
+        internal string[] EventsAtPage(int page, bool personalOnly = false)
         {
-            if (page < 1 || page > PageCount) return Array.Empty<string>();
+            var selected = personalOnly ? _personalEvents : _events;
+            if (page < 1 || page > PageCountFor(personalOnly)) return Array.Empty<string>();
             var start = (page - 1) * EventsPerPage;
-            var rows = new string[Math.Min(EventsPerPage, _events.Length - start)];
-            Array.Copy(_events, start, rows, 0, rows.Length);
+            var rows = new string[Math.Min(EventsPerPage, selected.Length - start)];
+            Array.Copy(selected, start, rows, 0, rows.Length);
             return rows;
         }
 
-        internal string PageStatus(int page)
+        internal string PageStatus(int page, bool personalOnly = false)
         {
-            if (page < 1 || page > PageCount) return string.Empty;
+            var pages = PageCountFor(personalOnly);
+            var count = (personalOnly ? _personalEvents : _events).Length;
+            if (page < 1 || page > pages) return string.Empty;
             if (!_hasTimeline) return UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable);
-            if (_events.Length == 0) return UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty);
-            if (PageCount == 1) return string.Empty;
-            return LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewPage, page, PageCount,
-                (page - 1) * EventsPerPage + 1, Math.Min(page * EventsPerPage, _events.Length), _events.Length);
+            if (count == 0) return UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewEmpty);
+            if (pages == 1) return string.Empty;
+            return LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewPage, page, pages,
+                (page - 1) * EventsPerPage + 1, Math.Min(page * EventsPerPage, count), count);
         }
 
         internal static LeaguePostgameReview Project(LeaguePostgameReviewContext context, LeagueMatchTimeline timeline,
@@ -91,6 +99,7 @@ namespace FACM.League
             if (!hasTimeline && rating == null) return null;
             var until = context.DurationSeconds > 0 ? (context.DurationSeconds + 60L) * 1000L : TimeSpan.FromHours(12).TotalMilliseconds;
             var rows = new List<string>(EventsPerPage);
+            var personal = new List<string>();
             var events = hasTimeline ? timeline.Events.Where(item => item != null && item.Timestamp >= 0 && item.Timestamp <= until) :
                 Enumerable.Empty<LeagueMatchTimelineEvent>();
             var legacyFirstBlood = ReadLegacyFirstBlood(context, history, events);
@@ -107,11 +116,14 @@ namespace FACM.League
                 {
                     row += " · " + team;
                     if (context.IsStandardTeams && killer?.PuuId == context.Account)
+                    {
                         row += " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
+                        personal.Add(row);
+                    }
                 }
                 rows.Add(row);
             }
-            return new LeaguePostgameReview(rows.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
+            return new LeaguePostgameReview(rows.ToArray(), personal.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
                 ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()));
         }
 
