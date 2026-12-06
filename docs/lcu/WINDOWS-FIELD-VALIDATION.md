@@ -21,6 +21,8 @@ In the follow-up candidate, open **Client status → 导出实机验收诊断**.
 
 ## GGman candidate checks during the same field session
 
+PR #374 Windows CI provides an `HLMD-UPDATER-PREFLIGHT.json` report with the exact source head, built commit, size and SHA-256. It rehearses the byte-identical `FACM.exe` compatibility asset name without changing the updater manifest or publishing a release. It is not evidence that the live updater installed anything.
+
 Run these after the updater consumes the intended signed build. Record GGman Native and Glass separately where applicable. Results here describe GGman and Windows behavior only; they do not satisfy League Client page-placement acceptance. Do not start separate test-only matches just to fill the checklist.
 
 | Stage | Minimal experiment | Acceptance evidence |

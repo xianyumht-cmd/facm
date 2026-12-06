@@ -343,6 +343,48 @@ jobs:
           Compress-Archive -Path "$artifactDir\*" -DestinationPath $zip -Force
           Write-Host "Package created: $zip"
 
+      - name: Rehearse legacy updater asset naming for the HLMD draft
+        if: >-
+          ${{ github.event_name == 'pull_request' && github.repository == 'xianyumht-cmd/facm' &&
+              github.event.pull_request.number == 374 && github.event.pull_request.draft &&
+              github.event.pull_request.head.repo.full_name == github.repository &&
+              github.event.pull_request.head.ref == 'feat/hlmd-field-evidence' }}
+        shell: pwsh
+        env:
+          CANDIDATE_SOURCE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:CANDIDATE_SOURCE -cnotmatch '^[0-9a-f]{40}$') { throw 'Missing exact draft source SHA.' }
+          $source = Get-Item -LiteralPath 'artifacts/GGman.exe'
+          $buildInfo = Get-Content -LiteralPath 'artifacts/BUILD-INFO.json' -Raw | ConvertFrom-Json
+          $hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+          if ($source.Length -le 0 -or $source.Length -ne $buildInfo.size_bytes -or $hash -cne $buildInfo.sha256) {
+            throw 'Candidate binary disagrees with its build metadata.'
+          }
+
+          $temp = Join-Path $env:RUNNER_TEMP ('hlmd-rehearsal-' + [guid]::NewGuid().ToString('N'))
+          try {
+            New-Item -ItemType Directory -Path $temp | Out-Null
+            $legacy = Join-Path $temp 'FACM.exe'
+            Copy-Item -LiteralPath $source.FullName -Destination $legacy
+            if ((Get-Item -LiteralPath $legacy).Length -ne $source.Length -or
+                (Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash -cne $hash) {
+              throw 'Candidate legacy asset is not byte-identical to GGman.exe.'
+            }
+            [ordered]@{
+              purpose = 'offline_asset_name_rehearsal_not_a_release'
+              source_head = $env:CANDIDATE_SOURCE
+              build_commit = $buildInfo.commit
+              size_bytes = $source.Length
+              sha256 = $hash
+              names_verified = @('GGman.exe', 'FACM.exe')
+              production_manifest_changed = $false
+            } | ConvertTo-Json | Set-Content -LiteralPath 'artifacts/HLMD-UPDATER-PREFLIGHT.json' -Encoding utf8
+          }
+          finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+          }
+
       - name: Upload GGman package
         uses: actions/upload-artifact@v4
         with:
@@ -353,3 +395,4 @@ jobs:
             artifacts/SHA256.txt
             artifacts/SIGNATURE.txt
             artifacts/BUILD-INFO.json
+            artifacts/HLMD-UPDATER-PREFLIGHT.json
