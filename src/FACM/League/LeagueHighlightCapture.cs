@@ -19,6 +19,8 @@ namespace FACM.League
 
     internal sealed class LeagueHighlightCapture : IDisposable
     {
+        private const int ClipFramesPerSecond = 6, ClipFrameCount = 18;
+        private static readonly TimeSpan ClipFrameTolerance = TimeSpan.FromMilliseconds(350);
         internal sealed class State
         {
             internal string Status, LastSkipTextKey;
@@ -259,18 +261,18 @@ namespace FACM.League
 
         private async Task<bool> WriteClipAsync(LeagueHighlightWorker worker, LeagueHighlightFrame first, Stream output, Stopwatch elapsed, CancellationToken token)
         {
-            const int fps = 6;
-            using (var writer = new LeagueHighlightAviWriter(output, first.Width, first.Height, fps))
+            using (var writer = new LeagueHighlightAviWriter(output, first.Width, first.Height, ClipFramesPerSecond))
             {
                 writer.AddFrame(first.Jpeg);
-                for (var i = 1; i < 18; i++)
+                for (var i = 1; i < ClipFrameCount; i++)
                 {
-                    var delay = TimeSpan.FromSeconds((double)i / fps) - elapsed.Elapsed;
+                    var delay = ClipFrameDue(i) - elapsed.Elapsed;
                     if (delay > TimeSpan.Zero) await Task.Delay(delay, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    if (!_inGame() || elapsed.Elapsed > TimeSpan.FromSeconds(4)) return false;
+                    if (!_inGame() || !ClipFrameTimely(i, elapsed.Elapsed)) return false;
                     var next = await worker.ReadFrameAsync(LeagueHighlightFrameRequest.Clip, token).ConfigureAwait(false);
-                    if (next == null || next.Width != first.Width || next.Height != first.Height) return false;
+                    if (next == null || next.Width != first.Width || next.Height != first.Height ||
+                        !ClipFrameTimely(i, elapsed.Elapsed)) return false;
                     writer.AddFrame(next.Jpeg);
                 }
                 if (elapsed.Elapsed > TimeSpan.FromSeconds(4)) return false;
@@ -278,6 +280,14 @@ namespace FACM.League
                 return true;
             }
         }
+
+        private static TimeSpan ClipFrameDue(int index) => TimeSpan.FromSeconds((double)index / ClipFramesPerSecond);
+
+        // AVI playback has a fixed cadence. Do not turn a blocked capture into a burst
+        // of later frames that will play as if they were collected at regular intervals.
+        internal static bool ClipFrameTimely(int index, TimeSpan elapsed) =>
+            index > 0 && index < ClipFrameCount && elapsed >= TimeSpan.Zero &&
+            elapsed <= ClipFrameDue(index) + ClipFrameTolerance;
 
         private void SkipCapture(string textKey)
         {
