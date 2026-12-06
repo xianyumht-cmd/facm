@@ -197,6 +197,7 @@ namespace FACM
                         try
                         {
                             FACM.League.LeagueDynamicMessageSmokeTest.Validate();
+                            FACM.League.LeagueStoreCatalogSource.ValidateOwnedAssetEncodingForSmokeTest();
                             FACM.League.LeagueResearchIntegrationSmokeTest.Validate();
                             FACM.League.LeagueAutoPickBanSmokeTest.ValidateWriteRetryAsync().GetAwaiter().GetResult();
                             FACM.League.LeagueAutoPickBanSmokeTest.ValidateSessionRegionFenceAsync().GetAwaiter().GetResult();
