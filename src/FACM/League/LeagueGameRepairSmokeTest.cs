@@ -262,16 +262,19 @@ namespace FACM.League
                 "<Data Name='AppName'>RiotClientServices.exe</Data>" + end, now.AddMinutes(-1)));
             scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
                 "<Data Name='P1'>LeagueClientUx.exe</Data><Data Name='EventName'>APPCRASH</Data>" + end, now));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
+                "<Data Name='P1'>LeagueClientUxRender.exe</Data><Data Name='EventName'>AppHangB1</Data>" + end, now));
             var backend = new LeagueProcessSnapshot { Id = 12, StartedUtcTicks = 1, Name = "leagueclient" };
             var renderer = new LeagueProcessSnapshot { Id = 13, StartedUtcTicks = 2, Name = "LeagueClientUxRender" };
             var observed = LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, renderer });
             var lines = observed.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
-            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 6 &&
+            Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 7 &&
                 lines[0] == LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 1, 0, 1) &&
-                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
-                lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
-                lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
-                lines[5] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
+                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUx)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentReport)) &&
+                lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
+                lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
+                lines[5].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[5].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
+                lines[6] == UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited) && !observed.Message.Contains("fixture-private") &&
                 !observed.Message.Contains("0xC0000005") && !observed.Message.Contains("EventLogException"),
                 "Incident projection lost recency, component, scan completeness or privacy.");
             Require(LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, backend }).Message.StartsWith(

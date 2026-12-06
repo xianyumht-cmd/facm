@@ -178,7 +178,7 @@ namespace FACM.Services
                 token.ThrowIfCancellationRequested();
                 var query = "*[System[TimeCreated[timediff(@SystemTime) <= " + (minutes * 60000L).ToString(Invariant) + "] and " +
                     "((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)" +
-                    (exporting ? " or (Provider[@Name='Windows Error Reporting'] and EventID=1001)" : "") + ")]]";
+                    " or (Provider[@Name='Windows Error Reporting'] and EventID=1001))]]";
                 var watch = Stopwatch.StartNew();
                 using (var reader = new EventLogReader(new EventLogQuery("Application", PathType.LogName, query) { ReverseDirection = true }))
                 {

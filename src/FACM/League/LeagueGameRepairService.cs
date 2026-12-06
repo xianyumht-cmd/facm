@@ -793,10 +793,15 @@ namespace FACM.League
         internal static LeagueGameRepairResult ProjectIncidentScan(LeagueClientIncidentScan scan,
             IReadOnlyList<LeagueProcessSnapshot> processes = null)
         {
-            var latest = scan.Incidents.Where(item => !item.Launcher && (item.Kind == "crash" || item.Kind == "hang") &&
-                    IncidentAppLabel(item.App) != null)
-                .OrderByDescending(item => item.ObservedUtc).GroupBy(item => (item.App, item.Kind))
-                .Select(group => group.First()).ToArray();
+            var known = scan.Incidents.Where(item => !item.Launcher && IncidentAppLabel(item.App) != null)
+                .OrderByDescending(item => item.ObservedUtc).ToArray();
+            var direct = known.Where(item => item.Kind == "crash" || item.Kind == "hang")
+                .GroupBy(item => (item.App, item.Kind)).Select(group => group.First()).ToArray();
+            var directlyObserved = new HashSet<string>(direct.Select(item => item.App), StringComparer.Ordinal);
+            // Report timestamps are not crash timestamps, so never let WER replace direct evidence.
+            var reports = known.Where(item => item.Kind == "wer_report" && !directlyObserved.Contains(item.App))
+                .GroupBy(item => item.App).Select(group => group.First());
+            var latest = direct.Concat(reports).OrderByDescending(item => item.ObservedUtc).ToArray();
             var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
             var lines = new List<string> { DescribeDesktopProcesses(inventory) };
             if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
@@ -808,11 +813,12 @@ namespace FACM.League
             foreach (var item in latest)
             {
                 var line = UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
-                    UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash : UiTextKeys.LeagueIncidentHang) +
+                    UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash :
+                        item.Kind == "hang" ? UiTextKeys.LeagueIncidentHang : UiTextKeys.LeagueIncidentReport) +
                     " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 var name = item.App.Substring(0, item.App.Length - ".exe".Length);
                 var peers = inventory?.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (peers?.Length > 0 && peers.All(p => p.StartedUtcTicks > item.ObservedUtc.Ticks))
+                if (item.Kind != "wer_report" && peers?.Length > 0 && peers.All(p => p.StartedUtcTicks > item.ObservedUtc.Ticks))
                     line += " · " + UiTextRuntime.Text(UiTextKeys.LeagueIncidentProcessesNewer);
                 lines.Add(line);
             }

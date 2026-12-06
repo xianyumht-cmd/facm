@@ -470,6 +470,7 @@ namespace FACM.Services
         public const string LeagueIncidentUx = "LeagueIncidentUx";
         public const string LeagueIncidentRenderer = "LeagueIncidentRenderer";
         public const string LeagueIncidentCrash = "LeagueIncidentCrash";
+        public const string LeagueIncidentReport = "LeagueIncidentReport";
         public const string LeagueIncidentHang = "LeagueIncidentHang";
         public const string LeagueStartupReading = "LeagueStartupReading";
         public const string LeagueStartupLogin = "LeagueStartupLogin";
