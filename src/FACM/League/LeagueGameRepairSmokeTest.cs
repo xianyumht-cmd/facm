@@ -390,6 +390,12 @@ namespace FACM.League
                 owner: backendSession);
             Require(vanished.State == "unconfirmed" && sends == 1 && path == LeagueClientUxRecovery.StopPath,
                 "A briefly visible replacement process must not certify recovery or trigger another launch.");
+            observations = 0;
+            var singleReplacement = Run(() => ++observations == 1 ? new[] { backend, next } : new[] { backend },
+                owner: backendSession);
+            Require(singleReplacement.State == "unconfirmed" && observations == 8 && sends == 1 &&
+                path == LeagueClientUxRecovery.StopPath,
+                "A replacement seen just once still rules out a second launch during staged recovery.");
             visibleOwner = null;
             var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
             Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,

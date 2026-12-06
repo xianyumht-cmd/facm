@@ -88,7 +88,7 @@ namespace FACM.League
             LeagueProcessSnapshot replacement = null;
             var absent = false;
             var stable = false;
-            var sawStableReplacement = false;
+            var sawReplacement = false;
             for (var attempt = 0; attempt < 8; attempt++)
             {
                 await _wait(token).ConfigureAwait(false);
@@ -98,7 +98,7 @@ namespace FACM.League
                     return "changed";
                 var candidate = after?.Ux;
                 var missing = after != null && candidate == null;
-                if (observeAbsence && !sawStableReplacement && missing && absent) return "absent";
+                if (observeAbsence && !sawReplacement && missing && absent) return "absent";
                 absent = missing;
                 if (candidate == null || candidate.StartedUtcTicks <= (before.Ux ?? before.Backend).StartedUtcTicks)
                 {
@@ -106,10 +106,12 @@ namespace FACM.League
                     stable = false;
                     continue;
                 }
+                // Even an unstable replacement means the backend may already have
+                // attempted a launch. Keep watching, but never issue a second launch.
+                sawReplacement = true;
                 stable = candidate.Matches(replacement);
                 if (stable)
                 {
-                    sawStableReplacement = true;
                     if (_windowObserved == null) return "new";
                     if (_windowObserved(candidate)) return "window";
                     // A process often starts before its visible window. Reuse the existing
