@@ -59,16 +59,9 @@ namespace FACM.Services
                         }
                         catch (Exception) { }
                     }
-                    builder.AppendLine("WebViewMetricsScope=host_descendants_snapshot");
-                    Append(builder, "WebViewProcessCount", ids.Count);
-                    Append(builder, "WebViewSampledCount", sampled);
-                    Append(builder, "WebViewWorkingSetSumBytes", working);
-                    Append(builder, "WebViewPrivateMemorySumBytes", privateBytes);
-                    Append(builder, "WebViewThreadSum", threads);
-                    Append(builder, "WebViewHandleSum", handles);
-                    Append(builder, "WebViewIndividualPeakWorkingSetSumBytes", peak);
-                    Append(builder, "WebViewTotalCpuSumMs", cpuMs);
-                    builder.Append("WebViewMetricsState=").AppendLine(sampled == ids.Count ? "complete_snapshot" : "partial_snapshot");
+                    AppendSnapshot(builder, ids.Count, sampled, ("WorkingSetSumBytes", working),
+                        ("PrivateMemorySumBytes", privateBytes), ("ThreadSum", threads), ("HandleSum", handles),
+                        ("IndividualPeakWorkingSetSumBytes", peak), ("TotalCpuSumMs", cpuMs));
                 }
             }
             catch (Exception error)
@@ -77,9 +70,20 @@ namespace FACM.Services
             }
         }
 
-        private static void Append(StringBuilder builder, string key, long value)
+        private static void AppendSnapshot(StringBuilder builder, int found, int sampled, params (string Name, long Sum)[] metrics)
         {
-            builder.Append(key).Append('=').AppendLine(value.ToString(CultureInfo.InvariantCulture));
+            var complete = found == sampled;
+            builder.AppendLine("WebViewMetricsScope=host_descendants_snapshot");
+            builder.Append("WebViewProcessCount=").AppendLine(found.ToString(CultureInfo.InvariantCulture));
+            builder.Append("WebViewSampledCount=").AppendLine(sampled.ToString(CultureInfo.InvariantCulture));
+            foreach (var (name, sum) in metrics)
+            {
+                var value = sum.ToString(CultureInfo.InvariantCulture);
+                builder.Append("WebView").Append(name).Append('=').AppendLine(complete ? value : "unknown");
+                if (!complete && sampled > 0)
+                    builder.Append("WebViewSampled").Append(name).Append('=').AppendLine(value);
+            }
+            builder.Append("WebViewMetricsState=").AppendLine(complete ? "complete_snapshot" : "partial_snapshot");
         }
 
         private static List<int> SelectWebViewDescendants(int root, List<Entry> entries)
@@ -135,6 +139,30 @@ namespace FACM.Services
 
         internal static void ValidateForSmokeTest()
         {
+            var output = new StringBuilder();
+            AppendSnapshot(output, 3, 1, ("PrivateMemorySumBytes", 42L), ("ThreadSum", 0L));
+            var partial = output.ToString();
+            if (!partial.Contains("WebViewMetricsState=partial_snapshot") ||
+                !partial.Contains("WebViewPrivateMemorySumBytes=unknown") ||
+                !partial.Contains("WebViewSampledPrivateMemorySumBytes=42") ||
+                !partial.Contains("WebViewThreadSum=unknown") || !partial.Contains("WebViewSampledThreadSum=0"))
+                throw new InvalidOperationException("Partial browser process metrics passed as complete totals.");
+            output.Clear();
+            AppendSnapshot(output, 3, 0, ("PrivateMemorySumBytes", 0L));
+            if (!output.ToString().Contains("WebViewPrivateMemorySumBytes=unknown") ||
+                output.ToString().Contains("WebViewSampledPrivateMemorySumBytes="))
+                throw new InvalidOperationException("An unreadable browser group reported a zero sample.");
+            output.Clear();
+            AppendSnapshot(output, 0, 0, ("PrivateMemorySumBytes", 0L));
+            if (!output.ToString().Contains("WebViewMetricsState=complete_snapshot") ||
+                !output.ToString().Contains("WebViewPrivateMemorySumBytes=0"))
+                throw new InvalidOperationException("A confirmed empty browser group lost its verified zero.");
+            output.Clear();
+            AppendSnapshot(output, 3, 3, ("PrivateMemorySumBytes", 100L));
+            if (!output.ToString().Contains("WebViewPrivateMemorySumBytes=100") ||
+                output.ToString().Contains("WebViewSampledPrivateMemorySumBytes="))
+                throw new InvalidOperationException("Complete browser totals changed format or appeared twice.");
+
             var ids = SelectWebViewDescendants(1, new List<Entry>
             {
                 new Entry { Id = 3, Parent = 2, Name = "msedgewebview2.exe" },
