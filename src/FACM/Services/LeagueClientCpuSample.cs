@@ -27,6 +27,42 @@ namespace FACM.Services
             internal bool Complete;
         }
 
+        private sealed class LobbyCpu
+        {
+            internal int VerifiedGroups;
+            private readonly HashSet<int> _processes = new HashSet<int>();
+            private bool _duplicate;
+            private double _total, _shortest = double.MaxValue, _longest;
+            private long _firstStart = long.MaxValue, _lastStart, _firstEnd = long.MaxValue, _lastEnd;
+
+            internal void Observe(Sample before, Sample after, double elapsed, double percent)
+            {
+                _duplicate |= !_processes.Add(before.Id);
+                _total += percent;
+                _shortest = Math.Min(_shortest, elapsed);
+                _longest = Math.Max(_longest, elapsed);
+                _firstStart = Math.Min(_firstStart, before.Tick);
+                _lastStart = Math.Max(_lastStart, before.Tick);
+                _firstEnd = Math.Min(_firstEnd, after.Tick);
+                _lastEnd = Math.Max(_lastEnd, after.Tick);
+            }
+
+            internal void AppendTo(StringBuilder output, int expectedGroups)
+            {
+                var complete = expectedGroups > 0 && VerifiedGroups == expectedGroups;
+                var measured = complete && _processes.Count != 0 && !_duplicate && _firstEnd > _lastStart &&
+                    (_lastStart - _firstStart) * 1000.0 / Stopwatch.Frequency <= 100 &&
+                    (_lastEnd - _firstEnd) * 1000.0 / Stopwatch.Frequency <= 100
+                    ? AggregatePercent(_total, _shortest, _longest) : null;
+                output.Append("LeagueLobbyCpuApproxMachinePercent=")
+                    .Append(measured?.ToString("F2", CultureInfo.InvariantCulture) ?? "unknown")
+                    .Append(";State=").Append(!complete ? "partial" : _processes.Count == 0 ? "not_running" :
+                        measured.HasValue ? "complete" : "inconsistent")
+                    .Append(";VerifiedGroups=").Append(VerifiedGroups.ToString(CultureInfo.InvariantCulture))
+                    .Append('/').AppendLine(expectedGroups.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
         internal static void Append(StringBuilder output, string[] names, int processLimit, int? desktop)
         {
             try
@@ -39,6 +75,7 @@ namespace FACM.Services
                 var capacity = Math.Max(1, Environment.ProcessorCount);
                 output.AppendLine("CpuSampleScope=machine_logical_processor_normalized;LogicalProcessors=" + capacity.ToString(CultureInfo.InvariantCulture));
                 output.AppendLine("GGmanWebViewCpuScope=host_descendants_snapshot");
+                var lobby = new LobbyCpu();
                 for (var i = 0; i < first.Length; i++)
                 {
                     var a = first[i]; var b = second[i];
@@ -52,6 +89,7 @@ namespace FACM.Services
                         var percent = Calculate(prior.CpuMs, later.CpuMs, elapsed, capacity);
                         if (!percent.HasValue) continue;
                         total += percent.Value;
+                        if (i < names.Length) lobby.Observe(prior, later, elapsed, percent.Value);
                         shortest = Math.Min(shortest, elapsed);
                         longest = Math.Max(longest, elapsed);
                         matched++;
@@ -68,7 +106,9 @@ namespace FACM.Services
                         .Append(";IntervalMinMs=").Append(matched == 0 ? "unknown" : shortest.ToString("F0", CultureInfo.InvariantCulture))
                         .Append(";IntervalMaxMs=").Append(matched == 0 ? "unknown" : longest.ToString("F0", CultureInfo.InvariantCulture));
                     AppendUsage(output, groupPercent, complete);
+                    if (i < names.Length && complete && consistent) lobby.VerifiedGroups++;
                 }
+                lobby.AppendTo(output, names.Length);
             }
             catch (Exception error) { output.AppendLine("CpuSample=unavailable_" + error.GetType().Name); }
         }
@@ -197,6 +237,35 @@ namespace FACM.Services
             AppendUsage(output, 0, true);
             if (output.ToString().Trim() != ";MachineCpuPercent=0.00")
                 throw new InvalidOperationException("Known zero CPU usage was not preserved.");
+
+            string RenderLobby(LobbyCpu lobby)
+            {
+                output.Clear();
+                lobby.AppendTo(output, 3);
+                return output.ToString().Trim();
+            }
+            var synthetic = new LobbyCpu { VerifiedGroups = 3 };
+            if (RenderLobby(synthetic) != "LeagueLobbyCpuApproxMachinePercent=unknown;State=not_running;VerifiedGroups=3/3")
+                throw new InvalidOperationException("No running lobby process must not look like measured zero.");
+            var start = Stopwatch.Frequency;
+            var end = start + Stopwatch.Frequency / 2;
+            synthetic.Observe(new Sample { Id = 1, Tick = start }, new Sample { Id = 1, Tick = end }, 500, 12.5);
+            synthetic.Observe(new Sample { Id = 2, Tick = start }, new Sample { Id = 2, Tick = end }, 500, 0);
+            if (RenderLobby(synthetic) != "LeagueLobbyCpuApproxMachinePercent=12.50;State=complete;VerifiedGroups=3/3")
+                throw new InvalidOperationException("Complete lobby CPU observations lost their aggregate.");
+            synthetic.VerifiedGroups = 2;
+            if (RenderLobby(synthetic) != "LeagueLobbyCpuApproxMachinePercent=unknown;State=partial;VerifiedGroups=2/3")
+                throw new InvalidOperationException("An incomplete lobby must not publish an aggregate.");
+            synthetic.VerifiedGroups = 3;
+            synthetic.Observe(new Sample { Id = 2, Tick = start }, new Sample { Id = 2, Tick = end }, 500, 0);
+            if (!RenderLobby(synthetic).Contains("unknown;State=inconsistent"))
+                throw new InvalidOperationException("A duplicate process was counted across lobby groups.");
+            var staggered = new LobbyCpu { VerifiedGroups = 3 };
+            staggered.Observe(new Sample { Id = 1, Tick = start }, new Sample { Id = 1, Tick = end }, 500, 12.5);
+            var shift = Stopwatch.Frequency / 4;
+            staggered.Observe(new Sample { Id = 2, Tick = start + shift }, new Sample { Id = 2, Tick = end + shift }, 500, 5);
+            if (!RenderLobby(staggered).Contains("unknown;State=inconsistent"))
+                throw new InvalidOperationException("Staggered measurements must not look like one lobby CPU observation.");
         }
     }
 }
