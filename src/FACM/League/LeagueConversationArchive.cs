@@ -99,9 +99,11 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
-                        if (!utc.HasValue && old?.Timestamp != null)
+                        if (old?.Timestamp != null && (!utc.HasValue ||
+                            DateTimeOffset.TryParseExact(old.Timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None,
+                                out var previousTime) && utc.Value < previousTime))
                         {
-                            // Untimed data cannot establish that the same message ID still identifies this row.
+                            // A late page can still carry the older observation for a recycled message ID.
                             preservedVerifiedRows = true;
                             continue;
                         }
@@ -391,6 +393,17 @@ namespace FACM.League
                 var fresh = store.Apply(platform, account, snapshot, "", false, null, token);
                 if (fresh.PreservedVerifiedRows || fresh.Saved != 1 || fresh.Rows.Single().Body != message.Body)
                     throw new InvalidOperationException("A timestamped response did not resume updating the archive.");
+                message.Time = now.AddMinutes(-30);
+                message.Body = "new message with recycled ID";
+                var recycled = store.Apply(platform, account, snapshot, "", false, null, token).Rows.Single();
+                if (recycled.Body != message.Body || recycled.ObservedChange != null)
+                    throw new InvalidOperationException("A newer recycled ID is not an edit to the previous message.");
+                message.Time = verifiedTime;
+                message.Body = "late older page";
+                var late = store.Apply(platform, account, snapshot, "", false, null, token);
+                if (!late.PreservedVerifiedRows || late.Saved != 0 || late.Rows.Single().Body != recycled.Body ||
+                    late.Rows.Single().Timestamp != recycled.Timestamp || late.Rows.Single().SavedAt != recycled.SavedAt)
+                    throw new InvalidOperationException("A late older page overwrote the newer archived message.");
             }
             finally { Directory.Delete(root, true); }
         }
