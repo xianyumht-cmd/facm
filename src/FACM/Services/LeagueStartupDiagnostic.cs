@@ -141,7 +141,7 @@ namespace FACM.Services
                             return "succeeded";
                     }
                 }
-                return "not_succeeded";
+                return state == "FAILED" || state == "IN_PROGRESS" ? "not_succeeded" : "unknown";
             }
             catch (ArgumentException) { return "unknown"; }
             catch (InvalidOperationException) { return "unknown"; }
@@ -337,7 +337,8 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             Require(ClassifyBody(true, "{\"state\":\"SUCCEEDED\"}") == "succeeded");
-            Require(ClassifyBody(true, "{\"state\":\"unknown-private-value\"}") == "not_succeeded");
+            Require(ClassifyBody(true, "{\"state\":\"unknown-private-value\"}") == "unknown" &&
+                ClassifyBody(true, "{\"state\":\"FAILED\"}") == "not_succeeded");
             Require(ClassifyBody(true, "{\"state\":true}") == "unknown");
             Require(ClassifyBody(false, "\"true\"") == "unknown" && ClassifyBody(false, "false") == "not_ready");
             Require(ClassifyBody(true, "{\"state\":\"IN_PROGRESS\"}", out var evidence) == "not_succeeded" &&
@@ -420,6 +421,13 @@ namespace FACM.Services
                 Require(output.ToString().Contains("StartupLoginEvidence=UnrecognizedError") &&
                     !output.ToString().Contains("fixture-message-id") && !output.ToString().Contains("fixture-state"));
                 Require(handler.Seen.Count == 4);
+
+                handler.Seen.Clear(); output.Clear();
+                handler.LoginBody = "{\"state\":\"future-fixture-phase\"}";
+                handler.QueueBody = "{\"estimatedPositionInQueue\":42}";
+                var future = ObserveAsync(client, CancellationToken.None, () => true, output).GetAwaiter().GetResult();
+                Require(handler.Seen.Count == 4 && future.Assessment == "login_unconfirmed" &&
+                    future.LoginQueue == null && !output.ToString().Contains("future-fixture-phase"));
 
                 foreach (var malformed in new[] { "{}", "{\"messageId\":42}", "\"fixture-malformed-error\"" })
                 {
