@@ -105,6 +105,21 @@ namespace FACM.League
             Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == null &&
                 model.Describe("HN1", "account-a", queue, "PLATINUM", true).Contains("0 胜 / 0 负"),
                 "A promotion reused the earlier tier's samples.");
+            notice.Promoted = false;
+            notice.LeaguePoints = 52;
+            game.GameId = notice.GameId = 6000000017L;
+            notice.LeaguePointsDelta = 22;
+            game.RankedResultWon = true;
+            model.Record("HN1", "account-a", game, notice);
+            var platinum = model.Describe("HN1", "account-a", queue, "PLATINUM", false);
+            Require(platinum?.Contains("1 胜 / 0 负") == true, "A new tier must accept a genuinely new valid receipt.");
+            notice.Tier = "GOLD";
+            game.GameId = notice.GameId = 6000000000L;
+            notice.LeaguePointsDelta = 20;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "PLATINUM", false) == platinum &&
+                model.Describe("HN1", "account-a", queue, "GOLD", false) == null,
+                "A duplicate earlier-tier receipt must not replace evidence from the current tier.");
         }
 
         private static LeagueInsightSnapshot Read(LeagueInsightService owner)

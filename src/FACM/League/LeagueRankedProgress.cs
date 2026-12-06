@@ -13,6 +13,7 @@ namespace FACM.League
         internal const string Flex = "RANKED_FLEX_SR";
         private const int Window = 8;
         private const int ScopeCapacity = 8;
+        private const int ReceiptCapacity = 4 * Window;
         private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
         private readonly object _sync = new object();
         private readonly Dictionary<Tuple<string, string, string>, Bucket> _samples =
@@ -23,6 +24,7 @@ namespace FACM.League
         {
             internal string Tier;
             internal readonly List<Sample> Rows = new List<Sample>();
+            internal readonly Queue<long> VerifiedReceiptIds = new Queue<long>();
         }
 
         private sealed class Sample
@@ -77,6 +79,13 @@ namespace FACM.League
                     }
                     bucket = new Bucket { Tier = receipt.Tier };
                     _samples.Add(key, bucket);
+                }
+                // An already accepted receipt cannot reset the model after a promotion or demotion.
+                if (bucket.VerifiedReceiptIds.Contains(game.GameId)) return;
+                if (valid || receipt.Promoted || receipt.Demoted)
+                {
+                    bucket.VerifiedReceiptIds.Enqueue(game.GameId);
+                    if (bucket.VerifiedReceiptIds.Count > ReceiptCapacity) bucket.VerifiedReceiptIds.Dequeue();
                 }
                 var rows = bucket.Rows;
                 if (bucket.Tier != receipt.Tier)
