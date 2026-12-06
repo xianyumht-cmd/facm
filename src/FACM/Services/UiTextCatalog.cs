@@ -1191,6 +1191,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueQueueStatusElapsed, "排队中 {0}:{1}"),
             Pair(UiTextKeys.LeagueQueueStatusSearching, "排队中"),
             Pair(UiTextKeys.LeagueQueueOfficialEstimate, "客户端预计 {0} 秒"),
+            Pair(UiTextKeys.LeagueQueueCompatibilityEstimate, "参考预计 {0} 秒（兼容数据）"),
             Pair(UiTextKeys.LeagueQueueEstimateUnknown, "客户端预计时间未知"),
             Pair(UiTextKeys.LeagueQueueLowPriorityUnknown, "低优先级 · 等待时长未知"),
             Pair(UiTextKeys.LeagueQueueLowPriorityRemaining, "低优先级 · 剩余 {0} 秒"),

@@ -31,6 +31,7 @@ namespace FACM.League
         public bool InQueue { get; set; }
         public bool ElapsedKnown { get; set; }
         public bool EstimateKnown { get; set; }
+        internal bool EstimateUsesCompatibilityField { get; set; }
         public double EstimatedSeconds { get; set; }
         public double SecondsInQueue { get; set; }
         public int QueueId { get; set; }
@@ -65,7 +66,8 @@ namespace FACM.League
                     UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusSearching);
                 if (!found && InQueue)
                     text += " · " + (EstimateKnown && estimate > 0 ?
-                        LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
+                        LeagueQueueText.Format(EstimateUsesCompatibilityField
+                            ? UiTextKeys.LeagueQueueCompatibilityEstimate : UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
                         UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown));
                 if ((InQueue || found) && LowPriorityMalformed)
                     text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityMalformed);
@@ -143,10 +145,12 @@ namespace FACM.League
                 (hasQueueFlag && (bool)inQueue && searchState != null && !recognizedActive))
                 return LeagueQueueStatus.Unavailable;
             var active = hasQueueFlag ? (bool)inQueue : true;
-            double elapsed, estimate, alternative;
+            double elapsed, estimate, alternative = 0;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);
             var estimateKnown = TryReadDuration(root, "estimatedQueueTime", out estimate);
-            if ((!estimateKnown || estimate == 0) && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative))
+            var compatibilityEstimate = !estimateKnown || estimate == 0;
+            compatibilityEstimate = compatibilityEstimate && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative);
+            if (compatibilityEstimate)
             {
                 estimate = alternative;
                 estimateKnown = true;
@@ -177,6 +181,7 @@ namespace FACM.League
                 InQueue = active,
                 ElapsedKnown = elapsedKnown,
                 EstimateKnown = estimateKnown,
+                EstimateUsesCompatibilityField = compatibilityEstimate,
                 EstimatedSeconds = estimate,
                 SecondsInQueue = elapsed,
                 QueueId = queueId,

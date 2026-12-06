@@ -226,6 +226,15 @@ namespace FACM.League
                 fractional.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 1)) &&
                 !fractional.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown)),
                 "Queue display must not advance the observed elapsed time or round a positive estimate into unknown.");
+            var compatible = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":9,""estimatedQueueTimeInSeconds"":60}"));
+            var canonical = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":9,""estimatedQueueTime"":30,""estimatedQueueTimeInSeconds"":60}"));
+            Require(compatible.EstimateUsesCompatibilityField && compatible.EstimateKnown &&
+                compatible.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueCompatibilityEstimate, 60)) &&
+                !canonical.EstimateUsesCompatibilityField && canonical.EstimatedSeconds == 30 &&
+                canonical.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 30)),
+                "A compatibility-only queue estimate must not be presented as the canonical client field or override it.");
             var found = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));
             Require(found.Available && found.SearchState == "Found" && found.EstimateKnown &&

@@ -1185,6 +1185,7 @@ namespace FACM.Services
         public const string LeagueQueueStatusElapsed = "LeagueQueueStatusElapsed";
         public const string LeagueQueueStatusSearching = "LeagueQueueStatusSearching";
         public const string LeagueQueueOfficialEstimate = "LeagueQueueOfficialEstimate";
+        public const string LeagueQueueCompatibilityEstimate = "LeagueQueueCompatibilityEstimate";
         public const string LeagueQueueEstimateUnknown = "LeagueQueueEstimateUnknown";
         public const string LeagueQueueLowPriorityUnknown = "LeagueQueueLowPriorityUnknown";
         public const string LeagueQueueLowPriorityRemaining = "LeagueQueueLowPriorityRemaining";
