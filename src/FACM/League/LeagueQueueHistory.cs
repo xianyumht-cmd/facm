@@ -232,8 +232,7 @@ namespace FACM.League
                 var game = root != null && root.TryGetValue("gameConfig", out raw) ? raw as Dictionary<string, object> : null;
                 int queue;
                 return game != null && game.TryGetValue("queueId", out id) &&
-                    int.TryParse(Convert.ToString(id, CultureInfo.InvariantCulture), NumberStyles.None,
-                        CultureInfo.InvariantCulture, out queue) && queue > 0 ? queue : 0;
+                    LeagueQueueStatusService.TryReadQueueId(id, out queue) && queue > 0 ? queue : 0;
             }
             catch (ArgumentException) { return 0; }
             catch (InvalidOperationException) { return 0; }
@@ -539,6 +538,17 @@ namespace FACM.League
                     "{\"isCurrentlyInQueue\":true,\"queueId\":450.5,\"timeInQueue\":12,\"searchState\":\"Searching\"}"));
                 if (!malformed.QueueIdMalformed || malformed.QueueId != 0)
                     throw new InvalidOperationException("Malformed explicit queue identity permitted fallback.");
+                foreach (var invalidId in new[] { "450.0", "4.5e2", "true", "2147483648" })
+                {
+                    var invalidSearch = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
+                        "{\"isCurrentlyInQueue\":true,\"queueId\":" + invalidId + ",\"timeInQueue\":12,\"searchState\":\"Searching\"}"));
+                    if (!invalidSearch.Available || !invalidSearch.QueueIdMalformed || invalidSearch.QueueId != 0 ||
+                        LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes(
+                            "{\"gameConfig\":{\"queueId\":" + invalidId + "}}")) != 0)
+                        throw new InvalidOperationException("A non-integral or invalid queue token gained a queue identity.");
+                }
+                if (LeagueQueueHistory.ParseLobbyQueue(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":\"450\"}}")) != 450)
+                    throw new InvalidOperationException("The legacy integer-string queue identity was not preserved.");
                 var penalty = LeagueQueueStatusService.ParseSearch(Encoding.UTF8.GetBytes(
                     "{\"isCurrentlyInQueue\":true,\"lowPriorityData\":{\"penaltyTime\":10,\"penaltyTimeRemaining\":0}}"));
                 if (!penalty.ReportedLowPriority)

@@ -179,7 +179,7 @@ namespace FACM.League
             int queueId;
             object rawQueue;
             var hasQueue = root.TryGetValue("queueId", out rawQueue) && rawQueue != null;
-            var queueValid = int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
+            var queueValid = TryReadQueueId(rawQueue, out queueId);
             var malformedQueue = hasQueue && !queueValid;
             if (!queueValid) queueId = 0;
             double penalty, originalPenalty;
@@ -211,6 +211,18 @@ namespace FACM.League
                 ObservedAtUtc = observedAtUtc,
                 LocalReadMilliseconds = readDuration
             };
+        }
+
+        internal static bool TryReadQueueId(object raw, out int queueId)
+        {
+            // A floating-point token can stringify as a whole number. It is still
+            // not a queue identifier and must not feed the history bucket.
+            if (raw is int integer) { queueId = integer; return queueId >= 0; }
+            if (raw is long wide && wide >= 0 && wide <= int.MaxValue)
+            { queueId = (int)wide; return true; }
+            queueId = 0;
+            return raw is string text && int.TryParse(text, NumberStyles.None,
+                CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
         }
 
         private static bool TryReadDuration(System.Collections.Generic.Dictionary<string, object> value, string key, out double result)
