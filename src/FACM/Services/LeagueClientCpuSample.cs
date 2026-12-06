@@ -59,14 +59,15 @@ namespace FACM.Services
                     var complete = a.Complete && b.Complete && matched == a.Detected && matched == b.Detected;
                     // Per-process samples can have slightly different intervals. Do not publish a physically
                     // inconsistent group total as if it were a machine-wide measurement.
-                    var consistent = total <= 105 && (matched == 0 || longest - shortest <= 100);
+                    var groupPercent = matched == 0 ? (double?)null : AggregatePercent(total, shortest, longest);
+                    var consistent = matched == 0 || groupPercent.HasValue;
                     output.Append("CpuGroup=").Append(a.Name).Append(";Before=").Append(a.Detected.ToString(CultureInfo.InvariantCulture))
                         .Append(";After=").Append(b.Detected.ToString(CultureInfo.InvariantCulture))
                         .Append(";Matched=").Append(matched.ToString(CultureInfo.InvariantCulture))
                         .Append(";State=").Append(!consistent ? "inconsistent" : complete ? (matched == 0 ? "not_running" : "complete") : "partial")
                         .Append(";IntervalMinMs=").Append(matched == 0 ? "unknown" : shortest.ToString("F0", CultureInfo.InvariantCulture))
                         .Append(";IntervalMaxMs=").Append(matched == 0 ? "unknown" : longest.ToString("F0", CultureInfo.InvariantCulture))
-                        .Append(";MachineCpuPercent=").AppendLine(matched == 0 || !consistent ? "unknown" : Math.Min(100, total).ToString("F2", CultureInfo.InvariantCulture));
+                        .Append(";MachineCpuPercent=").AppendLine(groupPercent?.ToString("F2", CultureInfo.InvariantCulture) ?? "unknown");
                 }
             }
             catch (Exception error) { output.AppendLine("CpuSample=unavailable_" + error.GetType().Name); }
@@ -159,8 +160,12 @@ namespace FACM.Services
             var percent = (after - before) / elapsedMs / processors * 100.0;
             // A small scheduling/readout tolerance; larger inconsistent observations are unknown.
             if (double.IsInfinity(percent) || double.IsNaN(percent) || percent < 0 || percent > 105) return null;
-            return Math.Min(100, percent);
+            // Do not clamp each process before summing; that can hide an impossible group total.
+            return percent;
         }
+
+        private static double? AggregatePercent(double total, double shortest, double longest) =>
+            total >= 0 && total <= 105 && longest - shortest <= 100 ? (double?)Math.Min(100, total) : null;
 
         internal static void ValidateForSmokeTest()
         {
@@ -171,7 +176,10 @@ namespace FACM.Services
                 Calculate(100, 600, 500, 0).HasValue ||
                 Calculate(0, 5000, 500, 4).HasValue ||
                 Calculate(double.PositiveInfinity, double.PositiveInfinity, 500, 4).HasValue ||
-                Calculate(100, 200, double.PositiveInfinity, 4).HasValue)
+                Calculate(100, 200, double.PositiveInfinity, 4).HasValue ||
+                AggregatePercent(Calculate(0, 2080, 500, 4).Value + Calculate(0, 40, 500, 4).Value, 500, 500).HasValue ||
+                AggregatePercent(Calculate(0, 2080, 500, 4).Value, 500, 500) != 100 ||
+                AggregatePercent(75, 500, 601).HasValue || AggregatePercent(0, 500, 500) != 0)
                 throw new InvalidOperationException("League client CPU sample normalization failed.");
         }
     }
