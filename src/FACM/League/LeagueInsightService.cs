@@ -154,8 +154,11 @@ namespace FACM.League
                     result.Queue = LeagueQueueStatusService.ParseSearch(search?.Item1, search?.Item2, search?.Item3);
                     result.Leaver = room?.Restriction?.Available == true ? room.Restriction :
                         LeagueLeaverBusterService.ParseSearch(search?.Item1);
+                    if (result.Queue.Available && (result.Queue.InQueue || result.Queue.SearchState == "Found") &&
+                        result.Queue.QueueId > 0 && room?.QueueId > 0 && room.QueueId != result.Queue.QueueId)
+                        result.Queue.RoomQueueConflict = true;
                     var platform = LeagueQueueHistory.Platform(queueOwner);
-                    if (result.Queue.Available && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
+                    if (result.Queue.Available && !result.Queue.RoomQueueConflict && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
                         !result.Queue.LowPriorityMalformed && platform != null &&
                         LeagueEncounterReplayService.SessionMatches(queueOwner, currentOwner))
                     {

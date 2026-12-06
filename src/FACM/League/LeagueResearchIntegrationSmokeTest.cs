@@ -338,6 +338,20 @@ namespace FACM.League
             var overview = new LeagueInsightService(fallback).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
             Require(overview.Queue.Available && overview.Leaver.HasPenalty && !overview.Leaver.ScopeVerified,
                 "Optional party restriction failure suppressed valid search or claimed scoped fallback.");
+            var queueChange = new FakeClient { PartyRoomBody = room, SearchBody =
+                "{\"searchState\":\"Searching\",\"queueId\":420,\"timeInQueue\":48,\"estimatedQueueTime\":112}" };
+            var duringChange = new LeagueInsightService(queueChange).ReadAsync("Matchmaking", CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Require(duringChange.Queue.RoomQueueConflict && duringChange.Queue.HistorySummary == null &&
+                duringChange.Queue.Summary == UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict) &&
+                queueChange.SearchReads == 1 && duringChange.Leaver.ScopeVerified,
+                "Conflicting search and room queues must not display the wrong duration, while scoped restrictions stay visible.");
+            queueChange.SearchBody = queueChange.SearchBody.Replace("420", "450");
+            var aligned = new LeagueInsightService(queueChange).ReadAsync("Matchmaking", CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Require(!aligned.Queue.RoomQueueConflict && aligned.Queue.Summary.Contains(
+                LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 112)),
+                "Agreement between search and the room keeps the client estimate.");
             var discoveryFailure = new LeagueInsightService(new QueueDiscoveryFailureFixture())
                 .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
             Require(discoveryFailure.Queue.Available && !discoveryFailure.Leaver.ScopeVerified,
@@ -5125,7 +5139,7 @@ namespace FACM.League
             public string EogBody, ArenaBody, ArenaFlow, ArenaAfter;
             public int SearchReads;
             public int PartySearchReads, LobbyReads, ServiceNoticeReads, ShutdownReads;
-            public string ServiceNoticeBody, ShutdownBody;
+            public string ServiceNoticeBody, ShutdownBody, SearchBody;
             public bool ServiceNoticeFailure;
             public bool ChangeParty;
             public string PartyRoomBody = "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":450},\"localMember\":{\"summonerId\":1},\"members\":[{\"summonerId\":1}]}";
@@ -5143,7 +5157,7 @@ namespace FACM.League
                 if (path == LeagueQueueStatusService.SearchPath)
                 {
                     SearchReads++;
-                    body = "{\"isCurrentlyInQueue\":false,\"errors\":[{\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
+                    body = SearchBody ?? "{\"isCurrentlyInQueue\":false,\"errors\":[{\"errorType\":\"QUEUE_DODGER\",\"penaltyTimeRemaining\":39233.063}]}";
                 }
                 if (path == LeagueLeaverBusterService.PartySearchPath)
                 { PartySearchReads++; body = PartyErrorBody; }

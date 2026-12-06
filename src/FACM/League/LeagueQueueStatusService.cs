@@ -35,6 +35,7 @@ namespace FACM.League
         public double SecondsInQueue { get; set; }
         public int QueueId { get; set; }
         public bool QueueIdMalformed { get; set; }
+        internal bool RoomQueueConflict { get; set; }
         public double PenaltySecondsRemaining { get; set; }
         public bool PenaltyRemainingKnown { get; set; }
         public bool ReportedLowPriority { get; set; }
@@ -49,6 +50,7 @@ namespace FACM.League
             get
             {
                 if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                if (RoomQueueConflict) return UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict);
                 var found = SearchState == "Found";
                 // Show elapsed whole seconds without jumping ahead of the observed wait.
                 var queued = (int)Math.Floor(SecondsInQueue);

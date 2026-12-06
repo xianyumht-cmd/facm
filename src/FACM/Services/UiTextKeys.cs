@@ -1175,6 +1175,7 @@ namespace FACM.Services
         public const string LeagueQueueRestrictionPartial = "LeagueQueueRestrictionPartial";
         public const string LeagueQueueStatusUnknown = "LeagueQueueStatusUnknown";
         public const string LeagueQueueStatusFound = "LeagueQueueStatusFound";
+        public const string LeagueQueueRoomConflict = "LeagueQueueRoomConflict";
         public const string LeagueQueueStatusIdle = "LeagueQueueStatusIdle";
         public const string LeagueQueueStatusElapsed = "LeagueQueueStatusElapsed";
         public const string LeagueQueueStatusSearching = "LeagueQueueStatusSearching";
