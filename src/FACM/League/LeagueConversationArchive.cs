@@ -43,6 +43,7 @@ namespace FACM.League
             internal int Matched;
             internal int Count;
             internal int Saved;
+            internal bool PreservedVerifiedRows;
             internal string Query;
         }
 
@@ -88,6 +89,7 @@ namespace FACM.League
                 var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks)
                     .ToDictionary(x => x.Key, StringComparer.Ordinal);
                 var saved = 0;
+                var preservedVerifiedRows = false;
                 if (snapshot != null)
                 {
                     var entry = snapshot.At(snapshot.IndexOf(snapshot.SelectedId));
@@ -97,6 +99,12 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
+                        if (!utc.HasValue && old?.Timestamp != null)
+                        {
+                            // Untimed data cannot establish that the same message ID still identifies this row.
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
                         var timestamp = utc?.ToString("O", CultureInfo.InvariantCulture);
                         var body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray());
                         // A recycled message ID with a different timestamp is a fresh observation.
@@ -117,10 +125,11 @@ namespace FACM.League
                     .Take(Capacity).ToArray();
                 token.ThrowIfCancellationRequested();
                 if (retained.Length == 0) Delete(file);
-                else if (snapshot != null || retained.Length != stored.Count)
-                    SaveArchive(file, key, retained, snapshot != null, token);
+                else if (saved > 0 || retained.Length != stored.Count)
+                    SaveArchive(file, key, retained, saved > 0, token);
                 var result = Search(retained, query);
                 result.Saved = saved;
+                result.PreservedVerifiedRows = preservedVerifiedRows;
                 if (exportPath != null && result.Matched > 0)
                 {
                     var rowsForExport = Filter(retained, result.Query).Select(row => new
@@ -355,6 +364,33 @@ namespace FACM.League
                     throw new InvalidOperationException("Archive maintenance lost live or unreadable history.");
                 store.Maintain(CancellationToken.None);
                 if (Read(target, key).Count != 1) throw new InvalidOperationException("Archive maintenance is not idempotent.");
+
+                const string platform = "fixture", account = "account";
+                var message = new LeagueConversationMessage { Id = "one", Body = "initial", Time = now.AddHours(-1) };
+                var snapshot = new LeagueConversationSnapshot
+                {
+                    SelectedId = "chat",
+                    Entries = new List<LeagueConversationEntry> { new LeagueConversationEntry { Id = "chat", Name = "fixture" } },
+                    Messages = new List<LeagueConversationMessage> { message }
+                };
+                var token = CancellationToken.None;
+                store.Apply(platform, account, snapshot, "", false, null, token);
+                var verifiedTime = message.Time;
+                message.Body = "verified change";
+                var verified = store.Apply(platform, account, snapshot, "", false, null, token).Rows.Single();
+                message.Time = null;
+                message.Body = "untimed response";
+                var preserved = store.Apply(platform, account, snapshot, "", false, null, token);
+                var original = preserved.Rows.Single();
+                if (verified.ObservedChange == null || !preserved.PreservedVerifiedRows || preserved.Saved != 0 ||
+                    original.Body != verified.Body || original.Timestamp != verified.Timestamp ||
+                    original.ObservedChange != verified.ObservedChange || original.SavedAt != verified.SavedAt)
+                    throw new InvalidOperationException("An untimed response replaced a verified archive record.");
+                message.Time = verifiedTime;
+                message.Body = "next verified change";
+                var fresh = store.Apply(platform, account, snapshot, "", false, null, token);
+                if (fresh.PreservedVerifiedRows || fresh.Saved != 1 || fresh.Rows.Single().Body != message.Body)
+                    throw new InvalidOperationException("A timestamped response did not resume updating the archive.");
             }
             finally { Directory.Delete(root, true); }
         }

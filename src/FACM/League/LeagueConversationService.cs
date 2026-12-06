@@ -570,7 +570,7 @@ namespace FACM.League
                     }, budget.Token).ConfigureAwait(false);
                     if (view == null || !await VerifyArchiveOwnerAsync(expected, budget.Token).ConfigureAwait(false))
                         return Result("stale", null);
-                    var state = save ? (view.Saved > 0 ? "archive-saved" : "archive-expired") :
+                    var state = save ? (view.PreservedVerifiedRows ? "archive-preserved" : view.Saved > 0 ? "archive-saved" : "archive-expired") :
                         action == LeagueConversationArchiveAction.Clear ? "archive-cleared" :
                         action == LeagueConversationArchiveAction.Export && view.Matched > 0 ? "archive-exported" : "archive-loaded";
                     return new LeagueConversationResult { State = state, Snapshot = fresh ?? expected, Archive = view };
@@ -596,6 +596,7 @@ namespace FACM.League
                 case "pending": return UiTextRuntime.Text(UiTextKeys.LeagueConversationPending);
                 case "unavailable": return UiTextRuntime.Text(UiTextKeys.LeagueConversationHistoryUnknown);
                 case "archive-saved": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveSaved);
+                case "archive-preserved": return UiTextRuntime.Text(UiTextKeys.LeagueArchivePreserved);
                 case "archive-expired": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExpired);
                 case "archive-cleared": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveCleared);
                 case "archive-exported": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExported);
