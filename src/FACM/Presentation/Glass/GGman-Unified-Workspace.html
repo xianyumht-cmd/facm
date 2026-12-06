@@ -826,6 +826,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <input id="socialSearch" type="search" maxlength="128" placeholder="搜索好友名称、Riot ID 或备注" aria-label="搜索好友名称、Riot ID 或备注" disabled>
         <label>好友排序<select id="socialSort" disabled><option value="0">默认顺序</option><option value="1">按名称</option><option value="2">按在线状态</option><option value="3">按好友段位</option></select></label>
         <label>按分组筛选好友<select id="socialFilter" disabled></select></label>
+        <label><input type="checkbox" id="socialOnlineOnly" disabled> 仅看在线好友</label>
         <label>好友 / 请求 / 分组 / 黑名单<select id="socialTarget" disabled></select></label>
         <p id="socialActivity" class="muted" role="status" hidden></p>
         <label>目标分组<select id="socialGroup" disabled></select></label>
@@ -1684,13 +1685,13 @@ function renderSocial(state){
   socialState=state;socialRevision=Number(state.revision)||0;
   get("socialPanel").hidden=false;
   var target=get("socialTarget"),group=get("socialGroup"),filter=get("socialFilter"),text=get("socialText");
-  var search=get("socialSearch"),sort=get("socialSort"),activity=get("socialActivity");
+  var search=get("socialSearch"),sort=get("socialSort"),online=get("socialOnlineOnly"),activity=get("socialActivity");
   var batchAdd=get("socialBatchAdd"),batchUnmark=get("socialBatchUnmark"),batchDelete=get("socialBatchDelete");
   var batchList=get("socialBatchList"),batchPanel=get("socialBatchPanel"),batch=[];
   var maxRemoval=Number.isInteger(state.maxRemoval)&&state.maxRemoval>0?state.maxRemoval:0;
   var rows=state.rows||[],byIndex=new Map(rows.map(function(row){return [row.index,row];}));
   var otherRows=rows.filter(function(row){return row.kind!=="friend";});
-  if(state.sameOwner!==true){search.value="";sort.value="0";}
+  if(state.sameOwner!==true){search.value="";sort.value="0";online.checked=false;}
   var preferred=Number.isInteger(state.filter)?String(state.filter):filter.value;
   target.replaceChildren();group.replaceChildren();filter.replaceChildren();text.value="";
   function option(container,id,label){
@@ -1700,7 +1701,7 @@ function renderSocial(state){
   (state.groups||[]).forEach(function(row){option(group,row.id,row.label);option(filter,row.id,row.label);});
   if(Array.from(filter.options).some(function(x){return x.value===preferred;}))filter.value=preferred;
   filter.disabled=!state.available||state.hasFriends===false||filter.options.length<2;
-  search.disabled=sort.disabled=!state.available||!state.hasFriends;
+  search.disabled=sort.disabled=online.disabled=!state.available||!state.hasFriends;
   group.disabled=!state.available||!group.options.length;text.disabled=!state.available;
   get("socialStatus").textContent=String(state.status||"");
   function update(){
@@ -1756,7 +1757,7 @@ function renderSocial(state){
     group.selectedIndex=-1;
     if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
     activity.textContent=row&&row.activity||(state.hasFriends&&!target.options.length&&
-      (search.value.trim()||Number(filter.value)>=0)?"没有符合条件的好友":"");
+      (search.value.trim()||Number(filter.value)>=0||online.checked)?"没有符合条件的好友":"");
     activity.hidden=!activity.textContent;
     update();
   }
@@ -1767,7 +1768,7 @@ function renderSocial(state){
     var candidates=order?order.map(function(index){return byIndex.get(index);}).concat(otherRows):rows;
     target.replaceChildren();
     candidates.forEach(function(row){
-      if(row&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
+      if(row&&(!online.checked||row.kind==="friend"&&row.online===true)&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
           (!query||row.kind==="friend"&&(String(row.friendIdentity||"").toLowerCase().includes(idQuery)||
            String(row.note||"").toLowerCase().includes(query))))option(target,row.index,row.rosterLabel||row.label);
     });
@@ -1779,14 +1780,14 @@ function renderSocial(state){
   }
   target.onchange=selectSocialRow;group.onchange=text.oninput=update;
   filter.onchange=function(){populateTargets(0,true);};
-  search.oninput=sort.onchange=function(){populateTargets(Number(target.value),false,true);};
+  search.oninput=sort.onchange=online.onchange=function(){populateTargets(Number(target.value),false,true);};
   showBatch();
-  populateTargets(state.selected,state.selected!==0&&!search.value.trim()&&Number(filter.value)<0&&sort.value==="0");
+  populateTargets(state.selected,state.selected!==0&&!search.value.trim()&&Number(filter.value)<0&&sort.value==="0"&&!online.checked);
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;
   get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialFilter").replaceChildren();get("socialText").value="";
-  get("socialSearch").value="";get("socialSort").value="0";get("socialActivity").textContent="";get("socialActivity").hidden=true;
+  get("socialSearch").value="";get("socialSort").value="0";get("socialOnlineOnly").checked=false;get("socialActivity").textContent="";get("socialActivity").hidden=true;
   get("socialBatchPanel").hidden=true;get("socialBatchList").replaceChildren();
 }
 var conversationRevision=0,conversationState=null;

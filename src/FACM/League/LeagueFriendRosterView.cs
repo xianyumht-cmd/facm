@@ -52,7 +52,7 @@ namespace FACM.League
             return selected;
         }
 
-        internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query)
+        internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query, bool onlineOnly = false)
         {
             query = (query ?? string.Empty).Trim();
             var idQuery = query.Replace('＃', '#');
@@ -60,6 +60,7 @@ namespace FACM.League
             {
                 var row = _rows[index - 1];
                 if (group >= 0 && (row.Kind != "friend" || row.Group != group)) return false;
+                if (onlineOnly && (row.Kind != "friend" || LeagueFriendPresenceReminder.IsOnline(row.Availability) != true)) return false;
                 return query.Length == 0 || row.Kind == "friend" &&
                     (row.DisplayIdentity.IndexOf(idQuery, StringComparison.OrdinalIgnoreCase) >= 0 ||
                      row.Note?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);

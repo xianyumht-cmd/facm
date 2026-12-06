@@ -37,6 +37,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueSocialBatchTitle, "待删除好友"),
             Pair(UiTextKeys.LeagueSocialBatchProgress, "已确认删除 {0} / {1} 人"),
             Pair(UiTextKeys.LeagueSocialSearch, "搜索好友名称、Riot ID 或备注"),
+            Pair(UiTextKeys.LeagueSocialOnlineOnly, "仅看在线好友"),
             Pair(UiTextKeys.LeagueSocialSort, "好友排序"),
             Pair(UiTextKeys.LeagueSocialSortDefault, "默认顺序"),
             Pair(UiTextKeys.LeagueSocialSortName, "按名称"),

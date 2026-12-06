@@ -448,6 +448,9 @@ namespace FACM.League
                 !view.Filter(LeagueFriendRosterSort.Default, -1, "Team").Any() &&
                 snapshot.At(1).Id == "a" && snapshot.At(2).Id == "b",
                 "Name, notes and group filtering must never remap a social operation.");
+            Require(view.Filter(LeagueFriendRosterSort.Presence, 1, "", onlineOnly: true).SequenceEqual(new[] { 1, 4 }) &&
+                !view.Filter(LeagueFriendRosterSort.Default, 2, "", onlineOnly: true).Any(),
+                "Only explicitly online friends match; offline, unknown and group rows must not shift action indices.");
             Require(friends[0].Activity.Status == "inGame" && friends[0].Activity.Champion == 22 &&
                 friends[0].Activity.Level == 180 && friends[0].Activity.Map == 11 &&
                 friends[0].Activity.Queue == "RANKED_SOLO_5x5" &&

@@ -1163,10 +1163,10 @@ sendFixture({type:'conversation-state',revision:9,result:'friend-chat-open',frie
  historyKnown:true,rows:[{index:1,label:'Chosen friend',canSend:true}],history:[],presets:[]});
 socialPass=socialPass&&chatText.value===''&&chatSend.disabled&&chatTarget.options.length===1&&chatTarget.options[0].textContent==='Chosen friend';
 var socialSearch=document.querySelector('#socialSearch'),socialSort=document.querySelector('#socialSort');
-var socialActivity=document.querySelector('#socialActivity');
+var socialActivity=document.querySelector('#socialActivity'),socialOnline=document.querySelector('#socialOnlineOnly');
 var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,maxRemoval:8,selected:1,
  friendOrders:[[2,1],[1,2],[2,1]],rows:[
- {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',friendIdentity:'Zulu#CN1',note:'Weekly duo',rosterLabel:'好友 · Zulu#CN1 · 游戏中 · Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',friendIdentity:'Zulu#CN1',note:'Weekly duo',rosterLabel:'好友 · Zulu#CN1 · 游戏中 · Weekly duo',online:true,activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
  {index:2,label:'好友 · Alpha#CN1',kind:'friend',friendIdentity:'Alpha#CN1',rosterLabel:'好友 · Alpha#CN1 · 离线',activity:'离线',canQueueRemoval:true},
  {index:3,label:'分组 · Team',kind:'group'}]};
 sendFixture(rosterFixture);
@@ -1175,6 +1175,11 @@ socialSort.value='3';socialSort.dispatchEvent(new Event('change'));
 socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.options[0].textContent.includes('离线')&&
  socialTarget.options[1].textContent.includes('游戏中')&&socialTarget.options[2].textContent==='分组 · Team'&&
  socialTarget.value==='1'&&socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
+var onlineCommands=window.__sceneCommands.length;
+socialOnline.checked=true;socialOnline.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.value==='1'&&socialText.value==='draft note'&&window.__sceneCommands.length===onlineCommands;
+socialOnline.checked=false;socialOnline.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options.length===3;
 socialSearch.value='好友';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
 socialSearch.value=' weekly DUO ';socialSearch.dispatchEvent(new Event('input'));
@@ -1200,9 +1205,10 @@ sendFixture(Object.assign({},rosterFixture,{revision:10,sameOwner:true}));
 socialPass=socialPass&&batchList.options.length===0;
 socialSearch.value='absent';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
+socialOnline.checked=true;socialOnline.dispatchEvent(new Event('change'));
 sendFixture({type:'social-state',revision:11,available:true,hasFriends:false,sameOwner:false,filter:-1,
  rows:[{index:1,label:'Incoming',kind:'request',direction:'in',canRequestAction:true}]});
-socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
+socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&!socialOnline.checked&&socialOnline.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
 sendFixture(Object.assign({},rosterFixture,{revision:12,sameOwner:false,selected:0}));
 socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3&&socialTarget.selectedIndex===-1;
 sendFixture({type:'social-reset'});

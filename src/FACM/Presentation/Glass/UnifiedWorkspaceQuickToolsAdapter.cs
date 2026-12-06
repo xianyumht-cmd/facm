@@ -979,6 +979,7 @@ namespace FACM.Presentation.Glass
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
                     index = i + 1, label = x.Label, rosterLabel = x.Activity == null ? null : x.RosterLabel,
                     friendIdentity = x.Kind == "friend" ? x.DisplayIdentity : null,
+                    online = x.Kind == "friend" && LeagueFriendPresenceReminder.IsOnline(x.Availability) == true,
                     kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
                     activity = x.Activity?.Describe(x.Availability),

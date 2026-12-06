@@ -31,6 +31,7 @@ namespace FACM.Services
         public const string LeagueSocialBatchTitle = "LeagueSocialBatchTitle";
         public const string LeagueSocialBatchProgress = "LeagueSocialBatchProgress";
         public const string LeagueSocialSearch = "LeagueSocialSearch";
+        public const string LeagueSocialOnlineOnly = "LeagueSocialOnlineOnly";
         public const string LeagueSocialSort = "LeagueSocialSort";
         public const string LeagueSocialSortDefault = "LeagueSocialSortDefault";
         public const string LeagueSocialSortName = "LeagueSocialSortName";
