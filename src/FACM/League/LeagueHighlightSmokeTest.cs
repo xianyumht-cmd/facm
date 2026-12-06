@@ -34,6 +34,15 @@ namespace FACM.League
             Require(feed.Observe(Bytes(start, blood.Replace("250.25", "252")), Enabled, out result) == LeagueHighlightObservation.FeedChanged,
                 "Replaced endpoints must retire the armed event baseline.");
             feed = new LeagueHighlightEvents();
+            Require(feed.Observe(Bytes(start, blood), Enabled, out _) == LeagueHighlightObservation.Live &&
+                feed.Observe(Bytes(start.Replace("0.25", "0.50"), blood, baron), Enabled, out result) ==
+                    LeagueHighlightObservation.FeedChanged && result == null,
+                "An identical cursor must not authorize capture after the start of the timeline changes.");
+            feed = new LeagueHighlightEvents();
+            Require(feed.Observe(Bytes(start, blood, start.Replace("ID\":0", "ID\":2").Replace("0.25", "251")), Enabled, out result) ==
+                    LeagueHighlightObservation.Unavailable && result == null,
+                "A repeated game-start marker is an ambiguous capture timeline.");
+            feed = new LeagueHighlightEvents();
             Require(feed.Observe(Bytes(start), Enabled, out _) == LeagueHighlightObservation.Live &&
                 feed.Observe(new byte[] { 0xff, 0xfe }, Enabled, out _) == LeagueHighlightObservation.Unavailable &&
                 feed.Observe(Bytes(start, blood), Enabled, out result) == LeagueHighlightObservation.Live && result == null,

@@ -25,6 +25,7 @@ namespace FACM.League
     internal sealed class LeagueHighlightEvents
     {
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 512 * 1024, RecursionLimit = 16 };
+        private LeagueHighlightEvent _start;
         private LeagueHighlightEvent _cursor;
         private bool _gap;
 
@@ -40,6 +41,9 @@ namespace FACM.League
                 _gap = true;
                 return LeagueHighlightObservation.Unavailable;
             }
+            var start = events[0];
+            if (_start != null && (start.Id != _start.Id || start.Time != _start.Time))
+                return LeagueHighlightObservation.FeedChanged;
             var last = events[events.Count - 1];
             if (events.Exists(item => item.Name == "GameEnd")) return LeagueHighlightObservation.Ended;
             if (_cursor != null)
@@ -57,6 +61,7 @@ namespace FACM.League
                     }
                 }
             }
+            _start = start;
             _cursor = last;
             _gap = false;
             return LeagueHighlightObservation.Live;
@@ -80,7 +85,7 @@ namespace FACM.League
                         !(rawTime is int || rawTime is decimal || rawTime is double)) return null;
                     var time = Convert.ToDouble(rawTime, CultureInfo.InvariantCulture);
                     var previous = events.Count == 0 ? null : events[events.Count - 1];
-                    if (double.IsNaN(time) || time < 0 || time > 43200 || previous != null && (id <= previous.Id || time < previous.Time)) return null;
+                    if (double.IsNaN(time) || time < 0 || time > 43200 || previous != null && (id <= previous.Id || time < previous.Time || name == "GameStart")) return null;
                     events.Add(new LeagueHighlightEvent { Id = id, Name = name, Time = time, Trigger = Trigger(name) });
                 }
                 return events;
