@@ -430,8 +430,12 @@ sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'GameStart',launchDelayed:true});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒')&&
  document.querySelector('#sceneShortcut').dataset.route==='repair';
-sendFixture({type:'status',connected:true,phase:'GameStart',rankedLoading:true});
-scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='recommendation';
+sendFixture({type:'status',connected:true,phase:'GameStart',rankedLoading:true,launchStatus:'Unobservable'});
+scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='recommendation'&&
+ document.querySelector('#statusHint').textContent.includes('状态待确认');
+sendFixture({type:'status',connected:true,phase:'GameStart',launchStatus:'ProcessPresent'});
+scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('画面是否加载完成仍待确认')&&
+ document.querySelector('#sceneShortcut').dataset.route!=='repair';
 sendFixture({type:'status',connected:true,phase:'FailedToLaunch',launchDelayed:false});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent===''&&
  document.querySelector('#statusConnection').textContent==='游戏启动失败'&&

@@ -3469,8 +3469,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("clientConnection").textContent="LOL · "+headline;
     document.getElementById("statusConnection").textContent=headline;
     document.getElementById("statusPhase").textContent=secondary;
-    document.getElementById("statusHint").textContent=e.data.connected&&e.data.phase==="GameStart"&&e.data.launchDelayed===true?
-      "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
+    var launchHint="";
+    if(e.data.connected&&e.data.phase==="GameStart"){
+      if(e.data.launchDelayed===true)launchHint="上次观测：启动阶段至少 30 秒未检测到游戏进程";
+      else if(e.data.launchStatus==="ProcessPresent")launchHint="已检测到游戏进程，画面是否加载完成仍待确认";
+      else if(e.data.launchStatus==="Observing")launchHint="大厅正在启动游戏，继续观察游戏进程";
+      else if(e.data.launchStatus==="Unobservable")launchHint="大厅处于启动阶段，游戏进程状态待确认";
+    }
+    document.getElementById("statusHint").textContent=launchHint;
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
     renderHomeSession(e.data);
