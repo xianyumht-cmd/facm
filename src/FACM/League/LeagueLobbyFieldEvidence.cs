@@ -121,6 +121,7 @@ namespace FACM.League
             var unownedWithArt = 0;
             var unownedWithoutArt = 0;
             var excluded = 0;
+            var ownedDisabled = 0;
             var unknown = 0;
             foreach (var skin in skins)
             {
@@ -129,15 +130,18 @@ namespace FACM.League
                     unknown++;
                     continue;
                 }
-                if (disabledIds?.Contains(skinId) == true)
-                {
-                    excluded++;
-                    continue;
-                }
+                var disabledByConfig = disabledIds?.Contains(skinId) == true;
+                if (disabledByConfig) excluded++;
                 var status = Get(Get(skin, "ownership"), "owned") as bool?;
-                if (status == true) owned++;
+                if (status == true)
+                {
+                    // A platform restriction changes availability, not ownership.
+                    owned++;
+                    if (disabledByConfig) ownedDisabled++;
+                }
                 else if (status == false)
                 {
+                    if (disabledByConfig) continue;
                     if (HasSplashReference(skin)) unownedWithArt++;
                     else { unownedWithoutArt++; unknown++; }
                 }
@@ -149,6 +153,8 @@ namespace FACM.League
             builder.Append("I8UnownedRowsWithoutVerifiedArtReference=").AppendLine(unownedWithoutArt.ToString(CultureInfo.InvariantCulture));
             builder.Append("I8RowsExcludedByConfig=").AppendLine(haveDisabledList
                 ? excluded.ToString(CultureInfo.InvariantCulture) : "unavailable");
+            builder.Append("I8OwnedRowsListedDisabled=").AppendLine(haveDisabledList
+                ? ownedDisabled.ToString(CultureInfo.InvariantCulture) : "unavailable");
             builder.Append("I8UnqualifiedRows=").AppendLine(unknown.ToString(CultureInfo.InvariantCulture));
             return builder.ToString();
         }
@@ -197,6 +203,12 @@ namespace FACM.League
                 !emptyConfig.Contains("I8DisabledSkinList=observed") ||
                 !emptyConfig.Contains("I8RowsExcludedByConfig=0"))
                 throw new InvalidOperationException("Unknown disabled-skin coverage became a confirmed empty list.");
+            var occupiedDisabled = Describe(config, sample, json.DeserializeObject("[22001,22002]"));
+            if (!occupiedDisabled.Contains("I8OwnedRows=1") || !occupiedDisabled.Contains("I8OwnedRowsListedDisabled=1") ||
+                !occupiedDisabled.Contains("I8RowsExcludedByConfig=2") ||
+                !occupiedDisabled.Contains("I8UnownedRowsWithArtReference=1") ||
+                !noConfig.Contains("I8OwnedRowsListedDisabled=unavailable"))
+                throw new InvalidOperationException("A disabled skin must not erase confirmed ownership or imply a usable preview.");
             var duplicate = json.DeserializeObject("{\"id\":22,\"skins\":[" +
                 "{\"id\":22003,\"ownership\":{\"owned\":true}}," +
                 "{\"id\":22003,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/preview.jpg\"}]}");
