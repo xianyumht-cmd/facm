@@ -150,7 +150,12 @@ namespace FACM.League
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(3));
-                    try { next = await _owner.ReadAsync(_session, budget.Token).ConfigureAwait(false); }
+                    try
+                    {
+                        next = await _owner.ReadAsync(_session, budget.Token).ConfigureAwait(false);
+                        // A late provider can return data despite cancellation. It must not seed comparison or delivery.
+                        if (budget.IsCancellationRequested) next = null;
+                    }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                     catch (Exception error) { AppLog.Info("Friend presence observation unavailable: " + error.GetType().Name); }
                 }
