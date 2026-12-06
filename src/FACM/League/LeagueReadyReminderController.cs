@@ -83,10 +83,13 @@ namespace FACM.League
                 SyncSettingsLocked();
                 if (!IsReady(state))
                 {
+                    var current = _currentPhase();
+                    // An older dispatch cannot reset deduplication for the currently observed ready check.
+                    if (IsReady(current)) return;
                     if (_ready || _ownerKnown) _generation++;
                     _ready = _ownerKnown = false;
                     // An unavailable phase is not proof that the previous ready episode ended.
-                    if (IsVerifiedReadyExit(state))
+                    if (IsVerifiedReadyExit(state) && IsVerifiedReadyExit(current))
                     {
                         _owner = null;
                         _done = false;
@@ -233,6 +236,16 @@ namespace FACM.League
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Ready reminder did not deduplicate.");
+                await observer.ObserveAsync(lobby).ConfigureAwait(false);
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1 || !pendingUi())
+                    throw new InvalidOperationException("A stale lobby observation interrupted or repeated a current ready reminder.");
+                phase = null;
+                await observer.ObserveAsync(lobby).ConfigureAwait(false);
+                phase = ready;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1)
+                    throw new InvalidOperationException("A stale verified exit rearmed a reminder while the canonical phase was unavailable.");
                 enabled = false;
                 observer.RefreshSettings();
                 if (pendingUi()) throw new InvalidOperationException("Disabled reminder could publish late.");
