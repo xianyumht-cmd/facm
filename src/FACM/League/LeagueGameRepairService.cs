@@ -489,19 +489,23 @@ namespace FACM.League
                         if (saved == null) return Result(false, false, "no-placement", "没有有效的大厅位置记录", "placement-unavailable");
                         var matching = saved.FindDisplay(Array.ConvertAll(screens, x => saved.HasMonitorInterface
                             ? LeagueWindowNative.ReadMonitorKey(x.DeviceName) : x.DeviceName));
-                        if (matching < 0 && saved.HasMonitorInterface)
+                        if (matching < 0)
                             return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorUnavailable),
                                 "saved-monitor-unavailable");
-                        if (matching >= 0)
-                        {
-                            screen = screens[matching];
-                            if (saved.HasMonitorInterface) targetMonitor = saved.Display;
-                        }
+                        screen = screens[matching];
+                        targetMonitor = saved.HasMonitorInterface ? saved.Display : LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
                         targetArea = screen.WorkingArea;
                         bounds = saved.Resolve(targetArea);
                     }
                     else
                     {
+                        if (action == "window-next-monitor")
+                        {
+                            // Device numbers can be reused after a display change, even for identical work areas.
+                            targetMonitor = LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
+                            if (targetMonitor == null)
+                                return Result(false, false, "no-monitor", "无法确认目标显示器，未移动大厅", "target-monitor-unverified");
+                        }
                         targetArea = screen.WorkingArea;
                         bounds = action == "window-smaller" || action == "window-larger"
                             ? LeagueLobbyWindowPlacement.Scale(before, targetArea, action == "window-larger")
