@@ -787,7 +787,8 @@ namespace FACM.League
                     IncidentAppLabel(item.App) != null)
                 .OrderByDescending(item => item.ObservedUtc).GroupBy(item => item.App, StringComparer.Ordinal)
                 .Select(group => group.First()).ToArray();
-            var lines = new List<string> { DescribeDesktopProcesses(processes) };
+            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
+            var lines = new List<string> { DescribeDesktopProcesses(inventory) };
             if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
             {
                 lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUnavailable));
@@ -795,9 +796,16 @@ namespace FACM.League
             }
             lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes));
             foreach (var item in latest)
-                lines.Add(UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
+            {
+                var line = UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
                     UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash : UiTextKeys.LeagueIncidentHang) +
-                    " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+                    " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                var name = item.App.Substring(0, item.App.Length - ".exe".Length);
+                var peers = inventory?.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (peers?.Length > 0 && peers.All(p => p.StartedUtcTicks > item.ObservedUtc.Ticks))
+                    line += " · " + UiTextRuntime.Text(UiTextKeys.LeagueIncidentProcessesNewer);
+                lines.Add(line);
+            }
             var complete = scan.State == "complete";
             if (!complete) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited));
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
@@ -805,9 +813,8 @@ namespace FACM.League
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
         }
 
-        private static string DescribeDesktopProcesses(IReadOnlyList<LeagueProcessSnapshot> processes)
+        private static string DescribeDesktopProcesses(LeagueProcessSnapshot[] inventory)
         {
-            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
             if (inventory == null)
                 return UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown);
             var counts = ClientIncidentProcessNames.Select(name =>

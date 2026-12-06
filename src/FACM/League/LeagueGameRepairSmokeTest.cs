@@ -264,6 +264,16 @@ namespace FACM.League
                 UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown), StringComparison.Ordinal),
                 "Ambiguous process inventory produced confident counts.");
 
+            var qualifier = UiTextRuntime.Text(UiTextKeys.LeagueIncidentProcessesNewer);
+            var newer = new LeagueProcessSnapshot { Id = 14, StartedUtcTicks = now.AddMinutes(-1).Ticks, Name = "LeagueClientUxRender" };
+            var snapshot = LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, newer });
+            Require(snapshot.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None)
+                    .Single(line => line.Contains(qualifier)).Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) &&
+                !snapshot.Changed &&
+                !LeagueGameRepairService.ProjectIncidentScan(scan, new[] { renderer, newer }).Message.Contains(qualifier) &&
+                !LeagueGameRepairService.ProjectIncidentScan(scan, Array.Empty<LeagueProcessSnapshot>()).Message.Contains(qualifier),
+                "A timing hint must not imply recovery, classify mixed lifetimes or infer a missing process.");
+
             try
             {
                 LeagueClientDiagnosticEvidence.ReadRecentIncidents(now, new CancellationToken(true));
