@@ -613,10 +613,10 @@ namespace FACM.League
                 restored.FindDisplay(new[] { firstMonitor, firstMonitor }) == -1 &&
                 LeagueLobbyWindowPlacement.Parse("monitor-v1:bad|0|0|1280|720") == null,
                 "Renumbered displays preserve the target; disconnected or ambiguous devices never substitute another monitor.");
-            Require(!saved.HasMonitorInterface && saved.FindDisplay(new[] { "DISPLAY1", "display2" }) == 1 &&
+            Require(!saved.HasMonitorInterface && saved.FindDisplay(new[] { "DISPLAY1", "display2" }) == -1 &&
                 saved.FindDisplay(new[] { "DISPLAY1", "DISPLAY3" }) == -1 &&
                 saved.FindDisplay(new[] { "DISPLAY2", "display2" }) == -1,
-                "Legacy placements require a uniquely present GDI device name, never an arbitrary current screen.");
+                "Legacy placements must not restore to a possibly renumbered display, even with a unique GDI name.");
             var settings = FACM.Services.AppSettings.ParseLines(new[] { "LeagueLobbyWindowPlacement=" + saved.Encode() });
             Require(settings.LeagueLobbyWindowPlacement == saved.Encode() &&
                 Array.IndexOf(settings.BuildLines(), "LeagueLobbyWindowPlacement=" + saved.Encode()) >= 0 &&

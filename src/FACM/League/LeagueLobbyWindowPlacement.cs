@@ -24,6 +24,9 @@ namespace FACM.League
 
         internal int FindDisplay(string[] keys)
         {
+            // A legacy GDI number can be reassigned to a different physical device.
+            // Keep the old record readable, but do not use it to move a window.
+            if (!HasMonitorInterface) return -1;
             var match = -1;
             for (var i = 0; i < keys.Length; i++)
             {

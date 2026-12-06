@@ -495,13 +495,15 @@ namespace FACM.League
                     {
                         var saved = LeagueLobbyWindowPlacement.Parse(_settings?.LeagueLobbyWindowPlacement);
                         if (saved == null) return Result(false, false, "no-placement", "没有有效的大厅位置记录", "placement-unavailable");
-                        var matching = saved.FindDisplay(Array.ConvertAll(screens, x => saved.HasMonitorInterface
-                            ? LeagueWindowNative.ReadMonitorKey(x.DeviceName) : x.DeviceName));
+                        if (!saved.HasMonitorInterface)
+                            return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorLegacy),
+                                "saved-monitor-legacy");
+                        var matching = saved.FindDisplay(Array.ConvertAll(screens, x => LeagueWindowNative.ReadMonitorKey(x.DeviceName)));
                         if (matching < 0)
                             return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorUnavailable),
                                 "saved-monitor-unavailable");
                         screen = screens[matching];
-                        targetMonitor = saved.HasMonitorInterface ? saved.Display : LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
+                        targetMonitor = saved.Display;
                         targetArea = screen.WorkingArea;
                         bounds = saved.Resolve(targetArea);
                     }
