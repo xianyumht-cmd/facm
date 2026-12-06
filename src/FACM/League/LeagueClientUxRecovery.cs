@@ -87,6 +87,8 @@ namespace FACM.League
         {
             LeagueProcessSnapshot replacement = null;
             var absent = false;
+            var stable = false;
+            var sawStableReplacement = false;
             for (var attempt = 0; attempt < 8; attempt++)
             {
                 await _wait(token).ConfigureAwait(false);
@@ -96,18 +98,26 @@ namespace FACM.League
                     return "changed";
                 var candidate = after?.Ux;
                 var missing = after != null && candidate == null;
-                if (observeAbsence && missing && absent) return "absent";
+                if (observeAbsence && !sawStableReplacement && missing && absent) return "absent";
                 absent = missing;
                 if (candidate == null || candidate.StartedUtcTicks <= (before.Ux ?? before.Backend).StartedUtcTicks)
                 {
                     replacement = null;
+                    stable = false;
                     continue;
                 }
-                if (candidate.Matches(replacement))
-                    return _windowObserved?.Invoke(candidate) == true ? "window" : "new";
+                stable = candidate.Matches(replacement);
+                if (stable)
+                {
+                    sawStableReplacement = true;
+                    if (_windowObserved == null) return "new";
+                    if (_windowObserved(candidate)) return "window";
+                    // A process often starts before its visible window. Reuse the existing
+                    // readback budget; never launch again after detecting a stable replacement.
+                }
                 replacement = candidate;
             }
-            return "unconfirmed";
+            return stable ? "new" : "unconfirmed";
         }
 
         private static bool IsReplacement(string transition) => transition == "new" || transition == "window";

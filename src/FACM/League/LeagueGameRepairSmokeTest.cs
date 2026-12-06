@@ -362,17 +362,34 @@ namespace FACM.League
                 "An accepted restart without a replacement UX was reported as recovered.");
             var observations = 0;
             Require(Run(() => { observations++; return new[] { backend, next }; }, reply: null).State == "restarted" &&
-                sends == 1 && observations == 2,
-                "Restart readback must use two matching observations and distinguish PID reuse from the original process.");
+                sends == 1 && observations == 8,
+                "Restart readback must stay bounded when the replacement process has no visible window.");
+            windowChecks = 0;
             visibleOwner = ux;
             var wrongWindow = Run(() => new[] { backend, next });
-            Require(wrongWindow.Success && wrongWindow.Diagnostic.EndsWith(";window=unconfirmed") && windowChecks == 2,
+            Require(wrongWindow.Success && wrongWindow.Diagnostic.EndsWith(";window=unconfirmed") && windowChecks == 7,
                 "A stale window of the previous process instance was accepted.");
+            windowChecks = 0;
             visibleOwner = next;
             var visible = Run(() => new[] { backend, next });
             Require(visible.Success && visible.Diagnostic.EndsWith(";window=observed") &&
-                visible.Message == UiTextRuntime.Text(UiTextKeys.LeagueUxRecoveryWindowObserved) && windowChecks == 3,
+                visible.Message == UiTextRuntime.Text(UiTextKeys.LeagueUxRecoveryWindowObserved) && windowChecks == 1,
                 "An observed replacement window was not distinguished from process-only confirmation.");
+            visibleOwner = null;
+            observations = 0;
+            var delayedWindow = Run(() =>
+            {
+                if (++observations == 4) visibleOwner = next;
+                return new[] { backend, next };
+            });
+            Require(delayedWindow.Diagnostic.EndsWith(";window=observed") && observations == 4 && sends == 1,
+                "The existing readback budget must detect a visible window appearing after process startup.");
+            visibleOwner = null;
+            observations = 0;
+            var vanished = Run(() => ++observations <= 2 ? new[] { backend, next } : new[] { backend },
+                owner: backendSession);
+            Require(vanished.State == "unconfirmed" && sends == 1 && path == LeagueClientUxRecovery.StopPath,
+                "A briefly visible replacement process must not certify recovery or trigger another launch.");
             visibleOwner = null;
             var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
             Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
