@@ -50,6 +50,7 @@ namespace FACM.League
     internal sealed class LeaguePostgameReview
     {
         internal const int EventsPerPage = 24;
+        private const int DurationToleranceSeconds = 60;
         private readonly string[] _events, _personalEvents;
         private readonly bool _hasTimeline;
         internal readonly string[] Rating;
@@ -98,7 +99,7 @@ namespace FACM.League
             var rating = ProjectRating(context, history);
             var hasTimeline = timeline != null && timeline.GameId == context.GameId && timeline.Frames.Count > 0;
             if (!hasTimeline && rating == null) return null;
-            var until = context.DurationSeconds > 0 ? (context.DurationSeconds + 60L) * 1000L : TimeSpan.FromHours(12).TotalMilliseconds;
+            var until = context.DurationSeconds > 0 ? (context.DurationSeconds + (long)DurationToleranceSeconds) * 1000L : TimeSpan.FromHours(12).TotalMilliseconds;
             var rows = new List<string>(EventsPerPage);
             var personal = new List<string>();
             var events = hasTimeline ? timeline.Events.Where(item => item != null && item.Timestamp >= 0 && item.Timestamp <= until) :
@@ -176,6 +177,10 @@ namespace FACM.League
             if (self == null || (context.ChampionId > 0 && self.ChampionId > 0 &&
                 context.ChampionId != self.ChampionId)) return false;
             if (context.QueueId > 0 && match.QueueId > 0 && context.QueueId != match.QueueId) return false;
+            // Both sources can round differently. A material disagreement still
+            // cannot safely corroborate the history roster for this finished match.
+            if (context.DurationSeconds > 0 && match.GameDurationSeconds > 0 &&
+                Math.Abs((long)context.DurationSeconds - match.GameDurationSeconds) > DurationToleranceSeconds) return false;
             if (context.IsStandardTeams)
                 return players.Count == 10 && self.TeamId == context.TeamId && players.All(p => !(p.PlayerSubteamId > 0)) &&
                     players.Count(p => p.TeamId == 100) == 5 && players.Count(p => p.TeamId == 200) == 5;

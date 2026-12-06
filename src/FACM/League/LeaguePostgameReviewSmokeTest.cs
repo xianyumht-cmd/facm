@@ -90,7 +90,7 @@ namespace FACM.League
             var breakdown = new LeaguePlayerMatchBreakdown
             {
                 Match = new LeaguePlayerMatchSummary { DataSource = LeaguePlayerHistorySource.Lcu, GameId = context.GameId,
-                    GameMode = context.Mode, GameType = "MATCHED_GAME", GameDurationSeconds = 1200, ParticipantId = 1,
+                    GameMode = context.Mode, GameType = "MATCHED_GAME", GameDurationSeconds = context.DurationSeconds, ParticipantId = 1,
                     ParticipantRoster = members, RosterIdentitiesComplete = true },
                 Participants = members.Select(x => new LeaguePlayerMatchParticipant { ParticipantId = x.ParticipantId,
                     PuuId = x.PuuId, TeamId = x.TeamId, ChampionId = x.ParticipantId == 1 ? 22 : 0, PlayerName = "Fixture " + x.ParticipantId, HasScoreInputs = true,
@@ -130,6 +130,16 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).CanFilterPersonal,
                 "An omitted historical champion is not evidence of a different match.");
             self.ChampionId = 22;
+            breakdown.Match.GameDurationSeconds = context.DurationSeconds - 61;
+            var durationMismatch = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(!durationMismatch.CanFilterPersonal && durationMismatch.Rating.SequenceEqual(new[] {
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                durationMismatch.EventsAtPage(1).Single().Contains(UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons)),
+                "A materially different match duration must not suppress the independent timeline or join its historical roster.");
+            breakdown.Match.GameDurationSeconds = 0;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).CanFilterPersonal,
+                "An omitted match duration must not be treated as conflicting evidence.");
+            breakdown.Match.GameDurationSeconds = context.DurationSeconds;
             var personal = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1].EndsWith(personal, StringComparison.Ordinal) &&
                 !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0].Contains(personal),
