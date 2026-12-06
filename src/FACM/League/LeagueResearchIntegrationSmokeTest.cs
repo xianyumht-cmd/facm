@@ -3116,6 +3116,18 @@ namespace FACM.League
 
         private static void ValidateAssetOverview()
         {
+            var partial = LeagueRewardsOverviewService.Parse(Bytes(
+                @"[{""lootId"":""CURRENCY_confirmed"",""count"":7,""type"":""CURRENCY""}," +
+                @"{""lootId"":""CURRENCY_duplicate"",""count"":1,""type"":""CURRENCY""}," +
+                @"{""lootId"":""CURRENCY_duplicate"",""count"":2,""type"":""CURRENCY""}," +
+                @"{""lootId"":""CURRENCY_unknown"",""type"":""CURRENCY""}]"), Bytes("[]"));
+            partial.AssetOverviewLoaded = true;
+            Require(partial.LootCounts == null && partial.LootUnits == null && !partial.AssetOverviewComplete &&
+                partial.AssetRows.Any(x => x.EndsWith(" · 7", StringComparison.Ordinal)) &&
+                !partial.AssetRows.Any(x => x.EndsWith(" · 1", StringComparison.Ordinal) || x.EndsWith(" · 2", StringComparison.Ordinal)) &&
+                partial.AssetRows.Contains("其他战利品货币 · 部分未知"),
+                "Partial assets must keep confirmed currency balances without treating duplicate rows as known.");
+
             var api = new LootFixture { CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}", BlueWallet = 1234 };
             var champions = LeagueStoreCatalogSource.InventoryPath("CHAMPION");
             var skins = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
