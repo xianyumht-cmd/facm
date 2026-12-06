@@ -507,10 +507,10 @@ namespace FACM.League
                 var validUnicode = new LeagueConversationMessage { Id = "valid-unicode", Body = "箭头 \U0001f680",
                     Time = now.AddMinutes(-3) };
                 snapshot.Messages.Add(validUnicode);
-                var mixed = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
-                if (mixed.Saved != 1 || !mixed.PreservedVerifiedRows ||
-                    mixed.Rows.Single(row => row.Key == resumedEdit.Key).Body != resumedEdit.Body ||
-                    mixed.Rows.Count(row => row.Body == validUnicode.Body) != 1)
+                var mixedUnicodeRows = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
+                if (mixedUnicodeRows.Saved != 1 || !mixedUnicodeRows.PreservedVerifiedRows ||
+                    mixedUnicodeRows.Rows.Single(row => row.Key == resumedEdit.Key).Body != resumedEdit.Body ||
+                    mixedUnicodeRows.Rows.Count(row => row.Body == validUnicode.Body) != 1)
                     throw new InvalidOperationException("Malformed archive text must not overwrite a row or block a valid peer.");
                 snapshot.Messages.Remove(validUnicode);
 
