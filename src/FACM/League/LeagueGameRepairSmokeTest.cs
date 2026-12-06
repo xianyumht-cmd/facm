@@ -94,6 +94,16 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.ParseBoolean("false") == false,
                 "Do not coerce client-config data.");
             var audio = LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":true,\"musicEnabled\":true}}", 5);
+            var muted = LeagueClientUxRepairWriteApiClient.ParseUxData(
+                "{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":false,\"loginMusicEnabled\":true}}", 5);
+            var unknownGate = LeagueClientUxRepairWriteApiClient.ParseUxData(
+                "{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":true,\"loginMusicEnabled\":true}}", 5);
+            var active = LeagueClientUxRepairWriteApiClient.ParseUxData(
+                "{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":true,\"musicEnabled\":true,\"loginMusicEnabled\":true}}", 5);
+            Require(LeagueClientUxRepairWriteApiClient.DescribeAudioSettings(muted).Contains("登录：已保存开启（当前不生效）") &&
+                LeagueClientUxRepairWriteApiClient.DescribeAudioSettings(unknownGate).Contains("登录：已保存开启（生效未知）") &&
+                LeagueClientUxRepairWriteApiClient.DescribeAudioSettings(active).Contains("登录：开启"),
+                "Stored channel preference, a disabled sound master, and unavailable master evidence must be distinct.");
             Require(LeagueClientUxRepairWriteApiClient.CanModifyAudio(audio) &&
                 !LeagueClientUxRepairWriteApiClient.CanModifyAudio(null) &&
                 !LeagueClientUxRepairWriteApiClient.CanModifyAudio(LeagueClientUxRepairWriteApiClient.ParseUxData("{\"schemaVersion\":5,\"data\":{\"masterSoundEnabled\":false,\"musicEnabled\":true}}", 5)) &&

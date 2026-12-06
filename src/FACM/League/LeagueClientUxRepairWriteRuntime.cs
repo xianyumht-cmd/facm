@@ -255,6 +255,28 @@ namespace FACM.League
         internal static bool CanModifyAudio(Dictionary<string, object> data) =>
             ReadFlag(data, "masterSoundEnabled") == true && ReadFlag(data, "musicEnabled") == true;
 
+        internal static string DescribeAudioSettings(Dictionary<string, object> data)
+        {
+            var master = ReadFlag(data, "masterSoundEnabled");
+            var music = ReadFlag(data, "musicEnabled");
+            var global = master == false || music == false ? (bool?)false :
+                master == true && music == true ? (bool?)true : null;
+            return "总声音：" + StatusText(master) + "；总音乐：" + StatusText(music) +
+                "；大厅：" + DescribeAudioChannel(data, "clientAmbienceMusicEnabled", global) +
+                "；登录：" + DescribeAudioChannel(data, "loginMusicEnabled", global) +
+                "；选人：" + DescribeAudioChannel(data, "championSelectionMusicEnabled", global) +
+                (global == false ? "；总声音或总音乐关闭，子项不生效" :
+                    global == null ? "；总开关状态未知，无法确认子项生效" : "");
+        }
+
+        private static string DescribeAudioChannel(Dictionary<string, object> data, string key, bool? global)
+        {
+            var saved = ReadFlag(data, key);
+            if (!saved.HasValue) return "设置值未知";
+            if (!saved.Value || global == true) return StatusText(saved);
+            return global == false ? "已保存开启（当前不生效）" : "已保存开启（生效未知）";
+        }
+
         internal static bool? ParseBoolean(string json)
         {
             var value = (json ?? "").Trim();
@@ -372,12 +394,7 @@ namespace FACM.League
                             "；收藏通知：" + PreviewStatus(ReadFlag(data, "disableCollectionsNotifications")) +
                             "；陌生人邀请屏蔽：" + StatusText(ReadFlag(data, "blockNonFriendGameInvites")));
                     if (field == null && audio)
-                        return UxResult(true, false, "observed", "总声音：" + StatusText(ReadFlag(data, "masterSoundEnabled")) +
-                            "；总音乐：" + StatusText(ReadFlag(data, "musicEnabled")) +
-                            "；大厅：" + StatusText(ReadFlag(data, "clientAmbienceMusicEnabled")) +
-                            "；登录：" + StatusText(ReadFlag(data, "loginMusicEnabled")) +
-                            "；选人：" + StatusText(ReadFlag(data, "championSelectionMusicEnabled")) +
-                            (CanModifyAudio(data) ? "" : "；总声音或音乐未开启，子项受限"));
+                        return UxResult(true, false, "observed", DescribeAudioSettings(data));
                     if (field == null)
                         return UxResult(true, false, "observed", "低配：" + StatusText(forced == true ? true : ReadFlag(data, "potatoModeEnabled")) +
                             "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
