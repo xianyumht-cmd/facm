@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
@@ -11,6 +12,15 @@ namespace FACM.Services
     internal static class LeagueClientCpuSample
     {
         private const int SampleDelayMs = 500;
+        private const ushort AllProcessorGroups = ushort.MaxValue;
+
+        // Count the whole machine rather than the processor group visible to the host.
+        [DllImport("kernel32.dll", ExactSpelling = true)]
+        private static extern uint GetActiveProcessorCount(ushort groupNumber);
+
+        private static int StableMachineCapacity(uint before, uint after) =>
+            before == after && before > 0 && before <= int.MaxValue ? (int)before : 0;
+
         private sealed class Sample
         {
             internal int Id;
@@ -67,12 +77,18 @@ namespace FACM.Services
         {
             try
             {
+                var initialCapacity = GetActiveProcessorCount(AllProcessorGroups);
                 var first = Capture(names, processLimit, desktop);
                 var any = false;
                 foreach (var group in first) any |= group.Samples.Count != 0;
                 if (any) Thread.Sleep(SampleDelayMs);
                 var second = Capture(names, processLimit, desktop);
-                var capacity = Math.Max(1, Environment.ProcessorCount);
+                var capacity = StableMachineCapacity(initialCapacity, GetActiveProcessorCount(AllProcessorGroups));
+                if (capacity == 0)
+                {
+                    output.AppendLine("CpuSample=unavailable_machine_processor_capacity");
+                    return;
+                }
                 output.AppendLine("CpuSampleScope=machine_logical_processor_normalized;LogicalProcessors=" + capacity.ToString(CultureInfo.InvariantCulture));
                 output.AppendLine("GGmanWebViewCpuScope=host_descendants_snapshot");
                 var lobby = new LobbyCpu();
@@ -217,7 +233,12 @@ namespace FACM.Services
 
         internal static void ValidateForSmokeTest()
         {
-            if (Calculate(100, 600, 500, 4) != 25 ||
+            if (StableMachineCapacity(128, 128) != 128 ||
+                StableMachineCapacity(64, 128) != 0 ||
+                StableMachineCapacity(0, 0) != 0 ||
+                StableMachineCapacity(uint.MaxValue, uint.MaxValue) != 0 ||
+                Calculate(0, 500, 500, StableMachineCapacity(128, 128)) != 0.78125 ||
+                Calculate(100, 600, 500, 4) != 25 ||
                 Calculate(100, 100, 500, 4) != 0 ||
                 Calculate(600, 100, 500, 4).HasValue ||
                 Calculate(100, 600, 0, 4).HasValue ||
