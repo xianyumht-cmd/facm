@@ -108,6 +108,14 @@ namespace FACM.League
                 model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
                 "An excluded cross-tier receipt or conflicting transition flags erased the prior estimate.");
             notice.Demoted = false;
+            game.RankedResultWon = null;
+            model.Record("HN1", "account-a", game, notice);
+            game.RankedResultWon = false;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == estimate &&
+                model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
+                "A promotion without a verified win must not clear the model.");
+            game.RankedResultWon = true;
             model.Record("HN1", "account-a", game, notice);
             Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == null &&
                 model.Describe("HN1", "account-a", queue, "PLATINUM", true).Contains("0 胜 / 0 负"),
@@ -127,6 +135,16 @@ namespace FACM.League
             Require(model.Describe("HN1", "account-a", queue, "PLATINUM", false) == platinum &&
                 model.Describe("HN1", "account-a", queue, "GOLD", false) == null,
                 "A duplicate earlier-tier receipt must not replace evidence from the current tier.");
+            game.GameId = notice.GameId = 6000000018L;
+            notice.Demoted = true;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "PLATINUM", false) == platinum,
+                "A demotion reported with a verified win must leave the model intact.");
+            game.RankedResultWon = false;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null &&
+                model.Describe("HN1", "account-a", queue, "GOLD", true).Contains("0 胜 / 0 负"),
+                "A verified demotion must discard samples from the previous tier.");
         }
 
         private static LeagueInsightSnapshot Read(LeagueInsightService owner)

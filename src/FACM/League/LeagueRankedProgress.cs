@@ -66,8 +66,10 @@ namespace FACM.League
                 !IsRankedTier(receipt.Tier)) return;
             var key = Tuple.Create(platform, account, receipt.QueueType);
             var valid = IsSample(game, receipt);
-            var transition = receipt.Promoted != receipt.Demoted;
-            // An excluded settlement can still be displayed, but it cannot replace the estimate's evidence.
+            // Only a verified win can establish a promotion, or a verified loss a demotion.
+            // The exact receipt remains displayable even if it cannot reset the model's evidence.
+            var transition = receipt.Promoted != receipt.Demoted &&
+                game.RankedResultWon == receipt.Promoted;
             if (!valid && !transition) return;
             var now = DateTime.UtcNow;
             lock (_sync)
