@@ -176,6 +176,8 @@ namespace FACM.League
         internal const string StatsPath = "/lol-end-of-game/v1/eog-stats-block";
         internal const string GameClientStatsPath = "/lol-end-of-game/v1/gameclient-eog-stats-block";
 
+        private const int MaxScoreboardBytes = 2 * 1024 * 1024;
+        private static readonly UTF8Encoding ScoreboardUtf8 = new UTF8Encoding(false, true);
         private readonly ILeagueClientApi _reader;
 
         public LeagueEndOfGameStatsService(ILeagueClientApi reader)
@@ -186,16 +188,7 @@ namespace FACM.League
         public async Task<LeagueEndOfGameSummary> ReadAsync(CancellationToken cancellationToken)
         {
             var bytes = await _reader.TryGetBytesAsync(StatsPath, cancellationToken).ConfigureAwait(false);
-            if (bytes == null || bytes.Length == 0) return LeagueEndOfGameSummary.Unavailable;
-
-            Dictionary<string, object> root;
-            try
-            {
-                root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes))
-                    as Dictionary<string, object>;
-            }
-            catch (ArgumentException) { return LeagueEndOfGameSummary.Unavailable; }
-            catch (InvalidOperationException) { return LeagueEndOfGameSummary.Unavailable; }
+            var root = ParseScoreboard(bytes);
             if (root == null) return LeagueEndOfGameSummary.Unavailable;
 
             var localPlayer = root.ContainsKey("localPlayer") ? root["localPlayer"] as Dictionary<string, object> : null;
@@ -310,11 +303,7 @@ namespace FACM.League
         {
             if (expectedGameId <= 0 || !LeagueDynamicMessageService.SafePuuid(account)) return null;
             var bytes = await _reader.TryGetBytesAsync(GameClientStatsPath, token).ConfigureAwait(false);
-            if (bytes == null || bytes.Length == 0 || bytes.Length > 2 * 1024 * 1024) return null;
-            Dictionary<string, object> root;
-            try { root = new JavaScriptSerializer { RecursionLimit = 32 }.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>; }
-            catch (ArgumentException) { return null; }
-            catch (InvalidOperationException) { return null; }
+            var root = ParseScoreboard(bytes);
             if (root == null || !root.TryGetValue("statsBlock", out var rawBlock) || !(rawBlock is Dictionary<string, object> block) ||
                 !block.TryGetValue("players", out var rawPlayers) || !(rawPlayers is object[] players) ||
                 players.Length < 2 * LeagueCherryTeams.SubteamSize(queueId) || players.Length > 20)
@@ -351,6 +340,19 @@ namespace FACM.League
             }
             return roster.Count(x => x.IsLocalPlayer) == 1 ? new LeagueEndOfGameSummary
             { Available = true, GameId = expectedGameId, GameMode = "CHERRY", QueueId = queueId, Players = roster, CanCompareArena = true } : null;
+        }
+
+        private static Dictionary<string, object> ParseScoreboard(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > MaxScoreboardBytes) return null;
+            try
+            {
+                // Do not turn damaged player labels or other scoreboard data into plausible replacement text.
+                return new JavaScriptSerializer { RecursionLimit = 32 }
+                    .DeserializeObject(ScoreboardUtf8.GetString(bytes)) as Dictionary<string, object>;
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
 
         private static bool MatchesGame(Dictionary<string, object> data, long expected) =>

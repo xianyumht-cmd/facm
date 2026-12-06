@@ -772,7 +772,7 @@ namespace FACM.League
                     if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? (positiveTeamKills ? 1 : 0) : i);
                     if (own && i == 0 && localAssists >= 0) stats.Add("ASSISTS", localAssists);
                     return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
-                        botPlayer = false, stats };
+                        summonerName = own && i == 0 ? "fixture-player-marker" : null, botPlayer = false, stats };
                 }).ToArray() };
             }
             LeagueEndOfGameSummary Read(object first, object second, string mode = "CLASSIC", bool early = false)
@@ -783,6 +783,22 @@ namespace FACM.League
             }
             var result = Read(BuildTeam(200, false), BuildTeam(100, true));
             var teamSummary = result.TeamComparison();
+            var cleanBody = fixture.EogBody;
+            const string fixtureName = "fixture-player-marker", unicodeName = "\u6D4B\u8BD5";
+            fixture.EogBytes = Encoding.UTF8.GetBytes(cleanBody.Replace(fixtureName, unicodeName));
+            var unicodeScoreboard = reader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(unicodeScoreboard.Players.Single(player => player.IsLocalPlayer).DisplayName == unicodeName &&
+                unicodeScoreboard.TeamComparison().SequenceEqual(teamSummary),
+                "A Unicode player label must preserve both the name and verified comparisons.");
+            var damaged = Encoding.UTF8.GetBytes(cleanBody);
+            damaged[cleanBody.IndexOf(fixtureName, StringComparison.Ordinal)] = 0xff;
+            fixture.EogBytes = damaged;
+            Require(!reader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult().Available,
+                "An unreadable scoreboard must not publish partial text or a verified comparison.");
+            fixture.EogBytes = Encoding.UTF8.GetBytes(cleanBody + new string(' ', 2 * 1024 * 1024));
+            Require(!reader.ReadAsync(CancellationToken.None).GetAwaiter().GetResult().Available,
+                "An oversized scoreboard must remain unavailable.");
+            fixture.EogBytes = null;
             var expectedGoldShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameGoldShare,
                 0.2m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "10", "50");
             var zeroGoldShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameGoldShare,
@@ -5194,6 +5210,7 @@ namespace FACM.League
             public string MissionBody;
             public string BlockedBody;
             public string EogBody, ArenaBody, ArenaFlow, ArenaAfter;
+            public byte[] EogBytes;
             public int SearchReads;
             public int PartySearchReads, LobbyReads, ServiceNoticeReads, ShutdownReads;
             public string ServiceNoticeBody, ShutdownBody, SearchBody;
@@ -5232,7 +5249,7 @@ namespace FACM.League
                     body = ChangeParty && LobbyReads > 1 ? PartyRoomBody.Replace("fixture-party", "changed-party") : PartyRoomBody;
                 }
                 if (path == LeagueBlockedPlayersService.BlockedPlayersPath) body = BlockedBody;
-                if (path == LeagueEndOfGameStatsService.StatsPath) body = EogBody;
+                if (path == LeagueEndOfGameStatsService.StatsPath) return Task.FromResult(EogBytes ?? Bytes(EogBody));
                 if (path == LeagueEndOfGameStatsService.GameClientStatsPath) body = ArenaBody;
                 if (path == LeagueLiveDataService.GameflowSessionPath)
                 {
