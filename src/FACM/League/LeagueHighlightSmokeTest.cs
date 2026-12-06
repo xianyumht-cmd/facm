@@ -112,6 +112,36 @@ namespace FACM.League
                     store.Abandon(clip);
                     foreach (var saved in Directory.GetFiles(directory, "*.avi")) File.Delete(saved);
                 }
+
+                png = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(6);
+                    return Task.FromResult(true);
+                }, CancellationToken.None).ConfigureAwait(false);
+                clip = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(7);
+                    return Task.FromResult(true);
+                }, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    var focus = true;
+                    bool Publish(Action move) => LeagueHighlightCapture.PublishIfForeground(move, () => focus);
+                    Require(LeagueHighlightCapture.TryCommitMedia(store, png, 42, 2, ".png", CancellationToken.None, Publish),
+                        "The armed game window must allow the first format to be committed.");
+                    focus = false;
+                    Require(!LeagueHighlightCapture.TryCommitMedia(store, clip, 42, 2, ".avi", CancellationToken.None, Publish) &&
+                        File.ReadAllBytes(Directory.GetFiles(directory, "*.png").Single()).SequenceEqual(new byte[] { 6 }) &&
+                        Directory.GetFiles(directory, "*.avi").Length == 0,
+                        "A focus change between final saves must not publish the second format or discard the first.");
+                }
+                finally
+                {
+                    store.Abandon(png);
+                    store.Abandon(clip);
+                    foreach (var saved in Directory.GetFiles(directory, "*.png")) File.Delete(saved);
+                }
+
                 using (var canceled = new CancellationTokenSource())
                 {
                     try

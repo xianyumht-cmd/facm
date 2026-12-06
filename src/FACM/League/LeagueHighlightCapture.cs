@@ -173,8 +173,9 @@ namespace FACM.League
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
                 { Increment(false); return; }
-                if (picture) Increment(TryCommitMedia(_store, pendingPicture, match.Game, eventId, ".png", token, PublishFile));
-                if (clip) Increment(TryCommitMedia(_store, pendingClip, match.Game, eventId, ".avi", token, PublishFile));
+                bool PublishInForeground(Action move) => PublishFile(move, window.Current);
+                if (picture) Increment(TryCommitMedia(_store, pendingPicture, match.Game, eventId, ".png", token, PublishInForeground));
+                if (clip) Increment(TryCommitMedia(_store, pendingClip, match.Game, eventId, ".avi", token, PublishInForeground));
             }
             catch (IOException) { Increment(false); }
             catch (UnauthorizedAccessException) { Increment(false); }
@@ -214,14 +215,21 @@ namespace FACM.League
             finally { if (!staged) store.Abandon(temporary); }
         }
 
-        private bool PublishFile(Action move)
+        private bool PublishFile(Action move, Func<bool> ownsForeground)
         {
             lock (_sync)
             {
                 if (_status == "stopping" || _disposed || !_inGame()) return false;
-                move();
-                return true;
+                return PublishIfForeground(move, ownsForeground);
             }
+        }
+
+        // Storage admission can take time; verify window scope at the final move of each format.
+        internal static bool PublishIfForeground(Action move, Func<bool> ownsForeground)
+        {
+            if (!ownsForeground()) return false;
+            move();
+            return true;
         }
 
         private async Task<bool> WriteClipAsync(LeagueHighlightWorker worker, LeagueHighlightFrame first, Stream output, Stopwatch elapsed, CancellationToken token)
