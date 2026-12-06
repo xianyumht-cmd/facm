@@ -388,6 +388,17 @@ jobs:
           # Offline comparison only: the base commit's tracked manifest is not a live update check.
           # AssemblyName reads the assembly metadata without loading or executing the candidate.
           $candidateVersion = [Reflection.AssemblyName]::GetAssemblyName($source.FullName).Version
+          $candidateFile = [Diagnostics.FileVersionInfo]::GetVersionInfo($source.FullName)
+          $candidateProduct = [string]$candidateFile.ProductVersion
+          # The publisher accepts a three-part release tag and requires the native file
+          # version to carry the same version plus .0. Check the actual bytes, not just assembly metadata.
+          if ($candidateProduct -cnotmatch '^3\.5\.\d+$' -or $candidateFile.ProductName -cne 'GGman' -or
+              $null -eq $candidateVersion -or $candidateVersion.ToString() -cne ($candidateProduct + '.0') -or
+              $candidateFile.FileVersion -cne ($candidateProduct + '.0') -or
+              [string]$buildInfo.file_version -cne $candidateFile.FileVersion -or
+              [string]$buildInfo.product_version -cne $candidateProduct) {
+            throw 'Candidate assembly, native file metadata and release tag do not agree.'
+          }
           $baseManifestText = @(git show "${env:CANDIDATE_BASE}:online/version.json")
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read the base revision updater manifest.' }
           $baseManifest = ($baseManifestText -join "`n") | ConvertFrom-Json
@@ -447,6 +458,9 @@ jobs:
               workflow_attempt = $env:GITHUB_RUN_ATTEMPT
               signature_status = $buildInfo.signature_status
               candidate_assembly_version = $candidateVersion.ToString()
+              candidate_file_version = $candidateFile.FileVersion
+              candidate_product_version = $candidateProduct
+              candidate_release_tag_format = 'v' + $candidateProduct
               base_commit_manifest_version = $baseVersion.ToString()
               candidate_version_vs_base_commit_manifest = $versionRelation
               size_bytes = $source.Length
