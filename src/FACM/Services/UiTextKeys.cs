@@ -90,6 +90,8 @@ namespace FACM.Services
         public const string LeaguePostgameCompareCs = "LeaguePostgameCompareCs";
         public const string LeaguePostgameCompareDamageTaken = "LeaguePostgameCompareDamageTaken";
         public const string LeaguePostgameCompareVision = "LeaguePostgameCompareVision";
+        public const string LeaguePostgameCompareWardsPlaced = "LeaguePostgameCompareWardsPlaced";
+        public const string LeaguePostgameCompareWardsKilled = "LeaguePostgameCompareWardsKilled";
         public const string LeaguePostgameCompareKills = "LeaguePostgameCompareKills";
         public const string LeaguePostgameKillParticipation = "LeaguePostgameKillParticipation";
         public const string LeaguePostgameChampionDamageShare = "LeaguePostgameChampionDamageShare";

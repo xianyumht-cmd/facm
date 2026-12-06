@@ -870,7 +870,7 @@ namespace FACM.League
             object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false,
                 int? turretDamage = null, bool incompleteTurretDamage = false, int? teammateHealing = null,
                 int? teammateShielding = null, bool incompleteHealing = false, int? localHealing = null,
-                int? objectiveDamage = null, int? localObjectiveDamage = null)
+                int? objectiveDamage = null, int? localObjectiveDamage = null, int? wardsPlaced = null, int? wardsKilled = null)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -878,6 +878,8 @@ namespace FACM.League
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
+                    if (wardsPlaced.HasValue) stats["WARD_PLACED"] = wardsPlaced.Value;
+                    if (wardsKilled.HasValue) stats["WARD_KILLED"] = wardsKilled.Value;
                     if (turretDamage.HasValue && (!incompleteTurretDamage || i < 4))
                         stats["TOTAL_DAMAGE_DEALT_TO_TURRETS"] = turretDamage.Value;
                     if (objectiveDamage.HasValue)
@@ -939,6 +941,21 @@ namespace FACM.League
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
+            var placedLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareWardsPlaced, "10", "15");
+            var killedLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareWardsKilled, "5", "0");
+            var withWards = Read(BuildTeam(200, false, wardsPlaced: 3, wardsKilled: 0),
+                BuildTeam(100, true, wardsPlaced: 2, wardsKilled: 1));
+            Require(withWards.TeamComparison().SequenceEqual(teamSummary.Take(5)
+                    .Concat(new[] { placedLine, killedLine }).Concat(teamSummary.Skip(5))) &&
+                LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withWards }, "EndOfGame")["postgame"]
+                    .Contains(killedLine),
+                "A verified CLASSIC scoreboard must retain placement and clearing as independent of vision score.");
+            Require(Read(BuildTeam(200, false, wardsPlaced: -1, wardsKilled: 0),
+                    BuildTeam(100, true, wardsPlaced: 2, wardsKilled: 1)).TeamComparison()
+                    .SequenceEqual(teamSummary.Take(5).Concat(new[] { killedLine }).Concat(teamSummary.Skip(5))) &&
+                Read(BuildTeam(200, false, wardsPlaced: 3, wardsKilled: 0),
+                    BuildTeam(100, true, wardsPlaced: 2, wardsKilled: 1), "ARAM").TeamComparison().SequenceEqual(teamSummary),
+                "Invalid ward counts must not erase the other metric or add unrelated metrics to ARAM.");
             var turretLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareTurretDamage, "0", "15");
             var withTurrets = Read(BuildTeam(200, false, turretDamage: 3), BuildTeam(100, true, turretDamage: 0), "ARAM");
             Require(withTurrets.TeamComparison().SequenceEqual(teamSummary.Take(6).Concat(new[] { turretLine, expectedGoldShare })) &&

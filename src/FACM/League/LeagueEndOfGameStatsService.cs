@@ -29,6 +29,7 @@ namespace FACM.League
         internal long SummonerId;
         internal bool IsBot, KillsKnown, AssistsKnown;
         internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage, ObjectiveDamage, TeammateHealing, TeammateShielding;
+        internal long? WardsPlaced, WardsKilled;
         internal int? Subteam, Placement;
     }
 
@@ -76,6 +77,11 @@ namespace FACM.League
                 ? x.MinionsKilled + (decimal)x.NeutralMinions.Value : (decimal?)null, UiTextKeys.LeaguePostgameCompareCs);
             AddComparison(result, allies, enemies, x => x.DamageTaken, UiTextKeys.LeaguePostgameCompareDamageTaken);
             AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
+            if (GameMode == "CLASSIC")
+            {
+                AddComparison(result, allies, enemies, x => x.WardsPlaced, UiTextKeys.LeaguePostgameCompareWardsPlaced);
+                AddComparison(result, allies, enemies, x => x.WardsKilled, UiTextKeys.LeaguePostgameCompareWardsKilled);
+            }
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
             AddComparison(result, allies, enemies, x => x.TurretDamage, UiTextKeys.LeaguePostgameCompareTurretDamage);
@@ -276,6 +282,8 @@ namespace FACM.League
                             NeutralMinions = neutralKnown ? neutral : (long?)null,
                             DamageTaken = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_TAKEN", out var damageTaken) ? damageTaken : (long?)null,
                             VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
+                            WardsPlaced = TryReadNonnegativeLong(stats, "WARD_PLACED", out var wardsPlaced) ? wardsPlaced : (long?)null,
+                            WardsKilled = TryReadNonnegativeLong(stats, "WARD_KILLED", out var wardsKilled) ? wardsKilled : (long?)null,
                             TurretDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_TURRETS", out var turretDamage)
                                 ? turretDamage : (long?)null,
                             ObjectiveDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_OBJECTIVES", out var objectiveDamage)
