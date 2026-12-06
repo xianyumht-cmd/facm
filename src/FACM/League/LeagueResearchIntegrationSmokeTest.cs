@@ -352,6 +352,16 @@ namespace FACM.League
             Require(replacedDuringLobby.Queue == null && replacedDuringLobby.Leaver == null &&
                 replacedDuringLobby.BlockedPlayerCount == null && replacedDuringLobby.Rewards == null,
                 "Lobby insight mixed results from distinct known sessions.");
+            var disconnectedDuringLobby = new LeagueInsightService(new QueueOwnerReplacementFixture
+                { ReplaceOnPath = LeagueBlockedPlayersService.BlockedPlayersPath, Disconnect = true })
+                .ReadAsync("Lobby", CancellationToken.None).GetAwaiter().GetResult();
+            Require(disconnectedDuringLobby.Queue == null && disconnectedDuringLobby.Friends == null &&
+                disconnectedDuringLobby.BlockedPlayerCount == null && disconnectedDuringLobby.Rewards == null,
+                "A lost owner must invalidate a partially assembled lobby overview.");
+            var discoveredDuringQueue = new LeagueInsightService(new QueueOwnerReplacementFixture { StartUnknown = true })
+                .ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(discoveredDuringQueue.Queue == null && discoveredDuringQueue.Leaver == null,
+                "A newly discovered owner must not receive measurements from a previously unscoped read.");
             using (var canceled = new CancellationTokenSource())
             {
                 canceled.Cancel();
@@ -369,12 +379,17 @@ namespace FACM.League
             private LeagueClientSession _session = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
             private readonly LeagueClientSession _replacement = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
             internal string ReplaceOnPath = LeagueQueueStatusService.SearchPath;
-            public LeagueClientSession AssetSession => _session;
+            internal bool Disconnect, StartUnknown;
+            public LeagueClientSession AssetSession => StartUnknown ? null : _session;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                if (path == ReplaceOnPath) _session = _replacement;
+                if (path == ReplaceOnPath)
+                {
+                    _session = Disconnect ? null : _replacement;
+                    StartUnknown = false;
+                }
                 return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
                     Bytes("{\"searchState\":\"Searching\",\"queueId\":450,\"timeInQueue\":12,\"errors\":[]}") :
                     path == LeagueServiceStatusService.ShutdownPath ? Bytes("{\"countdown\":20}") : null);

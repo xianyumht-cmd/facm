@@ -146,7 +146,7 @@ namespace FACM.League
                     await Task.WhenAll(searchTask, roomTask, serviceTask, maintenanceTask).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     var currentOwner = ReadQueueOwner(sessionSource);
-                    if (KnownReplacement(queueOwner, currentOwner)) return result;
+                    if (QueueOwnerChanged(queueOwner, currentOwner)) return result;
                     var room = roomTask.Result;
                     result.ServiceStatus = serviceTask.Result;
                     result.MaintenanceNotice = maintenanceTask.Result;
@@ -180,7 +180,7 @@ namespace FACM.League
                     await ReadPostgameAsync(result, false, cancellationToken, phase == "EndOfGame" ? account : null).ConfigureAwait(false);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                if (lobby && KnownReplacement(queueOwner, ReadQueueOwner(sessionSource)))
+                if (lobby && QueueOwnerChanged(queueOwner, ReadQueueOwner(sessionSource)))
                     return new LeagueInsightSnapshot();
                 return result;
             }
@@ -253,10 +253,12 @@ namespace FACM.League
             snapshot.RankedEstimates = estimates;
         }
 
-        private static bool KnownReplacement(LeagueClientSession expected, LeagueClientSession current)
+        private static bool QueueOwnerChanged(LeagueClientSession expected, LeagueClientSession current)
         {
-            return expected != null && current != null &&
-                !LeagueEncounterReplayService.SessionMatches(expected, current);
+            // Two unavailable probes still allow independent search-only data. An observed
+            // boundary cannot be treated as continuous, even if discovery only fails on one side.
+            if (expected == null || current == null) return expected != current;
+            return !LeagueEncounterReplayService.SessionMatches(expected, current);
         }
 
         private static LeagueClientSession ReadQueueOwner(ILeagueClientAssetSessionSource source)
