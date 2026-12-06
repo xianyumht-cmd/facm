@@ -43,6 +43,7 @@ namespace FACM.League
             internal int Matched;
             internal int Count;
             internal int Saved;
+            internal int OmittedByCapacity;
             internal bool PreservedVerifiedRows;
             internal string Query;
         }
@@ -88,7 +89,7 @@ namespace FACM.League
                 var cutoff = now.Subtract(Retention);
                 var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks)
                     .ToDictionary(x => x.Key, StringComparer.Ordinal);
-                var saved = 0;
+                var candidates = snapshot == null ? null : new HashSet<string>(StringComparer.Ordinal);
                 var preservedVerifiedRows = false;
                 if (snapshot != null)
                 {
@@ -134,11 +135,13 @@ namespace FACM.League
                                 now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)) : null,
                             SavedAt = sameObservation ? old.SavedAt : utc?.UtcTicks ?? now.UtcTicks
                         };
-                        saved++;
+                        candidates.Add(id);
                     }
                 }
                 var retained = rows.Values.OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal)
                     .Take(Capacity).ToArray();
+                // Accepted messages can still lose admission to newer rows at the per-account limit.
+                var saved = candidates == null ? 0 : retained.Count(row => candidates.Contains(row.Key));
                 token.ThrowIfCancellationRequested();
                 if (retained.Length == 0) Delete(file);
                 else if (saved > 0 || retained.Length != stored.Count)
@@ -148,6 +151,7 @@ namespace FACM.League
                 var visible = retained.Where(row => row.SavedAt <= now.UtcTicks).ToArray();
                 var result = Search(visible, query);
                 result.Saved = saved;
+                result.OmittedByCapacity = (candidates?.Count ?? 0) - saved;
                 result.PreservedVerifiedRows = preservedVerifiedRows;
                 if (exportPath != null && result.Matched > 0)
                 {
@@ -466,6 +470,36 @@ namespace FACM.League
                 if (resumed.Saved != 1 || resumed.PreservedVerifiedRows ||
                     resumedEdit.Body != message.Body || resumedEdit.ObservedChange == edit.ObservedChange)
                     throw new InvalidOperationException("A recovered clock did not allow a new archived edit.");
+
+                const string crowdedAccount = "crowded";
+                var crowdedKey = Digest(platform + "\n" + crowdedAccount);
+                var crowdedName = Convert.ToBase64String(crowdedKey).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin";
+                var crowdedPath = Path.Combine(portable, crowdedName);
+                var seed = Enumerable.Range(0, Capacity).Select(i => new Row
+                {
+                    Key = Convert.ToBase64String(Digest("capacity-" + i.ToString(CultureInfo.InvariantCulture))),
+                    Conversation = "fixture", Sender = "fixture", Body = "already saved",
+                    SavedAt = now.AddMinutes(-10).AddSeconds(-i).UtcTicks
+                }).ToArray();
+                WriteAtomic(crowdedPath, ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(seed)), crowdedKey,
+                    DataProtectionScope.CurrentUser), token);
+                var originalBytes = File.ReadAllBytes(crowdedPath);
+                message.Id = "older-at-capacity";
+                message.Time = now.AddDays(-2);
+                message.Body = "older at capacity";
+                var omitted = store.Apply(platform, crowdedAccount, snapshot, message.Body, false, null, token);
+                if (omitted.Saved != 0 || omitted.OmittedByCapacity != 1 || omitted.Matched != 0 || omitted.Count != Capacity ||
+                    LeagueConversationService.ArchiveSaveState(omitted) != "archive-capacity" ||
+                    !File.ReadAllBytes(crowdedPath).SequenceEqual(originalBytes))
+                    throw new InvalidOperationException("An older message discarded by the archive cap reported success or rewrote the archive.");
+
+                snapshot.Messages.Add(new LeagueConversationMessage { Id = "new-at-capacity", Body = "new at capacity", Time = now.AddMinutes(-1) });
+                var mixed = store.Apply(platform, crowdedAccount, snapshot, "at capacity", false, null, token);
+                var persisted = Read(crowdedPath, crowdedKey);
+                if (mixed.Saved != 1 || mixed.OmittedByCapacity != 1 || mixed.Matched != 1 || persisted.Count != Capacity ||
+                    LeagueConversationService.ArchiveSaveState(mixed) != "archive-capacity" ||
+                    !persisted.Any(row => row.Body == "new at capacity") || persisted.Any(row => row.Body == message.Body))
+                    throw new InvalidOperationException("A partial archive save did not distinguish the persisted and omitted messages.");
 
             }
             finally { Directory.Delete(root, true); }

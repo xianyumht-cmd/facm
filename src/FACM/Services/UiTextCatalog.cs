@@ -167,6 +167,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueArchiveClearPrompt, "删除当前账号在本机保存的全部聊天历史？"),
             Pair(UiTextKeys.LeagueArchiveSaved, "会话已保存到本机，保留最近30天内最多1000条。"),
             Pair(UiTextKeys.LeagueArchivePreserved, "部分消息未提供时间或比归档更早，已保留这些消息原有的本机归档。"),
+            Pair(UiTextKeys.LeagueArchiveCapacity, "本机归档仅保留最新的 1,000 条，较早的消息未保存。"),
             Pair(UiTextKeys.LeagueArchiveExpired, "该会话没有保留期限内的可保存消息。"),
             Pair(UiTextKeys.LeagueArchiveCleared, "已删除当前账号的本地聊天历史。"),
             Pair(UiTextKeys.LeagueArchiveExported, "已将匹配的聊天消息导出为 JSON。"),
