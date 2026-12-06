@@ -257,11 +257,22 @@ namespace FACM.League
             Require(!reportedError.Available && !reportedError.ElapsedKnown && !reportedError.EstimateKnown &&
                 reportedError.Summary == UiTextRuntime.Text(UiTextKeys.LeagueQueueSearchReportedError),
                 "An explicit client queue error must not display idle or residual queue timings.");
+            var reportedAt = new DateTime(2026, 12, 6, 22, 30, 0, DateTimeKind.Utc);
+            var timestampedError = LeagueQueueStatusService.ParseSearch(Bytes(searchError), reportedAt, 23);
+            var readEvidence = LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, 23);
+            Require(timestampedError.ObservedAtUtc == reportedAt && timestampedError.LocalReadMilliseconds == 23 &&
+                timestampedError.Summary == reportedError.Summary + " · " + readEvidence + " · " +
+                    LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                        reportedAt.ToLocalTime().ToString("MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)) &&
+                LeagueQueueStatusService.ParseSearch(Bytes(searchError), reportedAt, -1).LocalReadMilliseconds == null,
+                "A client error can prove when it was read, but not any queue wait or estimate.");
             var faultyQueue = new LeagueInsightService(new FakeClient { SearchBody = searchError,
                 ServiceNoticeBody = "[]" }).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
-            Require(!faultyQueue.Queue.Available && faultyQueue.Leaver.Available && faultyQueue.ServiceStatus.Available &&
-                LeagueInsightPresentation.Project(faultyQueue, "Matchmaking")["queue"] == reportedError.Summary,
-                "A queue error must not suppress independent restrictions or service notices.");
+            Require(!faultyQueue.Queue.Available && faultyQueue.Queue.ObservedAtUtc.HasValue &&
+                faultyQueue.Leaver.Available && faultyQueue.ServiceStatus.Available &&
+                LeagueInsightPresentation.Project(faultyQueue, "Matchmaking")["queue"] == faultyQueue.Queue.Summary &&
+                faultyQueue.Queue.Summary.StartsWith(reportedError.Summary + " · ", StringComparison.Ordinal),
+                "A fresh queue error receipt must reach the UI without suppressing independent restrictions or notices.");
         }
 
         private static void ValidateServiceNoticeEvidence()
@@ -371,7 +382,9 @@ namespace FACM.League
             var duringChange = new LeagueInsightService(queueChange).ReadAsync("Matchmaking", CancellationToken.None)
                 .GetAwaiter().GetResult();
             Require(duringChange.Queue.RoomQueueConflict && duringChange.Queue.HistorySummary == null &&
-                duringChange.Queue.Summary == UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict) &&
+                duringChange.Queue.ObservedAtUtc.HasValue &&
+                duringChange.Queue.Summary.StartsWith(UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict) + " · ", StringComparison.Ordinal) &&
+                !duringChange.Queue.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 112)) &&
                 queueChange.SearchReads == 1 && duringChange.Leaver.ScopeVerified,
                 "Conflicting search and room queues must not display the wrong duration, while scoped restrictions stay visible.");
             queueChange.SearchBody = queueChange.SearchBody.Replace("420", "450");

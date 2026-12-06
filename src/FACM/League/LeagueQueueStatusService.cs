@@ -50,9 +50,10 @@ namespace FACM.League
         {
             get
             {
-                if (!Available) return UiTextRuntime.Text(SearchState == "Error" ?
-                    UiTextKeys.LeagueQueueSearchReportedError : UiTextKeys.LeagueQueueStatusUnknown);
-                if (RoomQueueConflict) return UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict);
+                if (!Available) return SearchState == "Error"
+                    ? AppendReadEvidence(UiTextRuntime.Text(UiTextKeys.LeagueQueueSearchReportedError))
+                    : UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                if (RoomQueueConflict) return AppendReadEvidence(UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict));
                 var found = SearchState == "Found";
                 // Show elapsed whole seconds without jumping ahead of the observed wait.
                 var queued = (int)Math.Floor(SecondsInQueue);
@@ -79,13 +80,18 @@ namespace FACM.League
                             LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
                             UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
                 if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
-                if (LocalReadMilliseconds.HasValue)
-                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
-                if (ObservedAtUtc.HasValue)
-                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
-                        ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
-                return text;
+                return AppendReadEvidence(text);
             }
+        }
+
+        private string AppendReadEvidence(string text)
+        {
+            if (LocalReadMilliseconds.HasValue)
+                text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
+            if (ObservedAtUtc.HasValue)
+                text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                    ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            return text;
         }
     }
 
@@ -135,8 +141,13 @@ namespace FACM.League
             object rawState;
             root.TryGetValue("searchState", out rawState);
             var searchState = rawState as string;
-            // The client skips Error search updates; even a false activity flag does not establish an idle queue.
-            if (searchState == "Error") return new LeagueQueueStatus { SearchState = searchState };
+            var readDuration = observedAtUtc.HasValue && localReadMilliseconds.HasValue && localReadMilliseconds.Value >= 0
+                ? localReadMilliseconds : null;
+            // The client skips Error search updates; retain only the response receipt, not queue fields.
+            if (searchState == "Error") return new LeagueQueueStatus
+            {
+                SearchState = searchState, ObservedAtUtc = observedAtUtc, LocalReadMilliseconds = readDuration
+            };
             if (rawState != null && string.IsNullOrWhiteSpace(searchState)) return LeagueQueueStatus.Unavailable;
             var recognizedActive = searchState == "Searching" || searchState == "Found";
             object inQueue;
@@ -196,8 +207,7 @@ namespace FACM.League
                 LowPriorityMalformed = lowMalformed,
                 SearchState = searchState,
                 ObservedAtUtc = observedAtUtc,
-                LocalReadMilliseconds = observedAtUtc.HasValue && localReadMilliseconds.HasValue &&
-                    localReadMilliseconds.Value >= 0 ? localReadMilliseconds : null
+                LocalReadMilliseconds = readDuration
             };
         }
 
