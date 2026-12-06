@@ -758,7 +758,7 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -767,7 +767,8 @@ namespace FACM.League
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
                     if (own && missingAllyDamage && i == 4) stats.Remove("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS");
-                    if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
+                    if ((!missingGold || i > 0) && (!own || !missingAllyGold || i != 4))
+                        stats.Add("GOLD_EARNED", own ? (i == 0 && localGold >= 0 ? localGold : 10) : 8);
                     if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? (positiveTeamKills ? 1 : 0) : i);
                     if (own && i == 0 && localAssists >= 0) stats.Add("ASSISTS", localAssists);
                     return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
@@ -782,24 +783,33 @@ namespace FACM.League
             }
             var result = Read(BuildTeam(200, false), BuildTeam(100, true));
             var teamSummary = result.TeamComparison();
+            var expectedGoldShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameGoldShare,
+                0.2m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "10", "50");
+            var zeroGoldShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameGoldShare,
+                0m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "0", "40");
+
             Require(teamSummary.SequenceEqual(new[] { LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamage, "0", "20"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareGold, "50", "40"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamageTaken, "50", "60"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareVision, "0", "15"),
-                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareKills, "0", "10") }),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareKills, "0", "10"), expectedGoldShare }),
                 "Postgame comparisons did not retain sorted team identity, known zero or total lane and jungle CS.");
             var insight = new LeagueInsightSnapshot { EndOfGame = result };
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
             result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
-            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4], teamSummary[5] }),
+            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4], teamSummary[5], expectedGoldShare }),
                 "One missing stat must suppress only that metric, with no fabricated zero total.");
             Require(Read(BuildTeam(200, false, invalidVision: true), BuildTeam(100, true)).TeamComparison()
                     .SequenceEqual(teamSummary.Take(4).Concat(teamSummary.Skip(5))), "An invalid vision value must leave the other verified totals unchanged.");
             Require(Read(BuildTeam(200, false, missingKills: true), BuildTeam(100, true)).TeamComparison()
-                    .SequenceEqual(teamSummary.Take(5)), "A missing kill value must not appear as a confirmed zero.");
+                    .SequenceEqual(teamSummary.Take(5).Concat(new[] { expectedGoldShare })), "A missing kill value must not appear as a confirmed zero.");
+            Require(Read(BuildTeam(200, false), BuildTeam(100, true, localGold: 0), "ARAM").TeamComparison().Contains(zeroGoldShare) &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, missingAllyGold: true)).TeamComparison()
+                    .SequenceEqual(teamSummary.Where((_, i) => i != 1 && i != 6)),
+                "Known zero earned gold is valid; missing allied gold suppresses both the combined and personal gold lines.");
             Require(!result.Players[0].KdaKnown && result.Players[0].KillsKnown,
                 "Missing death and assist fields must not erase directly verified kills.");
             var ownWithAssists = BuildTeam(100, true, localAssists: 2, positiveTeamKills: true);
@@ -811,8 +821,8 @@ namespace FACM.League
                 LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withParticipation }, "EndOfGame")["postgame"]
                     .EndsWith(expectedParticipation, StringComparison.Ordinal) &&
                 !Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Contains(expectedParticipation) &&
-                Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Count == 6 &&
-                Read(BuildTeam(200, false), BuildTeam(100, true, localAssists: 0)).TeamComparison().Count == 6,
+                Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Count == 7 &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, localAssists: 0)).TeamComparison().Count == 7,
                 "Kill participation needs a verified positive team total and a consistent local numerator.");
             var expectedShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameChampionDamageShare,
                 0.5m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "8", "16");
@@ -820,7 +830,7 @@ namespace FACM.League
                 0m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "0", "8");
             Require(Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 8)).TeamComparison().Last() == expectedShare &&
                 Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 0), "ARAM").TeamComparison().Last() == expectedZero &&
-                Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 8, missingAllyDamage: true)).TeamComparison().Count == 5 &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 8, missingAllyDamage: true)).TeamComparison().Count == 6 &&
                 !teamSummary.Contains(expectedZero), "Only a complete, positive team damage total establishes a personal share.");
             Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&

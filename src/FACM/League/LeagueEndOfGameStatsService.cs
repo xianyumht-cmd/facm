@@ -67,7 +67,7 @@ namespace FACM.League
             var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
             var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
             if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
-            var result = new List<string>(8);
+            var result = new List<string>(9);
             AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareDamage);
             AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
@@ -78,6 +78,15 @@ namespace FACM.League
             AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
+            if (self[0].GoldKnown && self[0].GoldEarned >= 0)
+            {
+                var teamGold = SumIfKnown(allies, x => x.GoldKnown && x.GoldEarned >= 0 ? x.GoldEarned : (decimal?)null);
+                var gold = self[0].GoldEarned;
+                if (teamGold.HasValue && teamGold.Value > 0 && gold <= teamGold.Value)
+                    result.Add(LeagueQueueText.Format(UiTextKeys.LeaguePostgameGoldShare,
+                        (gold / teamGold.Value).ToString("P1", CultureInfo.CurrentCulture),
+                        gold.ToString("N0", CultureInfo.CurrentCulture), teamGold.Value.ToString("N0", CultureInfo.CurrentCulture)));
+            }
             if (self[0].KillsKnown && self[0].AssistsKnown)
             {
                 var teamKills = SumIfKnown(allies, x => x.KillsKnown ? x.Kills : (decimal?)null);
