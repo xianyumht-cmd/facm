@@ -116,6 +116,15 @@ namespace FACM.League
                         }
                         var timestamp = utc?.ToString("O", CultureInfo.InvariantCulture);
                         var body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray());
+                        var conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250);
+                        var sender = Limit(snapshot.SenderLabel(message), 150);
+                        // A row with undecodable text must neither replace verified history
+                        // nor prevent the remaining rows from being saved.
+                        if (!CanEncodeText(body) || !CanEncodeText(conversation) || !CanEncodeText(sender))
+                        {
+                            preservedVerifiedRows |= old != null;
+                            continue;
+                        }
                         // A recycled message ID with a different timestamp is a fresh observation.
                         var sameObservation = old != null && old.Timestamp == timestamp;
                         if (sameObservation && old.Body != body &&
@@ -128,8 +137,7 @@ namespace FACM.League
                         }
                         var updated = new Row
                         {
-                            Key = id, Conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250),
-                            Sender = Limit(snapshot.SenderLabel(message), 150),
+                            Key = id, Conversation = conversation, Sender = sender,
                             Body = body, Timestamp = timestamp,
                             ObservedChange = sameObservation ? (old.Body == body || timestamp == null ? old.ObservedChange :
                                 now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)) : null,
@@ -180,6 +188,19 @@ namespace FACM.League
             query = query.Trim();
             var matching = Filter(rows, query).ToArray();
             return new View { Rows = matching.Take(DisplayLimit).ToArray(), Matched = matching.Length, Count = rows.Length, Query = query };
+        }
+
+        private static bool CanEncodeText(string value)
+        {
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (char.IsHighSurrogate(value[i]))
+                {
+                    if (++i == value.Length || !char.IsLowSurrogate(value[i])) return false;
+                }
+                else if (char.IsLowSurrogate(value[i])) return false;
+            }
+            return true;
         }
 
         private static string Limit(string text, int max)
@@ -481,6 +502,17 @@ namespace FACM.League
                 if (resumed.Saved != 1 || resumed.PreservedVerifiedRows ||
                     resumedEdit.Body != message.Body || resumedEdit.ObservedChange == edit.ObservedChange)
                     throw new InvalidOperationException("A recovered clock did not allow a new archived edit.");
+
+                message.Body = "malformed \ud800";
+                var validUnicode = new LeagueConversationMessage { Id = "valid-unicode", Body = "箭头 \U0001f680",
+                    Time = now.AddMinutes(-3) };
+                snapshot.Messages.Add(validUnicode);
+                var mixed = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
+                if (mixed.Saved != 1 || !mixed.PreservedVerifiedRows ||
+                    mixed.Rows.Single(row => row.Key == resumedEdit.Key).Body != resumedEdit.Body ||
+                    mixed.Rows.Count(row => row.Body == validUnicode.Body) != 1)
+                    throw new InvalidOperationException("Malformed archive text must not overwrite a row or block a valid peer.");
+                snapshot.Messages.Remove(validUnicode);
 
                 const string crowdedAccount = "crowded";
                 var crowdedKey = Digest(platform + "\n" + crowdedAccount);
