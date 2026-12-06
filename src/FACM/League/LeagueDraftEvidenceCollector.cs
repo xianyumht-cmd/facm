@@ -433,6 +433,10 @@ namespace FACM.League
             var owners = allies.Where(p => p.IsLocalPlayer).ToArray();
             if (owners.Length != 1 || owner <= 0 || owners[0].SummonerId != owner || !ValidTeam(allies) || !ValidTeam(enemies))
                 return false;
+            // A client may omit identities for other rows; contradictory known owner identities are different.
+            var ownerRow = owners[0];
+            if (snapshot.Players.Any(p => p != null && !ReferenceEquals(p, ownerRow) &&
+                (p.IsLocalPlayer || p.SummonerId == owner))) return false;
             local = owners[0];
             if (!allies.Any(p => p.ChampionId > 0)) return false;
             row = new DraftRow

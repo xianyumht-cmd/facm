@@ -17,6 +17,7 @@ namespace FACM.League
 
         private static async Task ValidateAsync()
         {
+            ValidateUnambiguousDraftOwner();
             var root = Path.Combine(Path.GetTempPath(), "ggman-draft-test-" + Guid.NewGuid().ToString("N"));
             var rows = Path.Combine(root, "draft.jsonl");
             var api = new Fixture();
@@ -108,6 +109,36 @@ namespace FACM.League
                 }
                 finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
             }
+        }
+
+        private static void ValidateUnambiguousDraftOwner()
+        {
+            var draft = new LeagueBenchQuickPickState
+            {
+                SessionAvailable = true, GameId = 1, QueueId = 420, GameMode = "CLASSIC",
+                TimerPhase = "BAN_PICK", ObservedAtUtc = DateTime.UtcNow
+            };
+            var owner = new LeagueLivePlayerRow
+            {
+                Side = "ally", CellId = 0, SummonerId = 42, IsLocalPlayer = true, ChampionId = 22
+            };
+            var other = new LeagueLivePlayerRow { Side = "enemy", CellId = 5 };
+            draft.Players.Add(owner);
+            draft.Players.Add(other);
+            Require(LeagueDraftEvidenceCollector.TryProject(draft, 42, out var local, out var row) &&
+                ReferenceEquals(local, owner) && row.enemy.All(champion => champion == null),
+                "Missing opponent identity should not discard a valid partial draft.");
+            other.SummonerId = 42;
+            Require(!LeagueDraftEvidenceCollector.TryProject(draft, 42, out _, out _),
+                "A repeated active account on the opposing team was accepted.");
+            other.Side = "ally";
+            Require(!LeagueDraftEvidenceCollector.TryProject(draft, 42, out _, out _),
+                "A repeated active account on the allied team was accepted.");
+            other.Side = "enemy";
+            other.SummonerId = 43;
+            other.IsLocalPlayer = true;
+            Require(!LeagueDraftEvidenceCollector.TryProject(draft, 42, out _, out _),
+                "A second local-player marker was accepted.");
         }
 
         private static async Task Observe(LeagueDraftEvidenceCollector collector, string phase)
