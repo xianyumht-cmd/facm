@@ -254,12 +254,13 @@ namespace FACM.League
                     GameElapsedSecondsAtRead.Value / 60,
                     (GameElapsedSecondsAtRead.Value % 60).ToString("00", CultureInfo.InvariantCulture)));
             if (Mode != null) labels.Add(Mode);
-            if (Queue != null && Queue != Mode) labels.Add(Queue);
+            if (Queue != null && Queue != Mode)
+                labels.Add(Text(UiTextKeys.LeagueLiveQueue) + " " + QueueDescription(Queue));
             if (Champion.HasValue) labels.Add(Text(UiTextKeys.LeagueLiveChampion) + " #" + Champion.Value);
             if (Map.HasValue) labels.Add(Text(UiTextKeys.LeagueSocialMap) + " #" + Map.Value);
             if (Level.HasValue) labels.Add(Text(UiTextKeys.LeagueDashboardLevel) + " " + Level.Value);
             if (Rank > 0) labels.Add(Text(UiTextKeys.LeagueSocialReportedRank) + " " +
-                string.Join(" ", new[] { RankedQueue, Tier == "UNRANKED" ? Text(UiTextKeys.LeagueProfileUnranked) :
+                string.Join(" ", new[] { QueueDescription(RankedQueue), Tier == "UNRANKED" ? Text(UiTextKeys.LeagueProfileUnranked) :
                     LeagueRankedQueueLine.TierLabel(Tier), Division }.Where(x => x != null)));
             if (Party == "open") labels.Add(Text(UiTextKeys.LeagueSocialPartyOpen) +
                 (_partyOccupancy == null ? string.Empty : " " + _partyOccupancy) +
@@ -267,6 +268,20 @@ namespace FACM.League
                     LeagueLobbyRoomText.QueueLabel(_openPartyQueue.Value) : string.Empty));
             if (Party == "closed") labels.Add(Text(UiTextKeys.LeagueSocialPartyClosed));
             return string.Join(" · ", labels);
+        }
+
+        private static string QueueDescription(string code)
+        {
+            // Activity and profile rank use separate observed fields. Never infer one from the other.
+            switch (code)
+            {
+                case "RANKED_SOLO_5x5": return LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueSolo);
+                case "RANKED_FLEX_SR": return LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueFlex);
+                case "RANKED_FLEX_TT": return LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueFlex3v3);
+                case "RANKED_TFT": return LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueTft);
+                case "RANKED_TFT_DOUBLE_UP": return LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueTftDoubleUp);
+                default: return code;
+            }
         }
 
         private static string Text(string key) { return UiTextRuntime.Text(key); }

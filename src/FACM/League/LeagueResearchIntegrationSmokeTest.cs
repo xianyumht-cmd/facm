@@ -489,6 +489,28 @@ namespace FACM.League
                 friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
                 friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
                 "Only display game context from recognized current presence, preserving independent rank and level.");
+            var queueLabel = UiTextRuntime.Text(UiTextKeys.LeagueLiveQueue) + " ";
+            var soloLabel = LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueSolo);
+            var flexLabel = LeaguePresenceText.Get(null, LeaguePresenceUiTextKeys.RankedQueueFlex);
+            Require(friends[0].Activity.Describe("chat").Contains(queueLabel + soloLabel) &&
+                !friends[0].Activity.Describe("chat").Contains("RANKED_SOLO_5x5"),
+                "The current friend queue should use its known readable title without changing the stored queue.");
+            var distinctQueues = new Dictionary<string, object>
+            {
+                { "gameStatus", "inGame" }, { "gameMode", "CLASSIC" },
+                { "gameQueueType", "FUTURE_QUEUE" },
+                { "rankedLeagueQueue", "RANKED_FLEX_SR" },
+                { "rankedLeagueTier", "GOLD" }
+            };
+            var separateFriend = new Dictionary<string, object> { { "lol", distinctQueues } };
+            var separateDetails = LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat");
+            Require(separateDetails.Contains(queueLabel + "FUTURE_QUEUE") && separateDetails.Contains(
+                    UiTextRuntime.Text(UiTextKeys.LeagueSocialReportedRank) + " " + flexLabel) &&
+                !LeagueFriendRosterActivity.Parse(separateFriend, "offline").Describe("offline").Contains("FUTURE_QUEUE"),
+                "Unknown live queues remain literal, and displayed rank is not a substitute for current activity.");
+            distinctQueues.Remove("gameQueueType");
+            Require(!LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat").Contains(queueLabel + flexLabel),
+                "Missing current activity queue must not be filled with the friend's displayed rank queue.");
             Require(friends[3].Activity.Describe("away").Contains("2/5"),
                 "The explicit current open-party occupancy should appear in the friend detail.");
             const long observed = 1780000000000L;
