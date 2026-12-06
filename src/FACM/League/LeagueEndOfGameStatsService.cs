@@ -28,7 +28,7 @@ namespace FACM.League
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
         internal bool IsBot, KillsKnown, AssistsKnown;
-        internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage;
+        internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage, TeammateHealing, TeammateShielding;
         internal int? Subteam, Placement;
     }
 
@@ -79,6 +79,8 @@ namespace FACM.League
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
             AddComparison(result, allies, enemies, x => x.TurretDamage, UiTextKeys.LeaguePostgameCompareTurretDamage);
+            AddComparison(result, allies, enemies, x => x.TeammateHealing, UiTextKeys.LeaguePostgameCompareTeammateHealing);
+            AddComparison(result, allies, enemies, x => x.TeammateShielding, UiTextKeys.LeaguePostgameCompareTeammateShielding);
             if (self[0].GoldKnown && self[0].GoldEarned >= 0)
             {
                 var teamGold = SumIfKnown(allies, x => x.GoldKnown && x.GoldEarned >= 0 ? x.GoldEarned : (decimal?)null);
@@ -260,6 +262,10 @@ namespace FACM.League
                             VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
                             TurretDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_TURRETS", out var turretDamage)
                                 ? turretDamage : (long?)null,
+                            TeammateHealing = TryReadNonnegativeLong(stats, "TOTAL_HEAL_ON_TEAMMATES", out var teammateHealing)
+                                ? teammateHealing : (long?)null,
+                            TeammateShielding = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", out var teammateShielding)
+                                ? teammateShielding : (long?)null,
                             IsBot = ReadBool(member, "botPlayer") == true,
                             Subteam = mode == "CHERRY" ? LeagueCherryTeams.ValidSubteamId(ReadCount(stats, "PLAYER_SUBTEAM")) : null,
                             Placement = mode == "CHERRY" ? LeagueCherryTeams.ValidPlacement(ReadCount(stats, "PLAYER_SUBTEAM_PLACEMENT")) : null
