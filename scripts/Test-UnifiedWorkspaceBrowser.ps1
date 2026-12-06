@@ -1414,6 +1414,10 @@ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,canc
 indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
 sendFixture('sidebar:close');
 indexPass=indexPass&&document.activeElement===document.querySelector('#sidebarToggle')&&document.querySelector('#other').hidden;
+var repeatAfterClose=new KeyboardEvent('keydown',{key:'Escape',repeat:true,bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(repeatAfterClose);
+indexPass=indexPass&&repeatAfterClose.defaultPrevented&&
+ window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
 sendFixture('sidebar:open');
 var enterStart=window.__sceneCommands.length;
 search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));

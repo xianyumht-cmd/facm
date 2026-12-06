@@ -2948,6 +2948,8 @@ document.addEventListener("keydown",function(event){
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
   if(event.key==="Escape"){
+    // A held key can repeat after the host has acknowledged closing the sidebar.
+    if(event.repeat){event.preventDefault();return;}
     if(editing&&target.tagName==="INPUT"&&target.type==="search"&&target.value){
       target.value="";
       if(target.id==="historySearch")drawHistoryRows();
@@ -2958,7 +2960,7 @@ document.addEventListener("keydown",function(event){
     }
     if(!updateForced&&sidebarOpen&&(get("other").contains(target)||target===get("sidebarToggle"))){
       event.preventDefault();
-      if(!event.repeat)requestSidebar(false);
+      requestSidebar(false);
       return;
     }
     event.preventDefault();navigateBack();return;
