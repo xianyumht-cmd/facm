@@ -217,6 +217,12 @@ namespace FACM
 
         private static async Task ValidateGameProcessObservationAsync()
         {
+            Require(LeagueDashboardPhaseService.ClassifyDesktopPresence(new int?[] { 4, 7 }, 3, x => x) == false &&
+                LeagueDashboardPhaseService.ClassifyDesktopPresence(new int?[] { 4, null }, 3, x => x) == null &&
+                LeagueDashboardPhaseService.ClassifyDesktopPresence(new int?[] { 4, null, 3 }, 3, x => x) == true &&
+                LeagueDashboardPhaseService.ClassifyDesktopPresence(new int?[] { 3 }, null, x => x) == null,
+                "Another Windows session must not hide a missing game, and unreadable process scope must remain unknown.");
+
             var api = new FakeLeagueClientApi { PhaseName = "InProgress" };
             bool? game = true;
             var gameProbes = 0;
