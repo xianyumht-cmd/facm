@@ -1768,11 +1768,21 @@ namespace FACM.League
                 "Conflicting display data must not change the separate store parser or hide verified categories.");
             api.StoreBodies[icons] = initialIcons;
             var originalCurrencyRows = api.ExtraRows;
-            api.ExtraRows += @",{""lootId"":""UNKNOWN_count"",""type"":""CURRENCY""}";
+            api.ExtraRows += @",{""lootId"":""UNKNOWN_SHARD_COUNT"",""type"":""CHAMPION""}";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.LootCounts == null &&
+                result.Rewards.AssetRows.Contains("战利品数量 · 未知") &&
+                !result.Rewards.AssetRows.Contains("其他战利品货币 · 部分未知") &&
+                result.Rewards.AssetRows.Contains("橙色精萃 · 7") && api.Writes == 0,
+                "Unknown noncurrency quantities must not imply unknown currency coverage.");
+            api.ExtraRows = originalCurrencyRows;
+            api.ExtraRows += @",{""lootId"":""UNKNOWN_count"",""localizedName"":""待核实令牌"",""type"":""CURRENCY""}";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-partial" && result.Rewards.LootCounts == null &&
                 result.Rewards.AssetRows.Contains("蓝色精萃 · 55") && result.Rewards.AssetRows.Contains("战利品数量 · 未知") &&
-                api.Writes == 0, "A known legacy balance remains visible without authorizing spends on a partial inventory.");
+                result.Rewards.AssetRows.Contains("其他战利品货币 · 部分未知") &&
+                result.Rewards.AssetRows.Contains("待核实令牌 · 未知") && api.Writes == 0,
+                "Show known currency identities with unknown balances without authorizing a spend on partial inventory.");
             api.ExtraRows = originalCurrencyRows + @",{""lootId"":""CURRENCY_champion"",""count"":9,""type"":""CURRENCY""}";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("蓝色精萃 · 未知") &&

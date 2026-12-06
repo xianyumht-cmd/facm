@@ -143,7 +143,7 @@ namespace FACM.League
         internal Dictionary<string, string> LootNames;
         internal Dictionary<string, LeagueRewardDetail> LootRows;
         internal int LootPage, LootPageCount;
-        internal bool LootIdentityIncomplete;
+        internal bool LootIdentityIncomplete, AssetLootRowsIdentified;
         internal bool CanPageLoot(int direction) { return CanRefresh && LootAvailable && LootRows != null && Loot != null &&
             LootPage > 0 && LootPage <= LootPageCount && (direction == -1 && LootPage > 1 || direction == 1 && LootPage < LootPageCount); }
         internal HashSet<string> AmbiguousLootNames, AmbiguousLootIds;
@@ -153,9 +153,9 @@ namespace FACM.League
         internal int?[] OwnedCollectionCounts;
         internal bool CollectionCountsComplete => OwnedCollectionCounts != null &&
             OwnedCollectionCounts.Length == LeagueRewardsOverviewService.CollectionAssetTypes.Length && OwnedCollectionCounts.All(x => x.HasValue);
-        private bool AssetCurrencyCoverageComplete => LootCounts != null && LootRows != null &&
+        private bool AssetCurrencyCoverageComplete => AssetLootRowsIdentified && LootRows != null &&
             LootRows.Values.All(row => !string.IsNullOrEmpty(row.LootType) &&
-                (!IsOtherAssetCurrency(row) || !AmbiguousAssetCurrency(row)));
+                (!IsOtherAssetCurrency(row) || row.Count.HasValue && !AmbiguousAssetCurrency(row)));
 
         private static bool IsOtherAssetCurrency(LeagueRewardDetail row) =>
             row.LootType == "CURRENCY" && row.LootId != LeagueRewardsOverviewService.BlueCurrencyId &&
@@ -187,7 +187,7 @@ namespace FACM.League
                             i < OwnedCollectionCounts.Length ? OwnedCollectionCounts[i] : null));
                 if (LootRows == null) { rows.Add("其他战利品货币 · 未知"); return rows.ToArray(); }
                 if (!AssetCurrencyCoverageComplete) rows.Add("其他战利品货币 · 部分未知");
-                var currencies = LootRows.Values.Where(x => IsOtherAssetCurrency(x) && x.Count.HasValue && !AmbiguousAssetCurrency(x))
+                var currencies = LootRows.Values.Where(x => IsOtherAssetCurrency(x) && !AmbiguousAssetCurrency(x))
                     .OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.LootId, StringComparer.Ordinal).ToArray();
                 rows.AddRange(currencies.Take(480).Select(x => x.Name + " · " + AssetValue(x.Count)));
                 if (currencies.Length > 480) rows.Add("其他货币明细受限 · 共 " + currencies.Length + " 种");
@@ -2970,7 +2970,8 @@ namespace FACM.League
                 overview.LootKinds = countsKnown ? (int?)kinds : null;
                 overview.RedeemableKinds = redeemKnown ? (int?)redeemable : null;
                 overview.NewLootKinds = newKnown ? (int?)newItems : null;
-                overview.LootIdentityIncomplete = seen.Count != lootItems.Length || !countsKnown;
+                overview.AssetLootRowsIdentified = seen.Count == lootItems.Length;
+                overview.LootIdentityIncomplete = !overview.AssetLootRowsIdentified || !countsKnown;
                 ProjectLootPage(overview, 1);
             }
             var missionItems = ParseArray(missions);
