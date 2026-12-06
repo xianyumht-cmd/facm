@@ -45,6 +45,21 @@ namespace FACM.League
         private static bool IsReady(LeagueDashboardPhaseState state) =>
             state != null && state.Connected && !state.GameProcessDetected && state.Phase == "ReadyCheck";
 
+        private static bool IsVerifiedReadyExit(LeagueDashboardPhaseState state)
+        {
+            if (state?.Connected != true) return false;
+            switch (state.Phase)
+            {
+                case "None": case "Lobby": case "Matchmaking": case "ChampSelect":
+                case "GameStart": case "InProgress": case "Reconnect":
+                case "WaitingForStats": case "PreEndOfGame": case "EndOfGame":
+                case "TerminatedInError":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         internal void RefreshSettings()
         {
             lock (_sync) SyncSettingsLocked();
@@ -71,8 +86,7 @@ namespace FACM.League
                     if (_ready || _ownerKnown) _generation++;
                     _ready = _ownerKnown = false;
                     // An unavailable phase is not proof that the previous ready episode ended.
-                    if (state != null && state.Connected && !string.IsNullOrEmpty(state.Phase) &&
-                        state.Phase != "ReadyCheck")
+                    if (IsVerifiedReadyExit(state))
                     {
                         _owner = null;
                         _done = false;
@@ -232,8 +246,14 @@ namespace FACM.League
                 phase = ready;
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 if (api.Reads != 1 || alerts != 1) throw new InvalidOperationException("Unavailable phase repeated the same reminder.");
+                phase = new LeagueDashboardPhaseState { Connected = true, Phase = "FutureFixturePhase" };
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                phase = ready;
+                await observer.ObserveAsync(phase).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 1)
+                    throw new InvalidOperationException("An unrecognized phase rearmed an existing ready reminder.");
 
-                phase = lobby;
+                phase = new LeagueDashboardPhaseState { Connected = true, Phase = "Matchmaking" };
                 await observer.ObserveAsync(phase).ConfigureAwait(false);
                 phase = ready;
                 api.Body = "{\"state\":\"InProgress\",\"playerResponse\":\"Accepted\"}";
