@@ -1193,6 +1193,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueQueueRestrictionUntimed, "客户端报告队伍限制，未报告有效等待时长"),
             Pair(UiTextKeys.LeagueQueueRestrictionPartial, "部分限制时长或归属未知"),
             Pair(UiTextKeys.LeagueQueueStatusUnknown, "队列状态不可用"),
+            Pair(UiTextKeys.LeagueQueueSearchReportedError, "客户端报告排队状态异常，等待时间未确认"),
             Pair(UiTextKeys.LeagueQueueStatusFound, "已找到对局"),
             Pair(UiTextKeys.LeagueQueueRoomConflict, "排队与房间的模式不一致，暂不显示排队时间"),
             Pair(UiTextKeys.LeagueQueueStatusIdle, "未在排队"),

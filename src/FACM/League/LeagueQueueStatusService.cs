@@ -50,7 +50,8 @@ namespace FACM.League
         {
             get
             {
-                if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                if (!Available) return UiTextRuntime.Text(SearchState == "Error" ?
+                    UiTextKeys.LeagueQueueSearchReportedError : UiTextKeys.LeagueQueueStatusUnknown);
                 if (RoomQueueConflict) return UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict);
                 var found = SearchState == "Found";
                 // Show elapsed whole seconds without jumping ahead of the observed wait.
@@ -134,6 +135,8 @@ namespace FACM.League
             object rawState;
             root.TryGetValue("searchState", out rawState);
             var searchState = rawState as string;
+            // The client skips Error search updates; even a false activity flag does not establish an idle queue.
+            if (searchState == "Error") return new LeagueQueueStatus { SearchState = searchState };
             if (rawState != null && string.IsNullOrWhiteSpace(searchState)) return LeagueQueueStatus.Unavailable;
             var recognizedActive = searchState == "Searching" || searchState == "Found";
             object inQueue;

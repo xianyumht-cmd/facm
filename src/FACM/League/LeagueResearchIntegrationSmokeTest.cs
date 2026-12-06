@@ -252,6 +252,16 @@ namespace FACM.League
             var ended = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Abandoned\",\"isCurrentlyInQueue\":false}"));
             Require(ended.Available && !ended.InQueue, "Explicit inactive evidence was lost.");
+            const string searchError = "{\"searchState\":\"Error\",\"isCurrentlyInQueue\":false,\"timeInQueue\":15,\"estimatedQueueTime\":30}";
+            var reportedError = LeagueQueueStatusService.ParseSearch(Bytes(searchError));
+            Require(!reportedError.Available && !reportedError.ElapsedKnown && !reportedError.EstimateKnown &&
+                reportedError.Summary == UiTextRuntime.Text(UiTextKeys.LeagueQueueSearchReportedError),
+                "An explicit client queue error must not display idle or residual queue timings.");
+            var faultyQueue = new LeagueInsightService(new FakeClient { SearchBody = searchError,
+                ServiceNoticeBody = "[]" }).ReadAsync("Matchmaking", CancellationToken.None).GetAwaiter().GetResult();
+            Require(!faultyQueue.Queue.Available && faultyQueue.Leaver.Available && faultyQueue.ServiceStatus.Available &&
+                LeagueInsightPresentation.Project(faultyQueue, "Matchmaking")["queue"] == reportedError.Summary,
+                "A queue error must not suppress independent restrictions or service notices.");
         }
 
         private static void ValidateServiceNoticeEvidence()
