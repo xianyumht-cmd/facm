@@ -11,6 +11,12 @@ namespace FACM.League
     {
         internal static async Task ValidateAsync()
         {
+            var scalar = char.ConvertFromUtf32(0x20000);
+            Require(LeagueFriendPresenceReminder.NotificationLabel(" 开\u202e黑\n好友 ", " 123 ") == "开黑 好友#123" &&
+                LeagueFriendPresenceReminder.NotificationLabel("\u202e\n", "123") == null &&
+                LeagueFriendPresenceReminder.NotificationLabel(new string('a', 47) + scalar, null) == new string('a', 47) &&
+                LeagueFriendPresenceReminder.NotificationLabel(new string('a', 46) + scalar, "123") == new string('a', 46) + scalar,
+                "Tray names must stay on one line, preserve full Unicode scalars, and never render a nameless tag.");
             const string friendFrame = "[8,\"OnJsonApiEvent\",{\"eventType\":\"Update\",\"uri\":\"/lol-chat/v1/friends\",\"data\":[]}]";
             Require(LeagueChatEventStream.TryParse(friendFrame, out var message) && message.FriendsChanged &&
                 message.ConversationId == null && !LeagueChatEventStream.TryParse(friendFrame.Replace("/friends", "/friend-counts"), out _) &&

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -230,10 +231,47 @@ namespace FACM.League
                 var friend = group.First();
                 var online = IsOnline(friend.Availability);
                 if (!online.HasValue || !watched.Contains(Hash(friend.Puuid)) || string.IsNullOrWhiteSpace(friend.Name)) continue;
-                var name = friend.Name + (string.IsNullOrEmpty(friend.Tag) ? "" : "#" + friend.Tag);
-                result.Friends.Add(friend.Puuid, new Presence { Name = name.Length <= 48 ? name : name.Substring(0, 48), Online = online.Value });
+                var name = NotificationLabel(friend.Name, friend.Tag);
+                if (name == null) continue;
+                result.Friends.Add(friend.Puuid, new Presence { Name = name, Online = online.Value });
             }
             return result;
+        }
+
+        internal static string NotificationLabel(string name, string tag)
+        {
+            const int limit = 48;
+            var label = new StringBuilder(limit);
+            AppendPlainLabel(label, name, limit);
+            if (label.Length == 0) return null;
+            var suffix = new StringBuilder();
+            AppendPlainLabel(suffix, tag, limit - label.Length - 1);
+            if (suffix.Length > 0) label.Append('#').Append(suffix);
+            return label.ToString();
+        }
+
+        private static void AppendPlainLabel(StringBuilder output, string text, int limit)
+        {
+            if (string.IsNullOrEmpty(text) || limit <= 0) return;
+            for (var i = 0; i < text.Length;)
+            {
+                var ch = text[i];
+                var length = char.IsHighSurrogate(ch) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+                if (length == 1 && char.IsSurrogate(ch)) { i++; continue; }
+                var category = CharUnicodeInfo.GetUnicodeCategory(text, i);
+                if (char.IsWhiteSpace(ch))
+                {
+                    if (output.Length > 0 && output.Length < limit && output[output.Length - 1] != ' ') output.Append(' ');
+                }
+                else if (category != UnicodeCategory.Control &&
+                    (category != UnicodeCategory.Format || ch == '\u200c' || ch == '\u200d'))
+                {
+                    if (output.Length + length > limit) break;
+                    output.Append(text, i, length);
+                }
+                i += length;
+            }
+            while (output.Length > 0 && output[output.Length - 1] == ' ') output.Length--;
         }
 
         private HashSet<string> PreferencesFor(string scope, out int revision)
