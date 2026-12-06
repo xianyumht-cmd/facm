@@ -431,6 +431,14 @@ namespace FACM.League
                 ResetIdentity();
                 return;
             }
+            if (_queue == status.QueueId && status.SearchState == "Searching" &&
+                status.SecondsInQueue == _elapsed && now >= _observed)
+            {
+                // Repeated server snapshots do not make the old elapsed value fresher.
+                // A prolonged freeze makes ReadyCheck-only completion unverified.
+                if ((now - _observed).TotalSeconds > 8) MarkUnavailable();
+                return;
+            }
             if (Discontinuous(status, now))
             {
                 if (HasSearchBoundary(status)) Finish(now, false);
@@ -710,6 +718,16 @@ namespace FACM.League
             result = history.Summarize("HN1", 450, now, null);
             if (result.Completed != 2 || result.Interrupted != 1)
                 throw new InvalidOperationException("Fresh continuous evidence did not recover after unknown phase.");
+
+            var frozenHistory = new LeagueQueueHistory(null);
+            var frozenObserver = new LeagueQueueHistoryObserver(null, frozenHistory);
+            frozenObserver.Observe(phase("Matchmaking", 20), owner, search("Searching", 10));
+            frozenObserver.Observe(phase("Matchmaking", 24), owner, search("Searching", 10));
+            frozenObserver.Observe(phase("Matchmaking", 29), owner, search("Searching", 10));
+            frozenObserver.Observe(phase("ReadyCheck", 30), owner, null);
+            var frozen = frozenHistory.Summarize("HN1", 450, now, null);
+            if (frozen.Completed != 0 || frozen.Interrupted != 1)
+                throw new InvalidOperationException("A frozen queue timer renewed an old completion observation.");
 
             var replacement = new LeagueClientSession("fixture", 2, 12346, "fixture-b", "https", "fixture", "HN2");
             observer.Observe(null, null, null);
