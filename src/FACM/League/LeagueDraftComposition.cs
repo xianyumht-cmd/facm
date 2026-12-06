@@ -11,12 +11,19 @@ namespace FACM.League
     // Observation loss is not proof of another player's connection state or intent.
     internal sealed class LeagueDraftObservationHealth
     {
+        private LeagueClientSession _owner;
         private bool _observed;
         private long? _missingSince;
 
-        internal bool Observe(bool inChampSelect, bool available, bool starting, long stamp)
+        internal bool Observe(LeagueClientSession owner, bool inChampSelect, bool available, bool starting, long stamp)
         {
-            if (!inChampSelect || starting)
+            if (!LeagueEncounterReplayService.SessionMatches(_owner, owner))
+            {
+                _owner = owner;
+                _observed = false;
+                _missingSince = null;
+            }
+            if (owner == null || !inChampSelect || starting)
             {
                 _observed = false;
                 _missingSince = null;

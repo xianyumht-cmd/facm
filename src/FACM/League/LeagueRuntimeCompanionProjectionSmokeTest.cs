@@ -204,14 +204,22 @@ namespace FACM.League
         {
             var start = System.Diagnostics.Stopwatch.Frequency * 10L;
             var health = new LeagueDraftObservationHealth();
-            Require(!health.Observe(true, false, false, start) &&
-                !health.Observe(true, true, false, start) &&
-                !health.Observe(true, false, false, start) &&
-                !health.Observe(true, false, false, start + 5 * System.Diagnostics.Stopwatch.Frequency) &&
-                health.Observe(true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
-                !health.Observe(true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
-                !health.Observe(false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
-                "Only sustained loss after an observed draft may raise a local data interruption warning.");
+            var owner = new LeagueClientSession("LeagueClientUx", 123, 48001, "fixture", "https", "test", "HN1");
+            var replacement = new LeagueClientSession("LeagueClientUx", 456, 48002, "fixture", "https", "test", "HN1");
+            Require(!health.Observe(owner, true, false, false, start) &&
+                !health.Observe(owner, true, true, false, start) &&
+                !health.Observe(owner, true, false, false, start) &&
+                !health.Observe(owner, true, false, false, start + 5 * System.Diagnostics.Stopwatch.Frequency) &&
+                health.Observe(owner, true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, false, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, false, false, start + 14 * System.Diagnostics.Stopwatch.Frequency),
+                "Only sustained loss after an observed draft in the same client session may raise a local warning.");
+            Require(!health.Observe(replacement, true, true, false, start) &&
+                !health.Observe(replacement, true, false, false, start) &&
+                health.Observe(replacement, true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
+                "The replacement can raise its own warning, which clears on recovery and phase exit.");
             var state = new LeagueBenchQuickPickState { SessionAvailable = true, GameMode = "CLASSIC", QueueId = 420 };
             var traits = new Dictionary<int, LeagueDraftChampionTraits>();
             var ranges = new Dictionary<int, int>();
