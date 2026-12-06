@@ -119,6 +119,7 @@ namespace FACM.League
                 .GroupBy(skinId => skinId).Where(group => group.Count() > 1).Select(group => group.Key));
             var owned = 0;
             var unownedWithArt = 0;
+            var unownedWithoutArt = 0;
             var excluded = 0;
             var unknown = 0;
             foreach (var skin in skins)
@@ -135,12 +136,17 @@ namespace FACM.League
                 }
                 var status = Get(Get(skin, "ownership"), "owned") as bool?;
                 if (status == true) owned++;
-                else if (status == false && HasSplashReference(skin)) unownedWithArt++;
+                else if (status == false)
+                {
+                    if (HasSplashReference(skin)) unownedWithArt++;
+                    else { unownedWithoutArt++; unknown++; }
+                }
                 else unknown++;
             }
             builder.AppendLine("I8CatalogSample=inventory_only");
             builder.Append("I8OwnedRows=").AppendLine(owned.ToString(CultureInfo.InvariantCulture));
             builder.Append("I8UnownedRowsWithArtReference=").AppendLine(unownedWithArt.ToString(CultureInfo.InvariantCulture));
+            builder.Append("I8UnownedRowsWithoutVerifiedArtReference=").AppendLine(unownedWithoutArt.ToString(CultureInfo.InvariantCulture));
             builder.Append("I8RowsExcludedByConfig=").AppendLine(haveDisabledList
                 ? excluded.ToString(CultureInfo.InvariantCulture) : "unavailable");
             builder.Append("I8UnqualifiedRows=").AppendLine(unknown.ToString(CultureInfo.InvariantCulture));
@@ -152,9 +158,19 @@ namespace FACM.League
 
         private static bool HasSplashReference(object skin)
         {
+            const string prefix = "/lol-game-data/assets/";
             var path = Get(skin, "uncenteredSplashPath") as string;
-            return !string.IsNullOrEmpty(path) && path.StartsWith("/lol-game-data/assets/", StringComparison.Ordinal) &&
-                path.Length <= 256 && !path.Contains("..") && path.IndexOfAny(new[] { '?', '#', '\\' }) < 0;
+            if (string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var segments = path.Substring(prefix.Length).Split('/');
+            var leaf = segments[segments.Length - 1];
+            var dot = leaf.LastIndexOf('.');
+            if (dot <= 0 || !LeagueLobbyRoomService.SafeSegment(leaf.Substring(0, dot)) ||
+                segments.Take(segments.Length - 1).Any(segment => !LeagueLobbyRoomService.SafeSegment(segment))) return false;
+            switch (leaf.Substring(dot + 1).ToLowerInvariant())
+            {
+                case "jpg": case "jpeg": case "png": case "webp": return true;
+                default: return false;
+            }
         }
 
         internal static void ValidateForSmokeTest()
@@ -189,6 +205,22 @@ namespace FACM.League
                 !duplicateEvidence.Contains("I8UnownedRowsWithArtReference=0") ||
                 !duplicateEvidence.Contains("I8UnqualifiedRows=2") || duplicateEvidence.Contains("22003"))
                 throw new InvalidOperationException("Ambiguous duplicate skin ownership was counted or disclosed.");
+            var unusableArt = new[] { "/lol-game-data/assets/", "/lol-game-data/assets/folder/",
+                "/lol-game-data/assets/folder//preview.png", "/lol-game-data/assets/preview.html",
+                "/lol-game-data/assets/preview.jpg#anchor", "/lol-game-data/assets/%2e/preview.jpg" };
+            var badArtEvidence = Describe(config, new Dictionary<string, object>
+            {
+                ["id"] = 22,
+                ["skins"] = unusableArt.Select((path, index) => (object)new Dictionary<string, object>
+                {
+                    ["id"] = 22010 + index, ["uncenteredSplashPath"] = path,
+                    ["ownership"] = new Dictionary<string, object> { ["owned"] = false }
+                }).ToArray()
+            }, Array.Empty<object>());
+            if (!badArtEvidence.Contains("I8UnownedRowsWithArtReference=0") ||
+                !badArtEvidence.Contains("I8UnownedRowsWithoutVerifiedArtReference=6") ||
+                badArtEvidence.Contains("/lol-game-data/"))
+                throw new InvalidOperationException("Incomplete artwork references were counted or exposed.");
             if (evidence.Contains(".jpg") || evidence.Contains("22003") ||
                 !Describe(null, null, null).Contains("I8CatalogSample=unavailable"))
                 throw new InvalidOperationException("Lobby field export disclosed raw inventory or lost availability.");
