@@ -235,6 +235,20 @@ namespace FACM.League
                 !canonical.EstimateUsesCompatibilityField && canonical.EstimatedSeconds == 30 &&
                 canonical.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, 30)),
                 "A compatibility-only queue estimate must not be presented as the canonical client field or override it.");
+            var canonicalZero = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":9,""estimatedQueueTime"":0,""estimatedQueueTimeInSeconds"":60}"));
+            var canonicalMalformed = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":9,""estimatedQueueTime"":{},""estimatedQueueTimeInSeconds"":60}"));
+            var canonicalNull = LeagueQueueStatusService.ParseSearch(Bytes(
+                @"{""searchState"":""Searching"",""timeInQueue"":9,""estimatedQueueTime"":null,""estimatedQueueTimeInSeconds"":60}"));
+            Require(canonicalZero.Available && canonicalZero.EstimateKnown && canonicalZero.EstimatedSeconds == 0 &&
+                !canonicalZero.EstimateUsesCompatibilityField &&
+                canonicalMalformed.Available && !canonicalMalformed.EstimateKnown &&
+                !canonicalMalformed.EstimateUsesCompatibilityField && canonicalMalformed.ElapsedKnown &&
+                canonicalZero.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown)) &&
+                canonicalMalformed.Summary.Contains(UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown)) &&
+                canonicalNull.EstimateUsesCompatibilityField && canonicalNull.EstimatedSeconds == 60,
+                "Compatibility estimates should fill absent values, not override an explicit zero or unreadable canonical value.");
             var found = LeagueQueueStatusService.ParseSearch(Bytes(
                 "{\"searchState\":\"Found\",\"estimatedQueueTimeInSeconds\":12,\"lowPriorityData\":{\"penaltyTime\":3,\"penaltyTimeRemaining\":0}}"));
             Require(found.Available && found.SearchState == "Found" && found.EstimateKnown &&

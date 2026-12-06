@@ -162,8 +162,10 @@ namespace FACM.League
             double elapsed, estimate, alternative = 0;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);
             var estimateKnown = TryReadDuration(root, "estimatedQueueTime", out estimate);
-            var compatibilityEstimate = !estimateKnown || estimate == 0;
-            compatibilityEstimate = compatibilityEstimate && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative);
+            // A present canonical field owns the estimate, including an explicit zero
+            // or an invalid value. Only a missing value permits the legacy fallback.
+            var compatibilityEstimate = !HasValue(root, "estimatedQueueTime") &&
+                TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative);
             if (compatibilityEstimate)
             {
                 estimate = alternative;
