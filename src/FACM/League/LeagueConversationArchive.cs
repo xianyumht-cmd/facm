@@ -142,7 +142,10 @@ namespace FACM.League
 
         private static string Limit(string text, int max)
         {
-            return text.Length <= max ? text : text.Substring(0, max);
+            if (text.Length <= max) return text;
+            // The byte encoder is strict: never leave half a supplementary character in a clipped label.
+            if (max > 0 && char.IsHighSurrogate(text[max - 1]) && char.IsLowSurrogate(text[max])) max--;
+            return text.Substring(0, max);
         }
 
         private static IEnumerable<Row> Filter(IEnumerable<Row> rows, string query)
@@ -308,6 +311,19 @@ namespace FACM.League
 
         internal static void ValidateForSmokeTest()
         {
+            // A supplementary glyph crossing the limit must not invalidate the encrypted archive or export.
+            const string glyph = "\U0001F41D";
+            foreach (var limit in new[] { 150, 250 })
+            {
+                var prefix = new string('x', limit - 1);
+                var clipped = Limit(prefix + glyph + "tail", limit);
+                var fitting = new string('x', limit - 2) + glyph;
+                if (clipped != prefix || Limit(fitting + "tail", limit) != fitting ||
+                    Utf8.GetString(Utf8.GetBytes(clipped)) != prefix ||
+                    Utf8.GetString(Utf8.GetBytes(fitting)) != fitting)
+                    throw new InvalidOperationException("Conversation archive clipped a Unicode character.");
+            }
+
             var root = Path.Combine(Path.GetTempPath(), "GGman-ArchiveRetention-" + Guid.NewGuid().ToString("N"));
             var portable = Path.Combine(root, "portable");
             var legacy = Path.Combine(root, "legacy");
