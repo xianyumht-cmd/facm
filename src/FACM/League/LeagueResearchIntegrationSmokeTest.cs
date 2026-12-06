@@ -688,7 +688,7 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -696,6 +696,7 @@ namespace FACM.League
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
+                    if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? 0 : i);
                     return new { summonerId = duplicate && i == 4 ? 3000000100L : 3000000000L + team + i,
                         botPlayer = false, stats };
                 }).ToArray() };
@@ -712,17 +713,22 @@ namespace FACM.League
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareGold, "50", "40"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareCs, "40", "30"),
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareDamageTaken, "50", "60"),
-                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareVision, "0", "15") }),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareVision, "0", "15"),
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareKills, "0", "10") }),
                 "Postgame comparisons did not retain sorted team identity, known zero or total lane and jungle CS.");
             var insight = new LeagueInsightSnapshot { EndOfGame = result };
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
             result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
-            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4] }),
+            Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4], teamSummary[5] }),
                 "One missing stat must suppress only that metric, with no fabricated zero total.");
             Require(Read(BuildTeam(200, false, invalidVision: true), BuildTeam(100, true)).TeamComparison()
-                    .SequenceEqual(teamSummary.Take(4)), "An invalid vision value must leave the other verified totals unchanged.");
+                    .SequenceEqual(teamSummary.Take(4).Concat(teamSummary.Skip(5))), "An invalid vision value must leave the other verified totals unchanged.");
+            Require(Read(BuildTeam(200, false, missingKills: true), BuildTeam(100, true)).TeamComparison()
+                    .SequenceEqual(teamSummary.Take(5)), "A missing kill value must not appear as a confirmed zero.");
+            Require(!result.Players[0].KdaKnown && result.Players[0].KillsKnown,
+                "Missing death and assist fields must not erase directly verified kills.");
             Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,
