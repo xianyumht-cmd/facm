@@ -100,7 +100,14 @@ namespace FACM.League
             Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == estimate,
                 "Correction, missing penalty state, placement or boundary LP entered the model.");
             notice.Tier = "PLATINUM";
+            model.Record("HN1", "account-a", game, notice);
             notice.Promoted = true;
+            notice.Demoted = true;
+            model.Record("HN1", "account-a", game, notice);
+            Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == estimate &&
+                model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
+                "An excluded cross-tier receipt or conflicting transition flags erased the prior estimate.");
+            notice.Demoted = false;
             model.Record("HN1", "account-a", game, notice);
             Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == null &&
                 model.Describe("HN1", "account-a", queue, "PLATINUM", true).Contains("0 胜 / 0 负"),

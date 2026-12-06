@@ -66,6 +66,9 @@ namespace FACM.League
                 !IsRankedTier(receipt.Tier)) return;
             var key = Tuple.Create(platform, account, receipt.QueueType);
             var valid = IsSample(game, receipt);
+            var transition = receipt.Promoted != receipt.Demoted;
+            // An excluded settlement can still be displayed, but it cannot replace the estimate's evidence.
+            if (!valid && !transition) return;
             var now = DateTime.UtcNow;
             lock (_sync)
             {
@@ -82,11 +85,8 @@ namespace FACM.League
                 }
                 // An already accepted receipt cannot reset the model after a promotion or demotion.
                 if (bucket.VerifiedReceiptIds.Contains(game.GameId)) return;
-                if (valid || receipt.Promoted || receipt.Demoted)
-                {
-                    bucket.VerifiedReceiptIds.Enqueue(game.GameId);
-                    if (bucket.VerifiedReceiptIds.Count > ReceiptCapacity) bucket.VerifiedReceiptIds.Dequeue();
-                }
+                bucket.VerifiedReceiptIds.Enqueue(game.GameId);
+                if (bucket.VerifiedReceiptIds.Count > ReceiptCapacity) bucket.VerifiedReceiptIds.Dequeue();
                 var rows = bucket.Rows;
                 if (bucket.Tier != receipt.Tier)
                 {
