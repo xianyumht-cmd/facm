@@ -33,6 +33,24 @@ namespace FACM.League
         internal int[] Order(LeagueFriendRosterSort sort) { return _orders[(int)sort]; }
         internal LeagueSocialRow At(int index) { return _rows[index - 1]; }
 
+        internal static int ResolveSelection(LeagueSocialSnapshot prior, LeagueSocialSnapshot current, LeagueSocialRow intended)
+        {
+            if (intended?.Kind != "friend" || string.IsNullOrWhiteSpace(intended.Id) ||
+                string.IsNullOrWhiteSpace(intended.Puuid) || string.IsNullOrWhiteSpace(prior?.Self) ||
+                prior.SameOwner(current) != true || current.Friends == null)
+                return 0;
+
+            var selected = 0;
+            for (var i = 0; i < current.Friends.Count; i++)
+            {
+                var row = current.Friends[i];
+                if (row.Id != intended.Id && row.Puuid != intended.Puuid) continue;
+                if (row.Id != intended.Id || row.Puuid != intended.Puuid || selected != 0) return 0;
+                selected = i + 1;
+            }
+            return selected;
+        }
+
         internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query)
         {
             query = (query ?? string.Empty).Trim();

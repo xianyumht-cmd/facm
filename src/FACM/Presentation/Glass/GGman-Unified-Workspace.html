@@ -1780,7 +1780,7 @@ function renderSocial(state){
   filter.onchange=function(){populateTargets(0,true);};
   search.oninput=sort.onchange=function(){populateTargets(Number(target.value),false,true);};
   showBatch();
-  populateTargets(state.selected,!search.value.trim()&&Number(filter.value)<0&&sort.value==="0");
+  populateTargets(state.selected,state.selected!==0&&!search.value.trim()&&Number(filter.value)<0&&sort.value==="0");
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;

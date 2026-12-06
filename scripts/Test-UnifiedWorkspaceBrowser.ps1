@@ -1191,7 +1191,7 @@ sendFixture({type:'social-state',revision:11,available:true,hasFriends:false,sam
  rows:[{index:1,label:'Incoming',kind:'request',direction:'in',canRequestAction:true}]});
 socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
 sendFixture(Object.assign({},rosterFixture,{revision:12,sameOwner:false,selected:0}));
-socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3;
+socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3&&socialTarget.selectedIndex===-1;
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');

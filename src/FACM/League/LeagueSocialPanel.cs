@@ -191,7 +191,7 @@ namespace FACM.League
                             Selected(_group, -1), InputFor(action.Key), out method, out path, out body));
             }
         }
-        private void Render(LeagueSocialSnapshot snapshot, string status, int selected = 0)
+        private void Render(LeagueSocialSnapshot snapshot, string status, int? selected = null)
         {
             var sameOwner = _snapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
             var previousFilter = sameOwner ? Selected(_filter, -1) : -1;
@@ -213,8 +213,8 @@ namespace FACM.League
                 }
             }
             finally { _populating = false; }
-            PopulateTargets(selected, !sameOwner || string.IsNullOrWhiteSpace(_search.Text) &&
-                previousFilter < 0 && _sort.SelectedIndex == 0);
+            PopulateTargets(selected.GetValueOrDefault(), !selected.HasValue && (!sameOwner ||
+                string.IsNullOrWhiteSpace(_search.Text) && previousFilter < 0 && _sort.SelectedIndex == 0));
             _status.Text = status ?? (snapshot == null ? UiTextRuntime.Text(UiTextKeys.LeagueSocialUnavailable) :
                 "好友 " + (snapshot.Friends == null ? "—" : snapshot.Friends.Count.ToString()) +
                 " · 请求 " + (snapshot.Requests == null ? "—" : snapshot.Requests.Count.ToString()) +
@@ -289,8 +289,8 @@ namespace FACM.League
                         openingChat ? Selected(_filter, -1) : presenceAction ? -1 : Selected(_group, -1), InputFor(action.Value), source.Token);
                     if (Current(source))
                     {
-                        var selectedIndex = selected == null ? 0 : result.Snapshot?.Friends?.FindIndex(row =>
-                            row.Id == selected.Id && row.Puuid == selected.Puuid) + 1 ?? 0;
+                        int? selectedIndex = presenceAction || openingChat
+                            ? LeagueFriendRosterView.ResolveSelection(_snapshot, result.Snapshot, selected) : (int?)null;
                         var status = result.Conversation != null && !_presentChat(result.Conversation)
                             ? UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy) : LeagueSocialManagementService.Status(result.State);
                         _text.Clear(); Render(result.Snapshot, status, selectedIndex);

@@ -900,7 +900,8 @@ namespace FACM.Presentation.Glass
                     {
                         var openingChat = action == LeagueSocialAction.OpenFriendChat;
                         var row = openingChat || LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
-                        var selected = row == null ? 0 : result.Snapshot?.Friends?.FindIndex(x => x.Id == row.Id && x.Puuid == row.Puuid) + 1 ?? 0;
+                        int? selected = openingChat || LeagueSocialManagementService.IsPresenceAction(action)
+                            ? LeagueFriendRosterView.ResolveSelection(expected, result.Snapshot, row) : (int?)null;
                         var status = result.Conversation != null && !_conversation.PresentFriend(module, result.Conversation)
                             ? UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy) : LeagueSocialManagementService.Status(result.State);
                         PublishSocial(result.Snapshot, status, selected, openingChat ? (int?)command.Group : null);
@@ -922,11 +923,11 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
         }
 
-        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0, int? filter = null)
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int? selected = null, int? filter = null)
         {
             if (!_insightsOpen || !_canPublish()) return;
             var sameOwner = _socialSnapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
-            if (!sameOwner && (!filter.HasValue || snapshot?.Friends == null)) filter = -1;
+            if (!sameOwner) filter = -1;
             _socialSnapshot = snapshot;
             _socialRevision++;
             var friendKeys = new HashSet<string>(snapshot?.Friends?.GroupBy(x => x.Puuid, StringComparer.Ordinal)

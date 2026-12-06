@@ -442,6 +442,22 @@ namespace FACM.League
                 friends[2].Activity.Status == null && !friends[2].Activity.Champion.HasValue &&
                 friends[3].Activity.Status == "hosting" && friends[3].Activity.Party == "open",
                 "Only display game context from recognized current presence, preserving independent rank and level.");
+            snapshot.Owner = new RoomFixture().Owner; snapshot.Self = "self";
+            friends[0].Puuid = "friend-a"; friends[1].Puuid = "friend-b";
+            var reordered = new LeagueSocialSnapshot { Owner = snapshot.Owner, Self = snapshot.Self,
+                Friends = new List<LeagueSocialRow> { friends[1], friends[0] } };
+            Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 2,
+                "The same verified friend must stay selected after roster order changes.");
+            reordered.Self = "other-account";
+            Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 0,
+                "A shared friend must not carry selection across accounts.");
+            reordered.Self = snapshot.Self;
+            reordered.Friends.Add(new LeagueSocialRow { Id = "replacement", Puuid = friends[0].Puuid });
+            Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 0,
+                "A conflicting friend identity must clear the selection.");
+            reordered.Friends.RemoveRange(1, 2);
+            Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 0,
+                "A vanished friend must not select a replacement row.");
             var inGame = UiTextRuntime.Text(UiTextKeys.LeagueSocialInGame);
             Require(friends[0].RosterLabel.Contains("Zulu#CN1 · " + inGame + " · Weekly duo") &&
                 !friends[0].Label.Contains(inGame) &&
