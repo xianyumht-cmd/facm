@@ -127,7 +127,15 @@ def load_outcome_exports(directory):
                     and type(row.get("participantId")) is int and row["participantId"] == record["selectedParticipant"]]
         if len(selected) != 1 or not valid_int(selected[0].get("championId"), 1, 65535):
             raise ValueError(f"match export #{number}: selected champion is unresolved")
-        outcomes[record["gameId"]] = (record["queueId"], selected[0]["championId"], record["selectedOutcome"] == "win")
+        created, duration = record.get("playedAtUnixMs"), record.get("durationSeconds")
+        if ((created is not None and not valid_int(created, 1, MAX_EPOCH_MS))
+                or (duration is not None and not valid_int(duration, 1, 2**31 - 1))):
+            raise ValueError(f"match export #{number}: invalid match timing")
+        earliest_end = created + duration * 1000 if created is not None and duration is not None else None
+        if earliest_end is not None and earliest_end > MAX_EPOCH_MS:
+            raise ValueError(f"match export #{number}: invalid match completion time")
+        outcomes[record["gameId"]] = (record["queueId"], selected[0]["championId"],
+                                      record["selectedOutcome"] == "win", earliest_end)
     if not outcomes:
         raise ValueError("no ggman-match-detail exports found")
     return outcomes
@@ -140,6 +148,11 @@ def pair_outcome(row, outcomes):
     match = outcomes.get(row["gameId"])
     if match is None or (row["queueId"], row["selfChampion"]) != match[:2] or row["selfChampion"] not in read_team(row["ally"]):
         raise ValueError("no outcome matches the draft's game, queue and local champion")
+    # A result dated before the exported game could have ended must not leak into an earlier cohort.
+    earliest_end = match[3]
+    if earliest_end is not None and (not valid_int(row["outcomeAtMs"], 1, MAX_EPOCH_MS)
+                                     or row["outcomeAtMs"] < earliest_end):
+        raise ValueError("claimed outcome predates the exported match's possible completion")
     return {key: value for key, value in row.items() if key not in ("gameId", "selfChampion")} | {"won": match[2]}
 
 
@@ -466,6 +479,21 @@ def self_test():
             assert "local champion" in str(exc) and known_match not in str(exc)
         else:
             raise AssertionError("accepted mismatched outcome export")
+        export = directory / "export.json"
+        earned = json.loads(export.read_text(encoding="utf-8-sig"))
+        export.write_text(json.dumps(dict(earned, playedAtUnixMs=100, durationSeconds=1)), encoding="utf-8")
+        dated = load_outcome_exports(directory)
+        try:
+            write([pair])
+            split_drafts(path, first, second, dated)
+        except ValueError as exc:
+            assert "predates" in str(exc) and known_match not in str(exc)
+        else:
+            raise AssertionError("accepted a result before exported completion")
+        write([dict(pair, outcomeAtMs=1100)])
+        kept, excluded = split_drafts(path, first, second, dated)
+        assert not kept and excluded == 1  # The outcome crossing the first boundary cannot train either cohort.
+        assert pair_outcome(dict(pair, outcomeAtMs=1101), dated)["won"]
         write([pair, dict(pair, episode="c" * 32)])
         try:
             split_drafts(path, first, second, outcomes)
