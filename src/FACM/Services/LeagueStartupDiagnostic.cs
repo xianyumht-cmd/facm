@@ -124,8 +124,24 @@ namespace FACM.Services
                 var state = data.TryGetValue("state", out var raw) ? raw as string : null;
                 evidence = ClassifyLoginEvidence(data, state);
                 if (string.IsNullOrWhiteSpace(state)) return "unknown";
-                // SUCCEEDED alone opens the original client navigation gate.
-                return state == "SUCCEEDED" ? "succeeded" : "not_succeeded";
+                // This is a diagnostic, not the client's navigation gate: conflicting terminal
+                // evidence cannot certify that the whole startup is ready.
+                if (state == "SUCCEEDED")
+                {
+                    switch (evidence)
+                    {
+                        case LeagueStartupLoginEvidence.LoggedInElsewhere:
+                        case LeagueStartupLoginEvidence.PlatformShutdown:
+                        case LeagueStartupLoginEvidence.SessionExpired:
+                        case LeagueStartupLoginEvidence.AccountBanned:
+                            return "not_succeeded";
+                        case LeagueStartupLoginEvidence.UnrecognizedError:
+                            return "unknown";
+                        default:
+                            return "succeeded";
+                    }
+                }
+                return "not_succeeded";
             }
             catch (ArgumentException) { return "unknown"; }
             catch (InvalidOperationException) { return "unknown"; }
@@ -336,6 +352,15 @@ namespace FACM.Services
                 evidence == LeagueStartupLoginEvidence.None);
             Require(ClassifyBody(true, "{\"error\":{\"messageId\":\"PLATFORM_SHUT_DOWN\"}}", out evidence) == "unknown" &&
                 evidence == LeagueStartupLoginEvidence.PlatformShutdown);
+            foreach (var gate in new[] { "LOGGED_IN_ELSEWHERE", "PLATFORM_SHUT_DOWN", "LEAGUE_TOKEN_EXPIRED", "ACCOUNT_BANNED" })
+            {
+                var body = "{\"state\":\"SUCCEEDED\",\"error\":{\"messageId\":\"" + gate + "\"}}";
+                var status = ClassifyBody(true, body);
+                Require(status == "not_succeeded" &&
+                    Assess(new[] { status, "ready", "ready", "ready" }) == "login_not_succeeded");
+            }
+            Require(ClassifyBody(true, "{\"state\":\"SUCCEEDED\",\"error\":{}}") == "unknown" &&
+                ClassifyBody(true, "{\"state\":\"SUCCEEDED\",\"error\":null}") == "succeeded");
             Require(Assess(new[] { "succeeded", "ready", "ready", "ready" }) == "readiness_observed");
             Require(Assess(new[] { "succeeded", "ready", "not_ready", "unknown" }) == "settings_not_ready");
             Require(Assess(new[] { "unknown", "ready", "ready", "ready" }) == "login_unconfirmed");
