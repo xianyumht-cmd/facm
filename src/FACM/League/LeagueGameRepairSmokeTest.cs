@@ -665,6 +665,19 @@ namespace FACM.League
             policy.Observe(true, () => window);
             Require(window.MinimizeCalls == 1 && !policy.NeedsObservation, "Do not overlap a new minimize with an unresolved earlier restore.");
 
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture(); replacement = new QueueFixture();
+            policy.Observe(true, () => window);
+            window.IsMinimized = true;
+            Require(policy.Observe(false, null) == "restore-requested", "The old episode has an in-flight restore.");
+            window.IsCurrent = false;
+            Require(policy.Observe(true, () => replacement) == "owner-lost", "A replaced HWND ends the old ownership.");
+            policy.Observe(true, () => replacement);
+            Require(replacement.MinimizeCalls == 0 && replacement.RestoreCalls == 0,
+                "Losing the old HWND while its restore overlaps a new queue must not minimize the replacement in that episode.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => replacement);
+            Require(replacement.MinimizeCalls == 1, "A confirmed exit permits minimize in the next distinct queue episode.");
+
             policy = new LeagueQueueWindowPolicy(); window = new QueueFixture();
             policy.Observe(true, () => window, false);
             for (var i = 0; i < 20; i++) policy.Observe(true, () => window, false);

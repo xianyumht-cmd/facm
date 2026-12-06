@@ -35,6 +35,9 @@ namespace FACM.League
             }
             if (_owned != null)
             {
+                // A new queue overlapping restoration must not minimize again, even if
+                // ownership is lost or the user changes the window before restore readback.
+                if (queue && _restoring) _attempted = true;
                 if (!_owned.Current) { Clear(); return "owner-lost"; }
                 var minimized = _owned.Minimized;
                 // A user-restored or maximized window no longer belongs to this operation.
@@ -45,8 +48,6 @@ namespace FACM.League
                 if (!queue) _restoring = true;
                 if (_restoring)
                 {
-                    // Do not let a new queue episode overlap an unresolved restore.
-                    if (queue) _attempted = true;
                     if (_restoreRequested)
                     {
                         if (!minimized && _observedMinimized)
