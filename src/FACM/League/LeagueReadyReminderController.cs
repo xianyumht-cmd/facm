@@ -26,6 +26,13 @@ namespace FACM.League
         private bool _ready, _ownerKnown, _done, _busy, _disposed, _configuredEnabled;
         private long _generation;
         private int _attempts;
+        private PendingDelivery _pending;
+
+        private sealed class PendingDelivery
+        {
+            internal readonly long Generation, Started;
+            internal PendingDelivery(long generation, long started) { Generation = generation; Started = started; }
+        }
 
         internal LeagueReadyReminderController(ILeagueClientApi read, Func<LeagueClientSession> session,
             Func<LeagueClientSession> cachedSession, Func<bool> enabled,
@@ -122,6 +129,8 @@ namespace FACM.League
                 }
                 _ownerKnown = true;
                 if (_busy || _done || _attempts >= 2) return;
+                if (_pending != null && _pending.Generation == _generation && Fresh(_pending.Started)) return;
+                _pending = null;
                 _busy = true;
                 _attempts++;
                 generation = _generation;
@@ -139,22 +148,30 @@ namespace FACM.League
                     outcome = Parse(bytes);
                 }
                 var currentOwner = _session();
+                var delivery = new PendingDelivery(generation, started);
                 lock (_sync)
                 {
                     if (!CurrentLocked(generation) ||
                         !LeagueMatchmakingAutomationController.SameOwner(owner, currentOwner) ||
-                        _timestamp() - started >= Stopwatch.Frequency) return;
+                        !Fresh(started)) return;
                     if (outcome == 0) return;
-                    _done = true;
-                    if (outcome != 1) return;
+                    if (outcome != 1) { _done = true; return; }
+                    _pending = delivery;
                 }
                 _publish(() =>
                 {
                     lock (_sync)
                     {
-                        if (!CurrentLocked(generation) || _timestamp() - started >= Stopwatch.Frequency) return false;
+                        if (!ReferenceEquals(_pending, delivery) || !CurrentLocked(generation) || !Fresh(started)) return false;
                         // Cached ownership is nonblocking and never discovers a replacement on the UI thread.
-                        try { return LeagueMatchmakingAutomationController.SameOwner(owner, _cachedSession()); }
+                        try
+                        {
+                            if (!LeagueMatchmakingAutomationController.SameOwner(owner, _cachedSession())) return false;
+                            // Only a valid delivery guard retires the reminder, not posting a callback
+                            // that may never run. That guard can still cover this alert's other channels.
+                            _done = true;
+                            return true;
+                        }
                         catch (Exception) { return false; }
                     }
                 });
@@ -162,6 +179,12 @@ namespace FACM.League
             catch (OperationCanceledException) { }
             catch (Exception error) { AppLog.Info("Ready reminder observation unavailable: " + error.GetType().Name); }
             finally { lock (_sync) _busy = false; }
+        }
+
+        private bool Fresh(long started)
+        {
+            var now = _timestamp();
+            return now >= started && unchecked((ulong)now - (ulong)started) < (ulong)Stopwatch.Frequency;
         }
 
         private bool CurrentLocked(long generation) =>
@@ -199,6 +222,7 @@ namespace FACM.League
                 _disposed = true;
                 _generation++;
                 _owner = null;
+                _pending = null;
             }
         }
 
@@ -336,6 +360,30 @@ namespace FACM.League
                 Parse(Encoding.UTF8.GetBytes("{\"state\":\"Invalid\",\"playerResponse\":\"None\"}")) != 0 ||
                 Parse(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"Declined\"}")) != 2)
                 throw new InvalidOperationException("Ready reminder accepted invalid, suppressed or final response.");
+            await ValidateDeferredDeliveryAsync(ready, owner).ConfigureAwait(false);
+        }
+
+        private static async Task ValidateDeferredDeliveryAsync(LeagueDashboardPhaseState ready, LeagueClientSession owner)
+        {
+            var api = new Fixture();
+            var callbacks = new List<Func<bool>>();
+            long tick = 0;
+            using (var observer = new LeagueReadyReminderController(api, () => owner, () => owner, () => true,
+                () => ready, callbacks.Add, () => tick))
+            {
+                await observer.ObserveAsync(ready).ConfigureAwait(false);
+                await observer.ObserveAsync(ready).ConfigureAwait(false);
+                if (api.Reads != 1 || callbacks.Count != 1)
+                    throw new InvalidOperationException("A queued, fresh reminder must suppress parallel observations.");
+                tick = Stopwatch.Frequency;
+                await observer.ObserveAsync(ready).ConfigureAwait(false);
+                if (api.Reads != 2 || callbacks.Count != 2 || callbacks[0]() || !callbacks[1]() || !callbacks[1]())
+                    throw new InvalidOperationException("A stale undelivered callback must not block one fresh verified reminder.");
+                tick += Stopwatch.Frequency;
+                await observer.ObserveAsync(ready).ConfigureAwait(false);
+                if (api.Reads != 2 || callbacks[1]())
+                    throw new InvalidOperationException("Verified delivery must not reopen the read budget or extend its deadline.");
+            }
         }
     }
 }
