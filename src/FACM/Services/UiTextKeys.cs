@@ -486,6 +486,7 @@ namespace FACM.Services
         public const string LeagueStartupUnavailable = "LeagueStartupUnavailable";
         public const string LeagueStartupBusy = "LeagueStartupBusy";
         public const string LeagueStartupAllReady = "LeagueStartupAllReady";
+        public const string LeagueStartupStageElapsed = "LeagueStartupStageElapsed";
         public const string LeagueStartupFirstIncomplete = "LeagueStartupFirstIncomplete";
         public const string LeagueStartupAccessRejected = "LeagueStartupAccessRejected";
         public const string LeagueStartupLoginInProgress = "LeagueStartupLoginInProgress";

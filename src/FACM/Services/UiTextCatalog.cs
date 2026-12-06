@@ -492,6 +492,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueStartupUnavailable, "暂时无法执行启动检查，请稍后重试。"),
             Pair(UiTextKeys.LeagueStartupBusy, "已有启动检查在进行，请稍后重试。"),
             Pair(UiTextKeys.LeagueStartupAllReady, "本次检查的四项客户端接口均已就绪。"),
+            Pair(UiTextKeys.LeagueStartupStageElapsed, "本地读取 {0} 毫秒"),
             Pair(UiTextKeys.LeagueStartupFirstIncomplete, "按启动顺序，最先未确认就绪的是{0}。请查看下方状态，待客户端启动后重试。"),
             Pair(UiTextKeys.LeagueStartupAccessRejected, "本机客户端接口拒绝了诊断请求。请等待连接稳定后重试。"),
             Pair(UiTextKeys.LeagueStartupLoginInProgress, "客户端正在登录。"),

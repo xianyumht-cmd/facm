@@ -39,16 +39,18 @@ namespace FACM.Services
     {
         internal LeagueStartupProbeOutcome Outcome { get; }
         internal IReadOnlyList<string> Stages { get; }
+        internal IReadOnlyList<long?> StageElapsedMs { get; }
         internal string Assessment { get; }
         internal LeagueStartupLoginEvidence LoginEvidence { get; }
         internal LeagueLoginQueueObservation LoginQueue { get; }
 
         internal LeagueStartupProbeResult(LeagueStartupProbeOutcome outcome, string[] stages = null,
             LeagueStartupLoginEvidence loginEvidence = LeagueStartupLoginEvidence.None,
-            LeagueLoginQueueObservation loginQueue = null)
+            LeagueLoginQueueObservation loginQueue = null, long?[] stageElapsedMs = null)
         {
             Outcome = outcome;
             Stages = stages == null ? Array.Empty<string>() : Array.AsReadOnly(stages);
+            StageElapsedMs = stageElapsedMs == null ? Array.Empty<long?>() : Array.AsReadOnly(stageElapsedMs);
             Assessment = stages == null ? null : LeagueStartupDiagnostic.Assess(stages);
             LoginEvidence = loginEvidence;
             LoginQueue = loginQueue;
@@ -262,6 +264,7 @@ namespace FACM.Services
             CancellationToken token, Func<bool> isCurrent = null, StringBuilder report = null)
         {
             var results = new string[Paths.Length];
+            var elapsed = new long?[Paths.Length];
             const LeagueStartupLoginEvidence none = LeagueStartupLoginEvidence.None;
             var loginEvidence = none;
             var queueEligible = false;
@@ -280,10 +283,11 @@ namespace FACM.Services
                 if (result == "authorization_rejected") blocked = true;
                 if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
+                if (attempted) elapsed[index] = watch.ElapsedMilliseconds - started;
                 if (report == null) continue;
                 report.Append(Labels[index]).Append('=').AppendLine(result);
-                report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(attempted ?
-                    (watch.ElapsedMilliseconds - started).ToString(CultureInfo.InvariantCulture) : "unknown");
+                report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(
+                    elapsed[index]?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
             }
             if (isCurrent != null && !isCurrent())
                 return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
@@ -294,7 +298,7 @@ namespace FACM.Services
                 if (isCurrent != null && !isCurrent())
                     return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
             }
-            var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results, loginEvidence, loginQueue);
+            var snapshot = new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed, results, loginEvidence, loginQueue, elapsed);
             if (report != null)
             {
                 report.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
@@ -421,7 +425,8 @@ namespace FACM.Services
                 handler.Seen.Clear(); handler.AllReady = true;
                 var ready = ObserveAsync(client, CancellationToken.None, () => true).GetAwaiter().GetResult();
                 Require(ready.Outcome == LeagueStartupProbeOutcome.Observed && ready.Assessment == "readiness_observed" &&
-                    ready.Stages.Count == 4 && ready.Stages[0] == "succeeded" && ready.Stages[3] == "ready");
+                    ready.Stages.Count == 4 && ready.Stages[0] == "succeeded" && ready.Stages[3] == "ready" &&
+                    ready.StageElapsedMs.Count == 4 && ready.StageElapsedMs[0].HasValue && ready.StageElapsedMs[3].HasValue);
 
                 handler.Seen.Clear(); output.Clear();
                 handler.LoginBody = "{\"state\":\"FAILED\",\"error\":{\"messageId\":\"LOGGED_IN_ELSEWHERE\",\"details\":\"fixture-secret\"}}";
@@ -476,7 +481,15 @@ namespace FACM.Services
 
                 handler.Seen.Clear(); handler.RejectConfig = true;
                 queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();
-                Require(handler.Seen.Count == 2 && queued.Assessment == "authorization_rejected" && queued.LoginQueue == null);
+                Require(handler.Seen.Count == 2 && queued.Assessment == "authorization_rejected" && queued.LoginQueue == null &&
+                    queued.StageElapsedMs[0].HasValue && queued.StageElapsedMs[1].HasValue &&
+                    !queued.StageElapsedMs[2].HasValue && !queued.StageElapsedMs[3].HasValue);
+                var ui = UiTextCatalog.Load();
+                var projected = new FACM.League.LeagueStartupDiagnosticUi(ui, queued);
+                var untimed = new FACM.League.LeagueStartupDiagnosticUi(ui,
+                    new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed,
+                        new[] { "unknown", "authorization_rejected", "not_run_authorization_rejected", "not_run_authorization_rejected" }));
+                Require(projected.Rows[0] != untimed.Rows[0] && projected.Rows[3] == untimed.Rows[3]);
 
                 handler.Seen.Clear(); handler.RejectConfig = false; handler.QueueBody = new string('x', 4097);
                 queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();

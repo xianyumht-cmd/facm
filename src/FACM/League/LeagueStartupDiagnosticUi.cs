@@ -32,6 +32,9 @@ namespace FACM.League
                 var label = StageStatusLabel(result.Stages[index]);
                 if (firstIncomplete < 0 && label != UiTextKeys.LeagueStartupReady) firstIncomplete = index;
                 rows[index] = ui.Get(StageLabels[index]) + " · " + ui.Get(label);
+                if (index < result.StageElapsedMs.Count && result.StageElapsedMs[index].HasValue)
+                    rows[index] += " · " + ui.Get(UiTextKeys.LeagueStartupStageElapsed).Replace("{0}",
+                        result.StageElapsedMs[index].Value.ToString(CultureInfo.CurrentCulture));
                 if (index != 0) continue;
                 if (queue != null)
                 {
