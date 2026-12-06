@@ -473,6 +473,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueIncidentHint, "查看本机 Windows 最近记录的客户端崩溃和未响应事件。"),
             Pair(UiTextKeys.LeagueIncidentRecent, "本机 Windows 最近 {0} 分钟：优先显示每个组件的崩溃和未响应记录"),
             Pair(UiTextKeys.LeagueIncidentDesktopCounts, "当前桌面进程数 · 后台 {0} · 界面 {1} · 渲染 {2}"),
+            Pair(UiTextKeys.LeagueIncidentRecordCount, "本次读取到 {0} 条同类日志"),
             Pair(UiTextKeys.LeagueIncidentProcessesNewer, "当前桌面同组件进程均晚于此记录启动，未验证恢复"),
             Pair(UiTextKeys.LeagueIncidentDesktopUnknown, "当前桌面进程状态无法确认"),
             Pair(UiTextKeys.LeagueIncidentNone, "可读记录中未发现客户端崩溃、未响应或关联错误报告"),

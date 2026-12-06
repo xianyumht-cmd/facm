@@ -803,14 +803,15 @@ namespace FACM.League
             var known = scan.Incidents.Where(item => !item.Launcher && IncidentAppLabel(item.App) != null)
                 .OrderByDescending(item => item.ObservedUtc).ToArray();
             var direct = known.Where(item => item.Kind == "crash" || item.Kind == "hang")
-                .GroupBy(item => (item.App, item.Kind)).Select(group => group.First()).ToArray();
-            var directlyObserved = new HashSet<(string App, string Kind)>(direct.Select(item => (item.App, item.Kind)));
+                .GroupBy(item => (item.App, item.Kind))
+                .Select(group => (Item: group.First(), Records: group.Count())).ToArray();
+            var directlyObserved = new HashSet<(string App, string Kind)>(direct.Select(x => (x.Item.App, x.Item.Kind)));
             // A WER report only supplements a missing event of its own kind; its timestamp still describes the report.
             var reports = known.Where(item => item.Kind == "wer_report")
                 .Select(item => (Item: item, Kind: IncidentReportKind(item.WerType)))
                 .Where(report => report.Kind != null && !directlyObserved.Contains((report.Item.App, report.Kind)))
-                .GroupBy(report => (report.Item.App, report.Kind)).Select(group => group.First().Item);
-            var latest = direct.Concat(reports).OrderByDescending(item => item.ObservedUtc).ToArray();
+                .GroupBy(report => (report.Item.App, report.Kind)).Select(group => (Item: group.First().Item, Records: 1));
+            var latest = direct.Concat(reports).OrderByDescending(x => x.Item.ObservedUtc).ToArray();
             var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
             var lines = new List<string> { DescribeDesktopProcesses(inventory) };
             if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
@@ -819,7 +820,7 @@ namespace FACM.League
                 return Result(false, false, "unavailable", string.Join(Environment.NewLine, lines), "incident=unavailable");
             }
             lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes));
-            foreach (var item in latest)
+            foreach (var (item, records) in latest)
             {
                 var line = UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
                     UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash :
@@ -827,6 +828,8 @@ namespace FACM.League
                         IncidentReportKind(item.WerType) == "hang" ? UiTextKeys.LeagueIncidentHangReport :
                         UiTextKeys.LeagueIncidentCrashReport) +
                     " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                if (records > 1)
+                    line += " · " + LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecordCount, records);
                 var name = item.App.Substring(0, item.App.Length - ".exe".Length);
                 var peers = inventory?.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (item.Kind != "wer_report" && peers?.Length > 0 && peers.All(p => p.StartedUtcTicks > item.ObservedUtc.Ticks))
