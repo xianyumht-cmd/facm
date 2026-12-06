@@ -1243,6 +1243,10 @@ namespace FACM.Services
         public const string LeagueHighlightOff = "LeagueHighlightOff";
         public const string LeagueHighlightCounts = "LeagueHighlightCounts";
         public const string LeagueHighlightFormatCounts = "LeagueHighlightFormatCounts";
+        public const string LeagueHighlightSkipLate = "LeagueHighlightSkipLate";
+        public const string LeagueHighlightSkipWindow = "LeagueHighlightSkipWindow";
+        public const string LeagueHighlightSkipFrame = "LeagueHighlightSkipFrame";
+        public const string LeagueHighlightSkipMedia = "LeagueHighlightSkipMedia";
         public const string LeagueLiveRefresh = "LeagueLiveRefresh";
         public const string LeagueLiveReadOnly = "LeagueLiveReadOnly";
         public const string LeagueLiveLocalPlayer = "LeagueLiveLocalPlayer";

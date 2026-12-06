@@ -52,6 +52,8 @@ namespace FACM.League
                 }
                 status.Text = ui.Get(key) + " · " + string.Format(ui.Get(UiTextKeys.LeagueHighlightFormatCounts),
                     current.SavedPictures, current.SavedClips, current.Skipped);
+                if (current.LastSkipTextKey != null)
+                    status.Text += Environment.NewLine + ui.Get(current.LastSkipTextKey);
                 arm.Enabled = !current.Running && LeagueHighlightEvents.Valid(Options());
                 stop.Enabled = current.Running && current.Status != "stopping";
                 foreach (var choice in choices) choice.Enabled = !current.Running;

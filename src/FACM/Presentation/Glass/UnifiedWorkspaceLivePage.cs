@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using FACM.League;
+using FACM.Services;
 
 namespace FACM.Presentation.Glass
 {
@@ -93,7 +94,8 @@ namespace FACM.Presentation.Glass
             var current = _observedHighlights.Current;
             _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {
                 type = "highlight-status", current.Status, current.Running, current.Saved,
-                current.SavedPictures, current.SavedClips, current.Skipped }));
+                current.SavedPictures, current.SavedClips, current.Skipped,
+                LastSkip = current.LastSkipTextKey == null ? null : UiTextRuntime.Text(current.LastSkipTextKey) }));
         }
 
         internal void CancelLiveRead()

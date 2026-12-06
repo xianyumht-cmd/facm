@@ -108,7 +108,8 @@ namespace FACM.League
                             File.ReadAllBytes(Directory.GetFiles(directory, "*.avi").Single()).SequenceEqual(new byte[] { 5 }),
                             "An independent final move failure must not discard the other format.");
                         var counts = capture.Current;
-                        Require(counts.SavedPictures == 0 && counts.SavedClips == 1 && counts.Skipped == 1 && counts.Saved == 1,
+                        Require(counts.SavedPictures == 0 && counts.SavedClips == 1 && counts.Skipped == 1 && counts.Saved == 1 &&
+                            counts.LastSkipTextKey == FACM.Services.UiTextKeys.LeagueHighlightSkipMedia,
                             "Only a committed file may increment the success count for its own format.");
                     }
                 }

@@ -21,7 +21,7 @@ namespace FACM.League
     {
         internal sealed class State
         {
-            internal string Status;
+            internal string Status, LastSkipTextKey;
             internal int SavedPictures, SavedClips, Skipped;
             internal int Saved => SavedPictures + SavedClips;
             internal bool Running;
@@ -35,7 +35,7 @@ namespace FACM.League
         private CancellationTokenSource _run;
         private Task _stopSignal;
         private bool _disposed;
-        private string _status = "off";
+        private string _status = "off", _lastSkipTextKey;
         private int _savedPictures, _savedClips, _skipped;
         internal event Action StateChanged;
 
@@ -46,7 +46,7 @@ namespace FACM.League
         }
 
         internal State Current { get { lock (_sync) return new State { Status = _status, SavedPictures = _savedPictures,
-            SavedClips = _savedClips, Skipped = _skipped, Running = _run != null }; } }
+            SavedClips = _savedClips, Skipped = _skipped, LastSkipTextKey = _lastSkipTextKey, Running = _run != null }; } }
 
         internal void Arm(LeagueHighlightOptions options)
         {
@@ -58,6 +58,7 @@ namespace FACM.League
                 {
                     var source = new CancellationTokenSource();
                     _run = source; _status = "starting"; _savedPictures = _savedClips = _skipped = 0;
+                    _lastSkipTextKey = null;
                     _ = Task.Run(() => RunAsync(options, source));
                 }
             }
@@ -118,11 +119,11 @@ namespace FACM.League
                         if (!match.Matches(await _readMatch(token).ConfigureAwait(false))) { ending = "unavailable"; break; }
                         if (since.Elapsed <= TimeSpan.FromSeconds(4))
                             await CaptureAsync(window, match, trigger.Id, options, token).ConfigureAwait(false);
-                        else SkipCapture();
+                        else SkipCapture(UiTextKeys.LeagueHighlightSkipLate);
                         // Do not take late shots for events that happened while frames were being encoded.
                         events.SkipBacklog();
                     }
-                    else if (trigger != null) SkipCapture();
+                    else if (trigger != null) SkipCapture(UiTextKeys.LeagueHighlightSkipWindow);
                     await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
                 }
             }
@@ -161,7 +162,8 @@ namespace FACM.League
                 {
                     var request = !clip ? LeagueHighlightFrameRequest.Picture : picture ? LeagueHighlightFrameRequest.Both : LeagueHighlightFrameRequest.Clip;
                     var frame = worker == null ? null : await worker.ReadFrameAsync(request, token).ConfigureAwait(false);
-                    if (frame == null || !_inGame()) { SkipCapture(); return; }
+                    if (!_inGame()) { SkipCapture(UiTextKeys.LeagueHighlightSkipWindow); return; }
+                    if (frame == null) { SkipCapture(UiTextKeys.LeagueHighlightSkipFrame); return; }
                     var elapsed = Stopwatch.StartNew();
                     if (clip && frame.Jpeg != null)
                         pendingClip = await StageMediaAsync(_store,
@@ -174,13 +176,13 @@ namespace FACM.League
                         }, token).ConfigureAwait(false);
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
-                { SkipCapture(); return; }
+                { SkipCapture(UiTextKeys.LeagueHighlightSkipWindow); return; }
                 bool PublishInForeground(Action move) => PublishFile(move, window.Current);
                 if (picture) CommitAndCount(_store, pendingPicture, match.Game, eventId, true, token, PublishInForeground);
                 if (clip) CommitAndCount(_store, pendingClip, match.Game, eventId, false, token, PublishInForeground);
             }
-            catch (IOException) { SkipCapture(); }
-            catch (UnauthorizedAccessException) { SkipCapture(); }
+            catch (IOException) { SkipCapture(UiTextKeys.LeagueHighlightSkipMedia); }
+            catch (UnauthorizedAccessException) { SkipCapture(UiTextKeys.LeagueHighlightSkipMedia); }
             finally { _store.Abandon(pendingPicture); _store.Abandon(pendingClip); }
         }
 
@@ -188,7 +190,7 @@ namespace FACM.League
             bool picture, CancellationToken token, Func<Action, bool> publish = null)
         {
             var saved = TryCommitMedia(store, pending, game, eventId, picture ? ".png" : ".avi", token, publish);
-            if (!saved) SkipCapture();
+            if (!saved) SkipCapture(UiTextKeys.LeagueHighlightSkipMedia);
             else
             {
                 lock (_sync) { if (picture) _savedPictures++; else _savedClips++; }
@@ -269,9 +271,9 @@ namespace FACM.League
             }
         }
 
-        private void SkipCapture()
+        private void SkipCapture(string textKey)
         {
-            lock (_sync) _skipped++;
+            lock (_sync) { _skipped++; _lastSkipTextKey = textKey; }
             NotifyStateChanged();
         }
 

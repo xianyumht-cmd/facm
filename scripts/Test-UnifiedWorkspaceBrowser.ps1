@@ -400,14 +400,16 @@ scenePass=scenePass&&captureArm.disabled;
 captureClip.click();
 captureArm.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-arm:23';
-sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,SavedPictures:1,SavedClips:0,Skipped:2});
+sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,SavedPictures:1,SavedClips:0,Skipped:2,LastSkip:'Fixture <b>skip</b>'});
 scenePass=scenePass&&captureArm.disabled&&!captureStop.disabled&&captureClip.disabled&&
- document.querySelector('#highlightStatus').textContent.includes('已保存截图 1 · 已保存短片 0 · 已跳过 2');
+ document.querySelector('#highlightStatus').textContent.includes('已保存截图 1 · 已保存短片 0 · 已跳过 2 · Fixture <b>skip</b>')&&
+ !document.querySelector('#highlightStatus b');
 captureStop.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-stop';
 sendFixture({type:'live-failed'});
 sendFixture({type:'highlight-status',Status:'off',Running:false});
-scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled;
+scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled&&
+ !document.querySelector('#highlightStatus').textContent.includes('Fixture');
 sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[
  {side:'enemy',name:'Opponent',champion:55},{side:'ally',name:'Ally',champion:22,score:'补刀 37'},
  {side:'ally',local:true,name:'Self',champion:99,score:'等级 6 · KDA 0/1/2 · 视野 0'},
