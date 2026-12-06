@@ -1552,6 +1552,18 @@ namespace FACM.League
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有表情 · 未知") &&
                 result.Rewards.AssetRows.Contains("已拥有头像 · 1"), "Malformed collection does not suppress other asset counts.");
+            var originalCurrencyRows = api.ExtraRows;
+            api.ExtraRows += @",{""lootId"":""UNKNOWN_count"",""type"":""CURRENCY""}";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.LootCounts == null &&
+                result.Rewards.AssetRows.Contains("蓝色精萃 · 55") && result.Rewards.AssetRows.Contains("战利品数量 · 未知") &&
+                api.Writes == 0, "A known legacy balance remains visible without authorizing spends on a partial inventory.");
+            api.ExtraRows = originalCurrencyRows + @",{""lootId"":""CURRENCY_champion"",""count"":9,""type"":""CURRENCY""}";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("蓝色精萃 · 未知") &&
+                result.Rewards.AssetRows.Contains("橙色精萃 · 7") && api.Writes == 0,
+                "A contradictory legacy blue balance cannot be selected by row order.");
+            api.ExtraRows = originalCurrencyRows;
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, expected.Loot[0], CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "stale" && api.Writes == 0, "Asset overview accepts no selected item or mutation arguments.");
             api.LegacyLootUnavailable = true;

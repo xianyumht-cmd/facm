@@ -2840,8 +2840,11 @@ namespace FACM.League
             if (mode == true)
                 snapshot.AssetBlueEssence = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
                     ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence");
-            else if (mode == false && snapshot.LootCounts != null && snapshot.LootCounts.TryGetValue(BlueCurrencyId, out var balance))
-                snapshot.AssetBlueEssence = balance;
+            else if (mode == false && snapshot.LootRows != null &&
+                snapshot.LootRows.TryGetValue(BlueCurrencyId, out var currency) && currency.LootType == "CURRENCY" &&
+                snapshot.AmbiguousLootIds?.Contains(BlueCurrencyId) != true &&
+                !snapshot.LootRows.Values.Any(row => row.LootId != BlueCurrencyId && row.LootName == BlueCurrencyId))
+                snapshot.AssetBlueEssence = currency.Count;
             else snapshot.AssetBlueEssence = null;
             if (includeCollection)
             {
