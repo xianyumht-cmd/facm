@@ -1373,6 +1373,14 @@ var search=document.querySelector('#toolSearch');search.value='自动选禁';sea
 var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
 indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
 if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
+var aliasStart=window.__sceneCommands.length;
+search.value='ＣＰＵ　内存';search.dispatchEvent(new Event('input',{bubbles:true}));
+var aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
+indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.section==='performance';
+search.value='重连　卡住';search.dispatchEvent(new Event('input',{bubbles:true}));
+aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
+indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.route==='repair'&&
+ window.__sceneCommands.length===aliasStart;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');sendFixture('sidebar:close');
 var toolKeysStart=window.__sceneCommands.length;
 document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
