@@ -1139,8 +1139,14 @@ namespace FACM.League
                 var encrypted = System.IO.Directory.GetFiles(root, "*.bin");
                 Require(encrypted.Length == 1 && !Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(encrypted[0])).Contains("previous"),
                     "Archived chat was stored as plaintext.");
+                var originalCiphertext = System.IO.File.ReadAllBytes(encrypted[0]);
+                System.IO.File.SetLastWriteTimeUtc(encrypted[0], new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+                var beforeDuplicate = System.IO.File.GetLastWriteTimeUtc(encrypted[0]);
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "PREVIOUS", null, token).GetAwaiter().GetResult();
-                Require(result.Archive.Count == 1 && result.Archive.Matched == 1, "Duplicate save changed count or keyword matching.");
+                Require(result.State == "archive-saved" && result.Archive.Count == 1 && result.Archive.Matched == 1 &&
+                    result.Archive.Saved == 1 && System.IO.File.GetLastWriteTimeUtc(encrypted[0]) == beforeDuplicate &&
+                    System.IO.File.ReadAllBytes(encrypted[0]).SequenceEqual(originalCiphertext),
+                    "Duplicate save must confirm the existing row without rewriting the encrypted file.");
                 var detailReads = api.DetailReads;
                 var export = System.IO.Path.Combine(root, "history.json");
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "Ally", export, token).GetAwaiter().GetResult();
@@ -1162,7 +1168,9 @@ namespace FACM.League
                 api.ReplaceFirstBody("changed");
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
                 Require(result.Archive.Count == 1 && result.Archive.Rows[0].Body == "changed" &&
-                    result.Archive.Rows[0].ObservedChange != null, "A same-ID body change must mark the existing archived row.");
+                    result.Archive.Rows[0].ObservedChange != null &&
+                    !System.IO.File.ReadAllBytes(encrypted[0]).SequenceEqual(originalCiphertext),
+                    "A same-ID body change must mark and persist the existing archived row.");
                 api.SuppressHistory = true;
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();
                 Require(result.State == "unavailable" &&

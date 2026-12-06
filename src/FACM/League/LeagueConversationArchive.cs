@@ -126,7 +126,7 @@ namespace FACM.League
                             preservedVerifiedRows = true;
                             continue;
                         }
-                        rows[id] = new Row
+                        var updated = new Row
                         {
                             Key = id, Conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250),
                             Sender = Limit(snapshot.SenderLabel(message), 150),
@@ -135,6 +135,7 @@ namespace FACM.League
                                 now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)) : null,
                             SavedAt = sameObservation ? old.SavedAt : utc?.UtcTicks ?? now.UtcTicks
                         };
+                        rows[id] = Unchanged(old, updated) ? old : updated;
                         candidates.Add(id);
                     }
                 }
@@ -144,7 +145,9 @@ namespace FACM.League
                 var saved = candidates == null ? 0 : retained.Count(row => candidates.Contains(row.Key));
                 token.ThrowIfCancellationRequested();
                 if (retained.Length == 0) Delete(file);
-                else if (saved > 0 || retained.Length != stored.Count)
+                // A repeated save of identical observations can acknowledge the retained rows
+                // without rewriting the encrypted file or touching its modification time.
+                else if (retained.Length != stored.Count || !retained.SequenceEqual(stored))
                     SaveArchive(file, key, retained, saved > 0, token);
                 // A wall-clock rollback should not display or export future-dated rows,
                 // but it also must not delete them from the protected local archive.
@@ -163,6 +166,13 @@ namespace FACM.League
                 }
                 return result;
             }
+        }
+
+        private static bool Unchanged(Row old, Row updated)
+        {
+            return old != null && old.Key == updated.Key && old.Conversation == updated.Conversation &&
+                old.Sender == updated.Sender && old.Body == updated.Body && old.Timestamp == updated.Timestamp &&
+                old.ObservedChange == updated.ObservedChange && old.SavedAt == updated.SavedAt;
         }
 
         private static View Search(Row[] rows, string query)
