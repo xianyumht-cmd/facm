@@ -94,6 +94,7 @@ namespace FACM.Services
 
         private static void AppendProcesses(StringBuilder output, int? desktop)
         {
+            var verifiedComponents = new List<long>();
             foreach (var name in ProcessNames)
             {
                 Process[] processes = null;
@@ -124,6 +125,7 @@ namespace FACM.Services
                         catch (Exception error) { output.AppendLine("Process=" + name + ";Metrics=unavailable_" + error.GetType().Name); }
                     }
                     var privateTotal = VerifiedPrivateBytes(privateSamples, scoped.Count, complete);
+                    if (privateTotal.HasValue) verifiedComponents.Add(privateTotal.Value);
                     output.AppendLine("ProcessMemoryGroup=" + name + ";PrivateBytesTotal=" +
                         (privateTotal?.ToString(Invariant) ?? "unknown") +
                         ";PrivateSamples=" + privateSamples.Count.ToString(Invariant));
@@ -131,6 +133,15 @@ namespace FACM.Services
                 catch (Exception error) { output.AppendLine("ProcessGroup=" + name + ";State=unavailable_" + error.GetType().Name); }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
             }
+            AppendClientPrivateBytes(output, verifiedComponents);
+        }
+
+        private static void AppendClientPrivateBytes(StringBuilder output, IReadOnlyList<long> componentTotals)
+        {
+            // The total includes the three lobby client components, not the game renderer, GGman, or shared RAM.
+            var total = VerifiedPrivateBytes(componentTotals, ProcessNames.Length, true);
+            output.AppendLine("LeagueLobbyPrivateBytesTotal=" + (total?.ToString(Invariant) ?? "unknown") +
+                ";VerifiedComponents=" + componentTotals.Count.ToString(Invariant) + "/" + ProcessNames.Length.ToString(Invariant));
         }
 
         // Private bytes are per-process committed memory, not a sum of shared resident pages.
@@ -899,6 +910,14 @@ namespace FACM.Services
             Require(!VerifiedPrivateBytes(new long[] { 1024 }, 2, true).HasValue &&
                 !VerifiedPrivateBytes(Array.Empty<long>(), 0, false).HasValue &&
                 !VerifiedPrivateBytes(new long[] { long.MaxValue, 1 }, 2, true).HasValue);
+            var combinedMemory = new StringBuilder();
+            AppendClientPrivateBytes(combinedMemory, new long[] { 2048, 1024, 0 });
+            AppendClientPrivateBytes(combinedMemory, new long[] { 2048, 1024 });
+            AppendClientPrivateBytes(combinedMemory, new long[] { 0, 0, 0 });
+            Require(combinedMemory.ToString() ==
+                "LeagueLobbyPrivateBytesTotal=3072;VerifiedComponents=3/3" + Environment.NewLine +
+                "LeagueLobbyPrivateBytesTotal=unknown;VerifiedComponents=2/3" + Environment.NewLine +
+                "LeagueLobbyPrivateBytesTotal=0;VerifiedComponents=3/3" + Environment.NewLine);
             var peers = SelectDesktopProcesses(new int?[] { 4, 0, null, 7, 4 }, 4, value => value, out var complete);
             Require(!complete && peers.SequenceEqual(new int?[] { 4, 4 }));
             Require(SelectDesktopProcesses(new[] { 4, 7 }, 4, value => value, out complete).Count == 1 && complete);
