@@ -1451,6 +1451,15 @@ var editEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable
 editingSignature.dispatchEvent(editEscape);
 indexPass=indexPass&&!editEscape.defaultPrevented&&document.activeElement===editingSignature&&
  editingSignature.value==='未保存的签名'&&window.__sceneCommands.length===editEscapeStart;
+var editCtrlHome=new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true});
+var editAltLeft=new KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true});
+editingSignature.dispatchEvent(editCtrlHome);editingSignature.dispatchEvent(editAltLeft);
+indexPass=indexPass&&!editCtrlHome.defaultPrevented&&!editAltLeft.defaultPrevented&&
+ document.activeElement===editingSignature&&editingSignature.value==='未保存的签名'&&window.__sceneCommands.length===editEscapeStart;
+var passiveCtrlHome=new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true});
+document.body.dispatchEvent(passiveCtrlHome);
+indexPass=indexPass&&passiveCtrlHome.defaultPrevented&&window.__sceneCommands.length===editEscapeStart+1&&
+ window.__sceneCommands.at(-1)==='home';
 editingSignature.value=savedSignature;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();

@@ -2974,10 +2974,10 @@ document.addEventListener("keydown",function(event){
     }
     event.preventDefault();navigateBack();return;
   }
-  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="ArrowLeft"){
+  if(!editing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="ArrowLeft"){
     event.preventDefault();navigateBack();return;
   }
-  if(event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
+  if(!editing&&event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
     event.preventDefault();post("home");return;
   }
   if(updateForced)return;
