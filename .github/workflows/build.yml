@@ -34,6 +34,9 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          # The HLMD package preflight reads the verified test merge's base manifest.
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 374 && 2 || 1 }}
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -362,7 +365,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $builtCommit -cne $env:GITHUB_SHA) {
             throw 'Checked-out commit disagrees with the pull request build revision.'
           }
-          # cat-file reads the raw merge parents even in a depth-one checkout.
+          # Read the raw merge parents rather than inferring the parents from branch names.
           $header = @(git cat-file -p HEAD)
           if ($LASTEXITCODE -ne 0 -or $header.Count -lt 4 -or
               $header[0] -cnotmatch '^tree [0-9a-f]{40}$' -or
@@ -381,6 +384,22 @@ jobs:
           if ($source.Length -le 0 -or $source.Length -ne $buildInfo.size_bytes -or $hash -cne $buildInfo.sha256) {
             throw 'Candidate binary disagrees with its build metadata.'
           }
+
+          # Offline comparison only: the base commit's tracked manifest is not a live update check.
+          # AssemblyName reads the assembly metadata without loading or executing the candidate.
+          $candidateVersion = [Reflection.AssemblyName]::GetAssemblyName($source.FullName).Version
+          $baseManifestText = @(git show "${env:CANDIDATE_BASE}:online/version.json")
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the base revision updater manifest.' }
+          $baseManifest = ($baseManifestText -join "`n") | ConvertFrom-Json
+          $baseVersion = [version]::new(0, 0)
+          if ($null -eq $candidateVersion -or -not [version]::TryParse([string]$baseManifest.version, [ref]$baseVersion)) {
+            throw 'Cannot verify the candidate and base manifest versions.'
+          }
+          function Normalize-ProductVersion([version]$version) {
+            [version]::new($version.Major, $version.Minor, [Math]::Max(0, $version.Build), [Math]::Max(0, $version.Revision))
+          }
+          $versionComparison = (Normalize-ProductVersion $candidateVersion).CompareTo((Normalize-ProductVersion $baseVersion))
+          $versionRelation = if ($versionComparison -gt 0) { 'newer' } elseif ($versionComparison -lt 0) { 'older' } else { 'same' }
 
           # Read back the actual downloadable ZIP without extracting or executing it.
           $zipFile = Get-Item -LiteralPath (Join-Path $PWD ($env:PACKAGE_NAME + '.zip'))
@@ -427,6 +446,9 @@ jobs:
               workflow_run = $env:GITHUB_RUN_ID
               workflow_attempt = $env:GITHUB_RUN_ATTEMPT
               signature_status = $buildInfo.signature_status
+              candidate_assembly_version = $candidateVersion.ToString()
+              base_commit_manifest_version = $baseVersion.ToString()
+              candidate_version_vs_base_commit_manifest = $versionRelation
               size_bytes = $source.Length
               sha256 = $hash
               names_verified = @('GGman.exe', 'FACM.exe')
