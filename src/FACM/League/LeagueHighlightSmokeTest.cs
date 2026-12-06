@@ -57,6 +57,54 @@ namespace FACM.League
             ValidateStoreAndAvi();
             ValidateWorkerAsync().GetAwaiter().GetResult();
             ValidateCaptureLifecycleAsync().GetAwaiter().GetResult();
+            ValidateIndependentMediaAsync().GetAwaiter().GetResult();
+        }
+
+        private static async Task ValidateIndependentMediaAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "ggman-highlight-media-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var directory = Path.Combine(root, "highlights");
+            var store = new LeagueHighlightStore(directory);
+            try
+            {
+                var failed = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(1);
+                    throw new IOException("Fixture clip write interruption.");
+                }, CancellationToken.None).ConfigureAwait(false);
+                Require(failed == null && Directory.GetFiles(directory).Length == 0,
+                    "A failed clip stage must abandon partial bytes.");
+                var picture = await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                {
+                    stream.WriteByte(2);
+                    return Task.FromResult(true);
+                }, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    Require(picture != null && File.ReadAllBytes(picture).SequenceEqual(new byte[] { 2 }),
+                        "A stage failure for one format must not prevent staging the other.");
+                }
+                finally { store.Abandon(picture); }
+                using (var canceled = new CancellationTokenSource())
+                {
+                    try
+                    {
+                        await LeagueHighlightCapture.StageMediaAsync(store, stream =>
+                        {
+                            stream.WriteByte(3);
+                            canceled.Cancel();
+                            return Task.FromResult(true);
+                        }, canceled.Token).ConfigureAwait(false);
+                        throw new InvalidOperationException("A stop request was ignored during staging.");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        Require(Directory.GetFiles(directory).Length == 0, "Canceled media must not leave pending bytes.");
+                    }
+                }
+            }
+            finally { Directory.Delete(root, true); }
         }
 
         private static async Task ValidateCaptureLifecycleAsync()

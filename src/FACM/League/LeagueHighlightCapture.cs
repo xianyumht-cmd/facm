@@ -162,23 +162,14 @@ namespace FACM.League
                     if (frame == null || !_inGame()) { Increment(false); return; }
                     var elapsed = Stopwatch.StartNew();
                     if (clip)
-                    {
-                        pendingClip = _store.Begin();
-                        if (pendingClip != null)
-                        {
-                            bool complete;
-                            using (var output = OpenPending(pendingClip))
-                                complete = await WriteClipAsync(worker, frame, output, elapsed, token).ConfigureAwait(false);
-                            if (!complete) { _store.Abandon(pendingClip); pendingClip = null; }
-                        }
-                    }
-                    token.ThrowIfCancellationRequested();
+                        pendingClip = await StageMediaAsync(_store,
+                            output => WriteClipAsync(worker, frame, output, elapsed, token), token).ConfigureAwait(false);
                     if (picture)
-                    {
-                        pendingPicture = _store.Begin();
-                        if (pendingPicture != null)
-                            using (var output = OpenPending(pendingPicture)) output.Write(frame.Png, 0, frame.Png.Length);
-                    }
+                        pendingPicture = await StageMediaAsync(_store, output =>
+                        {
+                            output.Write(frame.Png, 0, frame.Png.Length);
+                            return Task.FromResult(true);
+                        }, token).ConfigureAwait(false);
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
                 { Increment(false); return; }
@@ -190,7 +181,27 @@ namespace FACM.League
             finally { _store.Abandon(pendingPicture); _store.Abandon(pendingClip); }
         }
 
-        private static FileStream OpenPending(string path) => new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        internal static async Task<string> StageMediaAsync(LeagueHighlightStore store, Func<Stream, Task<bool>> write,
+            CancellationToken token)
+        {
+            string temporary = null;
+            var staged = false;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                temporary = store.Begin();
+                if (temporary == null) return null;
+                bool complete;
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    complete = await write(output).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                staged = complete;
+                return staged ? temporary : null;
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            finally { if (!staged) store.Abandon(temporary); }
+        }
 
         private bool PublishFile(Action move)
         {
