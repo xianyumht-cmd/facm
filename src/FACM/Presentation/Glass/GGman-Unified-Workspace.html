@@ -2937,10 +2937,14 @@ document.addEventListener("keydown",function(event){
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
   }
-  if(sidebarOpen&&target===get("toolSearch")&&event.key==="ArrowDown"&&
+  if(sidebarOpen&&(event.key==="ArrowDown"||event.key==="ArrowUp")&&
       !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
-    var first=document.querySelector("#other .tile:not([hidden]):not([disabled])");
-    if(first){event.preventDefault();first.focus();}
+    var search=get("toolSearch");
+    var tiles=Array.from(document.querySelectorAll("#other .tile:not([hidden]):not([disabled])"));
+    var index=tiles.indexOf(target);
+    if(target!==search&&index<0)return;
+    var next=event.key==="ArrowDown"?tiles[index+1]:index===0?search:tiles[index-1];
+    if(next){event.preventDefault();next.focus();}
   }
 });
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",function(e){
