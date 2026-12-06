@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -38,8 +39,9 @@ namespace FACM.League
             var session = client.Session;
             var deliveries = new List<string>();
             var guards = new List<Func<bool>>();
+            var clock = Stopwatch.Frequency;
             var reminder = new LeagueFriendPresenceReminder(client, () => client.Session, () => client.Session,
-                (text, guard) => { deliveries.Add(text); guards.Add(guard); }, path);
+                (text, guard) => { deliveries.Add(text); guards.Add(guard); }, path, () => clock);
             var social = new LeagueSocialManagementService(client, client, () => client.Session, reminder);
             var token = CancellationToken.None;
             try
@@ -69,6 +71,10 @@ namespace FACM.League
                     client.Availability = "away";
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 1, "Online availability changes duplicated notifications.");
+                    clock += 5L * Stopwatch.Frequency - 1;
+                    Require(guards[0](), "A still-current, unchanged observation expired before its UI budget.");
+                    clock++;
+                    Require(!guards[0](), "A late tray callback must not deliver a stale friend transition.");
                     client.OmitWatched = true;
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 1 && !guards[0](), "Disappearance was interpreted as offline.");
