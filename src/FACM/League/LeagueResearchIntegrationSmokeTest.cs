@@ -969,6 +969,16 @@ namespace FACM.League
                 Require(result.State == "archive-exported" && api.DetailReads == detailReads && json.Contains("previous") &&
                     !json.Contains("old-message") && !json.Contains("self-puuid"),
                     "Export must include matching chat content without raw identifiers or extra history reads.");
+                var rolledBackExport = System.IO.Path.Combine(root, "rolled-back.json");
+                var correctTime = clock;
+                clock = clock.AddDays(-3); // The verified message was sent two days before correctTime.
+                var rolledBack = archive.Apply(platform, api.Self, null, "", false, rolledBackExport, token);
+                Require(rolledBack.Count == 0 && rolledBack.Matched == 0 &&
+                    !System.IO.File.Exists(rolledBackExport) && System.IO.File.Exists(encrypted[0]),
+                    "A rolled-back clock must hide future archive rows without exporting or deleting them.");
+                clock = correctTime;
+                Require(archive.Apply(platform, api.Self, null, "", false, null, token).Rows[0].Body == "previous",
+                    "Restoring the correct time must recover display of the preserved chat row.");
                 clock = clock.AddMinutes(1);
                 api.ReplaceFirstBody("changed");
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Save, 1, "", null, token).GetAwaiter().GetResult();

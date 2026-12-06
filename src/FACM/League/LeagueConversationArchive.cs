@@ -129,12 +129,15 @@ namespace FACM.League
                 if (retained.Length == 0) Delete(file);
                 else if (saved > 0 || retained.Length != stored.Count)
                     SaveArchive(file, key, retained, saved > 0, token);
-                var result = Search(retained, query);
+                // A wall-clock rollback should not display or export future-dated rows,
+                // but it also must not delete them from the protected local archive.
+                var visible = retained.Where(row => row.SavedAt <= now.UtcTicks).ToArray();
+                var result = Search(visible, query);
                 result.Saved = saved;
                 result.PreservedVerifiedRows = preservedVerifiedRows;
                 if (exportPath != null && result.Matched > 0)
                 {
-                    var rowsForExport = Filter(retained, result.Query).Select(row => new
+                    var rowsForExport = Filter(visible, result.Query).Select(row => new
                         { conversation = row.Conversation, sender = row.Sender, timestamp = row.Timestamp, body = row.Body,
                             observedChange = row.ObservedChange });
                     var content = Serializer().Serialize(new { version = 1, messages = rowsForExport.ToArray() });
