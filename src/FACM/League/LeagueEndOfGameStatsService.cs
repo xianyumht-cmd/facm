@@ -28,7 +28,7 @@ namespace FACM.League
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
         internal bool IsBot, KillsKnown, AssistsKnown;
-        internal long? NeutralMinions, DamageTaken, VisionScore;
+        internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage;
         internal int? Subteam, Placement;
     }
 
@@ -67,7 +67,7 @@ namespace FACM.League
             var allies = Players.Where(x => x.TeamId == self[0].TeamId).ToArray();
             var enemies = Players.Where(x => x.TeamId != self[0].TeamId).ToArray();
             if (allies.Length != 5 || enemies.Length != 5) return Array.Empty<string>();
-            var result = new List<string>(9);
+            var result = new List<string>(10);
             AddComparison(result, allies, enemies, x => x.DamageKnown ? x.DamageToChampions : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareDamage);
             AddComparison(result, allies, enemies, x => x.GoldKnown ? x.GoldEarned : (decimal?)null,
@@ -78,6 +78,7 @@ namespace FACM.League
             AddComparison(result, allies, enemies, x => x.VisionScore, UiTextKeys.LeaguePostgameCompareVision);
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
+            AddComparison(result, allies, enemies, x => x.TurretDamage, UiTextKeys.LeaguePostgameCompareTurretDamage);
             if (self[0].GoldKnown && self[0].GoldEarned >= 0)
             {
                 var teamGold = SumIfKnown(allies, x => x.GoldKnown && x.GoldEarned >= 0 ? x.GoldEarned : (decimal?)null);
@@ -257,6 +258,8 @@ namespace FACM.League
                             NeutralMinions = neutralKnown ? neutral : (long?)null,
                             DamageTaken = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_TAKEN", out var damageTaken) ? damageTaken : (long?)null,
                             VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
+                            TurretDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_TURRETS", out var turretDamage)
+                                ? turretDamage : (long?)null,
                             IsBot = ReadBool(member, "botPlayer") == true,
                             Subteam = mode == "CHERRY" ? LeagueCherryTeams.ValidSubteamId(ReadCount(stats, "PLAYER_SUBTEAM")) : null,
                             Placement = mode == "CHERRY" ? LeagueCherryTeams.ValidPlacement(ReadCount(stats, "PLAYER_SUBTEAM_PLACEMENT")) : null

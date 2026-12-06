@@ -789,7 +789,8 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false,
+                int? turretDamage = null, bool incompleteTurretDamage = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -797,6 +798,8 @@ namespace FACM.League
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
                     if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
+                    if (turretDamage.HasValue && (!incompleteTurretDamage || i < 4))
+                        stats["TOTAL_DAMAGE_DEALT_TO_TURRETS"] = turretDamage.Value;
                     if (own && missingAllyDamage && i == 4) stats.Remove("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS");
                     if ((!missingGold || i > 0) && (!own || !missingAllyGold || i != 4))
                         stats.Add("GOLD_EARNED", own ? (i == 0 && localGold >= 0 ? localGold : 10) : 8);
@@ -846,6 +849,17 @@ namespace FACM.League
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
+            var turretLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareTurretDamage, "0", "15");
+            var withTurrets = Read(BuildTeam(200, false, turretDamage: 3), BuildTeam(100, true, turretDamage: 0), "ARAM");
+            Require(withTurrets.TeamComparison().SequenceEqual(teamSummary.Take(6).Concat(new[] { turretLine, expectedGoldShare })) &&
+                LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withTurrets }, "EndOfGame")["postgame"]
+                    .Contains(turretLine),
+                "Confirmed turret damage must preserve zero and remain separate from damage to champions.");
+            Require(Read(BuildTeam(200, false, turretDamage: 3, incompleteTurretDamage: true),
+                    BuildTeam(100, true, turretDamage: 0)).TeamComparison().SequenceEqual(teamSummary) &&
+                Read(BuildTeam(200, false, turretDamage: -1),
+                    BuildTeam(100, true, turretDamage: 0)).TeamComparison().SequenceEqual(teamSummary),
+                "Missing or invalid turret damage must suppress only that line.");
             result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
             Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4], teamSummary[5], expectedGoldShare }),
                 "One missing stat must suppress only that metric, with no fabricated zero total.");

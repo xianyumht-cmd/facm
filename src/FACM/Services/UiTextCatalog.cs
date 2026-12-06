@@ -85,6 +85,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameSocialName, "不当名称"),
             Pair(UiTextKeys.LeaguePostgameSocialVoice, "语音滥用"),
             Pair(UiTextKeys.LeaguePostgameCompareDamage, "对英雄伤害 · 己方 {0} / 对方 {1}"),
+            Pair(UiTextKeys.LeaguePostgameCompareTurretDamage, "防御塔伤害 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareGold, "经济 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareCs, "补刀（含野怪） · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareDamageTaken, "承受伤害 · 己方 {0} / 对方 {1}"),
