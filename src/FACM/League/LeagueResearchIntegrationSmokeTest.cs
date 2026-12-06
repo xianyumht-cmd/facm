@@ -843,7 +843,8 @@ namespace FACM.League
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
             object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false,
                 int? turretDamage = null, bool incompleteTurretDamage = false, int? teammateHealing = null,
-                int? teammateShielding = null, bool incompleteHealing = false, int? localHealing = null)
+                int? teammateShielding = null, bool incompleteHealing = false, int? localHealing = null,
+                int? objectiveDamage = null, int? localObjectiveDamage = null)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -853,6 +854,9 @@ namespace FACM.League
                     if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
                     if (turretDamage.HasValue && (!incompleteTurretDamage || i < 4))
                         stats["TOTAL_DAMAGE_DEALT_TO_TURRETS"] = turretDamage.Value;
+                    if (objectiveDamage.HasValue)
+                        stats["TOTAL_DAMAGE_DEALT_TO_OBJECTIVES"] = own && i == 0 && localObjectiveDamage.HasValue
+                            ? localObjectiveDamage.Value : objectiveDamage.Value;
                     if (teammateHealing.HasValue && (!incompleteHealing || i < 4))
                         stats["TOTAL_HEAL_ON_TEAMMATES"] = own && i == 0 && localHealing.HasValue
                             ? localHealing.Value : teammateHealing.Value;
@@ -920,6 +924,23 @@ namespace FACM.League
                 Read(BuildTeam(200, false, turretDamage: -1),
                     BuildTeam(100, true, turretDamage: 0)).TeamComparison().SequenceEqual(teamSummary),
                 "Missing or invalid turret damage must suppress only that line.");
+            var objectiveLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareObjectiveDamage, "12", "0");
+            var objectiveShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameObjectiveDamageShare,
+                0m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "0", "12");
+            var withObjectives = Read(BuildTeam(200, false, turretDamage: 3, objectiveDamage: 0),
+                BuildTeam(100, true, turretDamage: 0, objectiveDamage: 3, localObjectiveDamage: 0), "ARAM");
+            Require(withObjectives.TeamComparison().SequenceEqual(teamSummary.Take(6)
+                    .Concat(new[] { turretLine, objectiveLine, expectedGoldShare, objectiveShare })) &&
+                LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withObjectives }, "EndOfGame")["postgame"]
+                    .Contains(objectiveLine),
+                "Map-objective damage must use its own scoreboard field and preserve a verified zero.");
+            Require(Read(BuildTeam(200, false), BuildTeam(100, true, objectiveDamage: 3, localObjectiveDamage: 0))
+                    .TeamComparison().SequenceEqual(teamSummary.Concat(new[] { objectiveShare })) &&
+                Read(BuildTeam(200, false, objectiveDamage: 0), BuildTeam(100, true, objectiveDamage: 3, localObjectiveDamage: -1))
+                    .TeamComparison().SequenceEqual(teamSummary) &&
+                Read(BuildTeam(200, false, objectiveDamage: 0), BuildTeam(100, true, objectiveDamage: 3), "CHERRY")
+                    .TeamComparison().Count == 0,
+                "Missing opposing evidence must not erase a verified ally share; invalid allies or Arena must not report one.");
             var healingLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareTeammateHealing, "0", "15");
             var shieldingLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareTeammateShielding, "20", "0");
             var withSupport = Read(BuildTeam(200, false, teammateHealing: 3, teammateShielding: 0),

@@ -28,7 +28,7 @@ namespace FACM.League
         public bool IsLocalPlayer { get; set; }
         internal long SummonerId;
         internal bool IsBot, KillsKnown, AssistsKnown;
-        internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage, TeammateHealing, TeammateShielding;
+        internal long? NeutralMinions, DamageTaken, VisionScore, TurretDamage, ObjectiveDamage, TeammateHealing, TeammateShielding;
         internal int? Subteam, Placement;
     }
 
@@ -79,6 +79,7 @@ namespace FACM.League
             AddComparison(result, allies, enemies, x => x.KillsKnown ? x.Kills : (decimal?)null,
                 UiTextKeys.LeaguePostgameCompareKills);
             AddComparison(result, allies, enemies, x => x.TurretDamage, UiTextKeys.LeaguePostgameCompareTurretDamage);
+            AddComparison(result, allies, enemies, x => x.ObjectiveDamage, UiTextKeys.LeaguePostgameCompareObjectiveDamage);
             AddComparison(result, allies, enemies, x => x.TeammateHealing, UiTextKeys.LeaguePostgameCompareTeammateHealing);
             AddComparison(result, allies, enemies, x => x.TeammateShielding, UiTextKeys.LeaguePostgameCompareTeammateShielding);
             if (self[0].GoldKnown && self[0].GoldEarned >= 0)
@@ -107,6 +108,7 @@ namespace FACM.League
                         (damage / allyDamage.Value).ToString("P1", CultureInfo.CurrentCulture),
                         damage.ToString("N0", CultureInfo.CurrentCulture), allyDamage.Value.ToString("N0", CultureInfo.CurrentCulture)));
             }
+            AddContribution(result, allies, self[0], x => x.ObjectiveDamage, UiTextKeys.LeaguePostgameObjectiveDamageShare);
             AddContribution(result, allies, self[0], x => x.TeammateHealing, UiTextKeys.LeaguePostgameTeammateHealingShare);
             AddContribution(result, allies, self[0], x => x.TeammateShielding, UiTextKeys.LeaguePostgameTeammateShieldingShare);
             return result;
@@ -276,6 +278,8 @@ namespace FACM.League
                             VisionScore = TryReadNonnegativeLong(stats, "VISION_SCORE", out var vision) ? vision : (long?)null,
                             TurretDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_TURRETS", out var turretDamage)
                                 ? turretDamage : (long?)null,
+                            ObjectiveDamage = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_DEALT_TO_OBJECTIVES", out var objectiveDamage)
+                                ? objectiveDamage : (long?)null,
                             TeammateHealing = TryReadNonnegativeLong(stats, "TOTAL_HEAL_ON_TEAMMATES", out var teammateHealing)
                                 ? teammateHealing : (long?)null,
                             TeammateShielding = TryReadNonnegativeLong(stats, "TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES", out var teammateShielding)

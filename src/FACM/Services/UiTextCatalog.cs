@@ -86,6 +86,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameSocialVoice, "语音滥用"),
             Pair(UiTextKeys.LeaguePostgameCompareDamage, "对英雄伤害 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareTurretDamage, "防御塔伤害 · 己方 {0} / 对方 {1}"),
+            Pair(UiTextKeys.LeaguePostgameCompareObjectiveDamage, "地图目标伤害 · 己方 {0} / 对方 {1}"),
+            Pair(UiTextKeys.LeaguePostgameObjectiveDamageShare, "我的地图目标伤害占比 · {0}（{1} / 己方 {2}）"),
             Pair(UiTextKeys.LeaguePostgameCompareTeammateHealing, "队友治疗量 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareTeammateShielding, "为队友抵挡伤害 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameTeammateHealingShare, "我的队友治疗占比 · {0}（{1} / 己方 {2}）"),
