@@ -148,8 +148,14 @@ namespace FACM.League
             state.GameProcessObserved = true;
             Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(63)) == LeagueGameLaunchStatus.ProcessPresent,
                 "A present game process was not distinguished from a missing process.");
+            Require(observation.Observe(state, null, TimeSpan.FromSeconds(64)) == LeagueGameLaunchStatus.Unobservable &&
+                state.GameProcessObserved == true,
+                "A desktop process must not become evidence of the current launch after losing the client owner.");
+            state.GameProcessObserved = false;
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(65)) == LeagueGameLaunchStatus.Observing,
+                "Reconnecting to a verified owner must begin a new launch observation window.");
             state.Phase = "InProgress";
-            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(64)) == LeagueGameLaunchStatus.None,
+            Require(observation.Observe(state, replacement, TimeSpan.FromSeconds(66)) == LeagueGameLaunchStatus.None,
                 "Launch evidence remained after exit.");
         }
 

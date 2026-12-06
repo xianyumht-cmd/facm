@@ -26,7 +26,9 @@ namespace FACM.League
             {
                 _firstMissing = null;
                 _owner = null;
-                return state.GameProcessObserved == true
+                // A desktop-wide process observation can overlap a client handoff. It
+                // remains a separate process observation, not current-client launch evidence.
+                return owner != null && state.GameProcessObserved == true
                     ? LeagueGameLaunchStatus.ProcessPresent : LeagueGameLaunchStatus.Unobservable;
             }
 
