@@ -1418,7 +1418,10 @@ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,b
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}));
 indexPass=indexPass&&window.__sceneCommands.length===enterStart;
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-indexPass=indexPass&&window.__sceneCommands.length===enterStart+1&&window.__sceneCommands.at(-1)==='open:client-status';
+var enterCommands=window.__sceneCommands.slice(enterStart);
+// The normal route click also requests sidebar dismissal in narrow layouts.
+var expectedEnterCommands=innerWidth<=650?'sidebar:close,open:client-status':'open:client-status';
+indexPass=indexPass&&enterCommands.join(',')===expectedEnterCommands;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
 sendFixture('sidebar:close');
 sendFixture('detail:auto-selection');
