@@ -1171,6 +1171,9 @@ namespace FACM.Services
         public const string LeagueServiceNoticeNone = "LeagueServiceNoticeNone";
         public const string LeagueServiceNoticeCounts = "LeagueServiceNoticeCounts";
         public const string LeagueServiceNoticePartial = "LeagueServiceNoticePartial";
+        public const string LeagueServiceErrorLabel = "LeagueServiceErrorLabel";
+        public const string LeagueServiceWarningLabel = "LeagueServiceWarningLabel";
+        public const string LeagueServiceInfoLabel = "LeagueServiceInfoLabel";
         public const string LeagueServiceMaintenanceUpcoming = "LeagueServiceMaintenanceUpcoming";
         public const string LeagueServiceMaintenanceRemainingAtRead = "LeagueServiceMaintenanceRemainingAtRead";
         public const string LeagueServiceMaintenanceDue = "LeagueServiceMaintenanceDue";

@@ -262,7 +262,9 @@ namespace FACM.League
                 "{\"severity\":\"error\",\"heading\":\"Error\"},{\"severity\":\"future\",\"heading\":\"Unknown\"}]"), now);
             Require(notices.Available && notices.InfoCount == 1 && notices.WarningCount == 1 &&
                 notices.ErrorCount == 1 && notices.UnknownCount == 1 && notices.ObservedAtUtc == now &&
-                notices.Labels.SequenceEqual(new[] { "Error", "Maintenance" }),
+                notices.Labels.Select(x => x.Value).SequenceEqual(new[] { "Error", "Maintenance" }) &&
+                notices.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceErrorLabel, "Error")) &&
+                notices.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceWarningLabel, "Maintenance")),
                 "Client service notices lost severity order, partial evidence or sample time.");
             var empty = LeagueServiceStatusService.Parse(Bytes("[]"), now);
             Require(empty.Available && empty.ErrorCount == 0 && empty.WarningCount == 0 &&
@@ -278,13 +280,20 @@ namespace FACM.League
             var markup = LeagueServiceStatusService.Parse(Bytes(
                 "[{\"severity\":\"error\",\"heading\":\"<b>unsafe</b>\",\"message\":\"Plain notice\"}," +
                 "{\"severity\":\"warn\",\"heading\":\"" + new string('a', 100) + "\"}]"), now);
-            Require(markup.Available && markup.Labels[0] == "Plain notice" && markup.Labels[1].Length <= 81 &&
+            Require(markup.Available && markup.Labels[0].Value == "Plain notice" && markup.Labels[1].Value.Length <= 81 &&
                 !markup.Summary.Contains("<b>"), "Unbounded or markup-bearing incident text reached presentation.");
             var scalar = char.ConvertFromUtf32(0x20000);
             var unicode = LeagueServiceStatusService.Parse(Bytes(
                 "[{\"severity\":\"info\",\"heading\":\"A" + scalar + "\\u202eB\"}]"), now);
-            Require(unicode.Available && unicode.Labels.Single() == "A" + scalar + "B",
+            Require(unicode.Available && unicode.Labels.Single().Value == "A" + scalar + "B",
                 "Valid Unicode notice text was lost or directional controls escaped sanitization.");
+            var noErrorText = LeagueServiceStatusService.Parse(Bytes(
+                "[{\"severity\":\"error\"},{\"severity\":\"warn\",\"heading\":\"same\"}," +
+                "{\"severity\":\"info\",\"heading\":\"same\"},{\"severity\":\"info\",\"heading\":\"different\"}]"), now);
+            Require(noErrorText.ErrorCount == 1 && noErrorText.Labels.Select(x => x.Value).SequenceEqual(new[] { "same", "different" }) &&
+                noErrorText.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceWarningLabel, "same")) &&
+                !noErrorText.Summary.Contains(LeagueQueueText.Format(UiTextKeys.LeagueServiceErrorLabel, "same")),
+                "A missing error caption or repeated label must not misattribute another notice's warning.");
             var corrupt = Bytes("[{\"severity\":\"info\",\"heading\":\"X\"}]");
             corrupt[Array.IndexOf(corrupt, (byte)'X')] = 0xff;
             Require(!LeagueServiceStatusService.Parse(corrupt, now).Available,
