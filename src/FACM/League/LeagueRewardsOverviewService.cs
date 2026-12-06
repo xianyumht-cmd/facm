@@ -153,8 +153,10 @@ namespace FACM.League
         internal int?[] OwnedCollectionCounts;
         internal bool CollectionCountsComplete => OwnedCollectionCounts != null &&
             OwnedCollectionCounts.Length == LeagueRewardsOverviewService.CollectionAssetTypes.Length && OwnedCollectionCounts.All(x => x.HasValue);
+        private bool AssetCurrencyCoverageComplete => LootCounts != null && LootRows != null &&
+            LootRows.Values.All(row => !string.IsNullOrEmpty(row.LootType));
         internal bool AssetOverviewComplete => AssetOverviewLoaded && OwnedChampions.HasValue && OwnedSkins.HasValue &&
-            RiotPoints.HasValue && AssetBlueEssence.HasValue && LootCounts != null && LootRows != null &&
+            RiotPoints.HasValue && AssetBlueEssence.HasValue && AssetCurrencyCoverageComplete &&
             LootKinds.HasValue && LootUnits.HasValue && RedeemableKinds.HasValue && NewLootKinds.HasValue &&
             MissionsAvailable && MissionStatusKnown && CollectionCountsComplete;
         internal string[] AssetRows
@@ -175,7 +177,7 @@ namespace FACM.League
                         rows.Add(LeagueRewardsOverviewService.CollectionAssetTypes[i].Value + " · " + AssetValue(
                             i < OwnedCollectionCounts.Length ? OwnedCollectionCounts[i] : null));
                 if (LootRows == null) { rows.Add("其他战利品货币 · 未知"); return rows.ToArray(); }
-                if (LootCounts == null) rows.Add("其他战利品货币 · 部分未知");
+                if (!AssetCurrencyCoverageComplete) rows.Add("其他战利品货币 · 部分未知");
                 var currencies = LootRows.Values.Where(x => x.LootType == "CURRENCY" && x.Count.HasValue &&
                     AmbiguousLootIds?.Contains(x.LootId) != true &&
                     x.LootId != LeagueRewardsOverviewService.BlueCurrencyId && x.LootName != LeagueRewardsOverviewService.BlueCurrencyId)

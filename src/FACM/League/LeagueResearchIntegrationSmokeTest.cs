@@ -1638,6 +1638,14 @@ namespace FACM.League
                 result.Rewards.AssetRows.Contains("已拥有守卫 · 1") && result.Rewards.AssetRows.Contains("已拥有旗帜 · 0") &&
                 result.Rewards.AssetRows.Contains("已完成任务 · 1") && result.Rewards.AssetRows.Contains("可兑换种类 · 0") && api.Writes == 0,
                 "Collection overview counts distinct permanent ownership only, preserving known zero.");
+            var classifiedRows = api.ExtraRows;
+            api.ExtraRows += @",{""lootId"":""UNCLASSIFIED"",""count"":3,""isNew"":false,""redeemableStatus"":""NOT_REDEEMABLE""}";
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "asset-partial" && result.Rewards.LootUnits.HasValue &&
+                result.Rewards.AssetRows.Contains("其他战利品货币 · 部分未知") &&
+                result.Rewards.AssetRows.Contains("橙色精萃 · 7") && api.Writes == 0,
+                "A known loot quantity without classification cannot establish complete currency coverage.");
+            api.ExtraRows = classifiedRows;
             api.StoreBodies[LeagueStoreCatalogSource.InventoryPath("EMOTE")] = "[{\"ownershipType\":\"OWNED\"}]";
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("已拥有表情 · 未知") &&
