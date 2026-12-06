@@ -49,6 +49,10 @@ namespace FACM.League
                     if (!IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
                     var disabled = await ReadAsync(DisabledSkinsPath, token).ConfigureAwait(false);
                     if (!IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
+                    // The desktop session can stay the same while the signed-in summoner changes.
+                    var beforeInventory = await ReadSummonerAsync(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (beforeInventory != summoner || !IsCurrent(owner)) return "LobbyFieldProbe=context_changed";
                     var skins = await ReadAsync("/lol-champions/v1/inventories/" +
                         summoner.ToString(CultureInfo.InvariantCulture) + "/champions/" +
                         SampleChampion.ToString(CultureInfo.InvariantCulture), token).ConfigureAwait(false);
@@ -156,6 +160,7 @@ namespace FACM.League
         internal static void ValidateForSmokeTest()
         {
             ValidateCaptureStopsAfterContextChange();
+            ValidateInventoryOwner();
             var json = new JavaScriptSerializer();
             var config = json.DeserializeObject("{\"enabled\":false}");
             var disabled = json.DeserializeObject("[22002]");
@@ -191,7 +196,7 @@ namespace FACM.League
 
         private static void ValidateCaptureStopsAfterContextChange()
         {
-            foreach (var changedRead in new[] { 0, 2, 3, 4 })
+            foreach (var changedRead in new[] { 0, 2, 3, 4, 5 })
             {
                 var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-only", "https", "smoke");
                 var replacement = new LeagueClientSession("fixture", 2, 12345, "fixture-only", "https", "smoke");
@@ -207,9 +212,24 @@ namespace FACM.League
                     new LeaguePlayerDataService(api, new PerformanceBudgetProvider()));
                 var actual = service.CaptureAsync().GetAwaiter().GetResult();
                 if (changedRead == 0
-                    ? api.Reads != 5 || !actual.Contains("B1EventSubmenuConfig=enabled")
+                    ? api.Reads != 6 || !actual.Contains("B1EventSubmenuConfig=enabled")
                     : api.Reads != changedRead || actual != "LobbyFieldProbe=context_changed")
                     throw new InvalidOperationException("Lobby field capture did not respect its context boundary.");
+            }
+        }
+
+        private static void ValidateInventoryOwner()
+        {
+            foreach (var changedAt in new[] { 2, 3 })
+            {
+                var owner = new LeagueClientSession("fixture", 1, 12345, "fixture-only", "https", "smoke");
+                var api = new CaptureFixture(_ => { }) { ChangedAtSummonerRead = changedAt };
+                var service = new LeagueLobbyFieldEvidence(api, () => owner, () => true,
+                    new LeaguePlayerDataService(api, new PerformanceBudgetProvider()));
+                var actual = service.CaptureAsync().GetAwaiter().GetResult();
+                if (actual != "LobbyFieldProbe=context_changed" ||
+                    api.SummonerReads != changedAt || api.InventoryReads != (changedAt == 2 ? 0 : 1))
+                    throw new InvalidOperationException("Lobby diagnostic used an outdated or unconfirmed inventory owner.");
             }
         }
 
@@ -217,13 +237,17 @@ namespace FACM.League
         {
             private readonly Action<int> _afterRead;
             internal int Reads { get; private set; }
+            internal int SummonerReads { get; private set; }
+            internal int InventoryReads { get; private set; }
+            internal int ChangedAtSummonerRead { get; set; }
 
             internal CaptureFixture(Action<int> afterRead) { _afterRead = afterRead; }
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
-                var json = path == LeaguePostGameAutomationController.CurrentSummonerPath ? "{\"summonerId\":123}"
+                if (path == "/lol-champions/v1/inventories/123/champions/22") InventoryReads++;
+                var json = path == LeaguePostGameAutomationController.CurrentSummonerPath ? (++SummonerReads == ChangedAtSummonerRead ? "{\"summonerId\":456}" : "{\"summonerId\":123}")
                     : path == EventSubmenuPath ? "{\"enabled\":true}"
                     : path == DisabledSkinsPath ? "[]"
                     : "{\"id\":22,\"skins\":[]}";
