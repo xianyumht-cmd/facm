@@ -849,7 +849,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <label>会话<select id="conversationTarget" disabled></select></label>
         <div class="actions"><button data-chat-action="View" disabled>查看记录</button><button data-chat-action="Activate" disabled>切换会话</button><button data-chat-action="Deactivate" disabled>取消当前会话</button></div>
         <div id="conversationMembers" class="muted"></div>
-        <label>本窗口隐藏关键词（逗号分隔，区分大小写）<input id="conversationDisplayKeywords" maxlength="120" type="search" autocomplete="off" disabled></label>
+        <label>隐藏关键词（逗号分隔，区分大小写，仅影响显示）<input id="conversationDisplayKeywords" maxlength="120" type="search" autocomplete="off" disabled></label>
         <div id="conversationHistory" role="log" aria-label="聊天记录" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
         <div class="actions"><select id="conversationPreset" aria-label="快捷消息" disabled></select><button data-chat-action="preset" disabled>填入</button></div>
         <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
@@ -1816,15 +1816,28 @@ function renderConversation(state){
   get("conversationStatus").textContent=String(state.status||"");
   var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
   var archive=state.archive,query=get("conversationArchiveQuery"),confirm=get("conversationArchiveConfirm");
-  var archiveRows=get("conversationArchiveResults");archiveRows.replaceChildren();
+  var archiveRows=get("conversationArchiveResults"),displayWords=[];
   get("conversationArchiveSummary").textContent=archive?String(archive.summary||""):"";
   query.value=archive?String(archive.query||""):"";confirm.checked=false;
-  if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
-    var row=document.createElement("div");
-    row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+String(x.body||"")+
-      (x.note?" · "+String(x.note):"");
-    archiveRows.appendChild(row);
-  });
+  function refreshDisplayWords(){
+    displayWords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean);
+  }
+  function hiddenBody(body){return displayWords.some(function(term){return body.includes(term);});}
+  function appendHiddenCount(container,hidden){
+    if(hidden){var count=document.createElement("div");count.className="muted";count.textContent="已隐藏 "+hidden+" 条消息";container.appendChild(count);}
+  }
+  function renderArchive(){
+    archiveRows.replaceChildren();
+    var hidden=0;
+    if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
+      var body=String(x.body||"");
+      if(hiddenBody(body)){hidden++;return;}
+      var row=document.createElement("div");
+      row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+body+(x.note?" · "+String(x.note):"");
+      archiveRows.appendChild(row);
+    });
+    appendHiddenCount(archiveRows,hidden);
+  }
   target.replaceChildren();preset.replaceChildren();
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
   (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
@@ -1835,7 +1848,8 @@ function renderConversation(state){
     var row=selectedRow();
     target.disabled=!state.available||!target.options.length;
     input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
-    displayKeywords.disabled=!(row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length);
+    displayKeywords.disabled=!(archive&&Array.isArray(archive.rows)&&archive.rows.length||
+      row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length);
     query.disabled=confirm.disabled=!state.archiveAvailable;
     var validArchive=!query.disabled&&!/[\u0000-\u001f\u007f-\u009f]/.test(query.value);
     get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
@@ -1856,19 +1870,21 @@ function renderConversation(state){
     if(!state.historyKnown){history.textContent="聊天记录不可用";return;}
     if(!state.history.length){history.textContent="暂无聊天记录";return;}
     if(state.historyLimited){var note=document.createElement("div");note.className="muted";note.textContent="仅显示最近80条聊天消息";history.appendChild(note);}
-    var keywords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean),hidden=0;
+    var hidden=0;
     state.history.forEach(function(x){
       var body=String(x.body||"");
-      if(keywords.some(function(term){return body.includes(term);})){hidden++;return;}
+      if(hiddenBody(body)){hidden++;return;}
       var row=document.createElement("div");
       row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+body;
       history.appendChild(row);
     });
-    if(hidden){var count=document.createElement("div");count.className="muted";count.textContent="已隐藏 "+hidden+" 条消息";history.appendChild(count);}
+    appendHiddenCount(history,hidden);
     history.scrollTop=history.scrollHeight;
   }
   target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
-  displayKeywords.oninput=renderDetail;input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
+  displayKeywords.oninput=function(){refreshDisplayWords();renderDetail();renderArchive();};
+  input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;
+  refreshDisplayWords();renderDetail();renderArchive();update();
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var postgameSocialState=null;

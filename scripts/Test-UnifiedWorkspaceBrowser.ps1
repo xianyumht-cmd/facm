@@ -1088,6 +1088,13 @@ var archiveQuery=document.querySelector('#conversationArchiveQuery'),archiveResu
 var archiveExport=document.querySelector('[data-chat-action="ArchiveExport"]'),archiveClear=document.querySelector('[data-chat-action="ArchiveClear"]');
 chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&!archiveExport.disabled&&archiveClear.disabled;
 chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化');
+var archiveKeywords=document.querySelector('#conversationDisplayKeywords');
+var beforeKeyword=window.__sceneCommands.length;
+archiveKeywords.value='img';archiveKeywords.dispatchEvent(new Event('input'));
+chatPass=chatPass&&!archiveKeywords.disabled&&!archiveExport.disabled&&archiveResults.textContent.includes('已隐藏 1 条消息')&&
+ !archiveResults.textContent.includes('img src=x')&&window.__sceneCommands.length===beforeKeyword;
+archiveKeywords.value='';archiveKeywords.dispatchEvent(new Event('input'));
+chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img');
 archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveExport.disabled;
 document.querySelector('[data-chat-action="ArchiveSearch"]').click();

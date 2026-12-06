@@ -148,7 +148,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueConversationHistoryUnknown, "聊天记录不可用"),
             Pair(UiTextKeys.LeagueConversationHistoryEmpty, "暂无聊天记录"),
             Pair(UiTextKeys.LeagueConversationHistoryLimit, "仅显示最近80条聊天消息"),
-            Pair(UiTextKeys.LeagueConversationDisplayKeywords, "本窗口隐藏关键词（逗号分隔，区分大小写）"),
+            Pair(UiTextKeys.LeagueConversationDisplayKeywords, "隐藏关键词（逗号分隔，区分大小写，仅影响显示）"),
             Pair(UiTextKeys.LeagueConversationHiddenCount, "已隐藏 {0} 条消息"),
             Pair(UiTextKeys.LeagueArchiveSave, "保存会话到本地"),
             Pair(UiTextKeys.LeagueArchiveSearch, "搜索本地历史"),

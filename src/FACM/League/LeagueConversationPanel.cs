@@ -97,7 +97,7 @@ namespace FACM.League
                 _status.Text = string.Empty;
                 RenderDetail(); UpdateEnabled();
             };
-            _displayKeywords.TextChanged += delegate { if (!_rendering) RenderDetail(); };
+            _displayKeywords.TextChanged += delegate { if (!_rendering) { RenderDetail(); RenderArchive(); } };
             _message.TextChanged += delegate { UpdateEnabled(); };
             _presets.SelectedIndexChanged += delegate { UpdateEnabled(); };
             UpdateEnabled();
@@ -130,7 +130,8 @@ namespace FACM.League
             var row = _snapshot?.At(Selected);
             _refresh.Enabled = idle; _entries.Enabled = idle && _entries.Items.Count > 0;
             _view.Enabled = idle && row != null;
-            _displayKeywords.Enabled = idle && row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0;
+            _displayKeywords.Enabled = idle && (_archiveView?.Rows.Length > 0 ||
+                row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0);
             _activate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Activate, row.Id);
             _deactivate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Deactivate, row.Id);
             _message.Enabled = _presets.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Send, row.Id);
@@ -266,13 +267,7 @@ namespace FACM.League
                 if (!Current(source)) return;
                 Render(result.Snapshot, LeagueConversationService.Status(result.State));
                 _archiveView = result.Archive;
-                _archiveHistory.Visible = _archiveView != null;
-                _archiveCount.Text = _archiveView == null ? string.Empty : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
-                    _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
-                _archiveHistory.Text = _archiveView == null ? string.Empty : string.Join(Environment.NewLine, _archiveView.Rows
-                    .Select(row => (row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " +
-                        LeagueConversationService.DisplayBody(row.Body) + (row.ObservedChange == null ? string.Empty :
-                            " · " + T(UiTextKeys.LeagueArchiveObservedChange))));
+                RenderArchive();
             }
             catch (OperationCanceledException) { }
             catch (Exception) { if (Current(source)) Render(null, T(UiTextKeys.LeagueArchiveFailed)); }
@@ -281,6 +276,25 @@ namespace FACM.League
                 if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateEnabled(); }
                 source.Dispose();
             }
+        }
+        private void RenderArchive()
+        {
+            _archiveHistory.Visible = _archiveView != null;
+            _archiveCount.Text = _archiveView == null ? string.Empty : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
+                _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
+            if (_archiveView == null) { _archiveHistory.Clear(); return; }
+            var keywords = LeagueConversationSnapshot.DisplayKeywords(_displayKeywords.Text);
+            var lines = new List<string>();
+            var hidden = 0;
+            foreach (var row in _archiveView.Rows)
+            {
+                var body = LeagueConversationService.DisplayBody(row.Body);
+                if (LeagueConversationSnapshot.HidesDisplayBody(body, keywords)) { hidden++; continue; }
+                lines.Add((row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " + body +
+                    (row.ObservedChange == null ? string.Empty : " · " + T(UiTextKeys.LeagueArchiveObservedChange)));
+            }
+            if (hidden > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueConversationHiddenCount, hidden));
+            _archiveHistory.Lines = lines.ToArray();
         }
         private void ResetArchive()
         {
