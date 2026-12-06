@@ -17,7 +17,7 @@ namespace FACM.League
             const long gameId = 4000000008L;
             var owner = new LeagueClientSession("LeagueClientUx", 10, 29010, "fixture", "https", "test", "HN1");
             var game = new LeagueEndOfGameSummary { Available = true, GameId = gameId, GameMode = "CLASSIC",
-                GameLengthSeconds = 1800, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41 } } };
+                GameLengthSeconds = 1800, QueueId = 430, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41 } } };
             var context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
             Require(context != null && context.GameId == gameId && context.SelfId == 41 &&
                 LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "Lobby") == null &&
@@ -105,13 +105,24 @@ namespace FACM.League
             var review = LeaguePostgameReview.Project(context, timeline, breakdown);
             Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.EventsAtPage(1).Length == 1 &&
                 review.EventsAtPage(1)[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&
-                review.EventsAtPage(1)[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
+                review.EventsAtPage(1)[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) + " · " +
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal), StringComparison.Ordinal),
                 "A complete match did not identify its top reference score or the corroborated legacy first blood.");
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 90000, KillerId = 6,
                 Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100 } });
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
                 "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
                 "Conflicting event and matched history ownership must leave the event's side blank.");
+            timeline.Events[1].KillerId = 1;
+            timeline.Events[1].Data["killerTeamId"] = 200;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
+                "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                "Conflicting ownership must not claim a personal objective.");
+            timeline.Events[1].Data["killerTeamId"] = 100;
+            var personal = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1].EndsWith(personal, StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0].Contains(personal),
+                "Only a matching participant in same-game history can mark a personal objective.");
             timeline.Events.RemoveAt(1);
             Require(LeaguePostgameReview.Project(context, null, breakdown).PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");
@@ -128,6 +139,10 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).Rating[1] ==
                 UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingTied),
                 "Players with equal scores at displayed precision must be presented as tied.");
+            breakdown.Match.QueueId = 440;
+            Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
+                "A known conflicting standard queue cannot verify the historical roster.");
+            breakdown.Match.QueueId = context.QueueId;
             breakdown.Match.GameId++;
             Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
                 "Cross-game history data produced a rating.");

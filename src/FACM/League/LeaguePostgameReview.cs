@@ -103,7 +103,12 @@ namespace FACM.League
                 participants?.TryGetValue(item.KillerId, out killer);
                 var team = TeamLabel(item, context, killer);
                 var row = LeagueMatchTimelineParser.Time(item.Timestamp) + " · " + label;
-                if (team != null) row += " · " + team;
+                if (team != null)
+                {
+                    row += " · " + team;
+                    if (context.IsStandardTeams && killer?.PuuId == context.Account)
+                        row += " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
+                }
                 rows.Add(row);
             }
             return new LeaguePostgameReview(rows.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
@@ -135,6 +140,7 @@ namespace FACM.League
                 players.Select(p => p.PuuId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != players.Count) return false;
             var self = players.SingleOrDefault(p => p.PuuId == context.Account && p.ParticipantId == match.ParticipantId);
             if (self == null) return false;
+            if (context.QueueId > 0 && match.QueueId > 0 && context.QueueId != match.QueueId) return false;
             if (context.IsStandardTeams)
                 return players.Count == 10 && self.TeamId == context.TeamId && players.All(p => !(p.PlayerSubteamId > 0)) &&
                     players.Count(p => p.TeamId == 100) == 5 && players.Count(p => p.TeamId == 200) == 5;
