@@ -515,10 +515,9 @@ namespace FACM.League
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
                     var requested = bounds.Value;
-                    bool TargetAreaIsCurrent() =>
-                        IsCurrentWorkingArea(screen.DeviceName, targetArea, Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea))) &&
-                        (targetMonitor == null || string.Equals(targetMonitor, LeagueWindowNative.ReadMonitorKey(screen.DeviceName),
-                            StringComparison.Ordinal));
+                    bool TargetAreaIsCurrent() => IsCurrentWorkingArea(screen.DeviceName, targetArea,
+                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)),
+                        targetMonitor, LeagueWindowNative.ReadMonitorKey);
                     var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
                     {
                         if (!target.TryReadNormalBounds(out var actual) || actual != before ||
@@ -821,10 +820,16 @@ namespace FACM.League
         }
 
         internal static bool IsCurrentWorkingArea(string device, Rectangle expected,
-            IEnumerable<(string Device, Rectangle Area)> screens)
+            IEnumerable<(string Device, Rectangle Area)> screens, string monitorKey = null, Func<string, string> readMonitorKey = null)
         {
-            var matching = screens.Where(x => string.Equals(x.Device, device, StringComparison.Ordinal)).Take(2).ToArray();
-            return matching.Length == 1 && matching[0].Area == expected;
+            var attached = screens.ToArray();
+            var matching = attached.Where(x => string.Equals(x.Device, device, StringComparison.Ordinal)).Take(2).ToArray();
+            if (matching.Length != 1 || matching[0].Area != expected) return false;
+            if (monitorKey == null) return true;
+            if (readMonitorKey == null) return false;
+            var physical = attached.Where(x => string.Equals(readMonitorKey(x.Device), monitorKey, StringComparison.Ordinal))
+                .Take(2).ToArray();
+            return physical.Length == 1 && string.Equals(physical[0].Device, device, StringComparison.Ordinal);
         }
 
         private static string DescribeDesktopProcesses(LeagueProcessSnapshot[] inventory)

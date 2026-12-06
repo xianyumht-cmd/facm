@@ -507,6 +507,13 @@ namespace FACM.League
                 !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY1", working) }) &&
                 !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, new[] { ("DISPLAY2", working), ("DISPLAY2", working) }),
                 "A changed, missing or ambiguous monitor work area must invalidate the planned window move.");
+            var attached = new[] { ("DISPLAY1", new Rectangle(0, 0, 1920, 1040)), ("DISPLAY2", working) };
+            Require(LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, attached, "target",
+                    device => device == "DISPLAY2" ? "target" : "other") &&
+                !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, attached, "target", _ => "target") &&
+                !LeagueGameRepairService.IsCurrentWorkingArea("DISPLAY2", working, attached, "target",
+                    device => device == "DISPLAY1" ? "target" : null),
+                "Restore must recheck a globally unique physical monitor without writing to a reassigned display.");
 
             var left = new Rectangle(-1920, 0, 1920, 1040);
             var saved = LeagueLobbyWindowPlacement.Capture("DISPLAY2", new Rectangle(-1600, 160, 1280, 720), left);
