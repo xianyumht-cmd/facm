@@ -1818,7 +1818,6 @@ function renderConversation(state){
   var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
   var archive=state.archive,query=get("conversationArchiveQuery"),confirm=get("conversationArchiveConfirm");
   var archiveRows=get("conversationArchiveResults"),displayWords=[];
-  get("conversationArchiveSummary").textContent=archive?String(archive.summary||""):"";
   query.value=archive?String(archive.query||""):"";confirm.checked=false;
   function refreshDisplayWords(){
     displayWords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean);
@@ -1829,14 +1828,17 @@ function renderConversation(state){
   }
   function renderArchive(){
     archiveRows.replaceChildren();
-    var hidden=0;
+    var hidden=0,visible=0;
     if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
       var body=String(x.body||"");
       if(hiddenBody(body)){hidden++;return;}
       var row=document.createElement("div");
       row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+body+(x.note?" · "+String(x.note):"");
-      archiveRows.appendChild(row);
+      archiveRows.appendChild(row);visible++;
     });
+    var summary=archive&&String(archive.summaryTemplate||"共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条");
+    var values=archive?[Number(archive.count)||0,Number(archive.matched)||0,visible]:[];
+    get("conversationArchiveSummary").textContent=summary?summary.replace(/\{([012])\}/g,function(_,index){return String(values[index]);}):"";
     appendHiddenCount(archiveRows,hidden);
   }
   target.replaceChildren();preset.replaceChildren();

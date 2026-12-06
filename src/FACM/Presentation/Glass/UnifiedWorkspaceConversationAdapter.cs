@@ -165,8 +165,8 @@ namespace FACM.Presentation.Glass
                 archiveAvailable = LeagueConversationArchive.Supports(LeagueQueueHistory.Platform(state?.Owner), state?.Self),
                 archive = archive == null ? null : new
                 {
-                    query = archive.Query, matched = archive.Matched,
-                    summary = LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults, archive.Count, archive.Matched, archive.Rows.Length),
+                    query = archive.Query, matched = archive.Matched, count = archive.Count,
+                    summaryTemplate = UiTextRuntime.Text(UiTextKeys.LeagueArchiveResults),
                     rows = archive.Rows.Select(row => new { conversation = row.Conversation, sender = row.Sender,
                         time = row.Timestamp, body = LeagueConversationService.DisplayBody(row.Body),
                         note = row.ObservedChange == null ? null : UiTextRuntime.Text(UiTextKeys.LeagueArchiveObservedChange) }).ToArray()

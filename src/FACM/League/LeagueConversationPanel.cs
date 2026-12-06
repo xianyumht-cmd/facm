@@ -280,9 +280,7 @@ namespace FACM.League
         private void RenderArchive()
         {
             _archiveHistory.Visible = _archiveView != null;
-            _archiveCount.Text = _archiveView == null ? string.Empty : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
-                _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
-            if (_archiveView == null) { _archiveHistory.Clear(); return; }
+            if (_archiveView == null) { _archiveCount.Text = string.Empty; _archiveHistory.Clear(); return; }
             var keywords = LeagueConversationSnapshot.DisplayKeywords(_displayKeywords.Text);
             var lines = new List<string>();
             var hidden = 0;
@@ -293,6 +291,8 @@ namespace FACM.League
                 lines.Add((row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " + body +
                     (row.ObservedChange == null ? string.Empty : " · " + T(UiTextKeys.LeagueArchiveObservedChange)));
             }
+            _archiveCount.Text = LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
+                _archiveView.Count, _archiveView.Matched, lines.Count);
             if (hidden > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueConversationHiddenCount, hidden));
             _archiveHistory.Lines = lines.ToArray();
         }
