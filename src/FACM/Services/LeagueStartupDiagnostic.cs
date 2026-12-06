@@ -489,7 +489,13 @@ namespace FACM.Services
                 var untimed = new FACM.League.LeagueStartupDiagnosticUi(ui,
                     new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed,
                         new[] { "unknown", "authorization_rejected", "not_run_authorization_rejected", "not_run_authorization_rejected" }));
-                Require(projected.Rows[0] != untimed.Rows[0] && projected.Rows[3] == untimed.Rows[3]);
+                var budget = new FACM.League.LeagueStartupDiagnosticUi(ui,
+                    new LeagueStartupProbeResult(LeagueStartupProbeOutcome.Observed,
+                        new[] { "succeeded", "ready", "not_run_deadline", "not_run_deadline" }));
+                Require(projected.Rows[0] != untimed.Rows[0] && projected.Rows[3] == untimed.Rows[3] &&
+                    projected.Rows[3].EndsWith(ui.Get(UiTextKeys.LeagueStartupSkippedAfterRejection), StringComparison.Ordinal) &&
+                    budget.Rows[3].EndsWith(ui.Get(UiTextKeys.LeagueStartupSkippedDeadline), StringComparison.Ordinal) &&
+                    budget.Summary == ui.Get(UiTextKeys.LeagueStartupBudgetExhausted));
 
                 handler.Seen.Clear(); handler.RejectConfig = false; handler.QueueBody = new string('x', 4097);
                 queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();

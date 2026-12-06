@@ -482,7 +482,9 @@ namespace FACM.Services
         public const string LeagueStartupMissing = "LeagueStartupMissing";
         public const string LeagueStartupTransport = "LeagueStartupTransport";
         public const string LeagueStartupTimeout = "LeagueStartupTimeout";
-        public const string LeagueStartupSkipped = "LeagueStartupSkipped";
+        public const string LeagueStartupSkippedDeadline = "LeagueStartupSkippedDeadline";
+        public const string LeagueStartupSkippedAfterRejection = "LeagueStartupSkippedAfterRejection";
+        public const string LeagueStartupBudgetExhausted = "LeagueStartupBudgetExhausted";
         public const string LeagueStartupUnknown = "LeagueStartupUnknown";
         public const string LeagueStartupNoConnection = "LeagueStartupNoConnection";
         public const string LeagueStartupDiscoveryTimeout = "LeagueStartupDiscoveryTimeout";
