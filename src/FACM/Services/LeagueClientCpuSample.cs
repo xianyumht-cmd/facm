@@ -66,11 +66,19 @@ namespace FACM.Services
                         .Append(";Matched=").Append(matched.ToString(CultureInfo.InvariantCulture))
                         .Append(";State=").Append(!consistent ? "inconsistent" : complete ? (matched == 0 ? "not_running" : "complete") : "partial")
                         .Append(";IntervalMinMs=").Append(matched == 0 ? "unknown" : shortest.ToString("F0", CultureInfo.InvariantCulture))
-                        .Append(";IntervalMaxMs=").Append(matched == 0 ? "unknown" : longest.ToString("F0", CultureInfo.InvariantCulture))
-                        .Append(";MachineCpuPercent=").AppendLine(groupPercent?.ToString("F2", CultureInfo.InvariantCulture) ?? "unknown");
+                        .Append(";IntervalMaxMs=").Append(matched == 0 ? "unknown" : longest.ToString("F0", CultureInfo.InvariantCulture));
+                    AppendUsage(output, groupPercent, complete);
                 }
             }
             catch (Exception error) { output.AppendLine("CpuSample=unavailable_" + error.GetType().Name); }
+        }
+
+        private static void AppendUsage(StringBuilder output, double? matchedPercent, bool complete)
+        {
+            var measured = matchedPercent?.ToString("F2", CultureInfo.InvariantCulture);
+            output.Append(";MachineCpuPercent=").Append(complete ? measured ?? "unknown" : "unknown");
+            if (!complete && measured != null) output.Append(";MatchedMachineCpuPercent=").Append(measured);
+            output.AppendLine();
         }
 
         private static Group[] Capture(string[] names, int limit, int? desktop)
@@ -181,6 +189,14 @@ namespace FACM.Services
                 AggregatePercent(Calculate(0, 2080, 500, 4).Value, 500, 500) != 100 ||
                 AggregatePercent(75, 500, 601).HasValue || AggregatePercent(0, 500, 500) != 0)
                 throw new InvalidOperationException("League client CPU sample normalization failed.");
+            var output = new StringBuilder();
+            AppendUsage(output, 12.5, false);
+            if (output.ToString().Trim() != ";MachineCpuPercent=unknown;MatchedMachineCpuPercent=12.50")
+                throw new InvalidOperationException("Partial CPU coverage was reported as a complete group total.");
+            output.Clear();
+            AppendUsage(output, 0, true);
+            if (output.ToString().Trim() != ";MachineCpuPercent=0.00")
+                throw new InvalidOperationException("Known zero CPU usage was not preserved.");
         }
     }
 }
