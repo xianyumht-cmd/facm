@@ -1241,6 +1241,7 @@ namespace FACM.Services
         public const string LeagueHighlightUnavailable = "LeagueHighlightUnavailable";
         public const string LeagueHighlightOff = "LeagueHighlightOff";
         public const string LeagueHighlightCounts = "LeagueHighlightCounts";
+        public const string LeagueHighlightFormatCounts = "LeagueHighlightFormatCounts";
         public const string LeagueLiveRefresh = "LeagueLiveRefresh";
         public const string LeagueLiveReadOnly = "LeagueLiveReadOnly";
         public const string LeagueLiveLocalPlayer = "LeagueLiveLocalPlayer";

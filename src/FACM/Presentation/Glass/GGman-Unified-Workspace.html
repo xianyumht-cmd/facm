@@ -4571,7 +4571,8 @@ function renderHighlightStatus(state){
   if(!state)return;
   highlightState=state;
   var status={off:"捕获已关闭",starting:"正在核对本局",armed:"本局捕获已开启",stopping:"正在停止",unavailable:"无法确认当前对局或游戏窗口"};
-  get("highlightStatus").textContent=(status[state.Status]||status.off)+" · 已保存 "+(state.Saved||0)+" · 已跳过 "+(state.Skipped||0);
+  get("highlightStatus").textContent=(status[state.Status]||status.off)+" · 已保存截图 "+(state.SavedPictures||0)+
+    " · 已保存短片 "+(state.SavedClips||0)+" · 已跳过 "+(state.Skipped||0);
   updateHighlightControls();
 }
 get("liveHighlightPanel").addEventListener("change",updateHighlightControls);

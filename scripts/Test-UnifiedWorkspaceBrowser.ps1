@@ -400,9 +400,9 @@ scenePass=scenePass&&captureArm.disabled;
 captureClip.click();
 captureArm.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-arm:23';
-sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,Skipped:2});
+sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,SavedPictures:1,SavedClips:0,Skipped:2});
 scenePass=scenePass&&captureArm.disabled&&!captureStop.disabled&&captureClip.disabled&&
- document.querySelector('#highlightStatus').textContent.includes('已保存 1');
+ document.querySelector('#highlightStatus').textContent.includes('已保存截图 1 · 已保存短片 0 · 已跳过 2');
 captureStop.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-stop';
 sendFixture({type:'live-failed'});

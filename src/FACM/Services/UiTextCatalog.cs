@@ -1247,6 +1247,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueHighlightUnavailable, "无法确认当前对局或游戏窗口"),
             Pair(UiTextKeys.LeagueHighlightOff, "捕获已关闭"),
             Pair(UiTextKeys.LeagueHighlightCounts, "已保存 {0} · 已跳过 {1}"),
+            Pair(UiTextKeys.LeagueHighlightFormatCounts, "已保存截图 {0} · 已保存短片 {1} · 已跳过 {2}"),
             Pair(UiTextKeys.LeagueLiveRefresh, "立即刷新"),
             Pair(UiTextKeys.LeagueLiveReadOnly, "只读模式 · 不执行客户端操作"),
             Pair(UiTextKeys.LeagueLiveLocalPlayer, "我"),

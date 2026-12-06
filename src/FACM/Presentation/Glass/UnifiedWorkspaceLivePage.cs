@@ -92,7 +92,8 @@ namespace FACM.Presentation.Glass
             if (_observedHighlights == null || !CanPublishOnRoute(LeagueHubNavigation.Live)) return;
             var current = _observedHighlights.Current;
             _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {
-                type = "highlight-status", current.Status, current.Running, current.Saved, current.Skipped }));
+                type = "highlight-status", current.Status, current.Running, current.Saved,
+                current.SavedPictures, current.SavedClips, current.Skipped }));
         }
 
         internal void CancelLiveRead()

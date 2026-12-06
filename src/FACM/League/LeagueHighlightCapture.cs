@@ -22,7 +22,8 @@ namespace FACM.League
         internal sealed class State
         {
             internal string Status;
-            internal int Saved, Skipped;
+            internal int SavedPictures, SavedClips, Skipped;
+            internal int Saved => SavedPictures + SavedClips;
             internal bool Running;
         }
 
@@ -35,7 +36,7 @@ namespace FACM.League
         private Task _stopSignal;
         private bool _disposed;
         private string _status = "off";
-        private int _saved, _skipped;
+        private int _savedPictures, _savedClips, _skipped;
         internal event Action StateChanged;
 
         internal LeagueHighlightCapture(Func<bool> inGame, Func<CancellationToken, Task<LeagueHighlightMatch>> readMatch,
@@ -44,7 +45,8 @@ namespace FACM.League
             _inGame = inGame; _readMatch = readMatch; _readEvents = readEvents;
         }
 
-        internal State Current { get { lock (_sync) return new State { Status = _status, Saved = _saved, Skipped = _skipped, Running = _run != null }; } }
+        internal State Current { get { lock (_sync) return new State { Status = _status, SavedPictures = _savedPictures,
+            SavedClips = _savedClips, Skipped = _skipped, Running = _run != null }; } }
 
         internal void Arm(LeagueHighlightOptions options)
         {
@@ -55,7 +57,7 @@ namespace FACM.League
                 else
                 {
                     var source = new CancellationTokenSource();
-                    _run = source; _status = "starting"; _saved = _skipped = 0;
+                    _run = source; _status = "starting"; _savedPictures = _savedClips = _skipped = 0;
                     _ = Task.Run(() => RunAsync(options, source));
                 }
             }
@@ -116,11 +118,11 @@ namespace FACM.League
                         if (!match.Matches(await _readMatch(token).ConfigureAwait(false))) { ending = "unavailable"; break; }
                         if (since.Elapsed <= TimeSpan.FromSeconds(4))
                             await CaptureAsync(window, match, trigger.Id, options, token).ConfigureAwait(false);
-                        else Increment(false);
+                        else SkipCapture();
                         // Do not take late shots for events that happened while frames were being encoded.
                         events.SkipBacklog();
                     }
-                    else if (trigger != null) Increment(false);
+                    else if (trigger != null) SkipCapture();
                     await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
                 }
             }
@@ -159,7 +161,7 @@ namespace FACM.League
                 {
                     var request = !clip ? LeagueHighlightFrameRequest.Picture : picture ? LeagueHighlightFrameRequest.Both : LeagueHighlightFrameRequest.Clip;
                     var frame = worker == null ? null : await worker.ReadFrameAsync(request, token).ConfigureAwait(false);
-                    if (frame == null || !_inGame()) { Increment(false); return; }
+                    if (frame == null || !_inGame()) { SkipCapture(); return; }
                     var elapsed = Stopwatch.StartNew();
                     if (clip && frame.Jpeg != null)
                         pendingClip = await StageMediaAsync(_store,
@@ -172,14 +174,27 @@ namespace FACM.League
                         }, token).ConfigureAwait(false);
                 }
                 if (!window.Current() || !match.Matches(await _readMatch(token).ConfigureAwait(false)) || !window.Current())
-                { Increment(false); return; }
+                { SkipCapture(); return; }
                 bool PublishInForeground(Action move) => PublishFile(move, window.Current);
-                if (picture) Increment(TryCommitMedia(_store, pendingPicture, match.Game, eventId, ".png", token, PublishInForeground));
-                if (clip) Increment(TryCommitMedia(_store, pendingClip, match.Game, eventId, ".avi", token, PublishInForeground));
+                if (picture) CommitAndCount(_store, pendingPicture, match.Game, eventId, true, token, PublishInForeground);
+                if (clip) CommitAndCount(_store, pendingClip, match.Game, eventId, false, token, PublishInForeground);
             }
-            catch (IOException) { Increment(false); }
-            catch (UnauthorizedAccessException) { Increment(false); }
+            catch (IOException) { SkipCapture(); }
+            catch (UnauthorizedAccessException) { SkipCapture(); }
             finally { _store.Abandon(pendingPicture); _store.Abandon(pendingClip); }
+        }
+
+        internal bool CommitAndCount(LeagueHighlightStore store, string pending, long game, int eventId,
+            bool picture, CancellationToken token, Func<Action, bool> publish = null)
+        {
+            var saved = TryCommitMedia(store, pending, game, eventId, picture ? ".png" : ".avi", token, publish);
+            if (!saved) SkipCapture();
+            else
+            {
+                lock (_sync) { if (picture) _savedPictures++; else _savedClips++; }
+                NotifyStateChanged();
+            }
+            return saved;
         }
 
         internal static bool TryCommitMedia(LeagueHighlightStore store, string pending, long game, int eventId,
@@ -254,9 +269,9 @@ namespace FACM.League
             }
         }
 
-        private void Increment(bool saved)
+        private void SkipCapture()
         {
-            lock (_sync) { if (saved) _saved++; else _skipped++; }
+            lock (_sync) _skipped++;
             NotifyStateChanged();
         }
 

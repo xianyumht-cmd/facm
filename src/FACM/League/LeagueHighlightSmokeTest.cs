@@ -98,13 +98,19 @@ namespace FACM.League
                 }, CancellationToken.None).ConfigureAwait(false);
                 try
                 {
-                    Require(png != null && clip != null &&
-                        !LeagueHighlightCapture.TryCommitMedia(store, png, 42, 1, ".png", CancellationToken.None,
-                            _ => throw new IOException("Fixture final picture move failed.")) &&
-                        LeagueHighlightCapture.TryCommitMedia(store, clip, 42, 1, ".avi", CancellationToken.None) &&
-                        Directory.GetFiles(directory, "*.png").Length == 0 &&
-                        File.ReadAllBytes(Directory.GetFiles(directory, "*.avi").Single()).SequenceEqual(new byte[] { 5 }),
-                        "An independent final move failure must not discard the other format.");
+                    using (var capture = new LeagueHighlightCapture(() => false, null, null))
+                    {
+                        Require(png != null && clip != null &&
+                            !capture.CommitAndCount(store, png, 42, 1, true, CancellationToken.None,
+                                _ => throw new IOException("Fixture final picture move failed.")) &&
+                            capture.CommitAndCount(store, clip, 42, 1, false, CancellationToken.None) &&
+                            Directory.GetFiles(directory, "*.png").Length == 0 &&
+                            File.ReadAllBytes(Directory.GetFiles(directory, "*.avi").Single()).SequenceEqual(new byte[] { 5 }),
+                            "An independent final move failure must not discard the other format.");
+                        var counts = capture.Current;
+                        Require(counts.SavedPictures == 0 && counts.SavedClips == 1 && counts.Skipped == 1 && counts.Saved == 1,
+                            "Only a committed file may increment the success count for its own format.");
+                    }
                 }
                 finally
                 {
