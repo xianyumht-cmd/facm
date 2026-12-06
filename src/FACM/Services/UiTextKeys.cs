@@ -82,6 +82,8 @@ namespace FACM.Services
         public const string LeaguePostgameCompareTurretDamage = "LeaguePostgameCompareTurretDamage";
         public const string LeaguePostgameCompareTeammateHealing = "LeaguePostgameCompareTeammateHealing";
         public const string LeaguePostgameCompareTeammateShielding = "LeaguePostgameCompareTeammateShielding";
+        public const string LeaguePostgameTeammateHealingShare = "LeaguePostgameTeammateHealingShare";
+        public const string LeaguePostgameTeammateShieldingShare = "LeaguePostgameTeammateShieldingShare";
         public const string LeaguePostgameCompareGold = "LeaguePostgameCompareGold";
         public const string LeaguePostgameCompareCs = "LeaguePostgameCompareCs";
         public const string LeaguePostgameCompareDamageTaken = "LeaguePostgameCompareDamageTaken";

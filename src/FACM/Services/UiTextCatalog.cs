@@ -88,6 +88,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameCompareTurretDamage, "防御塔伤害 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareTeammateHealing, "队友治疗量 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareTeammateShielding, "为队友抵挡伤害 · 己方 {0} / 对方 {1}"),
+            Pair(UiTextKeys.LeaguePostgameTeammateHealingShare, "我的队友治疗占比 · {0}（{1} / 己方 {2}）"),
+            Pair(UiTextKeys.LeaguePostgameTeammateShieldingShare, "我为队友抵挡伤害占比 · {0}（{1} / 己方 {2}）"),
             Pair(UiTextKeys.LeaguePostgameCompareGold, "经济 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareCs, "补刀（含野怪） · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareDamageTaken, "承受伤害 · 己方 {0} / 对方 {1}"),

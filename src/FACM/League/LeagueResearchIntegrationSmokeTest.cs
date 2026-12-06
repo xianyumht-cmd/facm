@@ -825,7 +825,7 @@ namespace FACM.League
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
             object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false,
                 int? turretDamage = null, bool incompleteTurretDamage = false, int? teammateHealing = null,
-                int? teammateShielding = null, bool incompleteHealing = false)
+                int? teammateShielding = null, bool incompleteHealing = false, int? localHealing = null)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
@@ -836,7 +836,8 @@ namespace FACM.League
                     if (turretDamage.HasValue && (!incompleteTurretDamage || i < 4))
                         stats["TOTAL_DAMAGE_DEALT_TO_TURRETS"] = turretDamage.Value;
                     if (teammateHealing.HasValue && (!incompleteHealing || i < 4))
-                        stats["TOTAL_HEAL_ON_TEAMMATES"] = teammateHealing.Value;
+                        stats["TOTAL_HEAL_ON_TEAMMATES"] = own && i == 0 && localHealing.HasValue
+                            ? localHealing.Value : teammateHealing.Value;
                     if (teammateShielding.HasValue)
                         stats["TOTAL_DAMAGE_SHIELDED_ON_TEAMMATES"] = teammateShielding.Value;
                     // Total healing includes other sources and must not be used as a fallback.
@@ -906,17 +907,26 @@ namespace FACM.League
             var withSupport = Read(BuildTeam(200, false, teammateHealing: 3, teammateShielding: 0),
                 BuildTeam(100, true, teammateHealing: 0, teammateShielding: 4), "ARAM");
             var supportComparison = withSupport.TeamComparison();
-            Require(supportComparison.SequenceEqual(teamSummary.Take(6).Concat(new[] { healingLine, shieldingLine, expectedGoldShare })) &&
+            var shieldingShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameTeammateShieldingShare,
+                0.2m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "4", "20");
+            var zeroHealingShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameTeammateHealingShare,
+                0m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "0", "8");
+            Require(supportComparison.SequenceEqual(teamSummary.Take(6).Concat(new[] { healingLine, shieldingLine, expectedGoldShare, shieldingShare })) &&
                 LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = withSupport }, "EndOfGame")["postgame"]
                     .EndsWith(string.Join("\n", supportComparison), StringComparison.Ordinal),
                 "Postgame teammate support should distinguish healing, shielding, and verified zeros from total healing.");
             Require(Read(BuildTeam(200, false, teammateHealing: 3, teammateShielding: 0, incompleteHealing: true),
                     BuildTeam(100, true, teammateHealing: 0, teammateShielding: 4)).TeamComparison()
-                    .SequenceEqual(teamSummary.Take(6).Concat(new[] { shieldingLine, expectedGoldShare })) &&
+                    .SequenceEqual(teamSummary.Take(6).Concat(new[] { shieldingLine, expectedGoldShare, shieldingShare })) &&
                 Read(BuildTeam(200, false, teammateHealing: 3, teammateShielding: -1),
                     BuildTeam(100, true, teammateHealing: 0, teammateShielding: 4)).TeamComparison()
-                    .SequenceEqual(teamSummary.Take(6).Concat(new[] { healingLine, expectedGoldShare })),
-                "Missing healing and invalid shielding must suppress only their own totals.");
+                    .SequenceEqual(teamSummary.Take(6).Concat(new[] { healingLine, expectedGoldShare, shieldingShare })),
+                "An unavailable opposing metric should suppress only the team comparison, not a verified personal share.");
+            Require(Read(BuildTeam(200, false), BuildTeam(100, true, teammateHealing: 2, localHealing: 0)).TeamComparison()
+                    .SequenceEqual(teamSummary.Concat(new[] { zeroHealingShare })) &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, teammateHealing: 2, localHealing: 0, incompleteHealing: true))
+                    .TeamComparison().SequenceEqual(teamSummary),
+                "A true zero share requires a complete positive own-team denominator, not opposing team data.");
             result = Read(BuildTeam(200, false, missingGold: true), BuildTeam(100, true), "ARAM");
             Require(result.TeamComparison().SequenceEqual(new[] { teamSummary[0], teamSummary[2], teamSummary[3], teamSummary[4], teamSummary[5], expectedGoldShare }),
                 "One missing stat must suppress only that metric, with no fabricated zero total.");

@@ -107,7 +107,21 @@ namespace FACM.League
                         (damage / allyDamage.Value).ToString("P1", CultureInfo.CurrentCulture),
                         damage.ToString("N0", CultureInfo.CurrentCulture), allyDamage.Value.ToString("N0", CultureInfo.CurrentCulture)));
             }
+            AddContribution(result, allies, self[0], x => x.TeammateHealing, UiTextKeys.LeaguePostgameTeammateHealingShare);
+            AddContribution(result, allies, self[0], x => x.TeammateShielding, UiTextKeys.LeaguePostgameTeammateShieldingShare);
             return result;
+        }
+
+        private static void AddContribution(List<string> output, LeagueEndOfGamePlayerLine[] team, LeagueEndOfGamePlayerLine self,
+            Func<LeagueEndOfGamePlayerLine, decimal?> read, string label)
+        {
+            var local = read(self);
+            if (!local.HasValue || local.Value < 0) return;
+            var total = SumIfKnown(team, read);
+            if (!total.HasValue || total.Value <= 0 || local.Value > total.Value) return;
+            var culture = CultureInfo.CurrentCulture;
+            output.Add(LeagueQueueText.Format(label, (local.Value / total.Value).ToString("P1", culture),
+                local.Value.ToString("N0", culture), total.Value.ToString("N0", culture)));
         }
 
         internal IGrouping<int, LeagueEndOfGamePlayerLine>[] VerifiedArenaSubteams()
