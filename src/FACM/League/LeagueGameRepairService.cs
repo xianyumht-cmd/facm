@@ -791,7 +791,7 @@ namespace FACM.League
         {
             var latest = scan.Incidents.Where(item => !item.Launcher && (item.Kind == "crash" || item.Kind == "hang") &&
                     IncidentAppLabel(item.App) != null)
-                .OrderByDescending(item => item.ObservedUtc).GroupBy(item => item.App, StringComparer.Ordinal)
+                .OrderByDescending(item => item.ObservedUtc).GroupBy(item => (item.App, item.Kind))
                 .Select(group => group.First()).ToArray();
             var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
             var lines = new List<string> { DescribeDesktopProcesses(inventory) };

@@ -464,7 +464,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueUxRecoveryBusy, "正在处理大厅关闭、界面恢复或客户端设置"),
             Pair(UiTextKeys.LeagueIncidentRead, "查看崩溃与未响应记录"),
             Pair(UiTextKeys.LeagueIncidentHint, "查看本机 Windows 最近记录的客户端崩溃和未响应事件。"),
-            Pair(UiTextKeys.LeagueIncidentRecent, "本机 Windows 最近 {0} 分钟的客户端记录"),
+            Pair(UiTextKeys.LeagueIncidentRecent, "本机 Windows 最近 {0} 分钟：每个组件分别显示最近一次崩溃和未响应"),
             Pair(UiTextKeys.LeagueIncidentDesktopCounts, "当前桌面进程数 · 后台 {0} · 界面 {1} · 渲染 {2}"),
             Pair(UiTextKeys.LeagueIncidentProcessesNewer, "当前桌面同组件进程均晚于此记录启动，未验证恢复"),
             Pair(UiTextKeys.LeagueIncidentDesktopUnknown, "当前桌面进程状态无法确认"),
