@@ -161,10 +161,10 @@ namespace FACM.League
                     var frame = worker == null ? null : await worker.ReadFrameAsync(request, token).ConfigureAwait(false);
                     if (frame == null || !_inGame()) { Increment(false); return; }
                     var elapsed = Stopwatch.StartNew();
-                    if (clip)
+                    if (clip && frame.Jpeg != null)
                         pendingClip = await StageMediaAsync(_store,
                             output => WriteClipAsync(worker, frame, output, elapsed, token), token).ConfigureAwait(false);
-                    if (picture)
+                    if (picture && frame.Png != null)
                         pendingPicture = await StageMediaAsync(_store, output =>
                         {
                             output.Write(frame.Png, 0, frame.Png.Length);

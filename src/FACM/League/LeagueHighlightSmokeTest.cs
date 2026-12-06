@@ -140,6 +140,21 @@ namespace FACM.League
                 Require(frame != null && frame.Width == 960 && frame.Height == 540 && frame.Png.SequenceEqual(png) && frame.Jpeg.SequenceEqual(jpeg),
                     "The frame worker must relay both encodings of the same sized capture.");
             }
+            using (var stream = Packet(960, 540, png.Length, 0, png, Array.Empty<byte>()))
+            {
+                var frame = await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false);
+                Require(frame != null && frame.Png.SequenceEqual(png) && frame.Jpeg == null,
+                    "A missing clip encoding must not discard the same-frame screenshot.");
+            }
+            using (var stream = Packet(960, 540, 0, jpeg.Length, Array.Empty<byte>(), jpeg))
+            {
+                var frame = await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false);
+                Require(frame != null && frame.Png == null && frame.Jpeg.SequenceEqual(jpeg),
+                    "A missing screenshot encoding must not discard the clip's first frame.");
+            }
+            using (var stream = Packet(960, 540, 0, 0, Array.Empty<byte>(), Array.Empty<byte>()))
+                Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false) == null,
+                    "A packet without either requested encoding is not media.");
             using (var stream = Packet(960, 540, png.Length, jpeg.Length, png, Array.Empty<byte>()))
                 Require(await LeagueHighlightWorker.ReadPacketAsync(stream, LeagueHighlightFrameRequest.Both).ConfigureAwait(false) == null,
                     "Truncated worker packets must not publish a partial capture.");

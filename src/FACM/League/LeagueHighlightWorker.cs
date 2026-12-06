@@ -127,13 +127,22 @@ namespace FACM.League
             var jpegLength = BitConverter.ToInt32(header, 12);
             var pictureOnly = request == LeagueHighlightFrameRequest.Picture;
             if (width <= 0 || width > (pictureOnly ? 1920 : 960) || height <= 0 || height > (pictureOnly ? 1080 : 540) ||
-                (request == LeagueHighlightFrameRequest.Clip ? pngLength != 0 : pngLength < 8 || pngLength > MaxPng) ||
-                (pictureOnly ? jpegLength != 0 : jpegLength < 4 || jpegLength > MaxJpeg)) return null;
+                !ValidMediaLengths(request, pngLength, jpegLength)) return null;
             var png = pngLength == 0 ? null : await ReadExactlyAsync(input, pngLength).ConfigureAwait(false);
             var jpeg = jpegLength == 0 ? null : await ReadExactlyAsync(input, jpegLength).ConfigureAwait(false);
             if (pngLength != 0 && (png == null || png[0] != 0x89 || png[1] != 0x50 || png[2] != 0x4e || png[3] != 0x47) ||
                 jpegLength != 0 && (jpeg == null || jpeg[0] != 0xff || jpeg[1] != 0xd8 || jpeg[jpeg.Length - 2] != 0xff || jpeg[jpeg.Length - 1] != 0xd9)) return null;
             return new LeagueHighlightFrame { Width = width, Height = height, Png = png, Jpeg = jpeg };
+        }
+
+        private static bool ValidMediaLengths(LeagueHighlightFrameRequest request, int png, int jpeg)
+        {
+            var validPng = png >= 8 && png <= MaxPng;
+            var validJpeg = jpeg >= 4 && jpeg <= MaxJpeg;
+            if (request == LeagueHighlightFrameRequest.Picture) return validPng && jpeg == 0;
+            if (request == LeagueHighlightFrameRequest.Clip) return png == 0 && validJpeg;
+            return request == LeagueHighlightFrameRequest.Both &&
+                (validPng && (jpeg == 0 || validJpeg) || png == 0 && validJpeg);
         }
 
         private static async Task<byte[]> ReadExactlyAsync(Stream input, int size)
@@ -207,9 +216,9 @@ namespace FACM.League
             using (var frame = window.ReadFrame(pictureOnly ? 1920 : 960, pictureOnly ? 1080 : 540))
             {
                 if (frame == null) return false;
-                var png = request == LeagueHighlightFrameRequest.Clip ? Array.Empty<byte>() : Encode(frame, ImageFormat.Png);
-                var jpeg = pictureOnly ? Array.Empty<byte>() : Encode(frame, ImageFormat.Jpeg);
-                if (png.Length > MaxPng || jpeg.Length > MaxJpeg || !window.Current()) return false;
+                var png = request == LeagueHighlightFrameRequest.Clip ? Array.Empty<byte>() : TryEncode(frame, ImageFormat.Png, MaxPng);
+                var jpeg = pictureOnly ? Array.Empty<byte>() : TryEncode(frame, ImageFormat.Jpeg, MaxJpeg);
+                if (!ValidMediaLengths(request, png.Length, jpeg.Length) || !window.Current()) return false;
                 output.Write(frame.Width);
                 output.Write(frame.Height);
                 output.Write(png.Length);
@@ -221,9 +230,19 @@ namespace FACM.League
             }
         }
 
-        private static byte[] Encode(Bitmap frame, ImageFormat format)
+        private static byte[] TryEncode(Bitmap frame, ImageFormat format, int limit)
         {
-            using (var output = new MemoryStream()) { frame.Save(output, format); return output.ToArray(); }
+            try
+            {
+                using (var output = new MemoryStream())
+                {
+                    frame.Save(output, format);
+                    return output.Length <= limit ? output.ToArray() : Array.Empty<byte>();
+                }
+            }
+            catch (Exception error) when (error is ExternalException || error is ArgumentException ||
+                error is InvalidOperationException || error is IOException)
+            { return Array.Empty<byte>(); }
         }
 
         public void Dispose()
