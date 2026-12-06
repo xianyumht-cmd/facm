@@ -2958,6 +2958,9 @@ document.addEventListener("keydown",function(event){
       target.dispatchEvent(new Event("input",{bubbles:true}));
       event.preventDefault();return;
     }
+    // Keep an empty search or text editor on its current route; only the
+    // sidebar's own search may close the sidebar after it has been cleared.
+    if(editing&&!(sidebarOpen&&target===get("toolSearch")))return;
     if(!updateForced&&sidebarOpen&&(get("other").contains(target)||target===get("sidebarToggle"))){
       event.preventDefault();
       requestSidebar(false);

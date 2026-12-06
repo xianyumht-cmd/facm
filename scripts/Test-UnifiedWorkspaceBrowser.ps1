@@ -1439,6 +1439,17 @@ var expectedEnterCommands=innerWidth<=650?'sidebar:close,open:client-status':'op
 indexPass=indexPass&&enterCommands.join(',')===expectedEnterCommands;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
 sendFixture('sidebar:close');
+sendFixture('detail:presence');
+sendFixture({type:'presence-state',connected:true,message:'原签名'});
+var editingSignature=document.querySelector('#presenceSignature');
+var savedSignature=editingSignature.value;
+editingSignature.value='未保存的签名';editingSignature.focus();
+var editEscapeStart=window.__sceneCommands.length;
+var editEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+editingSignature.dispatchEvent(editEscape);
+indexPass=indexPass&&!editEscape.defaultPrevented&&document.activeElement===editingSignature&&
+ editingSignature.value==='未保存的签名'&&window.__sceneCommands.length===editEscapeStart;
+editingSignature.value=savedSignature;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
