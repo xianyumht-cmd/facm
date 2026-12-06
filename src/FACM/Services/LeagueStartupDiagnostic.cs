@@ -88,18 +88,28 @@ namespace FACM.Services
         internal static void AppendLauncherProcesses(StringBuilder builder)
         {
             // These are optional Riot launcher process names, not a census of Tencent launchers.
+            builder.AppendLine("LauncherProcessScope=current_windows_session");
+            var desktop = LeagueClientDiagnosticEvidence.ReadDesktopSession();
             foreach (var name in LauncherNames)
             {
                 Process[] processes = null;
                 try
                 {
-                    processes = Process.GetProcessesByName(name);
+                    if (desktop.HasValue) processes = Process.GetProcessesByName(name);
+                    var count = LauncherCount(processes ?? Array.Empty<Process>(), desktop,
+                        LeagueClientDiagnosticEvidence.ReadProcessSession);
                     builder.Append("LauncherProcess=").Append(name).Append(";Count=")
-                        .AppendLine(processes.Length.ToString(CultureInfo.InvariantCulture));
+                        .AppendLine(count?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
                 }
                 catch (Exception) { builder.Append("LauncherProcess=").Append(name).AppendLine(";Count=unknown"); }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
             }
+        }
+
+        private static int? LauncherCount<T>(IEnumerable<T> processes, int? desktop, Func<T, int?> readSession)
+        {
+            var scoped = LeagueClientDiagnosticEvidence.SelectDesktopProcesses(processes, desktop, readSession, out var complete);
+            return complete ? (int?)scoped.Count : null;
         }
 
         internal static string ClassifyBody(bool login, string body)
@@ -336,6 +346,10 @@ namespace FACM.Services
 
         internal static void ValidateForSmokeTest()
         {
+            Require(LauncherCount(new int?[] { 1, 2, 1 }, 1, value => value) == 2 &&
+                LauncherCount(new int?[] { 2, 3 }, 1, value => value) == 0 &&
+                LauncherCount(new int?[] { 1, null }, 1, value => value) == null &&
+                LauncherCount(Array.Empty<int?>(), null, value => value) == null);
             Require(ClassifyBody(true, "{\"state\":\"SUCCEEDED\"}") == "succeeded");
             Require(ClassifyBody(true, "{\"state\":\"unknown-private-value\"}") == "unknown" &&
                 ClassifyBody(true, "{\"state\":\"FAILED\"}") == "not_succeeded");

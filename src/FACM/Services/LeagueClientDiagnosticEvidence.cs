@@ -61,7 +61,7 @@ namespace FACM.Services
             return output.ToString();
         }
 
-        private static int? ReadDesktopSession()
+        internal static int? ReadDesktopSession()
         {
             try
             {
