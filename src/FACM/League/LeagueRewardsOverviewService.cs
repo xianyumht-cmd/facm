@@ -900,7 +900,15 @@ namespace FACM.League
                 {
                     var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
-                    await _overview.ReadAssetOverviewAsync(fresh, ct, includeCollection: true).ConfigureAwait(false);
+                    async Task<bool> ConfirmAssetAccountAsync(CancellationToken readToken)
+                    {
+                        if (!Current(expected)) return false;
+                        var account = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
+                            LeaguePostGameAutomationController.CurrentSummonerPath, t), readToken).ConfigureAwait(false);
+                        return LeagueRewardsOverviewService.ReadAccount(account) == expected.Account && Current(expected);
+                    }
+                    if (!await _overview.ReadAssetOverviewAsync(fresh, ct, includeCollection: true,
+                        confirmAccount: ConfirmAssetAccountAsync).ConfigureAwait(false)) return Result("stale");
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     fresh.AssetViewRequested = true;
                     fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);
@@ -2834,9 +2842,10 @@ namespace FACM.League
             new KeyValuePair<string, string>("REGALIA_BANNER", "已拥有旗帜")
         };
 
-        internal async Task ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token, bool includeCollection = false)
+        internal async Task<bool> ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token,
+            bool includeCollection = false, Func<CancellationToken, Task<bool>> confirmAccount = null)
         {
-            if (snapshot == null) return;
+            if (snapshot == null) return false;
             var paths = new[] { LeagueStoreCatalogSource.InventoryPath("CHAMPION"),
                 LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN"), LeagueStoreCatalogSource.WalletPath("RP"),
                 CurrencyConfigurationPath };
@@ -2847,8 +2856,11 @@ namespace FACM.League
             snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP");
             var mode = ReadBlueWalletMode(values[3]);
             if (mode == true)
+            {
+                if (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)) return false;
                 snapshot.AssetBlueEssence = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
                     ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence");
+            }
             else if (mode == false && snapshot.LootRows != null &&
                 snapshot.LootRows.TryGetValue(BlueCurrencyId, out var currency) && currency.LootType == "CURRENCY" &&
                 snapshot.AmbiguousLootIds?.Contains(BlueCurrencyId) != true &&
@@ -2860,6 +2872,8 @@ namespace FACM.League
                 var counts = new int?[CollectionAssetTypes.Length];
                 for (var start = 0; start < counts.Length; start += 4)
                 {
+                    // Do not open another inventory wave once the explicitly requested account no longer matches.
+                    if (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)) return false;
                     var batch = CollectionAssetTypes.Skip(start).Take(4).ToArray();
                     var bodies = await Task.WhenAll(batch.Select(type => LeagueInsightService.ReadGroupAsync(
                         ct => _reader.TryGetBytesAsync(LeagueStoreCatalogSource.InventoryPath(type.Key), ct), token))).ConfigureAwait(false);
@@ -2872,6 +2886,7 @@ namespace FACM.League
             snapshot.Available |= snapshot.OwnedChampions.HasValue || snapshot.OwnedSkins.HasValue ||
                 snapshot.RiotPoints.HasValue || snapshot.AssetBlueEssence.HasValue ||
                 snapshot.OwnedCollectionCounts?.Any(x => x.HasValue) == true;
+            return true;
         }
 
         internal static bool? ReadBlueWalletMode(byte[] bytes)

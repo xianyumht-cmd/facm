@@ -1845,8 +1845,23 @@ namespace FACM.League
             Require(result.State == "asset-partial" && result.Rewards.AssetRows.Contains("其他战利品货币 · 未知") && api.Writes == 0,
                 "Known wallet remains visible alongside unknown inventory.");
             api.ChangeAccountOnAssets = true;
+            api.CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}";
+            while (api.AssetOverviewReadPaths.TryDequeue(out _)) { }
             result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
-            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0, "Never publish a different account's asset overview.");
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0 &&
+                api.AssetOverviewReadPaths.Contains(LeagueStoreCatalogSource.InventoryPath("CHAMPION")) &&
+                !api.AssetOverviewReadPaths.Contains(LeagueRewardsOverviewService.BlueWalletPath) &&
+                !api.AssetOverviewReadPaths.Contains(LeagueStoreCatalogSource.InventoryPath("SUMMONER_ICON")),
+                "An account changed during the base read must suppress optional wallet and collection requests.");
+            api.Account = expected.Account;
+            api.ChangeAccountOnAssets = false;
+            api.ChangeAccountOnAssetPath = LeagueStoreCatalogSource.InventoryPath("WARD_SKIN");
+            while (api.AssetOverviewReadPaths.TryDequeue(out _)) { }
+            result = service.ApplyAsync(expected, LeagueLootAction.AssetOverview, null, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && result.Rewards == null && api.Writes == 0 &&
+                api.AssetOverviewReadPaths.Contains(api.ChangeAccountOnAssetPath) &&
+                !api.AssetOverviewReadPaths.Contains(LeagueStoreCatalogSource.InventoryPath("NEXUS_FINISHER")),
+                "An account changed during a collection batch must stop the next batch and discard the result.");
         }
 
         private static void ValidateMissionViewedBatch()
@@ -4362,6 +4377,9 @@ namespace FACM.League
             internal string SeriesBody, SeriesMissionsBody, TftEventsBody, AssetMissionBody;
             internal int SeriesReads;
             internal bool ChangeAccountOnSeries, ChangeAccountOnAssets, ChangeEventOnSeriesWrite, ChangeAccountOnProgressGrants;
+            internal string ChangeAccountOnAssetPath;
+            internal readonly System.Collections.Concurrent.ConcurrentQueue<string> AssetOverviewReadPaths =
+                new System.Collections.Concurrent.ConcurrentQueue<string>();
             internal string SeriesBodyAfterChild, SeriesBodyAfterWrite, TftEventsBodyAfterRead;
             internal string ExpectedMissionGroup = "first";
             internal string[] ExpectedClaimMissionIds;
@@ -4454,7 +4472,10 @@ namespace FACM.League
                     if (SeriesBodyAfterChild != null) { SeriesBody = SeriesBodyAfterChild; SeriesBodyAfterChild = null; }
                     return Task.FromResult(Bytes(SeriesMissionsBody));
                 }
-                if (ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) Account = "other-account";
+                if (path == LeagueStoreCatalogSource.InventoryPath("CHAMPION") || path == LeagueRewardsOverviewService.BlueWalletPath ||
+                    LeagueRewardsOverviewService.CollectionAssetTypes.Any(x => path == LeagueStoreCatalogSource.InventoryPath(x.Key)))
+                    AssetOverviewReadPaths.Enqueue(path);
+                if ((ChangeAccountOnAssets && path == LeagueStoreCatalogSource.InventoryPath("CHAMPION")) || path == ChangeAccountOnAssetPath) Account = "other-account";
                 if (StoreBodies.TryGetValue(path, out var storeBody)) return Task.FromResult(Bytes(storeBody));
                 if (path == LeagueProgressRewardSource.EventsPath) return Task.FromResult(Bytes(EventCatalog));
                 foreach (var resource in new[] { "progress", "items", "bonus-progress", "bonus-items", "xp" })
