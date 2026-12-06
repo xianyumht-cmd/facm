@@ -490,7 +490,7 @@ namespace FACM.Services
                 {
                     var initialLength = stream.Length;
                     var initialWrite = info.LastWriteTimeUtc;
-                    var evidence = InspectDump(stream);
+                    var evidence = InspectDump(stream, out var coreMetadataVerified);
                     info.Refresh();
                     if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
                         (info.Attributes & FileAttributes.ReparsePoint) != 0)
@@ -499,8 +499,10 @@ namespace FACM.Services
                         output.AppendLine("Dump=" + app + ";State=changed_during_read");
                         return false;
                     }
+                    unreadable = !coreMetadataVerified;
                     output.AppendLine("Dump=" + app + ";Source=" + source + ";Utc=" + initialWrite.ToString("O", Invariant) +
-                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
+                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence +
+                        (coreMetadataVerified ? string.Empty : ";Metadata=partial"));
                     return true;
                 }
             }
@@ -520,8 +522,11 @@ namespace FACM.Services
             internal uint Rva, Bytes;
         }
 
-        internal static string InspectDump(Stream stream)
+        internal static string InspectDump(Stream stream) => InspectDump(stream, out _);
+
+        private static string InspectDump(Stream stream, out bool coreMetadataVerified)
         {
+            coreMetadataVerified = false;
             try
             {
                 using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
@@ -544,13 +549,18 @@ namespace FACM.Services
                     var exception = UniqueStream(entries, DumpStreamType.Exception, 168, size, directory, count, out var exceptionPresent);
                     if (exceptionPresent && exception == null) return "Format=minidump;Exception=invalid";
                     var system = ProjectSystemArchitecture(reader, entries, directory, count);
-                    if (!exceptionPresent) return "Format=minidump;Exception=not_present" + system;
+                    if (!exceptionPresent)
+                    {
+                        coreMetadataVerified = true;
+                        return "Format=minidump;Exception=not_present" + system;
+                    }
                     if (OverlapsOtherEntry(entries, exception))
                         return "Format=minidump;Exception=invalid" + system + ";FaultModule=unverified";
                     stream.Position = (long)exception.Rva + 8;
                     var code = reader.ReadUInt32();
                     stream.Position = (long)exception.Rva + 24;
                     var address = reader.ReadUInt64();
+                    coreMetadataVerified = true;
                     var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant) + system;
                     result += ProjectFaultAccess(reader, exception, code);
                     result += ProjectFaultThread(reader, entries, exception, directory, count);
@@ -561,7 +571,7 @@ namespace FACM.Services
                     return result + ";" + ProjectFaultModule(reader, modules, address, directory, count, entries);
                 }
             }
-            catch (IOException) { return "Format=unavailable_or_incomplete"; }
+            catch (IOException) { coreMetadataVerified = false; return "Format=unavailable_or_incomplete"; }
         }
 
         private static DumpEntry UniqueStream(List<DumpEntry> entries, DumpStreamType type, uint minimum, long size,
@@ -770,6 +780,7 @@ namespace FACM.Services
                 Require(sources.Count == 2 && summary.Contains("DumpIncluded=2") &&
                     summary.Contains("Dump=LeagueClientUx.exe;Source=wer_registry;") &&
                     summary.Contains("Dump=LeagueClientUxRender.exe;Source=default;") &&
+                    summary.Contains("Format=unknown_or_incomplete;Metadata=partial") && summary.Contains("DumpScan=partial") &&
                     !summary.Contains("Dump=LeagueClient.exe;") && !summary.Contains("unrelated") &&
                     !summary.Contains("private-") && !summary.Contains("12345.dmp") && !summary.Contains("54321.dmp"));
                 output.Clear();
@@ -786,6 +797,19 @@ namespace FACM.Services
                     Require(output.ToString().Contains("DumpFolder=wer_registry;State=partial") &&
                         output.ToString().Contains("DumpScan=partial") && output.ToString().Contains("DumpIncluded=1"));
                 }
+                output.Clear();
+                var valid = Path.Combine(root, "valid");
+                Directory.CreateDirectory(valid);
+                using (var writer = new BinaryWriter(File.Create(Path.Combine(valid, "LeagueClientUx.exe.1.dmp"))))
+                {
+                    writer.Write(0x504d444du); writer.Write(0xa793u);
+                    writer.Write(0u); writer.Write(32u); writer.Write(new byte[16]);
+                }
+                var validSources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+                AddDumpSource(validSources, valid, "LeagueClientUx.exe", true);
+                AppendDumps(output, validSources.Values, now);
+                Require(output.ToString().Contains("Exception=not_present") &&
+                    output.ToString().Contains("DumpScan=complete") && !output.ToString().Contains("Metadata=partial"));
                 output.Clear();
                 var absent = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
                 AddDumpSource(absent, Path.Combine(root, "not-created"), "LeagueClientUx.exe", true);
