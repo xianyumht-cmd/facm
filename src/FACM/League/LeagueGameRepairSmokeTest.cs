@@ -270,7 +270,7 @@ namespace FACM.League
             var lines = observed.Message.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
             Require(observed.Success && !observed.Changed && observed.State == "limited" && lines.Length == 7 &&
                 lines[0] == LeagueQueueText.Format(UiTextKeys.LeagueIncidentDesktopCounts, 1, 0, 1) &&
-                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUx)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentReport)) &&
+                lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUx)) && lines[2].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrashReport)) &&
                 lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend)) && lines[3].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
                 lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[4].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHang)) &&
                 lines[5].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentRenderer)) && lines[5].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash)) &&
@@ -291,6 +291,18 @@ namespace FACM.League
                 !LeagueGameRepairService.ProjectIncidentScan(scan, new[] { renderer, newer }).Message.Contains(qualifier) &&
                 !LeagueGameRepairService.ProjectIncidentScan(scan, Array.Empty<LeagueProcessSnapshot>()).Message.Contains(qualifier),
                 "A timing hint must not imply recovery, classify mixed lifetimes or infer a missing process.");
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
+                "<Data Name='P1'>LeagueClient.exe</Data><Data Name='EventName'>AppHangXProcB1</Data>" + end, now.AddMinutes(-1)));
+            scan.Incidents.Add(LeagueClientDiagnosticEvidence.ParseEvent("Windows Error Reporting", 1001, start +
+                "<Data Name='P1'>LeagueClient.exe</Data><Data Name='EventName'>APPCRASH</Data>" + end, now));
+            var supplemented = LeagueGameRepairService.ProjectIncidentScan(scan, new[] { backend, newer }).Message
+                .Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+            var backendLabel = UiTextRuntime.Text(UiTextKeys.LeagueIncidentBackend) + " · ";
+            var backendLines = supplemented.Where(line => line.StartsWith(backendLabel, StringComparison.Ordinal)).ToArray();
+            Require(backendLines.Length == 2 && backendLines[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueIncidentHangReport)) &&
+                !backendLines[0].Contains(qualifier) &&
+                backendLines[1].StartsWith(backendLabel + UiTextRuntime.Text(UiTextKeys.LeagueIncidentCrash) + " · ", StringComparison.Ordinal),
+                "A WER hang can complement a direct crash, but a WER crash must not replace it.");
 
             try
             {

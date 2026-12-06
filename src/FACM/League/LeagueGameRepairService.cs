@@ -804,10 +804,12 @@ namespace FACM.League
                 .OrderByDescending(item => item.ObservedUtc).ToArray();
             var direct = known.Where(item => item.Kind == "crash" || item.Kind == "hang")
                 .GroupBy(item => (item.App, item.Kind)).Select(group => group.First()).ToArray();
-            var directlyObserved = new HashSet<string>(direct.Select(item => item.App), StringComparer.Ordinal);
-            // Report timestamps are not crash timestamps, so never let WER replace direct evidence.
-            var reports = known.Where(item => item.Kind == "wer_report" && !directlyObserved.Contains(item.App))
-                .GroupBy(item => item.App).Select(group => group.First());
+            var directlyObserved = new HashSet<(string App, string Kind)>(direct.Select(item => (item.App, item.Kind)));
+            // A WER report only supplements a missing event of its own kind; its timestamp still describes the report.
+            var reports = known.Where(item => item.Kind == "wer_report")
+                .Select(item => (Item: item, Kind: IncidentReportKind(item.WerType)))
+                .Where(report => report.Kind != null && !directlyObserved.Contains((report.Item.App, report.Kind)))
+                .GroupBy(report => (report.Item.App, report.Kind)).Select(group => group.First().Item);
             var latest = direct.Concat(reports).OrderByDescending(item => item.ObservedUtc).ToArray();
             var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
             var lines = new List<string> { DescribeDesktopProcesses(inventory) };
@@ -821,7 +823,9 @@ namespace FACM.League
             {
                 var line = UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
                     UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash :
-                        item.Kind == "hang" ? UiTextKeys.LeagueIncidentHang : UiTextKeys.LeagueIncidentReport) +
+                        item.Kind == "hang" ? UiTextKeys.LeagueIncidentHang :
+                        IncidentReportKind(item.WerType) == "hang" ? UiTextKeys.LeagueIncidentHangReport :
+                        UiTextKeys.LeagueIncidentCrashReport) +
                     " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                 var name = item.App.Substring(0, item.App.Length - ".exe".Length);
                 var peers = inventory?.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -834,6 +838,16 @@ namespace FACM.League
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
             var state = complete ? (latest.Length == 0 ? "none" : "observed") : "limited";
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
+        }
+
+        private static string IncidentReportKind(string type)
+        {
+            switch (type)
+            {
+                case "APPCRASH": case "BEX": case "BEX64": return "crash";
+                case "AppHangB1": case "AppHangXProcB1": return "hang";
+                default: return null;
+            }
         }
 
         internal static bool CanSaveLobbyPlacement(string device, Rectangle expected, string monitorKey,

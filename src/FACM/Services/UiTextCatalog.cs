@@ -481,6 +481,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueIncidentRenderer, "界面渲染进程"),
             Pair(UiTextKeys.LeagueIncidentCrash, "崩溃"),
             Pair(UiTextKeys.LeagueIncidentReport, "Windows 错误报告（显示报告时间）"),
+            Pair(UiTextKeys.LeagueIncidentCrashReport, "Windows 崩溃报告（显示报告时间）"),
+            Pair(UiTextKeys.LeagueIncidentHangReport, "Windows 未响应报告（显示报告时间）"),
             Pair(UiTextKeys.LeagueIncidentHang, "未响应"),
             Pair(UiTextKeys.LeagueStartupReading, "正在检查本机客户端…"),
             Pair(UiTextKeys.LeagueStartupLogin, "登录会话"),
