@@ -308,6 +308,19 @@ namespace FACM.League
                     try { store.Commit(temporary, 9007199254740993L, 3, ".avi", canceled.Token); throw new InvalidOperationException("Canceled media was committed."); }
                     catch (OperationCanceledException) { }
                 }
+                var attemptedInvalidPublication = false;
+                bool InvalidPublisher(Action move)
+                {
+                    attemptedInvalidPublication = true;
+                    move();
+                    return true;
+                }
+                Require(!store.Commit(temporary, -42, 3, ".avi", CancellationToken.None, InvalidPublisher) &&
+                    !store.Commit(temporary, 0, 3, ".avi", CancellationToken.None, InvalidPublisher) &&
+                    !store.Commit(temporary, 42, -1, ".avi", CancellationToken.None, InvalidPublisher) &&
+                    !attemptedInvalidPublication && File.Exists(temporary) && File.Exists(expired) &&
+                    Directory.GetFiles(directory, "*.avi").Length == 0,
+                    "Invalid provenance must not publish unretained media or remove old files.");
                 Require(!store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None, _ => false) &&
                     File.Exists(temporary) && Directory.GetFiles(directory, "*.avi").Length == 0,
                     "An inactive capture must block atomic publication even after retention is prepared.");

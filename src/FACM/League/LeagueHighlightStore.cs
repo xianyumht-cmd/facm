@@ -74,7 +74,8 @@ namespace FACM.League
             lock (Gate)
             {
                 token.ThrowIfCancellationRequested();
-                if (ExistingDirectory == null || !Pending.Contains(temporary) ||
+                // An invalid provenance ID would create a name the retention policy never owns.
+                if (game <= 0 || eventId < 0 || ExistingDirectory == null || !Pending.Contains(temporary) ||
                     (extension != ".png" && extension != ".avi") ||
                     (File.GetAttributes(temporary) & FileAttributes.ReparsePoint) != 0) return false;
                 var length = new FileInfo(temporary).Length;
