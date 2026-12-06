@@ -688,13 +688,15 @@ namespace FACM.League
             var fixture = new FakeClient();
             var reader = new LeagueEndOfGameStatsService(fixture);
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
-            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false)
+            object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
                     var stats = new Dictionary<string, long> { ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = own ? 0 : 4,
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
                         ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
+                    if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
+                    if (own && missingAllyDamage && i == 4) stats.Remove("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS");
                     if (!missingGold || i > 0) stats.Add("GOLD_EARNED", own ? 10 : 8);
                     if (!missingKills || i > 0) stats.Add("CHAMPIONS_KILLED", own ? (positiveTeamKills ? 1 : 0) : i);
                     if (own && i == 0 && localAssists >= 0) stats.Add("ASSISTS", localAssists);
@@ -742,6 +744,14 @@ namespace FACM.League
                 Read(BuildTeam(200, false), ownWithContradictoryAssists).TeamComparison().Count == 6 &&
                 Read(BuildTeam(200, false), BuildTeam(100, true, localAssists: 0)).TeamComparison().Count == 6,
                 "Kill participation needs a verified positive team total and a consistent local numerator.");
+            var expectedShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameChampionDamageShare,
+                0.5m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "8", "16");
+            var expectedZero = LeagueQueueText.Format(UiTextKeys.LeaguePostgameChampionDamageShare,
+                0m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "0", "8");
+            Require(Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 8)).TeamComparison().Last() == expectedShare &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 0), "ARAM").TeamComparison().Last() == expectedZero &&
+                Read(BuildTeam(200, false), BuildTeam(100, true, localDamage: 8, missingAllyDamage: true)).TeamComparison().Count == 5 &&
+                !teamSummary.Contains(expectedZero), "Only a complete, positive team damage total establishes a personal share.");
             Require(Read(BuildTeam(100, true), BuildTeam(200, false, duplicate: true)).TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), "CHERRY").TeamComparison().Count == 0 &&
                 Read(BuildTeam(100, true), BuildTeam(200, false), early: true).TeamComparison().Count == 0,

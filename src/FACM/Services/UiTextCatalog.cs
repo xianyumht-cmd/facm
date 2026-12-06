@@ -89,6 +89,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeaguePostgameCompareVision, "视野得分 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameCompareKills, "英雄击杀 · 己方 {0} / 对方 {1}"),
             Pair(UiTextKeys.LeaguePostgameKillParticipation, "我的击杀参与率 · {0}（{1}/{2}）"),
+            Pair(UiTextKeys.LeaguePostgameChampionDamageShare, "我的对英雄伤害占比 · {0}（{1}/{2}）"),
             Pair(UiTextKeys.LeaguePostgameArenaPlacement, "竞技场小队第 {0} / {1} 名"),
             Pair(UiTextKeys.LeaguePostgameArenaDamage, "对英雄伤害 · 本队 {0} / 第 {1} 名 {2}"),
             Pair(UiTextKeys.LeaguePostgameArenaGold, "经济 · 本队 {0} / 第 {1} 名 {2}"),
