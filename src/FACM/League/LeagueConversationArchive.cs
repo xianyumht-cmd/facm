@@ -99,6 +99,12 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
+                        // An untimed row saved before a clock rollback is hidden, not replaceable.
+                        if (old != null && old.SavedAt > now.UtcTicks && !utc.HasValue)
+                        {
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
                         if (old?.Timestamp != null && (!utc.HasValue ||
                             DateTimeOffset.TryParseExact(old.Timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None,
                                 out var previousTime) && utc.Value < previousTime))
@@ -407,6 +413,27 @@ namespace FACM.League
                 if (!late.PreservedVerifiedRows || late.Saved != 0 || late.Rows.Single().Body != recycled.Body ||
                     late.Rows.Single().Timestamp != recycled.Timestamp || late.Rows.Single().SavedAt != recycled.SavedAt)
                     throw new InvalidOperationException("A late older page overwrote the newer archived message.");
+
+                var clock = now;
+                var rollbackStore = new LeagueConversationArchive(portable, () => clock);
+                message.Id = "untimed-rollback";
+                message.Time = null;
+                message.Body = "original untimed archive row";
+                var baseline = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                if (baseline.Saved != 1 || baseline.Rows.Single().SavedAt != now.UtcTicks)
+                    throw new InvalidOperationException("Could not seed an untimed archive row before rollback.");
+
+                clock = now.AddMinutes(-5);
+                message.Body = "unverified rollback replacement";
+                var export = Path.Combine(root, "rollback.json");
+                var rollback = rollbackStore.Apply(platform, account, snapshot, message.Body, false, export, token);
+                if (rollback.Saved != 0 || !rollback.PreservedVerifiedRows || rollback.Matched != 0 || File.Exists(export))
+                    throw new InvalidOperationException("An untimed refresh replaced a hidden archive row during rollback.");
+
+                clock = now;
+                var recovered = rollbackStore.Apply(platform, account, null, "original untimed archive row", false, null, token);
+                if (recovered.Rows.Single().SavedAt != now.UtcTicks)
+                    throw new InvalidOperationException("Clock recovery did not restore the original untimed archive row.");
             }
             finally { Directory.Delete(root, true); }
         }
