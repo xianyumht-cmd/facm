@@ -1761,16 +1761,20 @@ function renderSocial(state){
     activity.hidden=!activity.textContent;
     update();
   }
+  function foldFriendSearchWidth(value){
+    return String(value||"").replace(/[\uff01-\uff5e\u3000]/g,function(character){
+      return character==="\u3000"?" ":String.fromCharCode(character.charCodeAt(0)-0xfee0);
+    }).toLowerCase();
+  }
   function populateTargets(selected,selectFirst,preserveDraft){
-    var filterId=Number(filter.value),query=search.value.trim().toLowerCase();
-    var idQuery=query.replace(/＃/g,"#");
+    var filterId=Number(filter.value),query=foldFriendSearchWidth(search.value).trim();
     var order=state.friendOrders&&state.friendOrders[Number(sort.value)-1];
     var candidates=order?order.map(function(index){return byIndex.get(index);}).concat(otherRows):rows;
     target.replaceChildren();
     candidates.forEach(function(row){
       if(row&&(!online.checked||row.kind==="friend"&&row.online===true)&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
-          (!query||row.kind==="friend"&&(String(row.friendIdentity||"").toLowerCase().includes(idQuery)||
-           String(row.note||"").toLowerCase().includes(query))))option(target,row.index,row.rosterLabel||row.label);
+          (!query||row.kind==="friend"&&(foldFriendSearchWidth(row.friendIdentity).includes(query)||
+           foldFriendSearchWidth(row.note).includes(query))))option(target,row.index,row.rosterLabel||row.label);
     });
     if(selected>0&&Array.from(target.options).some(function(x){return x.value===String(selected);}))target.value=String(selected);
     else if(!selectFirst)target.selectedIndex=-1;

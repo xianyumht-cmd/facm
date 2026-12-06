@@ -54,19 +54,33 @@ namespace FACM.League
 
         internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query, bool onlineOnly = false)
         {
-            query = (query ?? string.Empty).Trim();
-            var idQuery = query.Replace('＃', '#');
+            query = FoldSearchWidth(query).Trim();
             return Order(sort).Where(index =>
             {
                 var row = _rows[index - 1];
                 if (group >= 0 && (row.Kind != "friend" || row.Group != group)) return false;
                 if (onlineOnly && (row.Kind != "friend" || LeagueFriendPresenceReminder.IsOnline(row.Availability) != true)) return false;
                 return query.Length == 0 || row.Kind == "friend" &&
-                    (row.DisplayIdentity.IndexOf(idQuery, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                     row.Note?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+                    (FoldSearchWidth(row.DisplayIdentity).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     FoldSearchWidth(row.Note).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
             });
         }
 
+        private static string FoldSearchWidth(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            char[] folded = null;
+            for (var index = 0; index < text.Length; index++)
+            {
+                var value = text[index];
+                if (value == '\u3000' || value >= '\uff01' && value <= '\uff5e')
+                {
+                    if (folded == null) folded = text.ToCharArray();
+                    folded[index] = value == '\u3000' ? ' ' : (char)(value - 0xfee0);
+                }
+            }
+            return folded == null ? text : new string(folded);
+        }
     }
 
     internal sealed class LeagueFriendRosterActivity

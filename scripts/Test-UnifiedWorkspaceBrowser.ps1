@@ -1188,7 +1188,10 @@ socialSearch.value='好友';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
 socialSearch.value=' weekly DUO ';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='1';
-socialSearch.value='alpha＃cn1';socialSearch.dispatchEvent(new Event('input'));
+socialSearch.value='Ｗｅｅｋｌｙ　ＤＵＯ';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='1'&&
+ window.__sceneCommands.length===onlineCommands;
+socialSearch.value='　ＡＬＰＨＡ＃ｃｎ１　';socialSearch.dispatchEvent(new Event('input'));
 var removeFriend=document.querySelector('[data-social-action="RemoveFriend"]');
 socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='2'&&
  socialTarget.value===''&&removeFriend.disabled&&socialActivity.hidden;
