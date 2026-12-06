@@ -2979,6 +2979,12 @@ document.addEventListener("keydown",function(event){
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
   }
+  // Enter in a multi-result search moves focus to a button. The same held
+  // key must not activate that button before the user presses Enter again.
+  if(sidebarOpen&&event.key==="Enter"&&event.repeat&&target&&
+      get("other").contains(target)&&target.closest(".tile[data-route]")){
+    event.preventDefault();return;
+  }
   if(sidebarOpen&&target===get("toolSearch")&&event.key==="Enter"&&
       !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&String(target.value).trim()){
     event.preventDefault();

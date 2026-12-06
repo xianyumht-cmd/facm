@@ -1398,6 +1398,12 @@ indexPass=indexPass&&document.activeElement===search;
 search.value='战绩';search.dispatchEvent(new Event('input',{bubbles:true}));
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
 indexPass=indexPass&&document.activeElement.dataset.route==='player'&&window.__sceneCommands.length===toolKeysStart+1;
+var heldResultEnter=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var freshResultEnter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldResultEnter);
+document.activeElement.dispatchEvent(freshResultEnter);
+indexPass=indexPass&&heldResultEnter.defaultPrevented&&!freshResultEnter.defaultPrevented&&
+ document.activeElement.dataset.route==='player'&&window.__sceneCommands.length===toolKeysStart+1;
 search.focus();
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
 var firstSearchMatch=document.activeElement;
