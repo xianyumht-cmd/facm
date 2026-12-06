@@ -471,6 +471,20 @@ namespace FACM.League
             party["pty"] = "{\"summoners\":[\"one\",\"two\"]}";
             Require(!LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("2/"),
                 "Missing capacity must not be guessed from another queue.");
+            party["pty"] = "{\"queueId\":450}";
+            Require(LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("极地大乱斗"),
+                "An explicit open-party queue is useful even if the friend does not expose occupancy.");
+            party["pty"] = "{\"queueId\":9999}";
+            Require(LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("#9999"),
+                "A future party queue must show only its confirmed ID, not a guessed mode name.");
+            party["pty"] = "{\"queueId\":\"450\"}";
+            Require(!LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("极地大乱斗"),
+                "An invalid queue ID type must not be interpreted as a known queue.");
+            party["pty"] = "{\"queueId\":450}";
+            party["ptyType"] = "closed";
+            Require(!LeagueFriendRosterActivity.Parse(partyFriend, "chat").Describe("chat").Contains("极地大乱斗"),
+                "The official open-party queue context is not inferred for closed parties.");
+            party["ptyType"] = "open";
             Require(LeagueFriendRosterActivity.Parse(partyFriend, "offline").Party == null,
                 "Offline friend data must not show retained party details.");
             snapshot.Owner = new RoomFixture().Owner; snapshot.Self = "self";

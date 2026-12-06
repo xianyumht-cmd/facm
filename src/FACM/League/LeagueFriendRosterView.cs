@@ -80,6 +80,7 @@ namespace FACM.League
         internal string Status, Mode, Queue, Party, Tier, Division, RankedQueue;
         internal int? Champion, Level, Map;
         private string _partyOccupancy;
+        private int? _openPartyQueue;
         internal int Rank
         {
             get
@@ -123,6 +124,10 @@ namespace FACM.League
                 if (partyData != null && partyData.Count != 0)
                 {
                     result.Party = party;
+                    // The party's queue comes from the same nested row as occupancy,
+                    // not the outer activity's possibly unrelated gameQueueType.
+                    if (party == "open" && Value(partyData, "queueId") is int partyQueue && partyQueue > 0)
+                        result._openPartyQueue = partyQueue;
                     var maximum = Value(partyData, "maxPlayers");
                     if (party == "open" && maximum is int capacity && capacity > 0 && capacity <= 20 &&
                         Value(partyData, "summoners") is object[] members && members.Length > 0 &&
@@ -225,7 +230,9 @@ namespace FACM.League
                 string.Join(" ", new[] { RankedQueue, Tier == "UNRANKED" ? Text(UiTextKeys.LeagueProfileUnranked) :
                     LeagueRankedQueueLine.TierLabel(Tier), Division }.Where(x => x != null)));
             if (Party == "open") labels.Add(Text(UiTextKeys.LeagueSocialPartyOpen) +
-                (_partyOccupancy == null ? string.Empty : " " + _partyOccupancy));
+                (_partyOccupancy == null ? string.Empty : " " + _partyOccupancy) +
+                (_openPartyQueue.HasValue ? " · " + Text(UiTextKeys.LeagueLiveQueue) + " " +
+                    LeagueLobbyRoomText.QueueLabel(_openPartyQueue.Value) : string.Empty));
             if (Party == "closed") labels.Add(Text(UiTextKeys.LeagueSocialPartyClosed));
             return string.Join(" · ", labels);
         }
