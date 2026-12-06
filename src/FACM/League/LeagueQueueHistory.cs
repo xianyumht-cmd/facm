@@ -105,7 +105,12 @@ namespace FACM.League
                 (completed && (double.IsNaN(gap) || double.IsInfinity(gap) || gap < 0 || gap > 8))) return;
             var lower = (int)Math.Floor(seconds);
             var upper = completed ? (int)Math.Ceiling(seconds + gap) : lower;
-            if (upper > MaximumSeconds) return;
+            if (upper > MaximumSeconds)
+            {
+                // We observed the wait, but cannot bound its completion inside the supported range.
+                completed = false;
+                upper = lower;
+            }
             lock (_sync)
             {
                 Prune(now);
@@ -484,6 +489,7 @@ namespace FACM.League
             try
             {
                 var now = new DateTime(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
+                ValidateDurationBoundary(Path.Combine(directory, "duration-boundary.txt"), now);
                 var history = new LeagueQueueHistory(path);
                 var owner = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
                 var observer = new LeagueQueueHistoryObserver(null, history);
@@ -596,6 +602,17 @@ namespace FACM.League
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
+        private static void ValidateDurationBoundary(string path, DateTime now)
+        {
+            var history = new LeagueQueueHistory(path);
+            history.Record("HN1", 450, now, 7199.5, 1, true);
+            history.Record("HN1", 450, now, 7200, 0, true);
+            history.Record("HN1", 450, now, 7200.1, 0, true);
+            var restored = new LeagueQueueHistory(path).Summarize("HN1", 450, now, null);
+            if (restored.Completed != 1 || restored.Interrupted != 1 || restored.HasRange)
+                throw new InvalidOperationException("Queue duration boundary lost an observed wait or claimed unverified completion.");
+        }
+
         private static void ValidateEpisodeLoss(DateTime now, LeagueClientSession owner)
         {
             var history = new LeagueQueueHistory(null);
