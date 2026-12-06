@@ -93,7 +93,7 @@ namespace FACM.League
         private void Prune(DateTime now)
         {
             var day = now.Date;
-            _samples.RemoveAll(x => x.Day > day || day - x.Day >= Retention);
+            _samples.RemoveAll(x => day - x.Day >= Retention);
             foreach (var bucket in _samples.GroupBy(x => x.Platform + "|" + x.Queue).ToArray())
                 foreach (var old in bucket.Reverse().Skip(BucketCapacity).ToArray()) _samples.Remove(old);
             if (_samples.Count > Capacity) _samples.RemoveRange(0, _samples.Count - Capacity);
@@ -145,8 +145,10 @@ namespace FACM.League
             Sample[] rows;
             lock (_sync)
             {
-                Prune(now);
-                rows = _samples.Where(x => x.Platform == platform && x.Queue == queue).ToArray();
+                // A read after a wall-clock correction must not erase observations made on a later day.
+                var day = now.Date;
+                rows = _samples.Where(x => x.Platform == platform && x.Queue == queue &&
+                    x.Day <= day && day - x.Day < Retention).Reverse().Take(BucketCapacity).ToArray();
             }
             var completed = rows.Where(x => x.Completed).ToArray();
             var summary = new LeagueQueueHistorySummary
@@ -490,6 +492,7 @@ namespace FACM.League
             {
                 var now = new DateTime(2026, 11, 30, 10, 0, 0, DateTimeKind.Utc);
                 ValidateDurationBoundary(Path.Combine(directory, "duration-boundary.txt"), now);
+                ValidateClockRollback(Path.Combine(directory, "clock-rollback.txt"), now);
                 var history = new LeagueQueueHistory(path);
                 var owner = new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
                 var observer = new LeagueQueueHistoryObserver(null, history);
@@ -602,6 +605,22 @@ namespace FACM.League
             }
             finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
         }
+        private static void ValidateClockRollback(string path, DateTime now)
+        {
+            var history = new LeagueQueueHistory(path);
+            history.Record("HN1", 450, now, 21, 1, true);
+            var earlier = now.AddDays(-1);
+            if (history.Summarize("HN1", 450, earlier, null).Completed != 0)
+                throw new InvalidOperationException("An observation after the current day was used in queue history.");
+            history.Record("HN1", 450, earlier, 31, 1, true);
+            var restored = new LeagueQueueHistory(path);
+            if (restored.Summarize("HN1", 450, earlier, null).Completed != 1 ||
+                restored.Summarize("HN1", 450, now, null).Completed != 2 ||
+                restored.Summarize("HN1", 450, now.AddDays(14), null).Completed != 0 ||
+                restored.Summarize("HN1", 450, now, null).Completed != 2)
+                throw new InvalidOperationException("Clock corrections lost bounded queue history or bypassed its visibility window.");
+        }
+
         private static void ValidateDurationBoundary(string path, DateTime now)
         {
             var history = new LeagueQueueHistory(path);
