@@ -702,6 +702,14 @@ namespace FACM.League
             }
         }
 
+        private async Task<bool> ConfirmAssetAccountAsync(LeagueRewardsOverview expected, CancellationToken token)
+        {
+            if (!Current(expected)) return false;
+            var account = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
+                LeaguePostGameAutomationController.CurrentSummonerPath, t), token).ConfigureAwait(false);
+            return LeagueRewardsOverviewService.ReadAccount(account) == expected.Account && Current(expected);
+        }
+
         private async Task<bool> ContextAsync(LeagueRewardsOverview expected, CancellationToken token)
         {
             if (!Current(expected)) return false;
@@ -825,8 +833,9 @@ namespace FACM.League
                         observed.SpendingBlocked = !ReconcileSpending(expected, observed);
                         if (id == null)
                         {
-                            await _overview.ReadAssetOverviewAsync(observed, ct).ConfigureAwait(false);
-                            if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("unverified");
+                            if (!await _overview.ReadAssetOverviewAsync(observed, ct,
+                                confirmAccount: t => ConfirmAssetAccountAsync(expected, t)).ConfigureAwait(false) ||
+                                !await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("unverified");
                             return Result(observed.LootAvailable && response != null && response.StatusCode >= 200 && response.StatusCode < 300 ?
                                 "refreshed" : "unverified", observed);
                         }
@@ -900,15 +909,8 @@ namespace FACM.League
                 {
                     var fresh = await ReadBack(expected, ct).ConfigureAwait(false);
                     if (fresh == null) return Result("stale");
-                    async Task<bool> ConfirmAssetAccountAsync(CancellationToken readToken)
-                    {
-                        if (!Current(expected)) return false;
-                        var account = await LeagueInsightService.ReadGroupAsync(t => _reader.TryGetBytesAsync(
-                            LeaguePostGameAutomationController.CurrentSummonerPath, t), readToken).ConfigureAwait(false);
-                        return LeagueRewardsOverviewService.ReadAccount(account) == expected.Account && Current(expected);
-                    }
                     if (!await _overview.ReadAssetOverviewAsync(fresh, ct, includeCollection: true,
-                        confirmAccount: ConfirmAssetAccountAsync).ConfigureAwait(false)) return Result("stale");
+                        confirmAccount: t => ConfirmAssetAccountAsync(expected, t)).ConfigureAwait(false)) return Result("stale");
                     if (!await ContextAsync(expected, ct).ConfigureAwait(false)) return Result("stale");
                     fresh.AssetViewRequested = true;
                     fresh.SpendingBlocked = !ReconcileSpending(expected, fresh);

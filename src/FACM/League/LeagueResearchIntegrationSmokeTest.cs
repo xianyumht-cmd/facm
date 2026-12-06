@@ -3592,8 +3592,13 @@ namespace FACM.League
                 "Asset reads remain independent from failed loot inventory, without claiming a successful loot refresh.");
             api.LegacyLootUnavailable = false;
             api.ChangeAccountOnAssets = true;
+            api.CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}";
+            while (api.AssetOverviewReadPaths.TryDequeue(out _)) { }
             result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
-            Require(result.State == "unverified" && result.Rewards == null, "Do not publish an asset overview after account transition.");
+            Require(result.State == "unverified" && result.Rewards == null &&
+                api.AssetOverviewReadPaths.Contains(LeagueStoreCatalogSource.InventoryPath("CHAMPION")) &&
+                !api.AssetOverviewReadPaths.Contains(LeagueRewardsOverviewService.BlueWalletPath),
+                "Refresh must not read another account's optional wallet or publish its results.");
         }
 
         private static void ValidateLootRejectionReadback()
