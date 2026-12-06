@@ -12,7 +12,7 @@ namespace FACM.League
         internal readonly string Account;
         internal readonly long GameId, SelfId;
         internal readonly string Mode;
-        internal readonly int TeamId, DurationSeconds, QueueId;
+        internal readonly int TeamId, DurationSeconds, QueueId, ChampionId;
         internal readonly int? ArenaSubteam;
         internal readonly IReadOnlyDictionary<int, int> ArenaPlacements;
 
@@ -24,6 +24,7 @@ namespace FACM.League
             GameId = game.GameId;
             Mode = game.GameMode;
             TeamId = local.TeamId;
+            ChampionId = local.ChampionId;
             SelfId = local.SummonerId;
             DurationSeconds = game.GameLengthSeconds;
             QueueId = game.QueueId;
@@ -172,7 +173,8 @@ namespace FACM.League
                     !LeagueDynamicMessageService.SafePuuid(p.PuuId)) || players.Select(p => p.ParticipantId).Distinct().Count() != players.Count ||
                 players.Select(p => p.PuuId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != players.Count) return false;
             var self = players.SingleOrDefault(p => p.PuuId == context.Account && p.ParticipantId == match.ParticipantId);
-            if (self == null) return false;
+            if (self == null || (context.ChampionId > 0 && self.ChampionId > 0 &&
+                context.ChampionId != self.ChampionId)) return false;
             if (context.QueueId > 0 && match.QueueId > 0 && context.QueueId != match.QueueId) return false;
             if (context.IsStandardTeams)
                 return players.Count == 10 && self.TeamId == context.TeamId && players.All(p => !(p.PlayerSubteamId > 0)) &&

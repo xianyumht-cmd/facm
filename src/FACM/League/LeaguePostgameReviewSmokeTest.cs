@@ -17,7 +17,7 @@ namespace FACM.League
             const long gameId = 4000000008L;
             var owner = new LeagueClientSession("LeagueClientUx", 10, 29010, "fixture", "https", "test", "HN1");
             var game = new LeagueEndOfGameSummary { Available = true, GameId = gameId, GameMode = "CLASSIC",
-                GameLengthSeconds = 1800, QueueId = 430, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41 } } };
+                GameLengthSeconds = 1800, QueueId = 430, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41, ChampionId = 22 } } };
             var context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
             Require(context != null && context.GameId == gameId && context.SelfId == 41 &&
                 LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "Lobby") == null &&
@@ -93,7 +93,7 @@ namespace FACM.League
                     GameMode = context.Mode, GameType = "MATCHED_GAME", GameDurationSeconds = 1200, ParticipantId = 1,
                     ParticipantRoster = members, RosterIdentitiesComplete = true },
                 Participants = members.Select(x => new LeaguePlayerMatchParticipant { ParticipantId = x.ParticipantId,
-                    PuuId = x.PuuId, TeamId = x.TeamId, PlayerName = "Fixture " + x.ParticipantId, HasScoreInputs = true,
+                    PuuId = x.PuuId, TeamId = x.TeamId, ChampionId = x.ParticipantId == 1 ? 22 : 0, PlayerName = "Fixture " + x.ParticipantId, HasScoreInputs = true,
                     CreepScoreAvailable = true, RawBooleanStats = new Dictionary<string, bool> { ["firstBloodKill"] = x.ParticipantId == 1 }
                 }).ToList(),
                 Teams = new List<LeagueMatchTeamScore> { new LeagueMatchTeamScore { TeamId = 100, Win = true },
@@ -119,6 +119,17 @@ namespace FACM.League
                 "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
                 "Conflicting ownership must not claim a personal objective.");
             timeline.Events[1].Data["killerTeamId"] = 100;
+            var self = breakdown.Participants.Single(x => x.PuuId == context.Account);
+            self.ChampionId = 51;
+            var mismatched = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(!mismatched.CanFilterPersonal && mismatched.Rating.SequenceEqual(new[] {
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                mismatched.EventsAtPage(1).Single().Contains(UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons)),
+                "A conflicting local champion must suppress history-derived claims without hiding independently verified events.");
+            self.ChampionId = 0;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).CanFilterPersonal,
+                "An omitted historical champion is not evidence of a different match.");
+            self.ChampionId = 22;
             var personal = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1].EndsWith(personal, StringComparison.Ordinal) &&
                 !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0].Contains(personal),
