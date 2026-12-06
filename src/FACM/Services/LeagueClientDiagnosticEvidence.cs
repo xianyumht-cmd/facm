@@ -103,16 +103,19 @@ namespace FACM.Services
                     var scoped = SelectDesktopProcesses(processes, desktop, ReadProcessSession, out var complete);
                     output.AppendLine("ProcessGroup=" + name + ";Count=" + scoped.Count.ToString(Invariant) +
                         ";ScopeState=" + (complete ? "complete" : desktop.HasValue ? "partial" : "unavailable"));
+                    var privateSamples = new List<long>();
                     var count = 0;
                     foreach (var process in scoped)
                     {
                         if (count++ >= ProcessLimit) { output.AppendLine("ProcessMetrics=limited"); break; }
                         try
                         {
+                            var privateBytes = process.PrivateMemorySize64;
+                            if (!process.HasExited) privateSamples.Add(privateBytes);
                             output.AppendLine("Process=" + name +
                                 ";WorkingSetBytes=" + process.WorkingSet64.ToString(Invariant) +
                                 ";PeakWorkingSetBytes=" + process.PeakWorkingSet64.ToString(Invariant) +
-                                ";PrivateBytes=" + process.PrivateMemorySize64.ToString(Invariant) +
+                                ";PrivateBytes=" + privateBytes.ToString(Invariant) +
                                 ";TotalCpuMs=" + ((long)process.TotalProcessorTime.TotalMilliseconds).ToString(Invariant) +
                                 ";UptimeMs=" + Math.Max(0L, (long)(DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds).ToString(Invariant) +
                                 ";Threads=" + process.Threads.Count.ToString(Invariant) +
@@ -120,10 +123,27 @@ namespace FACM.Services
                         }
                         catch (Exception error) { output.AppendLine("Process=" + name + ";Metrics=unavailable_" + error.GetType().Name); }
                     }
+                    var privateTotal = VerifiedPrivateBytes(privateSamples, scoped.Count, complete);
+                    output.AppendLine("ProcessMemoryGroup=" + name + ";PrivateBytesTotal=" +
+                        (privateTotal?.ToString(Invariant) ?? "unknown") +
+                        ";PrivateSamples=" + privateSamples.Count.ToString(Invariant));
                 }
                 catch (Exception error) { output.AppendLine("ProcessGroup=" + name + ";State=unavailable_" + error.GetType().Name); }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
             }
+        }
+
+        // Private bytes are per-process committed memory, not a sum of shared resident pages.
+        private static long? VerifiedPrivateBytes(IReadOnlyList<long> samples, int expected, bool complete)
+        {
+            if (!complete || samples.Count != expected) return null;
+            long total = 0;
+            foreach (var value in samples)
+            {
+                if (value < 0 || value > long.MaxValue - total) return null;
+                total += value;
+            }
+            return total;
         }
 
         private static void AppendEvents(StringBuilder output, DateTime utcNow)
@@ -850,6 +870,11 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             LeagueClientCpuSample.ValidateForSmokeTest();
+            Require(VerifiedPrivateBytes(new long[] { 2048, 1024 }, 2, true) == 3072);
+            Require(VerifiedPrivateBytes(Array.Empty<long>(), 0, true) == 0);
+            Require(!VerifiedPrivateBytes(new long[] { 1024 }, 2, true).HasValue &&
+                !VerifiedPrivateBytes(Array.Empty<long>(), 0, false).HasValue &&
+                !VerifiedPrivateBytes(new long[] { long.MaxValue, 1 }, 2, true).HasValue);
             var peers = SelectDesktopProcesses(new int?[] { 4, 0, null, 7, 4 }, 4, value => value, out var complete);
             Require(!complete && peers.SequenceEqual(new int?[] { 4, 4 }));
             Require(SelectDesktopProcesses(new[] { 4, 7 }, 4, value => value, out complete).Count == 1 && complete);
