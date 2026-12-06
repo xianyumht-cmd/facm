@@ -1343,7 +1343,18 @@ var search=document.querySelector('#toolSearch');search.value='自动选禁';sea
 var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
 indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
 if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
-search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');sendFixture('sidebar:close');
+var toolKeysStart=window.__sceneCommands.length;
+document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.at(-1)==='sidebar:open'&&window.__sceneCommands.length===toolKeysStart+1;
+sendFixture('sidebar:open');
+indexPass=indexPass&&document.activeElement===search;
+search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement.dataset.route==='client-status'&&window.__sceneCommands.length===toolKeysStart+1;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+1;
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
