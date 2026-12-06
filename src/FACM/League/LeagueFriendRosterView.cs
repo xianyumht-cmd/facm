@@ -149,12 +149,44 @@ namespace FACM.League
                     var maximum = Value(partyData, "maxPlayers");
                     if (party == "open" && maximum is int capacity && capacity > 0 && capacity <= 20 &&
                         Value(partyData, "summoners") is object[] members && members.Length > 0 &&
-                        members.Length <= capacity && members.All(x => x != null))
+                        members.Length <= capacity && PartySlotsConsistent(members))
                         result._partyOccupancy = members.Length.ToString(CultureInfo.InvariantCulture) + "/" +
                             capacity.ToString(CultureInfo.InvariantCulture);
                 }
             }
             return result;
+        }
+
+        private static bool PartySlotsConsistent(object[] members)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var member in members)
+            {
+                // Some payloads expose handles, others expose structured slots. Reject
+                // demonstrable duplicates without extracting identities from unknown shapes.
+                if (member is string id)
+                {
+                    if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) return false;
+                }
+                else if (!(member is Dictionary<string, object>)) return false;
+            }
+            return true;
+        }
+
+        internal static void ValidatePartySlotsForSmokeTest()
+        {
+            var activity = new Dictionary<string, object> { ["gameStatus"] = "outOfGame", ["ptyType"] = "open" };
+            var friend = new Dictionary<string, object> { ["lol"] = activity };
+            activity["pty"] = "{\"summoners\":[\"one\",\"two\"],\"maxPlayers\":5,\"queueId\":450}";
+            if (Parse(friend, "chat")._partyOccupancy != "2/5")
+                throw new InvalidOperationException("Distinct party slots did not show occupancy.");
+            activity["pty"] = "{\"summoners\":[\"one\",\"one\"],\"maxPlayers\":5,\"queueId\":450}";
+            var conflicting = Parse(friend, "chat");
+            if (conflicting._partyOccupancy != null || conflicting._openPartyQueue != 450 || conflicting.Party != "open")
+                throw new InvalidOperationException("Duplicate membership must not erase independently reported party state.");
+            activity["pty"] = "{\"summoners\":[true],\"maxPlayers\":5}";
+            if (Parse(friend, "chat")._partyOccupancy != null)
+                throw new InvalidOperationException("Invalid party slots must not count as members.");
         }
 
         private static int? ReadGameElapsed(object value, long observedAtMs)
