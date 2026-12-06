@@ -134,7 +134,7 @@ namespace FACM.League
             var state = snapshot?.QuickPickState;
             var sample = snapshot?.TimerSample;
             var phase = ResolveVoicePhase(state, sample);
-            var remaining = phase == null ? null : sample.RemainingAt(stamp);
+            var remaining = phase == null ? null : sample.VoiceRemainingAt(stamp);
             if (mask == 0 || remaining.GetValueOrDefault() <= 0 || state?.ClientSession == null ||
                 !state.SessionAvailable || state.LocalPlayerCellId < 0 ||
                 (state.GameId <= 0 && string.IsNullOrEmpty(state.SelectionId)) ||
