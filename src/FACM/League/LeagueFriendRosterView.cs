@@ -36,14 +36,17 @@ namespace FACM.League
         internal IEnumerable<int> Filter(LeagueFriendRosterSort sort, int group, string query)
         {
             query = (query ?? string.Empty).Trim();
+            var idQuery = query.Replace('＃', '#');
             return Order(sort).Where(index =>
             {
                 var row = _rows[index - 1];
                 if (group >= 0 && (row.Kind != "friend" || row.Group != group)) return false;
                 return query.Length == 0 || row.Kind == "friend" &&
-                    row.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                    (row.DisplayIdentity.IndexOf(idQuery, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     row.Note?.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
             });
         }
+
     }
 
     internal sealed class LeagueFriendRosterActivity

@@ -412,6 +412,9 @@ namespace FACM.League
                 "Friend sort must preserve stable command indices and keep non-friends reachable.");
             Require(view.Filter(LeagueFriendRosterSort.Name, 1, "weekly DUO").SequenceEqual(new[] { 1 }) &&
                 view.Filter(LeagueFriendRosterSort.Rank, -1, "Zulu#CN1").SequenceEqual(new[] { 1 }) &&
+                view.Filter(LeagueFriendRosterSort.Name, -1, "Zulu＃cn1").SequenceEqual(new[] { 1 }) &&
+                !view.Filter(LeagueFriendRosterSort.Name, -1, "好友").Any() &&
+                !view.Filter(LeagueFriendRosterSort.Name, -1, "CN1 · Weekly").Any() &&
                 !view.Filter(LeagueFriendRosterSort.Default, 2, "Weekly").Any() &&
                 !view.Filter(LeagueFriendRosterSort.Default, -1, "Team").Any() &&
                 snapshot.At(1).Id == "a" && snapshot.At(2).Id == "b",
