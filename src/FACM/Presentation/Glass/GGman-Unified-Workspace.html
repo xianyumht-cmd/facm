@@ -2428,6 +2428,7 @@ function renderStartupDiagnostic(data){
   rows.hidden=rows.childElementCount===0;
 }
 function setSidebar(open){
+  var restoreToggle=sidebarOpen&&!open&&!updateForced&&get("other").contains(document.activeElement);
   sidebarOpen=!!open;document.body.dataset.sidebar=sidebarOpen?"open":"closed";
   get("other").hidden=!sidebarOpen;get("sidebarToggle").setAttribute("aria-expanded",String(sidebarOpen));
   get("sidebarToggle").setAttribute("aria-label",sidebarOpen?"收起侧栏":"展开侧栏");
@@ -2435,6 +2436,7 @@ function setSidebar(open){
   var focusSearch=sidebarOpen&&toolSearchFocusPending&&!updateForced;
   toolSearchFocusPending=false;
   if(focusSearch)get("toolSearch").focus();
+  else if(restoreToggle)get("sidebarToggle").focus();
 }
 function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
 function markSidebar(){
@@ -2936,6 +2938,11 @@ document.addEventListener("keydown",function(event){
       else if(target.id==="toolSearch")filterToolCards();
       target.dispatchEvent(new Event("input",{bubbles:true}));
       event.preventDefault();return;
+    }
+    if(!updateForced&&sidebarOpen&&(get("other").contains(target)||target===get("sidebarToggle"))){
+      event.preventDefault();
+      if(!event.repeat)requestSidebar(false);
+      return;
     }
     event.preventDefault();navigateBack();return;
   }

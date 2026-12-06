@@ -1370,7 +1370,13 @@ document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',
 indexPass=indexPass&&document.activeElement===firstSearchMatch&&window.__sceneCommands.length===toolKeysStart+1;
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
 indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+1;
-search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');
+search.focus();
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+indexPass=indexPass&&search.value===''&&window.__sceneCommands.length===toolKeysStart+1;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
+sendFixture('sidebar:close');
+indexPass=indexPass&&document.activeElement===document.querySelector('#sidebarToggle')&&document.querySelector('#other').hidden;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
