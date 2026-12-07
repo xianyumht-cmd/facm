@@ -301,8 +301,11 @@ namespace FACM.League
                 }
                 else
                 {
+                    var previous = _snapshot;
+                    var selected = previous?.At(Selected(_target, 0));
                     var snapshot = await _module.ReadSocialAsync(source.Token);
-                    if (Current(source)) Render(snapshot, null);
+                    if (Current(source)) Render(snapshot, null, selected?.Kind == "friend"
+                        ? LeagueFriendRosterView.ResolveSelection(previous, snapshot, selected) : (int?)null);
                 }
             }
             catch (OperationCanceledException) { }

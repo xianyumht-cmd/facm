@@ -832,8 +832,20 @@ namespace FACM.Presentation.Glass
             var request = message.Substring(prefix.Length);
             SocialCommand command;
             LeagueSocialAction action;
-            return request == "read" || TryParseSocialCommand(request, out command, out action) ||
+            return request == "read" || TryParseSocialSelectionRefresh(request, out _, out _) ||
+                TryParseSocialCommand(request, out command, out action) ||
                 TryParseFriendRemoval(request, out _, out _);
+        }
+
+        private static bool TryParseSocialSelectionRefresh(string request, out int revision, out int index)
+        {
+            revision = index = 0;
+            if (string.IsNullOrEmpty(request) || request.Length > 24 || !request.StartsWith("read:", StringComparison.Ordinal))
+                return false;
+            var parts = request.Split(':');
+            return parts.Length == 3 &&
+                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision > 0 &&
+                int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out index) && index > 0 && index <= 12000;
         }
 
         private static bool TryParseFriendRemoval(string request, out int revision, out int[] indices)
@@ -879,7 +891,8 @@ namespace FACM.Presentation.Glass
             if (!_insightsOpen || !_canPublish() || _socialCancellation != null) return;
             var module = _owner();
             if (module == null) { PublishSocial(null, "社交状态不可用"); return; }
-            var read = request == "read";
+            var selectionRefresh = TryParseSocialSelectionRefresh(request, out var selectedRevision, out var selectedIndex);
+            var read = request == "read" || selectionRefresh;
             var batch = TryParseFriendRemoval(request, out var batchRevision, out var batchIndices);
             SocialCommand command = null;
             LeagueSocialAction action = LeagueSocialAction.Request;
@@ -914,8 +927,10 @@ namespace FACM.Presentation.Glass
             {
                 if (read)
                 {
+                    var selectedFriend = selectionRefresh && selectedRevision == _socialRevision ? expected?.At(selectedIndex) : null;
                     var snapshot = await module.ReadSocialAsync(source.Token);
-                    if (SocialCurrent(module, source)) PublishSocial(snapshot, null);
+                    if (SocialCurrent(module, source)) PublishSocial(snapshot, null, selectionRefresh
+                        ? LeagueFriendRosterView.ResolveSelection(expected, snapshot, selectedFriend) : (int?)null);
                 }
                 else if (batch)
                 {
@@ -1280,7 +1295,11 @@ namespace FACM.Presentation.Glass
                 RecognizesCustomRoomCommand("room:custom:{broken"))
                 throw new InvalidOperationException("Custom room command validation failed.");
             const string social = "room:social:apply:{\"Revision\":3,\"Action\":\"SetNote\",\"Index\":1,\"Group\":0,\"Text\":\"note\"}";
-            if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand(social) ||
+            if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand("room:social:read:3:4") ||
+                !TryParseSocialSelectionRefresh("read:3:4", out revision, out var refreshIndex) || revision != 3 || refreshIndex != 4 ||
+                RecognizesSocialCommand("room:social:read:0:4") || RecognizesSocialCommand("room:social:read:3:0") ||
+                RecognizesSocialCommand("room:social:read:3:12001") || RecognizesSocialCommand("room:social:read:3:4:5") ||
+                !RecognizesSocialCommand(social) ||
                 RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||
                 RecognizesSocialCommand(social.Replace("\"Revision\":3", "\"Revision\":0")) ||
                 RecognizesSocialCommand(social.Replace("\"Index\":1", "\"Index\":-1")) ||

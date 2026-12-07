@@ -2865,7 +2865,12 @@ document.addEventListener("click",function(event){
   if(mode==="quicktools"&&target.dataset.socialAction&&get("quickInsights").style.display!=="none"){
     if(target.disabled)return;
     var action=target.dataset.socialAction;
-    if(action==="read"){socialLoading();post("room:social:read");return;}
+    if(action==="read"){
+      var selection=Number(get("socialTarget").value);
+      var row=socialState?.rows?.find(function(value){return value.index===selection;});
+      var readCommand=socialRevision>0&&row?.kind==="friend"?"room:social:read:"+socialRevision+":"+selection:"room:social:read";
+      socialLoading();post(readCommand);return;
+    }
     if(socialRevision>0&&socialState){
       var presenceAction=action==="FriendPresenceOn"||action==="FriendPresenceOff";
       var openingChat=action==="OpenFriendChat";
