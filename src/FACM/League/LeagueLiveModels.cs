@@ -261,6 +261,9 @@ namespace FACM.League
         internal bool HasDraftMutationTime => !DraftMutationDeadlineUtcMs.HasValue ||
             DraftMutationDeadlineUtcMs.Value > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         internal bool TimerActionSetsPresent { get; set; }
+        internal bool AllowsTeamBoost { get; set; }
+        internal bool CanReadTeamBoost => SessionAvailable && ClientSession != null && DraftSwapLocalCellKnown &&
+            AllowsTeamBoost && TimerPhase == "FINALIZATION" && DraftMutationDeadlineUtcMs.HasValue && HasDraftMutationTime;
         internal LeagueChampSelectActionSetSample TimerActionSet { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public List<int> ChampionIds { get; private set; }

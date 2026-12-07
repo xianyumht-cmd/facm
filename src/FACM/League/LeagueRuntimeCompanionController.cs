@@ -122,6 +122,12 @@ namespace FACM.League
         public bool SupportsReroll { get { return !_disposed && _bench.SupportsReroll; } }
         public bool SupportsDraftSwaps { get { return !_disposed && _bench.SupportsDraftSwaps; } }
 
+        public Task<LeagueTeamBoostQuote> ReadTeamBoostQuoteAsync(LeagueRuntimeCompanionSnapshot expected, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _bench.ReadTeamBoostQuoteAsync(expected?.QuickPickState, token);
+        }
+
         public Task<LeagueDraftSwapObservation[]> ReadDraftSwapsAsync(LeagueRuntimeCompanionSnapshot expected, CancellationToken token)
         {
             ThrowIfDisposed();

@@ -97,6 +97,7 @@ namespace FACM.League
         private readonly RecommendationSection _core;
         private readonly RecommendationSection _counters;
         private readonly RecommendationSection _allyTeam;
+        private readonly RecommendationSection _teamBoost;
         private readonly RecommendationSection _enemyTeam;
         private readonly RecommendationSection _composition;
         private LeagueDraftComposition _renderedComposition;
@@ -423,6 +424,12 @@ namespace FACM.League
             _sections.Controls.Add(_recentUse.Host);
             foreach (var section in RecommendationSections()) _sections.Controls.Add(section.Host);
             _sections.Controls.Add(_allyTeam.Host);
+            _teamBoost = CreateRecommendationSection("team-boost",
+                CompanionText(LeagueRuntimeCompanionUiTextKeys.TeamBoostQuote),
+                CompanionText(LeagueRuntimeCompanionUiTextKeys.TeamBoostQuote));
+            _teamBoost.Host.Visible = false;
+            _teamBoost.Action.Click += async delegate { await ShowTeamBoostAsync(); };
+            _sections.Controls.Add(_teamBoost.Host);
             _sections.Controls.Add(_enemyTeam.Host);
             _sections.Controls.Add(_composition.Host);
 
@@ -915,6 +922,29 @@ namespace FACM.League
             _composition.Evidence.Text = value.Warnings;
             _toolTip.SetToolTip(_composition.Value, value.Summary + "\n" + value.Evidence);
             _toolTip.SetToolTip(_composition.Evidence, value.Warnings + "\n" + value.Evidence);
+        }
+
+        private async Task ShowTeamBoostAsync()
+        {
+            if (_actionBusy || IsDisposed) return;
+            var expected = _controller.CurrentSnapshot;
+            if (expected.QuickPickState?.CanReadTeamBoost != true) return;
+            _actionBusy = true;
+            SetActionButtonsEnabled(false);
+            try
+            {
+                var quote = await _controller.ReadTeamBoostQuoteAsync(expected, _lifetime.Token);
+                var latest = _controller.CurrentSnapshot.QuickPickState;
+                if (!IsDisposed && latest?.CanReadTeamBoost == true && expected.QuickPickState.SameDraft(latest))
+                    SetStatus(LeagueRuntimeCompanionText.FormatTeamBoost(quote, CompanionText), FacmDesignSystem.TextMuted);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Runtime Companion boost quote failed: " + error.GetType().Name);
+                if (!IsDisposed) SetStatus(CompanionText(LeagueRuntimeCompanionUiTextKeys.TeamBoostUnavailable), FacmDesignSystem.TextMuted);
+            }
+            finally { _actionBusy = false; if (!IsDisposed) SetActionButtonsEnabled(true); }
         }
 
         private async Task ShowDraftSwapsAsync()
@@ -1448,6 +1478,11 @@ namespace FACM.League
                 _muteButton.Enabled = enabled && _controller.SupportsChampSelectMute && build.SessionAvailable;
             if (_allyTeam.Action != null)
                 _allyTeam.Action.Enabled = enabled && _controller.SupportsDraftSwaps && build.SessionAvailable;
+            if (_teamBoost != null)
+            {
+                _teamBoost.Host.Visible = build.QuickPickState?.CanReadTeamBoost == true;
+                _teamBoost.Action.Enabled = enabled && _teamBoost.Host.Visible;
+            }
             var canApply = enabled && build.CanApplyBuild && build.BuildRevision == _renderedBuildRevision;
             if (_runes.Action != null)
                 _runes.Action.Enabled = canApply && build.AllowsRunes && _controller.SupportsBuildApply && _runes.Host.Visible;

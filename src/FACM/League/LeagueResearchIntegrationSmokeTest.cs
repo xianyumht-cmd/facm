@@ -22,6 +22,7 @@ namespace FACM.League
                 LeagueInsightService.ParsePostgameScope(someOtherPhase, out _, "EndOfGame") == 0,
                 "Review eligible phase must be stricter than an ordinary scoreboard read.");
             ValidateLobbyRoom();
+            ValidateTeamBoostQuote();
             ValidateSocialManagement();
             ValidateFriendRosterPresentation();
             ValidateFriendBatchRemoval();
@@ -5168,6 +5169,27 @@ namespace FACM.League
             api.Phase = "Matchmaking";
             Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
                 "Room management must not act during matchmaking.");
+        }
+
+        private static void ValidateTeamBoostQuote()
+        {
+            var locked = Bytes("{\"unlocked\":false,\"price\":95}");
+            var quote = LeagueTeamBoostQuote.Parse(locked, Bytes("{\"RP\":0}"));
+            Require(quote != null && quote.Price == 95 && quote.Balance == 0 && !quote.Unlocked &&
+                LeagueTeamBoostQuote.Parse(Bytes("{\"unlocked\":true}"), null)?.Unlocked == true,
+                "Team boost can quote an observed zero balance or an already unlocked team.");
+            Require(LeagueTeamBoostQuote.Parse(locked, Bytes("{}")) == null &&
+                LeagueTeamBoostQuote.Parse(locked, Bytes("{\"RP\":\"20\"}")) == null &&
+                LeagueTeamBoostQuote.Parse(Bytes("{\"price\":95}"), Bytes("{\"RP\":100}")) == null,
+                "Missing or mistyped wallet and unlock data are not affordability facts.");
+            var owner = new RoomFixture().Owner;
+            var state = LeagueLiveDataService.ParseBenchPayload(Bytes("{\"localPlayerCellId\":1,\"allowBattleBoost\":true}"));
+            state.ClientSession = owner;
+            state.TimerPhase = "FINALIZATION";
+            state.DraftMutationDeadlineUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 30000;
+            Require(state.CanReadTeamBoost, "Only a known client and eligible finalization offer a quote.");
+            state.TimerPhase = "BAN_PICK";
+            Require(!state.CanReadTeamBoost, "Other draft phases cannot access quote controls.");
         }
 
         private static void ValidateCustomTeamChange()

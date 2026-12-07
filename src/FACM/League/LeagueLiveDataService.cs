@@ -630,6 +630,12 @@ namespace FACM.League
 
         internal const string LocalMasteryPath = "/lol-champion-mastery/v1/local-player/champion-mastery";
 
+        internal Task<byte[]> ReadTeamBoostAsync(LeagueBenchQuickPickState expected, CancellationToken token) =>
+            ReadScopedQuickPickDataAsync("/lol-champ-select/v1/team-boost", expected, token);
+
+        internal Task<byte[]> ReadTeamBoostWalletAsync(LeagueBenchQuickPickState expected, CancellationToken token) =>
+            ReadScopedQuickPickDataAsync("/lol-inventory/v1/wallet/RP", expected, token);
+
         internal Task<byte[]> ReadLocalMasteryAsync(LeagueBenchQuickPickState expected, CancellationToken token)
         {
             return ReadScopedQuickPickDataAsync(LocalMasteryPath, expected, token);
@@ -790,6 +796,7 @@ namespace FACM.League
             if (rerollsDisabled is bool) state.RerollsDisabled = (bool)rerollsDisabled;
             state.BenchEnabled = ReadBool(data, "benchEnabled");
             state.AllowsSubsetChampionPicks = ReadBool(data, "allowSubsetChampionPicks");
+            state.AllowsTeamBoost = ReadValue(data, "allowBattleBoost") is bool canBoost && canBoost;
             state.GameId = ReadLong(data, "gameId");
             state.SelectionId = ReadString(data, "id");
             state.AutoSelectGroup = ReadString(data, "autoSelectGroup");

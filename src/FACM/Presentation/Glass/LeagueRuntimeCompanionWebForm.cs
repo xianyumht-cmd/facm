@@ -364,6 +364,8 @@ namespace FACM.Presentation.Glass
                 canMute = _controller.SupportsChampSelectMute && snapshot.SessionAvailable,
                 canDraftSwap = _controller.SupportsDraftSwaps && snapshot.SessionAvailable,
                 swapLabel = Copy(LeagueRuntimeCompanionUiTextKeys.SwapMenu),
+                canReadTeamBoost = snapshot.QuickPickState?.CanReadTeamBoost == true,
+                teamBoostLabel = Copy(LeagueRuntimeCompanionUiTextKeys.TeamBoostQuote),
                 canChooseMastery = snapshot.CanChooseMastery,
                 masteryLabel = Copy(LeagueRuntimeCompanionUiTextKeys.MasteryChoose),
                 canReroll = _controller.SupportsReroll && snapshot.CanReroll,
@@ -634,6 +636,7 @@ namespace FACM.Presentation.Glass
                 return;
             }
             if (command == "draft-swaps:read") { _ = ReadDraftSwapsAsync(); return; }
+            if (command == "team-boost:read") { _ = ReadTeamBoostAsync(); return; }
             if (command.StartsWith("draft-swaps:apply:", StringComparison.Ordinal))
             {
                 var parts = command.Split(':');
@@ -792,6 +795,29 @@ namespace FACM.Presentation.Glass
                 Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.QuitChampSelectFailed) });
             }
             finally { _busy = false; PublishSnapshot(_controller.CurrentSnapshot); }
+        }
+
+        private async Task ReadTeamBoostAsync()
+        {
+            if (_busy) return;
+            var expected = _controller.CurrentSnapshot;
+            if (expected.QuickPickState?.CanReadTeamBoost != true) return;
+            _busy = true;
+            PublishSnapshot(expected);
+            try
+            {
+                var quote = await _controller.ReadTeamBoostQuoteAsync(expected, _lifetimeToken);
+                var latest = _controller.CurrentSnapshot.QuickPickState;
+                if (!IsDisposed && latest?.CanReadTeamBoost == true && expected.QuickPickState.SameDraft(latest))
+                    Post(new { type = "status", message = LeagueRuntimeCompanionText.FormatTeamBoost(quote, Copy) });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                AppLog.Info("Runtime Companion HTML boost quote failed: " + error.GetType().Name);
+                if (!IsDisposed) Post(new { type = "status", message = Copy(LeagueRuntimeCompanionUiTextKeys.TeamBoostUnavailable) });
+            }
+            finally { _busy = false; if (!IsDisposed) PublishSnapshot(_controller.CurrentSnapshot); }
         }
 
         private async Task ReadDraftSwapsAsync()
