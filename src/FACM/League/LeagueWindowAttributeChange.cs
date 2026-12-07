@@ -51,6 +51,9 @@ namespace FACM.League
             if (!Pending) return true;
             if (!read(out var before) || !Reconcile(before)) return false;
             if (!Pending) return true;
+            // A manual change between reconciliation and restore must take precedence.
+            if (!read(out var live)) return false;
+            if (!Same(live, before)) return Reconcile(live) && !Pending;
             var original = _original.Value;
             _requested = original;
             var sent = write(original);

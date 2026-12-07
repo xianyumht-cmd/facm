@@ -545,6 +545,20 @@ namespace FACM.League
                 Require(state.Restore(read, write, out _) && writes == count && observed == manual,
                     "Restore leaves the unexplained manual geometry untouched.");
             }
+            observed = original;
+            Require(state.Apply(first, read, write, out _), "Establish owned geometry for restore preparation.");
+            count = writes;
+            var checks = 0;
+            LeagueWindowAttributeRead<Rectangle> temporarilyUnreadable = (out Rectangle value) =>
+            { value = observed; return ++checks == 1; };
+            Require(!state.Restore(temporarilyUnreadable, write, out _) && state.Pending && writes == count && observed == first,
+                "An unreadable final window check must preserve the original restore record without writing.");
+            checks = 0;
+            LeagueWindowAttributeRead<Rectangle> manualDuringRestore = (out Rectangle value) =>
+            { if (++checks == 2) observed = manual; value = observed; return true; };
+            Require(state.Restore(manualDuringRestore, write, out var restoreChanged) && !restoreChanged &&
+                !state.Pending && writes == count && observed == manual,
+                "A manual move during restore preparation must take precedence over the stored window position.");
             var pin = new LeagueWindowAttributeChange<bool>();
             var pinned = false;
             LeagueWindowAttributeRead<bool> readPin = (out bool value) => { value = pinned; return !blocked; };
