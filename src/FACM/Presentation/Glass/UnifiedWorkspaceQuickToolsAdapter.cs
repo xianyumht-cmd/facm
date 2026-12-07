@@ -1051,6 +1051,8 @@ namespace FACM.Presentation.Glass
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
                 canSpectate = snapshot != null && snapshot.CanSpectate,
+                canSwitchBlue = snapshot?.CanSwitchCustomTeam(100) == true,
+                canSwitchRed = snapshot?.CanSwitchCustomTeam(200) == true,
                 canBots = snapshot != null && snapshot.CanManageBots,
                 blueCount = snapshot == null ? 0 : snapshot.BlueCount,
                 redCount = snapshot == null ? 0 : snapshot.RedCount,

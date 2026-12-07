@@ -411,6 +411,11 @@ namespace FACM.League
                         secondPreference = LeagueLobbyRoomService.RoleName(value % 10)
                     });
                     return true;
+                case LeagueLobbyRoomAction.SwitchCustomTeam:
+                    if (value != 100 && value != 200) return false;
+                    method = "POST";
+                    path = lobby + (value == 100 ? "/team/TEAM1" : "/team/TEAM2");
+                    return true;
                 case LeagueLobbyRoomAction.Spectator:
                     if (value != 0) return false;
                     method = "POST";

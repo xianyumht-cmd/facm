@@ -5104,6 +5104,7 @@ namespace FACM.League
             ValidateCustomRoomOptions();
             ValidateRoomChoices();
             ValidateRecentRoomInvites();
+            ValidateCustomTeamChange();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
             string method, path, body;
@@ -5161,6 +5162,32 @@ namespace FACM.League
             api.Phase = "Matchmaking";
             Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
                 "Room management must not act during matchmaking.");
+        }
+
+        private static void ValidateCustomTeamChange()
+        {
+            var owner = new RoomFixture().Owner;
+            const long self = 3000000001;
+            const string local = "{\"isBot\":false,\"summonerId\":3000000001}";
+            const string guest = "{\"isBot\":false,\"summonerId\":3000000002}";
+            Func<string, string, LeagueLobbyRoomSnapshot> room = (blue, red) => LeagueLobbyRoomService.ParseLobby(Bytes(
+                "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":0,\"isCustom\":true,\"mapId\":11,\"gameMode\":\"CLASSIC\",\"maxTeamSize\":1," +
+                "\"customTeam100\":[" + blue + "],\"customTeam200\":[" + red + "]}," +
+                "\"localMember\":{\"summonerId\":3000000001,\"isLeader\":true,\"isSpectator\":false}," +
+                "\"members\":[{\"summonerId\":3000000001,\"isLeader\":true}]}"), owner, self);
+            var prior = room(local, "");
+            var after = room("", local);
+            string method, path, body;
+            Require(prior?.LocalCustomTeam == 100 && prior.CanSwitchCustomTeam(200) && !prior.CanSwitchCustomTeam(100) &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.SwitchCustomTeam, 200,
+                    out method, out path, out body) && method == "POST" && path == "/lol-lobby/v2/lobby/team/TEAM2" && body == null,
+                "Only a different supported team may generate the original switch request.");
+            Require(!room(local, guest).CanSwitchCustomTeam(200) && !room(local, local).CanSwitchCustomTeam(200) &&
+                LeagueLobbyRoomService.Confirms(prior, after, LeagueLobbyRoomAction.SwitchCustomTeam, 200),
+                "Full teams, contradictory local membership and exact same-lobby readback must be distinct.");
+            after.PartyId = "replacement";
+            Require(!LeagueLobbyRoomService.Confirms(prior, after, LeagueLobbyRoomAction.SwitchCustomTeam, 200),
+                "Changing to another room must not confirm the requested move.");
         }
 
         private static void ValidateRecentRoomInvites()

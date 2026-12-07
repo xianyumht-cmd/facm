@@ -1072,6 +1072,12 @@ recentInvitee.value='3000000002';recentInvitee.dispatchEvent(new Event('change')
 roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:4:InviteRecent:3000000002'&&recentInvite.disabled;
 sendFixture({type:'room-state',revision:4,available:false});
 roomPass=roomPass&&createCustom.disabled&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:true,canSwitchRed:true,canSwitchBlue:false});
+var switchRed=document.querySelector('[data-room-action="SwitchCustomTeam"][data-team="200"]');
+var switchBlue=document.querySelector('[data-room-action="SwitchCustomTeam"][data-team="100"]');
+roomPass=roomPass&&!switchRed.disabled&&switchBlue.disabled;
+switchRed.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:4:SwitchCustomTeam:200'&&switchRed.disabled;
 sendFixture({type:'room-state',revision:5,available:true,canCreateCustomQueue:true,customQueues:[{id:1235,label:'ARAM',maxSize:3}]});
 var modernCustom=document.querySelector('[data-room-action="CustomQueue"]'),customSize=document.querySelector('#roomCustomSize'),customPolicy=document.querySelector('#roomCustomPolicy');
 roomPass=roomPass&&modernCustom.disabled&&createCustom.disabled;

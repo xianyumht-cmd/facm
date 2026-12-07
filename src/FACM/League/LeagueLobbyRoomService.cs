@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace FACM.League
 {
-    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom, InviteRecent }
+    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom, InviteRecent, SwitchCustomTeam }
 
     internal sealed class LeagueLobbyRoomMember
     {
@@ -98,7 +98,7 @@ namespace FACM.League
         internal List<LeagueLobbyBotChoice> BotChoices { get; set; }
         internal Dictionary<int, string[]> BotRoleRecommendations { get; set; }
         internal List<LeagueLobbyBot> Bots { get; set; }
-        internal int BlueCount, RedCount, MaxTeamSize;
+        internal int BlueCount, RedCount, MaxTeamSize, LocalCustomTeam;
         internal bool BotsEnabled, IncludesChoices;
         internal int CustomMap, CustomTeamSize;
         internal string CustomName, CustomMode;
@@ -131,6 +131,14 @@ namespace FACM.League
             return Phase == "Lobby" && CanInviteFriends && PendingInvites != null &&
                 !PendingInvites.Contains(id) && !Members.Any(x => x.Id == id) &&
                 Friends != null && Friends.Any(x => x.Id == id && x.CanInvite);
+        }
+
+        internal bool CanSwitchCustomTeam(long target)
+        {
+            return Phase == "Lobby" && IsCustom && IsSpectator == false &&
+                ((CustomMap == 11 && CustomMode == "CLASSIC") || (CustomMap == 12 && CustomMode == "ARAM")) &&
+                (LocalCustomTeam == 100 || LocalCustomTeam == 200) && (target == 100 || target == 200) &&
+                LocalCustomTeam != target && MaxTeamSize > 0 && (target == 100 ? BlueCount : RedCount) < MaxTeamSize;
         }
 
         internal bool CanManageBots
@@ -227,6 +235,7 @@ namespace FACM.League
                 case LeagueLobbyRoomAction.Leave: return CanLeave && value == 0;
                 case LeagueLobbyRoomAction.Positions: return CanSetPositions && LeagueLobbyRoomService.ValidRolePair(value);
                 case LeagueLobbyRoomAction.Spectator: return CanSpectate && value == 0;
+                case LeagueLobbyRoomAction.SwitchCustomTeam: return CanSwitchCustomTeam(value);
                 case LeagueLobbyRoomAction.GrantInvite:
                 case LeagueLobbyRoomAction.RevokeInvite:
                     return CanManageMembers && CanToggleInvite && value > 0 && value != SelfId &&
@@ -253,6 +262,7 @@ namespace FACM.League
                 (PendingInvites == null) == (other.PendingInvites == null) &&
                 (PendingInvites ?? new List<long>()).SequenceEqual(other.PendingInvites ?? new List<long>()) &&
                 BlueCount == other.BlueCount && RedCount == other.RedCount && MaxTeamSize == other.MaxTeamSize &&
+                LocalCustomTeam == other.LocalCustomTeam &&
                 (Bots == null) == (other.Bots == null) &&
                 (Bots ?? new List<LeagueLobbyBot>()).Select(x => new { x.Id, x.Uuid, x.Team, x.Champion, x.Difficulty, x.Position })
                     .SequenceEqual((other.Bots ?? new List<LeagueLobbyBot>()).Select(x => new { x.Id, x.Uuid, x.Team, x.Champion, x.Difficulty, x.Position })) &&
@@ -866,6 +876,8 @@ namespace FACM.League
             if (blue == null || red == null || max <= 0 || max > 12 || blue.Length > max || red.Length > max) return;
             var bots = new List<LeagueLobbyBot>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var selfEntries = 0;
+            var localTeam = 0;
             foreach (var team in new[] { 100, 200 })
             {
                 foreach (var entry in team == 100 ? blue : red)
@@ -873,7 +885,11 @@ namespace FACM.League
                     var row = entry as Dictionary<string, object>;
                     var isBot = Bool(row, "isBot");
                     if (!isBot.HasValue) return;
-                    if (!isBot.Value) continue;
+                    if (!isBot.Value)
+                    {
+                        if (Long(row, "summonerId") == result.SelfId) { selfEntries++; localTeam = team; }
+                        continue;
+                    }
                     var id = Value(row, "botId") as string;
                     var uuid = Value(row, "botUuid") as string;
                     var champion = Long(row, "botChampionId");
@@ -892,6 +908,7 @@ namespace FACM.League
                 }
             }
             result.BlueCount = blue.Length; result.RedCount = red.Length; result.MaxTeamSize = (int)max;
+            result.LocalCustomTeam = selfEntries == 1 ? localTeam : 0;
             result.Bots = bots.OrderBy(x => x.Uuid, StringComparer.Ordinal).ToList();
         }
 
@@ -951,6 +968,10 @@ namespace FACM.League
             if (action == LeagueLobbyRoomAction.Positions)
                 return after.FirstRole == value / 10 && after.SecondRole == value % 10;
             if (action == LeagueLobbyRoomAction.Spectator) return after.IsSpectator == true;
+            if (action == LeagueLobbyRoomAction.SwitchCustomTeam)
+                return before.CanSwitchCustomTeam(value) && after.IsCustom && after.IsSpectator == false &&
+                    before.QueueId == after.QueueId && before.CustomMap == after.CustomMap && before.CustomMode == after.CustomMode &&
+                    after.LocalCustomTeam == value;
             if (action == LeagueLobbyRoomAction.GrantInvite || action == LeagueLobbyRoomAction.RevokeInvite)
                 return after.Members.Any(x => x.Id == value && x.CanInvite == (action == LeagueLobbyRoomAction.GrantInvite));
             return action == LeagueLobbyRoomAction.Promote && !after.IsLeader &&

@@ -821,7 +821,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><select id="roomBotRole" aria-label="人机位置" disabled><option value="">选择位置</option></select><button data-room-action="BotPosition" disabled>修改人机位置</button></div>
         <div class="actions"><button data-room-action="GrantInvite" disabled>授予邀请权限</button><button data-room-action="RevokeInvite" disabled>撤销邀请权限</button></div>
         <div class="actions"><select id="roomFirstRole" aria-label="首选位置" disabled></select><select id="roomSecondRole" aria-label="次选位置" disabled></select><button data-room-action="Positions" disabled>设置位置</button></div>
-        <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button></div>
+        <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button><button data-room-action="SwitchCustomTeam" data-team="100" disabled>转入蓝队</button><button data-room-action="SwitchCustomTeam" data-team="200" disabled>转入红队</button></div>
         <div id="roomStatus" class="muted" role="status" aria-live="polite"></div>
       </div>
       <div id="socialPanel" hidden>
@@ -1697,7 +1697,9 @@ function renderRoom(state){
         action==="CustomCreate"?(!state.canCreateCustom||!validOptions):action==="CustomStart"?!state.canStartCustom:
         action==="CustomQueue"?(!validOptions||!state.canCreateCustomQueue||!custom||Number(customSize.value)<1||Number(customSize.value)>Number(custom.maxSize)||Number(customPolicy.value)<1||Number(customPolicy.value)>4):
         action==="Positions"?(!state.canSetPositions||Number(first.value)<=0||Number(second.value)<=0||first.value===second.value):
-        action==="Spectator"?!state.canSpectate:action==="GrantInvite"?!(member&&member.canGrant):
+        action==="Spectator"?!state.canSpectate:
+        action==="SwitchCustomTeam"?!(button.dataset.team==="100"?state.canSwitchBlue:state.canSwitchRed):
+        action==="GrantInvite"?!(member&&member.canGrant):
         action==="RevokeInvite"?!(member&&member.canRevoke):action==="JoinFriend"?!(friend&&friend.canJoin):
         action==="InviteFriend"?!(friend&&friend.canInvite):action==="BotAdd"?(!state.canBots||!botChoice.value||!roomAvailable):
         action==="BotEdit"?(!state.canBots||!bot||!botChoice.value||!(roomAvailable||Number(bot.team)===team)):
@@ -2927,6 +2929,7 @@ document.addEventListener("click",function(event){
       roomAction==="CustomQueue"?String(Number(get("roomCustomQueue").value)*100+Number(get("roomCustomSize").value)*10+Number(get("roomCustomPolicy").value)):
       roomAction==="CustomCreate"?"5":roomAction==="Leave"||roomAction==="Spectator"||roomAction==="CustomStart"?"0":roomAction==="Positions"?
       String(Number(get("roomFirstRole").value)*10+Number(get("roomSecondRole").value)):
+      roomAction==="SwitchCustomTeam"?target.dataset.team:
       roomAction==="InviteRecent"?get("roomRecentInvitee").value:
       roomAction==="JoinListedRoom"?get("roomListed").value:
       roomAction==="JoinFriend"||roomAction==="InviteFriend"?get("roomFriend").value:

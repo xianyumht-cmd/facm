@@ -29,7 +29,7 @@ namespace FACM.League
         private readonly Button _joinListed;
         private readonly Label _listedStatus;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
-        private readonly Button _changeBotRole, _inviteRecent;
+        private readonly Button _changeBotRole, _inviteRecent, _switchBlue, _switchRed;
         private readonly ComboBox _recentInvitees;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
@@ -69,6 +69,10 @@ namespace FACM.League
             }
             _positions = MakeButton("设置位置");
             _spectator = MakeButton("进入观战位");
+            _switchBlue = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomSwitchBlue));
+            _switchRed = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomSwitchRed));
+            _switchBlue.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.SwitchCustomTeam, 100); };
+            _switchRed.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.SwitchCustomTeam, 200); };
             _grant = MakeButton("授予邀请权限");
             _revoke = MakeButton("撤销邀请权限");
             _positions.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.Positions, Selected(_firstRole) * 10 + Selected(_secondRole)); };
@@ -122,7 +126,7 @@ namespace FACM.League
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
-            _controls.Controls.Add(MakeRow(_spectator));
+            _controls.Controls.Add(MakeRow(_spectator, _switchBlue, _switchRed));
             _members.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _firstRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _secondRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
@@ -224,6 +228,8 @@ namespace FACM.League
             _positions.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.Positions,
                 Selected(_firstRole) * 10 + Selected(_secondRole));
             _spectator.Enabled = idle && _snapshot != null && _snapshot.CanSpectate;
+            _switchBlue.Enabled = idle && _snapshot?.CanSwitchCustomTeam(100) == true;
+            _switchRed.Enabled = idle && _snapshot?.CanSwitchCustomTeam(200) == true;
             _grant.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.GrantInvite, Selected(_members));
             _revoke.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.RevokeInvite, Selected(_members));
             _friends.Enabled = idle && _friends.Items.Count > 0;
