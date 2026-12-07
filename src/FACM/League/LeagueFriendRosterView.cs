@@ -172,9 +172,12 @@ namespace FACM.League
                 // demonstrable duplicates without extracting identities from unknown shapes.
                 if (member is string id)
                 {
-                    if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) return false;
+                    if (string.IsNullOrWhiteSpace(id) || id != id.Trim() || id.Any(char.IsControl) || !seen.Add(id))
+                        return false;
                 }
-                else if (!(member is Dictionary<string, object>)) return false;
+                else if (!(member is Dictionary<string, object> slot) || slot.Count == 0 ||
+                    !slot.Values.Any(value => value != null && (!(value is string text) || !string.IsNullOrWhiteSpace(text))))
+                    return false;
             }
             return true;
         }
@@ -190,9 +193,16 @@ namespace FACM.League
             var conflicting = Parse(friend, "chat");
             if (conflicting._partyOccupancy != null || conflicting._openPartyQueue != 450 || conflicting.Party != "open")
                 throw new InvalidOperationException("Duplicate membership must not erase independently reported party state.");
-            activity["pty"] = "{\"summoners\":[true],\"maxPlayers\":5}";
-            if (Parse(friend, "chat")._partyOccupancy != null)
-                throw new InvalidOperationException("Invalid party slots must not count as members.");
+            foreach (var invalid in new[] { "true", "{}", "{\"name\":null}", "{\"name\":\" \"}", "\" one \"" })
+            {
+                activity["pty"] = "{\"summoners\":[\"one\"," + invalid + "],\"maxPlayers\":5,\"queueId\":450}";
+                var partial = Parse(friend, "chat");
+                if (partial._partyOccupancy != null || partial._openPartyQueue != 450 || partial.Party != "open")
+                    throw new InvalidOperationException("A placeholder slot must not count as a member or erase verified party context.");
+            }
+            activity["pty"] = "{\"summoners\":[\"one\",{\"name\":\"two\"}],\"maxPlayers\":5}";
+            if (Parse(friend, "chat")._partyOccupancy != "2/5")
+                throw new InvalidOperationException("The roster should retain populated structured party slots.");
         }
 
         private static int? ReadGameElapsed(object value, long observedAtMs)
