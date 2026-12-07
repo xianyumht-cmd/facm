@@ -1430,7 +1430,12 @@ indexPass=indexPass&&!searchCaretHome.defaultPrevented&&!searchCaretEnd.defaultP
  document.activeElement===search&&window.__sceneCommands.length===toolKeysStart+1;
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
 indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+1;
-search.focus();
+firstSearchMatch.focus();
+var escapeFromResult=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+firstSearchMatch.dispatchEvent(escapeFromResult);
+indexPass=indexPass&&escapeFromResult.defaultPrevented&&search.value===''&&document.activeElement===search&&
+ window.__sceneCommands.length===toolKeysStart+1;
+search.value='战绩';search.dispatchEvent(new Event('input',{bubbles:true}));
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
 indexPass=indexPass&&search.value===''&&window.__sceneCommands.length===toolKeysStart+1;
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));

@@ -2956,12 +2956,14 @@ document.addEventListener("keydown",function(event){
   if(event.key==="Escape"){
     // A held key can repeat after the host has acknowledged closing the sidebar.
     if(event.repeat){event.preventDefault();return;}
-    if(editing&&target.tagName==="INPUT"&&target.type==="search"&&target.value){
-      target.value="";
-      if(target.id==="historySearch")drawHistoryRows();
-      else if(target.id==="liveSearch")drawLiveRows();
-      else if(target.id==="toolSearch")filterToolCards();
-      target.dispatchEvent(new Event("input",{bubbles:true}));
+    var resultFocused=!updateForced&&sidebarOpen&&target&&get("other").contains(target)&&
+      target.closest(".tile[data-route]");
+    var currentSearch=resultFocused?get("toolSearch"):
+      editing&&target.tagName==="INPUT"&&target.type==="search"?target:null;
+    if(currentSearch&&currentSearch.value){
+      currentSearch.value="";
+      currentSearch.dispatchEvent(new Event("input",{bubbles:true}));
+      if(resultFocused)currentSearch.focus();
       event.preventDefault();return;
     }
     // Keep an empty search or text editor on its current route; only the
