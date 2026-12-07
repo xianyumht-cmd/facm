@@ -100,8 +100,9 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
-                        // An untimed row saved before a clock rollback is hidden, not replaceable.
-                        if (old != null && old.SavedAt > now.UtcTicks && !utc.HasValue)
+                        // A row hidden by a clock rollback must not be replaced even if the
+                        // incoming row now provides a timestamp older than the rolled-back clock.
+                        if (old != null && old.SavedAt > now.UtcTicks)
                         {
                             preservedVerifiedRows = true;
                             continue;
@@ -473,6 +474,11 @@ namespace FACM.League
                 var rollback = rollbackStore.Apply(platform, account, snapshot, message.Body, false, export, token);
                 if (rollback.Saved != 0 || !rollback.PreservedVerifiedRows || rollback.Matched != 0 || File.Exists(export))
                     throw new InvalidOperationException("An untimed refresh replaced a hidden archive row during rollback.");
+
+                message.Time = clock.AddMinutes(-1);
+                var newlyTimed = rollbackStore.Apply(platform, account, snapshot, message.Body, false, export, token);
+                if (newlyTimed.Saved != 0 || !newlyTimed.PreservedVerifiedRows || newlyTimed.Matched != 0 || File.Exists(export))
+                    throw new InvalidOperationException("A newly timestamped refresh replaced a hidden archive row during rollback.");
 
                 clock = now;
                 var recovered = rollbackStore.Apply(platform, account, null, "original untimed archive row", false, null, token);
