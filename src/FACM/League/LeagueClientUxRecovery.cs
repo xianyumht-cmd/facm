@@ -55,12 +55,15 @@ namespace FACM.League
             beforeDispatch.ThrowIfCancellationRequested();
             var code = await send(launch ? LaunchPath : staged ? StopPath : RestartPath, operation).ConfigureAwait(false);
             if (code == NotSubmitted) return Result("changed");
-            if (code >= 400 && code < 500) return Result("rejected", code);
+            if (DefinitivelyRejected(code)) return Result("rejected", code);
             var transition = await WaitForTransitionAsync(before, staged, operation).ConfigureAwait(false);
             if (transition != "absent")
                 return IsReplacement(transition)
                     ? Result(launch ? "started" : "restarted", code, transition == "window")
                     : Result(transition, code);
+
+            // A timeout receipt warrants readback, not a new command.
+            if (code == 408) return Result("incomplete", code);
 
             // Finish an explicit restart after its first command even if the view has closed.
             // The second command still requires fresh evidence from the original backend.
@@ -73,7 +76,7 @@ namespace FACM.League
                 if (stopped.Ux == null)
                 {
                     code = await send(LaunchPath, operation).ConfigureAwait(false);
-                    if (code == NotSubmitted || code >= 400 && code < 500) return Result("incomplete", code);
+                    if (code == NotSubmitted || DefinitivelyRejected(code)) return Result("incomplete", code);
                 }
                 var completed = await WaitForTransitionAsync(before, false, operation).ConfigureAwait(false);
                 return IsReplacement(completed) ? Result("restarted", code, completed == "window") : Result("incomplete", code);
@@ -122,6 +125,7 @@ namespace FACM.League
             return stable ? "new" : "unconfirmed";
         }
 
+        private static bool DefinitivelyRejected(int? code) => code >= 400 && code < 500 && code != 408;
         private static bool IsReplacement(string transition) => transition == "new" || transition == "window";
         private static bool IsIdle(string phase) => phase?.Trim() == "\"None\"" || phase?.Trim() == "\"Lobby\"";
         private static bool SameUx(LeagueProcessSnapshot before, LeagueProcessSnapshot after) =>

@@ -400,6 +400,9 @@ namespace FACM.League
             var olderUx = new LeagueProcessSnapshot { Id = 14, Name = ux.Name, StartedUtcTicks = 11 };
             Require(Run(() => new[] { backend, olderUx }).State == "unconfirmed" && sends == 1,
                 "Another pre-existing UX was counted as a replacement.");
+            Require(Run(reply: 408).State == "unconfirmed" && sends == 1 &&
+                Run(() => new[] { backend, next }, reply: 408).State == "restarted" && sends == 1,
+                "A timed-out recovery needs process readback instead of a definitive rejection or retry.");
             Require(Run(reply: 403).State == "rejected" && sends == 1,
                 "An explicitly rejected restart was not surfaced.");
             Require(Run(reply: LeagueClientUxRecovery.NotSubmitted).State == "changed" && sends == 1,
@@ -457,6 +460,8 @@ namespace FACM.League
                 "Rejected launch failed to report a previously verified stop.");
             Require(Staged("\"None\"", 200, 200, false, automaticRestart: true).State == "restarted" && sends == 1,
                 "Staged recovery duplicated launch after the backend had already replaced the interface.");
+            Require(Staged("\"Lobby\"", 408, 200, false).State == "incomplete" && sends == 1,
+                "A timeout followed by a verified stop must not trigger another command.");
             Require(Staged("\"Lobby\"", 403, 200, false).State == "rejected" && sends == 1,
                 "Staged recovery launched after an explicitly rejected stop.");
         }
