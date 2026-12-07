@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Windows.Forms;
 using System.Web.Script.Serialization;
 using FACM.League;
 using FACM.AppHost.Modules;
@@ -14,17 +15,19 @@ namespace FACM.Presentation.Glass
         private readonly Action<string> _publish;
         private readonly Func<LeagueGameRepairService> _service;
         private readonly Func<LeagueEfficiencyModule> _efficiency;
+        private readonly IWin32Window _dialogOwner;
         private CancellationTokenSource _repairCancellation;
         private LeagueGameRepairService _repairServiceOwner;
         private bool _repairBusy;
 
         internal UnifiedWorkspaceRepairAdapter(Func<bool> canPublish, Action<string> publish,
-            Func<LeagueGameRepairService> service, Func<LeagueEfficiencyModule> efficiency)
+            Func<LeagueGameRepairService> service, Func<LeagueEfficiencyModule> efficiency, IWin32Window dialogOwner = null)
         {
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _service = service ?? throw new ArgumentNullException(nameof(service));
             _efficiency = efficiency ?? throw new ArgumentNullException(nameof(efficiency));
+            _dialogOwner = dialogOwner;
         }
 
         internal void Sync()
@@ -66,7 +69,7 @@ namespace FACM.Presentation.Glass
                 return;
             }
             if (action != "window" && action != "settlement" && action != "restart" && action != "exit" &&
-                action != "launch-recovery" && action != "client-incidents" && !LeagueGameRepairService.IsWindowAction(action))
+                action != "launch-recovery" && action != "client-incidents" && action != "inspect-local-dump" && !LeagueGameRepairService.IsWindowAction(action))
                 return;
             var cancellation = new CancellationTokenSource();
             _repairCancellation = cancellation;
@@ -96,6 +99,7 @@ namespace FACM.Presentation.Glass
                     else if (LeagueGameRepairService.IsWindowAction(action)) result = await service.ManageWindowAsync(action, cancellation.Token);
                     else if (action == "settlement") result = await service.SkipSettlementAsync(cancellation.Token);
                     else if (action == "client-incidents") result = await service.ReadRecentClientIncidentsAsync(cancellation.Token);
+                    else if (action == "inspect-local-dump") result = await service.InspectLocalDumpAsync(_dialogOwner, cancellation.Token);
                     else if (action == "launch-recovery")
                     {
                         var efficiency = _efficiency();

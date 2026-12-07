@@ -18,7 +18,7 @@ namespace FACM.Presentation.Glass
                             CanPublishOnRoute(LeagueHubNavigation.Efficiency) || CanPublishOnRoute(string.Empty); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         delegate { return LeagueHubUiBridge.UnifiedRepair; },
-                        delegate { return LeagueHubUiBridge.UnifiedEfficiency; });
+                        delegate { return LeagueHubUiBridge.UnifiedEfficiency; }, this);
                 return _repairAdapter;
             }
         }

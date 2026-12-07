@@ -213,7 +213,9 @@ namespace FACM.League
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,
                 LeagueGameRepairUiText.RestartUxHint, RestartUxAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueIncidentRead),
-                UiTextRuntime.Text(UiTextKeys.LeagueIncidentHint), ReadIncidentsAsync, FacmButtonTone.Secondary));
+                UiTextRuntime.Text(UiTextKeys.LeagueIncidentHint), () => ReadIncidentsAsync(false), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueDumpOpen),
+                UiTextRuntime.Text(UiTextKeys.LeagueDumpHint), () => ReadIncidentsAsync(true), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.ExitGame,
                 LeagueGameRepairUiText.ExitGameHint, ExitGameAsync, FacmButtonTone.Danger));
 
@@ -494,7 +496,7 @@ namespace FACM.League
             }
         }
 
-        private async Task ReadIncidentsAsync()
+        private async Task ReadIncidentsAsync(bool selectedDump)
         {
             using (var cancellation = new CancellationTokenSource())
             {
@@ -504,7 +506,9 @@ namespace FACM.League
                 VisibleChanged += visibilityChanged;
                 try
                 {
-                    var result = await _repair.ReadRecentClientIncidentsAsync(cancellation.Token).ConfigureAwait(true);
+                    var result = selectedDump
+                        ? await _repair.InspectLocalDumpAsync(this, cancellation.Token).ConfigureAwait(true)
+                        : await _repair.ReadRecentClientIncidentsAsync(cancellation.Token).ConfigureAwait(true);
                     if (!cancellation.IsCancellationRequested && Visible) ShowRepairResult(result);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }

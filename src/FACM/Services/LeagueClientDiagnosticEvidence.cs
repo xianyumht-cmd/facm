@@ -561,6 +561,40 @@ namespace FACM.Services
             internal uint Rva, Bytes;
         }
 
+        internal static string InspectSelectedDump(string rawPath, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(rawPath) || rawPath.IndexOf('%') >= 0) return null;
+            var path = LocalDumpFolder(rawPath);
+            if (path == null || !path.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)) return null;
+            try
+            {
+                var info = new FileInfo(path);
+                var ancestors = new Stack<DirectoryInfo>();
+                for (var folder = info.Directory; folder != null; folder = folder.Parent) ancestors.Push(folder);
+                if (ancestors.Any(folder => (folder.Attributes & FileAttributes.ReparsePoint) != 0) ||
+                    !info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                var lastWrite = info.LastWriteTimeUtc;
+                var length = info.Length;
+                if (length < 32 || length > 2L * 1024 * 1024 * 1024) return null;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (stream.Length != length) return null;
+                    token.ThrowIfCancellationRequested();
+                    var result = InspectDump(stream, out var verified);
+                    token.ThrowIfCancellationRequested();
+                    info.Refresh();
+                    if (!info.Exists || info.Length != length || info.LastWriteTimeUtc != lastWrite ||
+                        (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                        !result.StartsWith("Format=minidump;", StringComparison.Ordinal)) return null;
+                    return result + (verified ? string.Empty : ";Metadata=partial");
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                error is ArgumentException || error is NotSupportedException || error is System.Security.SecurityException)
+            { return null; }
+        }
+
         internal static string InspectDump(Stream stream) => InspectDump(stream, out _);
 
         private static string InspectDump(Stream stream, out bool coreMetadataVerified)
@@ -1037,6 +1071,19 @@ namespace FACM.Services
                     stream.Position = 72; writer.Write(0xc0000005u);
                 }
                 Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005;FaultModule=not_present");
+                var path = Path.Combine(Path.GetTempPath(), "ggman-dump-smoke-" + Guid.NewGuid().ToString("N") + ".dmp");
+                try
+                {
+                    File.WriteAllBytes(path, stream.ToArray());
+                    Require(InspectSelectedDump(path, CancellationToken.None) ==
+                        "Format=minidump;Exception=0xC0000005;FaultModule=not_present");
+                    Require(InspectSelectedDump(Path.ChangeExtension(path, ".txt"), CancellationToken.None) == null);
+                    var malformed = stream.ToArray();
+                    Array.Clear(malformed, 0, 4);
+                    File.WriteAllBytes(path, malformed);
+                    Require(InspectSelectedDump(path, CancellationToken.None) == null);
+                }
+                finally { if (File.Exists(path)) File.Delete(path); }
                 stream.Position = 40;
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) writer.Write(uint.MaxValue);
                 Require(InspectDump(stream) == "Format=minidump;Exception=invalid");

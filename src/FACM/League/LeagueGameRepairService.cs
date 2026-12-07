@@ -801,6 +801,33 @@ namespace FACM.League
             return result;
         }
 
+        internal async Task<LeagueGameRepairResult> InspectLocalDumpAsync(IWin32Window owner, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (owner == null || Interlocked.CompareExchange(ref _incidentScanActive, 1, 0) != 0)
+                return Result(false, false, "busy", UiTextRuntime.Text(UiTextKeys.LeagueIncidentBusy), "dump=busy");
+            try
+            {
+                string path;
+                using (var picker = new OpenFileDialog { Title = UiTextRuntime.Text(UiTextKeys.LeagueDumpOpen),
+                    Filter = UiTextRuntime.Text(UiTextKeys.LeagueDumpFilter), CheckFileExists = true,
+                    CheckPathExists = true, Multiselect = false, DereferenceLinks = false, RestoreDirectory = true })
+                {
+                    if (picker.ShowDialog(owner) != DialogResult.OK)
+                        return Result(true, false, "cancelled", UiTextRuntime.Text(UiTextKeys.LeagueDumpCancelled), "dump=cancelled");
+                    path = picker.FileName;
+                }
+                token.ThrowIfCancellationRequested();
+                var report = await Task.Run(() => LeagueClientDiagnosticEvidence.InspectSelectedDump(path, token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return report == null
+                    ? Result(false, false, "unavailable", UiTextRuntime.Text(UiTextKeys.LeagueDumpUnavailable), "dump=unavailable")
+                    : Result(true, false, "observed", UiTextRuntime.Text(UiTextKeys.LeagueDumpSummary) + "\n" +
+                        string.Join("\n", report.Split(';')), "dump=observed");
+            }
+            finally { Volatile.Write(ref _incidentScanActive, 0); }
+        }
+
         internal async Task<LeagueGameRepairResult> ReadRecentClientIncidentsAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

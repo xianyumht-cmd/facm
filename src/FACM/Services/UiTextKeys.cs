@@ -491,6 +491,12 @@ namespace FACM.Services
         public const string LeagueIncidentNone = "LeagueIncidentNone";
         public const string LeagueIncidentLimited = "LeagueIncidentLimited";
         public const string LeagueIncidentUnavailable = "LeagueIncidentUnavailable";
+        public const string LeagueDumpOpen = "LeagueDumpOpen";
+        public const string LeagueDumpFilter = "LeagueDumpFilter";
+        public const string LeagueDumpHint = "LeagueDumpHint";
+        public const string LeagueDumpCancelled = "LeagueDumpCancelled";
+        public const string LeagueDumpUnavailable = "LeagueDumpUnavailable";
+        public const string LeagueDumpSummary = "LeagueDumpSummary";
         public const string LeagueIncidentBusy = "LeagueIncidentBusy";
         public const string LeagueIncidentBackend = "LeagueIncidentBackend";
         public const string LeagueIncidentUx = "LeagueIncidentUx";
