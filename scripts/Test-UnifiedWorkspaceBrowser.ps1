@@ -1036,9 +1036,11 @@ slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));slotButton.cli
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:slot-craft:23:1:2:2,1,1';
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
-sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:['Friendly match · 3/10 人 · 需密码']});
 var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
-var roomPass=!createCustom.disabled&&startCustom.disabled;
+var listedRoom=document.querySelector('#roomListed'),listedRow=document.querySelector('#roomListedRow');
+var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!listedRoom.disabled&&
+ listedRoom.options.length===1&&listedRoom.options[0].textContent.includes('3/10')&&listedRoom.options[0].textContent.includes('需密码');
 createCustom.click();
 var customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
 roomPass=roomPass&&customMessage.startsWith('room:custom:')&&createCustom.disabled;
@@ -1047,7 +1049,7 @@ if(customMessage.startsWith('room:custom:')){
  roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
 }
 sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
-roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled;
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&listedRoom.options.length===0;
 startCustom.click();
 roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
 sendFixture({type:'room-state',revision:4,available:false});

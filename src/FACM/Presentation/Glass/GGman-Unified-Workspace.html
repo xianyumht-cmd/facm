@@ -812,6 +812,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><select id="roomCustomQueue" aria-label="自定义模式" disabled></select><select id="roomCustomSize" aria-label="队伍规模" disabled><option value="1">1v1</option><option value="2">2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="5" selected>5v5</option></select><select id="roomCustomPolicy" aria-label="观战权限" disabled><option value="1">禁止观战</option><option value="2">房间内</option><option value="3">好友</option><option value="4">所有人</option></select></div>
         <div class="actions"><input id="roomCustomName" aria-label="房间名称" placeholder="房间名称" maxlength="64" value="GGman 自定义" disabled><input id="roomCustomPassword" aria-label="房间密码（选填）" placeholder="房间密码（选填）" type="password" autocomplete="off" maxlength="32" disabled></div>
         <div class="actions"><button data-room-action="CustomQueue" disabled>创建自定义</button><button data-room-action="CustomCreate" disabled>传统峡谷5v5</button><button data-room-action="CustomStart" disabled>开始选人</button></div>
+        <div id="roomListedRow" class="tool-row" hidden><strong id="roomListedStatus"></strong><select id="roomListed" aria-label="自定义房间列表" disabled hidden></select></div>
         <div class="actions"><select id="roomMember" aria-label="队员" disabled></select><button data-room-action="Kick" disabled>踢出队员</button><button data-room-action="Promote" disabled>转让队长</button></div>
         <div class="actions"><select id="roomFriend" aria-label="好友" disabled></select><button data-room-action="JoinFriend" disabled>加入队伍</button><button data-room-action="InviteFriend" disabled>邀请好友</button></div>
         <div class="actions"><select id="roomBotChoice" aria-label="人机英雄与难度" disabled></select><select id="roomBotTeam" aria-label="人机队伍" disabled><option value="1">蓝队</option><option value="2">红队</option></select><button data-room-action="BotAdd" disabled>添加人机</button></div>
@@ -1605,6 +1606,8 @@ var roomRevision=0;
 function roomLoading(){
   get("roomPanel").hidden=false;
   get("roomStatus").textContent="读取中…";
+  get("roomListedRow").hidden=true;
+  get("roomListed").replaceChildren();
   get("roomCustomPassword").value="";
   get("roomPanel").querySelectorAll("button,select,input").forEach(function(x){x.disabled=true;});
 }
@@ -1613,6 +1616,12 @@ function renderRoom(state){
   roomRevision=Number(state.revision)||0;
   get("roomDescription").textContent=String(state.description||"房间状态不可用");
   get("roomStatus").textContent=String(state.status||"");
+  var listedRooms=get("roomListed"),listedStatus=String(state.listedRoomStatus||"");
+  listedRooms.replaceChildren();
+  (state.listedRooms||[]).forEach(function(label){listedRooms.appendChild(new Option(String(label)));});
+  listedRooms.hidden=listedRooms.disabled=!listedRooms.options.length;
+  get("roomListedStatus").textContent=listedStatus;
+  get("roomListedRow").hidden=!listedStatus;
   var queues=get("roomQueue"),members=get("roomMember"),first=get("roomFirstRole"),second=get("roomSecondRole");
   queues.replaceChildren();members.replaceChildren();first.replaceChildren();second.replaceChildren();
   var customQueue=get("roomCustomQueue"),customSize=get("roomCustomSize"),customPolicy=get("roomCustomPolicy");
@@ -2436,6 +2445,7 @@ function resetQuickInsights(open){
   get("lootActionStatus").textContent="";
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
+  get("roomListedRow").hidden=true;get("roomListed").replaceChildren();
   get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
   resetSocialPanel();resetConversation();resetPostgameSocial();resetPostgameReview(false);
   get("quickToolsActions").style.display=open?"none":"block";

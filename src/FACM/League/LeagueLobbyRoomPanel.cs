@@ -25,6 +25,8 @@ namespace FACM.League
         private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart, _customQueueCreate;
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly TextBox _customName, _customPassword;
+        private readonly ComboBox _listedRooms;
+        private readonly Label _listedStatus;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
         private readonly Button _changeBotRole;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
@@ -105,6 +107,13 @@ namespace FACM.League
                 combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _controls.Controls.Add(MakeRow(_customQueues, _customSize, _customPolicy));
             _controls.Controls.Add(_customQueueCreate);
+            _listedRooms = MakeCombo();
+            _listedRooms.Width = 250;
+            _listedRooms.DropDownWidth = 350;
+            _listedRooms.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomListedLabel);
+            _listedStatus = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+            _controls.Controls.Add(_listedStatus);
+            _controls.Controls.Add(_listedRooms);
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
@@ -187,6 +196,7 @@ namespace FACM.League
         {
             var idle = _request == null;
             _refresh.Enabled = idle;
+            _listedRooms.Enabled = idle && _listedRooms.Items.Count > 0;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
             var canCreate = idle && _snapshot != null && (_snapshot.CanCreateCustom || _snapshot.CanCreateCustomQueue);
@@ -221,6 +231,15 @@ namespace FACM.League
         private void Render(LeagueLobbyRoomSnapshot snapshot, string status)
         {
             _snapshot = snapshot;
+            _listedRooms.Items.Clear();
+            _listedStatus.Text = LeagueLobbyRoomText.ListedRoomsStatus(snapshot);
+            _listedStatus.Visible = _listedStatus.Text.Length > 0;
+            _listedRooms.Visible = snapshot?.ListedRooms?.Count > 0;
+            if (snapshot?.ListedRooms?.Count > 0)
+            {
+                _listedRooms.Items.AddRange(snapshot.ListedRooms.Select(x => new Option { Label = x.Label }).ToArray());
+                _listedRooms.SelectedIndex = 0;
+            }
             if (snapshot == null || snapshot.Phase != "None") _customPassword.Clear();
             _controls.Visible = true;
             _description.Text = snapshot == null ? T(LeagueEfficiencyUiTextKeys.RoomUnavailable) :

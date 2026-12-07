@@ -1254,6 +1254,12 @@ namespace FACM.Services
         public const string LeagueHighlightClip = "LeagueHighlightClip";
         public const string LeagueHighlightArm = "LeagueHighlightArm";
         public const string LeagueHighlightStop = "LeagueHighlightStop";
+        public const string LeagueRoomListedLabel = "LeagueRoomListedLabel";
+        public const string LeagueRoomListedUnavailable = "LeagueRoomListedUnavailable";
+        public const string LeagueRoomListedEmpty = "LeagueRoomListedEmpty";
+        public const string LeagueRoomListedCount = "LeagueRoomListedCount";
+        public const string LeagueRoomListedRow = "LeagueRoomListedRow";
+        public const string LeagueRoomListedLocked = "LeagueRoomListedLocked";
         public const string LeagueRoomBotRole = "LeagueRoomBotRole";
         public const string LeagueRoomChangeBotRole = "LeagueRoomChangeBotRole";
         public const string LeagueHighlightFolder = "LeagueHighlightFolder";

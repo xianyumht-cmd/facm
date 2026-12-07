@@ -56,6 +56,19 @@ namespace FACM.League
         internal string Mode, Name;
     }
 
+    internal sealed class LeagueLobbyListedRoom
+    {
+        internal string Name;
+        internal int Players, Capacity;
+        internal bool Locked;
+
+        internal string Label => FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueRoomListedRow)
+            .Replace("{players}", Players.ToString(CultureInfo.InvariantCulture))
+            .Replace("{capacity}", Capacity.ToString(CultureInfo.InvariantCulture))
+            .Replace("{name}", Name) +
+            (Locked ? FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueRoomListedLocked) : "");
+    }
+
     internal sealed class LeagueLobbyRoomSnapshot
     {
         internal LeagueClientSession Owner { get; set; }
@@ -68,6 +81,7 @@ namespace FACM.League
         internal Dictionary<int, string> QueueChoices { get; set; }
         internal Dictionary<int, LeagueLobbyCustomQueue> CustomQueues { get; set; }
         internal bool LegacyCustom;
+        internal List<LeagueLobbyListedRoom> ListedRooms;
         internal bool ShowPositions { get; set; }
         internal int FirstRole { get; set; }
         internal int SecondRole { get; set; }
@@ -233,6 +247,7 @@ namespace FACM.League
 
     internal sealed class LeagueLobbyRoomService
     {
+        internal const string CustomGamesPath = "/lol-lobby/v1/custom-games";
         internal const string QueueCatalogPath = "/lol-game-queues/v1/queues";
         internal const string CustomStartPath = "/lol-lobby/v1/lobby/custom/start-champ-select";
         internal const string CustomRoomName = "GGman 自定义";
@@ -367,6 +382,53 @@ namespace FACM.League
             return choices;
         }
 
+        internal static List<LeagueLobbyListedRoom> ParseListedRooms(byte[] bytes)
+        {
+            const int limit = 1024 * 1024;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > limit) return null;
+            object[] rows;
+            try
+            {
+                rows = new JavaScriptSerializer { MaxJsonLength = limit }
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as object[];
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            if (rows == null || rows.Length > 512) return null;
+            var rooms = new List<LeagueLobbyListedRoom>(rows.Length);
+            foreach (var entry in rows)
+            {
+                var row = entry as Dictionary<string, object>;
+                var name = Value(row, "lobbyName") as string;
+                var lockStatus = Bool(row, "hasPassword");
+                var players = Long(row, "filledPlayerSlots");
+                var capacity = Long(row, "maxPlayerSlots");
+                if (string.IsNullOrWhiteSpace(name) || name.Length > 128 || name.Any(ch => char.IsControl(ch) ||
+                    char.GetUnicodeCategory(ch) == UnicodeCategory.Format) ||
+                    !lockStatus.HasValue ||
+                    !(Value(row, "filledPlayerSlots") is int || Value(row, "filledPlayerSlots") is long) ||
+                    capacity < 1 || capacity > 20 || players < 0 || players > capacity) return null;
+                rooms.Add(new LeagueLobbyListedRoom { Name = name, Players = (int)players,
+                    Capacity = (int)capacity, Locked = lockStatus.Value });
+            }
+            return rooms;
+        }
+
+        private async Task ReadListedRoomsAsync(LeagueLobbyRoomSnapshot snapshot, CancellationToken token)
+        {
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromMilliseconds(1100));
+                try
+                {
+                    snapshot.ListedRooms = ParseListedRooms(await _read.TryGetBytesAsync(CustomGamesPath,
+                        budget.Token).ConfigureAwait(false));
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                catch (Exception) when (!token.IsCancellationRequested) { }
+            }
+        }
+
         private async Task ReadQueueCatalogAsync(LeagueLobbyRoomSnapshot snapshot, CancellationToken token)
         {
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -393,7 +455,7 @@ namespace FACM.League
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    try { return await ReadCoreAsync(_session(), deadline.Token, includeQueues, includeQueues).ConfigureAwait(false); }
+                    try { return await ReadCoreAsync(_session(), deadline.Token, includeQueues, includeQueues, includeRoomBrowser: includeQueues).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
                 }
             }
@@ -511,7 +573,7 @@ namespace FACM.League
             return LeagueEncounterReplayService.SessionMatches(owner, _session());
         }
 
-        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false, bool includeBotPositions = false)
+        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false, bool includeBotPositions = false, bool includeRoomBrowser = false)
         {
             if (owner == null || !Current(owner)) return null;
             var phase = await ReadPhaseAsync(token).ConfigureAwait(false);
@@ -554,6 +616,8 @@ namespace FACM.League
                     catch (Exception) when (!token.IsCancellationRequested) { }
                 }
             }
+            if (includeRoomBrowser && phase == "None" && Current(owner))
+                await ReadListedRoomsAsync(result, token).ConfigureAwait(false);
             var finalAccount = Object(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false));
             var finalPhase = await ReadPhaseAsync(token).ConfigureAwait(false);
             return finalPhase == phase && Long(finalAccount, "summonerId") == self && Current(owner) ? result : null;
@@ -844,6 +908,17 @@ namespace FACM.League
 
     internal static class LeagueLobbyRoomText
     {
+        internal static string ListedRoomsStatus(LeagueLobbyRoomSnapshot snapshot)
+        {
+            if (snapshot?.Phase != "None") return string.Empty;
+            if (snapshot.ListedRooms == null)
+                return FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueRoomListedUnavailable);
+            if (snapshot.ListedRooms.Count == 0)
+                return FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueRoomListedEmpty);
+            return FACM.Services.UiTextRuntime.Text(FACM.Services.UiTextKeys.LeagueRoomListedCount)
+                .Replace("{count}", snapshot.ListedRooms.Count.ToString(CultureInfo.InvariantCulture));
+        }
+
         internal static string RoleLabel(int role)
         {
             switch (role)

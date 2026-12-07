@@ -5047,11 +5047,37 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateListedCustomRooms()
+        {
+            const string row = "{\"lobbyName\":\"Friendly match\",\"filledPlayerSlots\":3,\"maxPlayerSlots\":10,\"hasPassword\":true}";
+            var parsed = LeagueLobbyRoomService.ParseListedRooms(Bytes("[" + row + "]"));
+            Require(parsed?.Count == 1 && parsed[0].Name == "Friendly match" && parsed[0].Locked &&
+                parsed[0].Players == 3 && parsed[0].Capacity == 10, "Custom room listing must preserve observed public fields.");
+            Require(LeagueLobbyRoomService.ParseListedRooms(Bytes("[]"))?.Count == 0 &&
+                LeagueLobbyRoomService.ParseListedRooms(Bytes("[{}]")) == null &&
+                LeagueLobbyRoomService.ParseListedRooms(Bytes("[" + row.Replace(":3,", ":11,") + "]")) == null,
+                "An unavailable or contradictory listing is not an empty listing.");
+            var api = new RoomFixture { ListedGames = "[" + row + "]" };
+            var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            var snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot?.ListedRooms?.Count == 1 && api.ListedGameReads == 1 && api.Writes == 0,
+                "Explicit room refresh should read the catalog once without a write.");
+            api.Phase = "Lobby";
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot?.ListedRooms == null && api.ListedGameReads == 1, "Do not fetch custom rooms from inside a lobby.");
+            api.Phase = "None";
+            api.ChangeAccountOnRead = api.AccountReads + 2;
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(snapshot == null && api.ListedGameReads == 2 && api.Writes == 0,
+                "A catalog observed across an account change must not be published.");
+        }
+
         private static void ValidateLobbyRoom()
         {
             ValidateDynamicRoomCatalog();
             ValidateExtendedRoomActions();
             ValidateCustomRoomLifecycle();
+            ValidateListedCustomRooms();
             ValidateCustomQueueCatalog();
             ValidateCustomRoomOptions();
             ValidateRoomChoices();
@@ -5446,6 +5472,8 @@ namespace FACM.League
             internal string CustomName = LeagueLobbyRoomService.CustomRoomName, CustomMode = "CLASSIC";
             internal int CustomMap = 11, CustomSize = 5;
             internal int AccountReads, ChangeAccountOnRead;
+            internal string ListedGames = "[]";
+            internal int ListedGameReads;
             internal int FirstRole = 1, SecondRole = 2;
             internal string Policy = "NotAllowed";
             private static string Flag(bool value) { return value ? "true" : "false"; }
@@ -5454,6 +5482,11 @@ namespace FACM.League
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
                 token.ThrowIfCancellationRequested();
+                if (path == LeagueLobbyRoomService.CustomGamesPath)
+                {
+                    ListedGameReads++;
+                    return Task.FromResult(Bytes(ListedGames));
+                }
                 if (path == LeagueLobbyRoomService.QueueCatalogPath)
                     return Task.FromResult(Bytes(Catalog));
                 if (path == LeaguePostGameAutomationController.GameflowPhasePath)
