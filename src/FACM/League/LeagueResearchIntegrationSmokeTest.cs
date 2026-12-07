@@ -1147,6 +1147,14 @@ namespace FACM.League
             Require(view.State == "loaded" && view.Snapshot.Messages.Count == 1 &&
                 view.Snapshot.Members.Count == 1 && view.Snapshot.Messages[0].Sender == 3000000002L &&
                 api.Writes == 0, "Viewing a selected conversation must be read-only and preserve large sender IDs.");
+            var changing = new ConversationFixture { ReplaceOnParticipants = true };
+            var changingService = new LeagueConversationService(changing, changing, () => changing.Owner);
+            var changingState = changingService.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var staleView = changingService.ApplyAsync(changingState, LeagueConversationAction.View, 1, "", CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Require(staleView.State == "stale" && staleView.Snapshot == null && changing.DetailReads == 1 &&
+                changing.MetadataReads == 0 && changing.Writes == 0,
+                "A replaced conversation owner must not receive the former owner's next metadata request.");
             var validUnicode = Bytes(@"[{""id"":""fixture"",""type"":""chat"",""body"":""你好🐝�""}]");
             var damaged = Bytes(@"[{""id"":""fixture"",""type"":""chat"",""body"":""~""}]");
             damaged[Array.IndexOf(damaged, (byte)'~')] = 0xff;
@@ -1288,8 +1296,8 @@ namespace FACM.League
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Phase = "Lobby", Active = "friend@chat";
             internal bool Apply = true;
-            internal bool SuppressHistory;
-            internal int Writes, DetailReads;
+            internal bool SuppressHistory, ReplaceOnParticipants;
+            internal int Writes, DetailReads, MetadataReads;
             private readonly List<object> _messages = new List<object>
             {
                 new { id = "old-message", body = "previous", type = "chat", fromSummonerId = 3000000002L,
@@ -1311,9 +1319,16 @@ namespace FACM.League
                     return Task.FromResult(Bytes(path.Contains("friend%40chat") && !SuppressHistory ? json.Serialize(_messages) : "[]"));
                 }
                 if (path.EndsWith("/participants", StringComparison.Ordinal))
+                {
+                    if (ReplaceOnParticipants)
+                        Owner = new LeagueClientSession("LeagueClientUx", Owner.ProcessId, 45099, "replacement", "https", "fixture", "HN1");
                     return Task.FromResult(Bytes("[{\"summonerId\":3000000002,\"puuid\":\"friend-puuid\",\"gameName\":\"Ally\"}]"));
+                }
                 if (path.EndsWith("/friend%40chat", StringComparison.Ordinal))
+                {
+                    MetadataReads++;
                     return Task.FromResult(Bytes("{\"id\":\"friend@chat\",\"type\":\"chat\"}"));
+                }
                 if (path.EndsWith("/room-chat", StringComparison.Ordinal))
                     return Task.FromResult(Bytes("{\"id\":\"room-chat\",\"type\":\"customGame\"}"));
                 return Task.FromResult<byte[]>(null);

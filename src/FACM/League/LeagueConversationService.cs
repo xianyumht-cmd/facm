@@ -331,7 +331,8 @@ namespace FACM.League
         {
             if (!Current(owner)) return null;
             var phase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
-            if (!IsAvailablePhase(phase)) return null;
+            token.ThrowIfCancellationRequested();
+            if (!IsAvailablePhase(phase) || !Current(owner)) return null;
             var self = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false)) as Dictionary<string, object>;
             var puuid = Str(self, "puuid"); var selfId = Long(self, "summonerId");
             if (!LeagueSocialManagementService.SafeId(puuid) || selfId <= 0 || !Current(owner) ||
@@ -352,13 +353,20 @@ namespace FACM.League
                 var history = OptionalAsync(prefix + "/messages", token);
                 var participants = OptionalAsync(prefix + "/participants", token);
                 await Task.WhenAll(history, participants).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!Current(owner)) return null;
                 state.Messages = ParseMessages(history.Result); state.Members = ParseMembers(participants.Result);
                 var detail = Parse(await OptionalAsync(prefix, token).ConfigureAwait(false)) as Dictionary<string, object>;
                 if (Str(detail, "id") != selected || Str(detail, "type") != state.At(state.IndexOf(selected)).Type) return null;
             }
+            token.ThrowIfCancellationRequested();
+            if (!Current(owner)) return null;
             var after = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false)) as Dictionary<string, object>;
+            token.ThrowIfCancellationRequested();
+            if (Str(after, "puuid") != puuid || Long(after, "summonerId") != selfId || !Current(owner)) return null;
             var lastPhase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath, token).ConfigureAwait(false)) as string;
-            if (Str(after, "puuid") != puuid || Long(after, "summonerId") != selfId || lastPhase != phase || !Current(owner)) return null;
+            token.ThrowIfCancellationRequested();
+            if (lastPhase != phase || !Current(owner)) return null;
             if (_pendingSelf != puuid || !LeagueEncounterReplayService.SessionMatches(_pendingOwner, owner))
             { _pending.Clear(); _pendingSelf = puuid; _pendingOwner = owner; }
             return state;
