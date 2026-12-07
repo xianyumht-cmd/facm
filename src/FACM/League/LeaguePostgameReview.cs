@@ -243,14 +243,24 @@ namespace FACM.League
                 return squad == context.ArenaSubteam ? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) :
                     LeagueQueueText.Format(UiTextKeys.LeaguePostgameReviewArenaSquad, squad);
             if (!context.IsStandardTeams) return null;
-            var reported = LeagueMatchTimelineParser.Number(entry.Data, "killerTeamId");
-            if (reported.HasValue && reported != 100 && reported != 200) return null;
-            var defending = entry.Type == "BUILDING_KILL" ? LeagueMatchTimelineParser.Number(entry.Data, "teamId") : null;
-            var attacker = defending == 100 || defending == 200 ? 300 - defending : null;
+            if (!TryStandardSide(entry.Data, "killerTeamId", out var reported)) return null;
+            long? defending = null;
+            if (entry.Type == "BUILDING_KILL" && !TryStandardSide(entry.Data, "teamId", out defending)) return null;
+            var attacker = defending.HasValue ? 300 - defending : null;
             var inferred = (long?)killer?.TeamId;
             var team = reported ?? attacker ?? inferred;
             if (!team.HasValue || attacker.HasValue && team != attacker || inferred.HasValue && team != inferred) return null;
             return UiTextRuntime.Text(team == context.TeamId ? UiTextKeys.LeaguePostgameReviewAllied : UiTextKeys.LeaguePostgameReviewEnemy);
+        }
+
+        // An absent side can use the verified roster fallback; a reported but
+        // malformed side cannot corroborate a player or their personal timeline.
+        private static bool TryStandardSide(Dictionary<string, object> data, string key, out long? side)
+        {
+            side = null;
+            if (data == null || !data.TryGetValue(key, out var raw) || raw == null) return true;
+            side = LeagueMatchTimelineParser.Number(data, key);
+            return side == 100 || side == 200;
         }
 
         private static string EventLabel(LeagueMatchTimelineEvent entry)

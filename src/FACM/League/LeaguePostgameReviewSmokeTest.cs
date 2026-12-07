@@ -123,7 +123,26 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[0]
                 .Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)),
                 "An explicit killer side that agrees with the roster must preserve inferred first blood.");
+            foreach (var malformed in new object[] { -100, 100.5m, false, "not-a-team" })
+            {
+                legacyKill.Data["killerTeamId"] = malformed;
+                var invalidSide = LeaguePostgameReview.Project(context, timeline, breakdown);
+                Require(invalidSide.Rating.SequenceEqual(review.Rating) && !invalidSide.CanFilterPersonal &&
+                    invalidSide.EventsAtPage(1).Single() == "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                    "A malformed explicit side must not silently fall back to the roster for legacy first blood.");
+            }
             legacyKill.Data = null;
+            var malformedTower = new LeagueMatchTimelineEvent { Type = "BUILDING_KILL", Timestamp = 95000, KillerId = 1,
+                Data = new Dictionary<string, object> { ["buildingType"] = "TOWER_BUILDING", ["teamId"] = "?" } };
+            timeline.Events.Add(malformedTower);
+            var towerReview = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(towerReview.EventsAtPage(1).Last() == "1:35 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTower) &&
+                towerReview.EventsAtPage(1, true).Length == 1,
+                "A malformed defender side keeps the tower event visible but not as a personal action.");
+            malformedTower.Data.Remove("teamId");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                "An omitted side still permits the independently verified roster fallback.");
+            timeline.Events.Remove(malformedTower);
             timeline.Events[1].KillerId = 1;
             timeline.Events[1].Data["killerTeamId"] = 200;
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
