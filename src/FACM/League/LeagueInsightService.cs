@@ -192,23 +192,30 @@ namespace FACM.League
 
         internal async Task ReadPostgameAsync(LeagueInsightSnapshot result, bool rankedOnly, CancellationToken token, string arenaAccount = null)
         {
+            var sessionSource = _reader as ILeagueClientAssetSessionSource;
+            var expectedSession = ReadQueueOwner(sessionSource);
             var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             var gameId = ParsePostgameScope(before, out var queue, out var mode, out var queueId);
             if (gameId <= 0) return;
             if (rankedOnly && queue == null) return;
             var stats = await ReadGroupAsync(_endOfGame.ReadAsync, token).ConfigureAwait(false);
             var arenaFallback = !rankedOnly && stats?.Available != true && mode == "CHERRY" &&
                 LeagueDynamicMessageService.SafePuuid(arenaAccount) && ParsePostgameScope(before, out _, "EndOfGame") == gameId;
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             if (arenaFallback)
                 stats = await ReadGroupAsync(t => _endOfGame.ReadArenaClientStatsAsync(gameId, arenaAccount, t, queueId), token).ConfigureAwait(false);
-            if (stats?.Available != true || stats.GameId != gameId) return;
+            if (stats?.Available != true || stats.GameId != gameId ||
+                QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             LeagueLpChangeNotice receipt = null;
             if (queue != null && stats.QueueType == queue)
                 receipt = await ReadGroupAsync(_ranked.ReadLpChangeAsync, token).ConfigureAwait(false);
             var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            if (ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
+            token.ThrowIfCancellationRequested();
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource)) ||
+                ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
                 arenaFallback && afterMode != "CHERRY") return;
             // A repeated match ID does not make conflicting mode or queue evidence interchangeable.
             if (stats.GameMode == "CLASSIC" || stats.GameMode == "ARAM")

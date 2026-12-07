@@ -1072,6 +1072,28 @@ namespace FACM.League
                 "Duplicate identities, other team layouts or early remakes cannot produce a regular two-team projection.");
         }
 
+        private sealed class PostgameSessionFixture : ILeagueClientApi, ILeagueClientAssetSessionSource
+        {
+            private readonly FakeClient _inner;
+            private readonly bool _disconnect;
+            internal PostgameSessionFixture(FakeClient inner, bool disconnect = false)
+            {
+                _inner = inner;
+                _disconnect = disconnect;
+            }
+
+            public LeagueClientSession AssetSession { get; private set; } =
+                new LeagueClientSession("fixture", 1, 12345, "fixture", "https", "fixture", "HN1");
+
+            public async Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                var bytes = await _inner.TryGetBytesAsync(path, token).ConfigureAwait(false);
+                if (_disconnect && path == LeagueEndOfGameStatsService.GameClientStatsPath)
+                    AssetSession = null;
+                return bytes;
+            }
+        }
+
         private static void ValidateArenaPostgame()
         {
             const long gameId = 8000000342L;
@@ -1094,6 +1116,14 @@ namespace FACM.League
                 LeagueQueueText.Format(UiTextKeys.LeaguePostgameArenaGold, "20", 1, "40") }) &&
                 result.EndOfGame.Players.Single(p => p.IsLocalPlayer).KdaKnown && result.RankedReceipt == null,
                 "Arena fallback must group source subteams and retain zero totals and a verified local participant.");
+            fixture.Reads.Clear();
+            Require(new LeagueInsightService(new PostgameSessionFixture(fixture))
+                    .ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame?.Available == true,
+                "A stable client session must preserve the Arena scoreboard.");
+            fixture.Reads.Clear();
+            Require(new LeagueInsightService(new PostgameSessionFixture(fixture, disconnect: true))
+                    .ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult().EndOfGame == null,
+                "A disconnected client must not publish its in-flight Arena scoreboard even with a matching game ID.");
             fixture.ArenaBody = serializer.Serialize(new { gameId, statsBlock = new { players = ArenaPlayers(true) } });
             result = insightService.ReadAsync("EndOfGame", CancellationToken.None, account).GetAwaiter().GetResult();
             Require(result.EndOfGame?.TeamComparison().Count == 1, "Tied comparison ranks must retain placement without choosing a benchmark.");
