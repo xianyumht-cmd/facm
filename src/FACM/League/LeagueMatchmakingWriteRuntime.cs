@@ -491,7 +491,7 @@ namespace FACM.League
                 championId = value % 1000000 / 100,
                 botDifficulty = LeagueLobbyRoomService.DifficultyName((int)(value % 10)),
                 teamId = (value % 100 / 10 * 100).ToString(CultureInfo.InvariantCulture),
-                position = target == null ? string.Empty : target.Position,
+                position = target == null ? snapshot.BotAddPosition(value) : target.Position,
                 botUuid = uuid
             });
             return true;

@@ -79,6 +79,7 @@ namespace FACM.League
         internal List<long> PendingInvites { get; set; }
         internal List<LeagueLobbyFriendChoice> Friends { get; set; }
         internal List<LeagueLobbyBotChoice> BotChoices { get; set; }
+        internal Dictionary<int, string[]> BotRoleRecommendations { get; set; }
         internal List<LeagueLobbyBot> Bots { get; set; }
         internal int BlueCount, RedCount, MaxTeamSize;
         internal bool BotsEnabled, IncludesChoices;
@@ -124,6 +125,16 @@ namespace FACM.League
             if (action == LeagueLobbyRoomAction.BotEdit && Bots[(int)index - 1].Team == team) return true;
             return MaxTeamSize > 0 && (team == 100 ? BlueCount : RedCount) < MaxTeamSize;
         }
+        internal string BotAddPosition(long value)
+        {
+            if (!LeagueLobbyRoomService.IsChoiceValue(LeagueLobbyRoomAction.BotAdd, value) || Bots == null ||
+                BotRoleRecommendations == null ||
+                !BotRoleRecommendations.TryGetValue((int)(value / 100), out var recommended)) return string.Empty;
+            var team = (int)(value % 100 / 10) * 100;
+            var occupied = new HashSet<string>(Bots.Where(x => x.Team == team).Select(x => x.Position), StringComparer.Ordinal);
+            return recommended.FirstOrDefault(x => !occupied.Contains(x)) ?? recommended.FirstOrDefault() ?? string.Empty;
+        }
+
         internal LeagueLobbyBot BotForPosition(long value)
         {
             if (!LeagueLobbyRoomService.IsChoiceValue(LeagueLobbyRoomAction.BotPosition, value)) return null;
@@ -238,6 +249,7 @@ namespace FACM.League
                 value % 100 / 10 <= 5 && CustomPolicy(value % 10) != null;
         }
         internal const string AvailableBotsPath = "/lol-lobby/v2/lobby/custom/available-bots";
+        internal const string RecommendedBotPositionsPath = "/lol-perks/v1/recommended-champion-positions";
         internal const string BotsEnabledPath = "/lol-lobby/v2/lobby/custom/bots-enabled";
         private static readonly string[] BotDifficulties = { "", "NONE", "EASY", "MEDIUM", "HARD", "INTRO", "TUTORIAL", "UBER" };
         internal static string DifficultyName(int value) { return value > 0 && value < BotDifficulties.Length ? BotDifficulties[value] : null; }
@@ -406,7 +418,8 @@ namespace FACM.League
                         var choiceAction = IsChoiceAction(action);
                         var needsCatalog = action == LeagueLobbyRoomAction.Queue || action == LeagueLobbyRoomAction.CustomCreate ||
                             action == LeagueLobbyRoomAction.CustomQueue;
-                        var fresh = await ReadCoreAsync(expected.Owner, ct, needsCatalog, expected.IncludesChoices || choiceAction).ConfigureAwait(false);
+                        var fresh = await ReadCoreAsync(expected.Owner, ct, needsCatalog, expected.IncludesChoices || choiceAction,
+                            includeBotPositions: action == LeagueLobbyRoomAction.BotAdd).ConfigureAwait(false);
                         if (fresh != null && !needsCatalog && fresh.SelfId == expected.SelfId)
                             fresh.CopyCatalog(expected);
                         if (!expected.SameRoom(fresh) || !fresh.Allows(action, value) ||
@@ -498,7 +511,7 @@ namespace FACM.League
             return LeagueEncounterReplayService.SessionMatches(owner, _session());
         }
 
-        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false)
+        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false, bool includeBotPositions = false)
         {
             if (owner == null || !Current(owner)) return null;
             var phase = await ReadPhaseAsync(token).ConfigureAwait(false);
@@ -528,8 +541,13 @@ namespace FACM.League
                             var enabled = await _read.TryGetBytesAsync(BotsEnabledPath, budget.Token).ConfigureAwait(false);
                             result.BotsEnabled = enabled != null && Encoding.UTF8.GetString(enabled).Trim() == "true";
                             if (result.BotsEnabled)
+                            {
                                 result.BotChoices = ParseBotChoices(await _read.TryGetBytesAsync(AvailableBotsPath,
                                     budget.Token).ConfigureAwait(false));
+                                if (includeBotPositions && result.BotChoices?.Count > 0 && Current(owner))
+                                    result.BotRoleRecommendations = ParseBotRoleRecommendations(await _read.TryGetBytesAsync(
+                                        RecommendedBotPositionsPath, budget.Token).ConfigureAwait(false));
+                            }
                         }
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
@@ -647,6 +665,24 @@ namespace FACM.League
             return result.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id).ToList();
         }
 
+        internal static Dictionary<int, string[]> ParseBotRoleRecommendations(byte[] bytes)
+        {
+            var rows = Object(bytes);
+            if (rows == null || rows.Count > 1000) return null;
+            var result = new Dictionary<int, string[]>();
+            foreach (var row in rows)
+            {
+                if (!int.TryParse(row.Key, NumberStyles.None, CultureInfo.InvariantCulture, out var champion) ||
+                    champion <= 0 || champion > 9999 || row.Key != champion.ToString(CultureInfo.InvariantCulture)) continue;
+                var positions = Value(row.Value as Dictionary<string, object>, "recommendedPositions") as object[];
+                if (positions == null || positions.Length == 0 || positions.Length > 5 ||
+                    positions.Any(x => BotRoleId(x as string) == 0)) continue;
+                var distinct = positions.Cast<string>().Distinct(StringComparer.Ordinal).ToArray();
+                if (distinct.Length == positions.Length) result.Add(champion, distinct);
+            }
+            return result;
+        }
+
         internal static List<LeagueLobbyBotChoice> ParseBotChoices(byte[] bytes)
         {
             var rows = Array(bytes);
@@ -745,9 +781,11 @@ namespace FACM.League
             if (action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit)
             {
                 var index = value / 1000000;
+                var requestedPosition = action == LeagueLobbyRoomAction.BotAdd ? before.BotAddPosition(value) : string.Empty;
                 return after.Bots != null && SafeSegment(uuid) &&
                     after.Bots.Any(x => x.Uuid == uuid && x.Champion == value % 1000000 / 100 &&
-                        x.Team == value % 100 / 10 * 100 && x.Difficulty == value % 10) &&
+                        x.Team == value % 100 / 10 * 100 && x.Difficulty == value % 10 &&
+                        (requestedPosition.Length == 0 || x.Position == requestedPosition)) &&
                     (action != LeagueLobbyRoomAction.BotEdit || before.Bots != null && index > 0 &&
                         index <= before.Bots.Count && !after.Bots.Any(x => x.Uuid == before.Bots[(int)index - 1].Uuid));
             }

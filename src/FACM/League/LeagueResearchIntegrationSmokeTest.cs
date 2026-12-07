@@ -5135,6 +5135,19 @@ namespace FACM.League
             Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotEdit, 1002212, uuid) &&
                 LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotRemove, 1),
                 "Bot mutation must confirm exact UUID and old identity removal.");
+            snapshot.Bots[0].Position = "TOP";
+            snapshot.BotRoleRecommendations = LeagueLobbyRoomService.ParseBotRoleRecommendations(Bytes(
+                "{\"22\":{\"recommendedPositions\":[\"TOP\",\"BOTTOM\"]},\"55\":{\"recommendedPositions\":[\"FILL\"]}}"));
+            Require(snapshot.BotRoleRecommendations.Count == 1 && snapshot.BotAddPosition(2212) == "BOTTOM" &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.BotAdd, 2212,
+                    uuid, out method, out path, out body) && body.Contains("\"position\":\"BOTTOM\""),
+                "New bots prefer an observed recommendation that is not occupied by the team's existing bots.");
+            observed.Bots[0].Position = "TOP";
+            Require(!LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotAdd, 2212, uuid),
+                "A mismatching observed placement must not confirm the add.");
+            observed.Bots[0].Position = "BOTTOM";
+            Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotAdd, 2212, uuid),
+                "A supported position and exact new bot UUID must be confirmed.");
             snapshot.ShowPositions = true; snapshot.IsSpectator = false; snapshot.Bots[0].Position = "TOP";
             Require(!snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, 11) &&
                 !snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, 16) &&
