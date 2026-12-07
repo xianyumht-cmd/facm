@@ -101,17 +101,19 @@ namespace FACM.League
 
         internal static string Describe(object config, object inventory, object disabledData)
         {
-            var builder = new StringBuilder();
-            builder.AppendLine("LobbyFieldProbe=observed");
             var enabled = Get(config, "enabled") as bool?;
-            builder.Append("B1EventSubmenuConfig=").AppendLine(enabled.HasValue ? enabled.Value ? "enabled" : "disabled" : "unavailable");
-            builder.AppendLine("B1EventSubmenuScope=config_only");
             var disabled = disabledData as object[];
             var haveDisabledList = disabled != null && disabled.Length <= 4096 && disabled.All(value => value is int && (int)value > 0);
+            var skins = Get(inventory, "skins") as object[];
+            var haveCatalog = Get(inventory, "id") is int id && id == SampleChampion && skins != null && skins.Length <= 128;
+            var observedSources = (enabled.HasValue ? 1 : 0) + (haveDisabledList ? 1 : 0) + (haveCatalog ? 1 : 0);
+            var builder = new StringBuilder();
+            builder.Append("LobbyFieldProbe=").AppendLine(observedSources == 3 ? "observed" : observedSources == 0 ? "unavailable" : "partial");
+            builder.Append("B1EventSubmenuConfig=").AppendLine(enabled.HasValue ? enabled.Value ? "enabled" : "disabled" : "unavailable");
+            builder.AppendLine("B1EventSubmenuScope=config_only");
             var disabledIds = haveDisabledList ? new HashSet<int>(disabled.Cast<int>()) : null;
             builder.Append("I8DisabledSkinList=").AppendLine(haveDisabledList ? "observed" : "unavailable");
-            var skins = Get(inventory, "skins") as object[];
-            if (!(Get(inventory, "id") is int id) || id != SampleChampion || skins == null || skins.Length > 128)
+            if (!haveCatalog)
             {
                 builder.AppendLine("I8CatalogSample=unavailable");
                 return builder.ToString();
@@ -196,12 +198,12 @@ namespace FACM.League
                 "{\"id\":22003,\"ownership\":{\"owned\":false},\"uncenteredSplashPath\":\"/lol-game-data/assets/preview.jpg\"}," +
                 "{\"id\":22004,\"uncenteredSplashPath\":\"/lol-game-data/assets/unknown.jpg\"}]}");
             var evidence = Describe(config, sample, disabled);
-            foreach (var expected in new[] { "B1EventSubmenuConfig=disabled", "I8OwnedRows=1", "I8UnownedRowsWithArtReference=1",
+            foreach (var expected in new[] { "LobbyFieldProbe=observed", "B1EventSubmenuConfig=disabled", "I8OwnedRows=1", "I8UnownedRowsWithArtReference=1",
                 "I8RowsExcludedByConfig=1", "I8UnqualifiedRows=1" })
                 if (!evidence.Contains(expected)) throw new InvalidOperationException("Lobby field projection changed.");
             var noConfig = Describe(config, sample, null);
             var emptyConfig = Describe(config, sample, Array.Empty<object>());
-            if (!noConfig.Contains("I8DisabledSkinList=unavailable") ||
+            if (!noConfig.Contains("LobbyFieldProbe=partial") || !noConfig.Contains("I8DisabledSkinList=unavailable") ||
                 !noConfig.Contains("I8RowsExcludedByConfig=unavailable") ||
                 !noConfig.Contains("I8UnownedRowsWithArtReference=2") ||
                 !emptyConfig.Contains("I8DisabledSkinList=observed") ||
@@ -237,8 +239,10 @@ namespace FACM.League
                 !badArtEvidence.Contains("I8UnownedRowsWithoutVerifiedArtReference=6") ||
                 badArtEvidence.Contains("/lol-game-data/"))
                 throw new InvalidOperationException("Incomplete artwork references were counted or exposed.");
+            var unobserved = Describe(json.DeserializeObject("{\"enabled\":\"false\"}"),
+                json.DeserializeObject("{\"id\":23,\"skins\":[]}"), json.DeserializeObject("[null]"));
             if (evidence.Contains(".jpg") || evidence.Contains("22003") ||
-                !Describe(null, null, null).Contains("I8CatalogSample=unavailable"))
+                !unobserved.Contains("LobbyFieldProbe=unavailable") || !unobserved.Contains("I8CatalogSample=unavailable"))
                 throw new InvalidOperationException("Lobby field export disclosed raw inventory or lost availability.");
         }
 
@@ -290,7 +294,7 @@ namespace FACM.League
                 var service = new LeagueLobbyFieldEvidence(api, () => owner, () => true,
                     new LeaguePlayerDataService(api, new PerformanceBudgetProvider()));
                 var actual = service.CaptureAsync().GetAwaiter().GetResult();
-                if (api.Reads != 6 ||
+                if (api.Reads != 6 || !actual.Contains("LobbyFieldProbe=partial") ||
                     !actual.Contains("B1EventSubmenuConfig=" + (failedRead == 2 ? "unavailable" : "enabled")) ||
                     !actual.Contains("I8DisabledSkinList=" + (failedRead == 3 ? "unavailable" : "observed")) ||
                     !actual.Contains("I8CatalogSample=" + (failedRead == 5 ? "unavailable" : "inventory_only")))

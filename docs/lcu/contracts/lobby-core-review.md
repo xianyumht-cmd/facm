@@ -96,3 +96,5 @@ Coordinates are zero-based Unicode code points in the exact UTF-8-decoded member
 | `rcp-fe-lol-champ-select.js` | 920629 | `s.db.get("/system/v1/builds")` | [text](../source-text/16.23-tencent/rcp-fe-lol-champ-select/00864000.jsonl#L3) |
 | `rcp-fe-lol-champion-details.js` | 226967 | `disabledChampionSkins:"/lol-platform-config/v1/namespaces/DisabledChampionSkins/DisabledChampionSkins"` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00192000.jsonl#L2) |
 | `rcp-fe-lol-champion-details.js` | 307086 | `summonerChampion:"/lol-champions/v1/inventories/` | [text](../source-text/16.23-tencent/rcp-fe-lol-champion-details/00288000.jsonl#L1) |
+
+The shared read-only lobby field export marks the overall B1/I8 probe as observed only when submenu configuration, disabled-skin coverage and the expected inventory catalog are all available. It distinguishes partial evidence from no evidence and keeps the per-source fields. This is not proof of visible suppression or rendered preview.
