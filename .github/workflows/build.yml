@@ -384,6 +384,14 @@ jobs:
           if ($source.Length -le 0 -or $source.Length -ne $buildInfo.size_bytes -or $hash -cne $buildInfo.sha256) {
             throw 'Candidate binary disagrees with its build metadata.'
           }
+          # The real lightweight publisher rejects binaries over this limit.
+          if ($source.Length -gt 10MB) { throw 'Candidate exceeds the lightweight release limit (10 MiB).' }
+          $checksums = Get-Item -LiteralPath 'artifacts/SHA256.txt'
+          $checksumLines = @(Get-Content -LiteralPath $checksums.FullName -Encoding ascii)
+          if ($checksumLines.Count -ne 1 -or $checksumLines[0] -cne "$hash *GGman.exe") {
+            throw 'Candidate checksum file does not identify the exact staged binary.'
+          }
+          $checksumFileHash = (Get-FileHash -LiteralPath $checksums.FullName -Algorithm SHA256).Hash
 
           # Offline comparison only: the base commit's tracked manifest is not a live update check.
           # AssemblyName reads the assembly metadata without loading or executing the candidate.
@@ -420,7 +428,8 @@ jobs:
           try {
             foreach ($expected in @(
               @{ Name = 'GGman.exe'; Length = $source.Length; Hash = $hash },
-              @{ Name = 'BUILD-INFO.json'; Length = $metadata.Length; Hash = $metadataHash }
+              @{ Name = 'BUILD-INFO.json'; Length = $metadata.Length; Hash = $metadataHash },
+              @{ Name = 'SHA256.txt'; Length = $checksums.Length; Hash = $checksumFileHash }
             )) {
               $entries = @($archive.Entries | Where-Object { $_.Name -ieq $expected.Name })
               if ($entries.Count -ne 1 -or $entries[0].FullName -cne $expected.Name -or
@@ -464,12 +473,14 @@ jobs:
               base_commit_manifest_version = $baseVersion.ToString()
               candidate_version_vs_base_commit_manifest = $versionRelation
               size_bytes = $source.Length
+              lightweight_limit_bytes = 10MB
               sha256 = $hash
+              checksum_file_sha256 = $checksumFileHash
               names_verified = @('GGman.exe', 'FACM.exe')
               zip_name = $zipFile.Name
               zip_size_bytes = $zipFile.Length
               zip_sha256 = $zipHash
-              zip_entries_verified = @('GGman.exe', 'BUILD-INFO.json')
+              zip_entries_verified = @('GGman.exe', 'BUILD-INFO.json', 'SHA256.txt')
               production_manifest_changed = $false
             } | ConvertTo-Json | Set-Content -LiteralPath 'artifacts/HLMD-UPDATER-PREFLIGHT.json' -Encoding utf8
           }
