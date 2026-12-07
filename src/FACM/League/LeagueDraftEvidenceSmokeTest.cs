@@ -74,6 +74,21 @@ namespace FACM.League
                         "Exact local history fallback did not pair the unverified scoreboard.");
                     await Observe(collector, "Lobby").ConfigureAwait(false);
                     Require(api.HistoryReads == 1, "History fallback repeated.");
+
+                    await Observe(collector, "ChampSelect").ConfigureAwait(false);
+                    await Observe(collector, "InProgress").ConfigureAwait(false);
+                    now = now.AddMinutes(30);
+                    api.OpposingResult = "false";
+                    api.SwitchAfterScoreboard = 900;
+                    await Observe(collector, "EndOfGame").ConfigureAwait(false);
+                    Require(!collector.Enabled && File.ReadAllLines(rows).Length == 2,
+                        "An account switch during scoreboard read kept consent or saved a result.");
+                    api.Summoner = 42;
+                    var readsAfterAccountReturn = api.Reads;
+                    await Observe(collector, "ChampSelect").ConfigureAwait(false);
+                    Require(api.Reads == readsAfterAccountReturn,
+                        "Returning to the original account silently resumed collection after a confirmed switch.");
+                    Require(await collector.EnableAsync().ConfigureAwait(false), "Original account could not renew consent.");
                     api.Summoner = 900;
                     await Observe(collector, "ChampSelect").ConfigureAwait(false);
                     Require(!collector.Enabled && File.ReadAllLines(rows).Length == 2, "Account switch retained consent.");
@@ -155,6 +170,7 @@ namespace FACM.League
             internal readonly LeagueClientSession Session = new LeagueClientSession("LeagueClientUx", 17, 9876, "fixture", "https", "fixture");
             internal int Reads, Summoner = 42, OutcomeGame, DraftGame = 1, HistoryReads;
             internal string OpposingResult = "false";
+            internal int SwitchAfterScoreboard;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
             {
@@ -184,6 +200,11 @@ namespace FACM.League
                             "\"players\":[{\"summonerId\":42,\"championId\":22}]}" +
                             (OpposingResult == null ? "" : ",{\"teamId\":200,\"isPlayerTeam\":false,\"isWinningTeam\":" +
                                 OpposingResult + ",\"players\":[{\"summonerId\":43}]}") + "]}";
+                        if (SwitchAfterScoreboard > 0)
+                        {
+                            Summoner = SwitchAfterScoreboard;
+                            SwitchAfterScoreboard = 0;
+                        }
                         break;
                     case "/lol-match-history/v1/games/2":
                         HistoryReads++;

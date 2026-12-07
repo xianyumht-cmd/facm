@@ -198,7 +198,7 @@ namespace FACM.League
                         var snapshot = await ReadDraftAsync(token).ConfigureAwait(false);
                         if (!TryProject(snapshot, before, out var local, out var row)) return;
                         var patch = expected?.GameId == snapshot.GameId ? expected.Patch : await ReadPatchAsync(token).ConfigureAwait(false);
-                        if (patch == null || !await SameOwnerAsync(owner, before, token).ConfigureAwait(false)) return;
+                        if (patch == null || !await SameOwnerAsync(owner, before, generation, token).ConfigureAwait(false)) return;
                         lock (_sync)
                         {
                             if (!CurrentLocked(generation, kind)) return;
@@ -218,7 +218,7 @@ namespace FACM.League
                             var scoreboard = await _results.ReadAsync(token).ConfigureAwait(false);
                             result = MatchesResult(scoreboard, expected) ? scoreboard.VerifiedTeamResultWon : null;
                         }
-                        if (!result.HasValue || !await SameOwnerAsync(owner, before, token).ConfigureAwait(false)) return;
+                        if (!result.HasValue || !await SameOwnerAsync(owner, before, generation, token).ConfigureAwait(false)) return;
                         lock (_sync)
                         {
                             if (!CurrentLocked(generation, kind) || !ReferenceEquals(_pending, expected)) return;
@@ -263,11 +263,23 @@ namespace FACM.League
             ResetLocked();
         }
 
-        private async Task<bool> SameOwnerAsync(LeagueClientSession owner, long summoner, CancellationToken token)
+        private async Task<bool> SameOwnerAsync(LeagueClientSession owner, long summoner, long generation,
+            CancellationToken token)
         {
             var confirmed = await ReadSummonerAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return confirmed == summoner && LeagueEncounterReplayService.SessionMatches(owner, _session());
+            lock (_sync)
+            {
+                if (!_enabled || _disposed || generation != _generation) return false;
+                if (!LeagueEncounterReplayService.SessionMatches(owner, _session()) ||
+                    (confirmed > 0 && confirmed != summoner))
+                {
+                    RevokeConsentLocked();
+                    return false;
+                }
+                // A failed identity read vetoes this observation, but alone proves no account change.
+                return confirmed == summoner;
+            }
         }
 
         private async Task<LeagueBenchQuickPickState> ReadDraftAsync(CancellationToken token)
