@@ -77,7 +77,7 @@ namespace FACM.League
             var valid = IsSample(game, receipt);
             // Only a verified win can establish a promotion, or a verified loss a demotion.
             // The exact receipt remains displayable even if it cannot reset the model's evidence.
-            var transition = receipt.Promoted != receipt.Demoted &&
+            var transition = receipt.Promoted != receipt.Demoted && IsOrdinarySettlement(receipt) &&
                 game.RankedResultWon == receipt.Promoted;
             if (!valid && !transition) return;
             lock (_sync)
@@ -150,16 +150,19 @@ namespace FACM.League
             var delta = receipt.LeaguePointsDelta;
             if (!game.RankedResultWon.HasValue || (delta > 0) != game.RankedResultWon.Value ||
                 delta == 0 || Math.Abs((long)delta) >= 100 || !receipt.LeaguePoints.HasValue ||
-                receipt.Promoted || receipt.Demoted || receipt.InOrUnknownMiniseries || receipt.ProvisionalGamesRemaining != 0 ||
-                receipt.AfkPenalty != 0 || receipt.Consolation != 0 ||
-                (receipt.Reason != null && (receipt.Reason.StartsWith("MINISERIES_", StringComparison.Ordinal) ||
-                    receipt.Reason.StartsWith("LEAGUE_POINTS_UPDATE_SKIPPED_", StringComparison.Ordinal)))) return false;
+                receipt.Promoted || receipt.Demoted || !IsOrdinarySettlement(receipt)) return false;
             var after = (long)receipt.LeaguePoints.Value;
             var before = after - delta;
             if (before <= 0 || after <= 0) return false;
             return IsApexTier(receipt.Tier) || before < 100 && after < 100 &&
                 (receipt.Division == "I" || receipt.Division == "II" || receipt.Division == "III" || receipt.Division == "IV");
         }
+
+        private static bool IsOrdinarySettlement(LeagueLpChangeNotice receipt) =>
+            !receipt.InOrUnknownMiniseries && receipt.ProvisionalGamesRemaining == 0 &&
+            receipt.AfkPenalty == 0 && receipt.Consolation == 0 &&
+            (receipt.Reason == null || (!receipt.Reason.StartsWith("MINISERIES_", StringComparison.Ordinal) &&
+                !receipt.Reason.StartsWith("LEAGUE_POINTS_UPDATE_SKIPPED_", StringComparison.Ordinal)));
 
         private static bool IsRankedTier(string tier)
         {

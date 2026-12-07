@@ -163,6 +163,19 @@ namespace FACM.League
                 model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
                 "A promotion without a verified win must not clear the model.");
             game.RankedResultWon = true;
+            notice.Consolation = 10;
+            model.Record("HN1", "account-a", game, notice);
+            notice.Consolation = 0;
+            notice.Reason = "LEAGUE_POINTS_UPDATE_SKIPPED_FIXTURE";
+            model.Record("HN1", "account-a", game, notice);
+            notice.Reason = null;
+            notice.AfkPenalty = null;
+            model.Record("HN1", "account-a", game, notice);
+            Require(LeagueRankedProgress.ReceiptMatches(game, notice) &&
+                model.Describe("HN1", "account-a", queue, "GOLD", false) == estimate &&
+                model.Describe("HN1", "account-a", queue, "PLATINUM", false) == null,
+                "Corrected, skipped or incomplete promotions may show exact LP but must not discard the previous estimate.");
+            notice.AfkPenalty = 0;
             model.Record("HN1", "account-a", game, notice);
             Require(model.Describe("HN1", "account-a", queue, "GOLD", false) == null &&
                 model.Describe("HN1", "account-a", queue, "PLATINUM", true).Contains("0 胜 / 0 负"),
