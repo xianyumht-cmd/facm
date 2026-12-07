@@ -114,6 +114,8 @@ namespace FACM.League
                         (damage / allyDamage.Value).ToString("P1", CultureInfo.CurrentCulture),
                         damage.ToString("N0", CultureInfo.CurrentCulture), allyDamage.Value.ToString("N0", CultureInfo.CurrentCulture)));
             }
+            if (GameMode == "CLASSIC")
+                AddContribution(result, allies, self[0], x => x.VisionScore, UiTextKeys.LeaguePostgameVisionShare);
             AddContribution(result, allies, self[0], x => x.ObjectiveDamage, UiTextKeys.LeaguePostgameObjectiveDamageShare);
             AddContribution(result, allies, self[0], x => x.TeammateHealing, UiTextKeys.LeaguePostgameTeammateHealingShare);
             AddContribution(result, allies, self[0], x => x.TeammateShielding, UiTextKeys.LeaguePostgameTeammateShieldingShare);

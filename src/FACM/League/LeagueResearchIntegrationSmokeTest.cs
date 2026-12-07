@@ -875,13 +875,14 @@ namespace FACM.League
             object BuildTeam(int team, bool own, bool missingGold = false, bool duplicate = false, bool invalidVision = false, bool missingKills = false, int localAssists = -1, bool positiveTeamKills = false, int localDamage = -1, bool missingAllyDamage = false, int localGold = -1, bool missingAllyGold = false,
                 int? turretDamage = null, bool incompleteTurretDamage = false, int? teammateHealing = null,
                 int? teammateShielding = null, bool incompleteHealing = false, int? localHealing = null,
-                int? objectiveDamage = null, int? localObjectiveDamage = null, int? wardsPlaced = null, int? wardsKilled = null)
+                int? objectiveDamage = null, int? localObjectiveDamage = null, int? wardsPlaced = null, int? wardsKilled = null,
+                bool alliedVision = false)
             {
                 return new { teamId = team, isPlayerTeam = own, players = Enumerable.Range(0, 5).Select(i =>
                 {
                     var stats = new Dictionary<string, long> { ["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = own ? 0 : 4,
                         ["MINIONS_KILLED"] = own ? 6 : 5, ["NEUTRAL_MINIONS_KILLED"] = own ? 2 : 1,
-                        ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? 0 : 3 };
+                        ["TOTAL_DAMAGE_TAKEN"] = own ? 10 : 12, ["VISION_SCORE"] = invalidVision && i == 0 ? -1 : own ? (alliedVision ? (i == 0 ? 8 : 3) : 0) : 3 };
                     if (own && localDamage >= 0) stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = i == 0 ? localDamage : 2;
                     if (wardsPlaced.HasValue) stats["WARD_PLACED"] = wardsPlaced.Value;
                     if (wardsKilled.HasValue) stats["WARD_KILLED"] = wardsKilled.Value;
@@ -946,6 +947,17 @@ namespace FACM.League
             Require(LeagueInsightPresentation.Project(insight, "EndOfGame")["postgame"].EndsWith(string.Join("\n", teamSummary), StringComparison.Ordinal) &&
                 !LeagueInsightPresentation.Project(insight, "Lobby")["postgame"].Contains(teamSummary[0]),
                 "Postgame team comparison escaped its phase or did not reach the shared insights presentation.");
+            var visionShare = LeagueQueueText.Format(UiTextKeys.LeaguePostgameVisionShare,
+                0.4m.ToString("P1", System.Globalization.CultureInfo.CurrentCulture), "8", "20");
+            var alliedVisionOnly = Read(BuildTeam(200, false, invalidVision: true), BuildTeam(100, true, alliedVision: true));
+            Require(alliedVisionOnly.TeamComparison().Contains(visionShare) &&
+                LeagueInsightPresentation.Project(new LeagueInsightSnapshot { EndOfGame = alliedVisionOnly }, "EndOfGame")
+                    ["postgame"].Contains(visionShare) &&
+                !Read(BuildTeam(200, false), BuildTeam(100, true, invalidVision: true, alliedVision: true))
+                    .TeamComparison().Contains(visionShare) &&
+                !Read(BuildTeam(200, false), BuildTeam(100, true, alliedVision: true), "ARAM")
+                    .TeamComparison().Contains(visionShare),
+                "Only a complete allied CLASSIC roster supports personal vision share; enemy data is not required.");
             var placedLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareWardsPlaced, "10", "15");
             var killedLine = LeagueQueueText.Format(UiTextKeys.LeaguePostgameCompareWardsKilled, "5", "0");
             var withWards = Read(BuildTeam(200, false, wardsPlaced: 3, wardsKilled: 0),
