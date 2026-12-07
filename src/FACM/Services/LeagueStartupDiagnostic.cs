@@ -181,48 +181,72 @@ namespace FACM.Services
             return state == "IN_PROGRESS" ? LeagueStartupLoginEvidence.InProgress : LeagueStartupLoginEvidence.None;
         }
 
-        private static async Task<(string Status, LeagueStartupLoginEvidence Evidence, bool QueueEligible)> ReadAsync(
-            HttpClient client, int index, CancellationToken token)
+        private static async Task<(string Status, LeagueStartupLoginEvidence Evidence, bool QueueEligible, int? Http, string Shape)> ReadAsync(
+            HttpClient client, int index, CancellationToken token, bool includeShape)
         {
             const LeagueStartupLoginEvidence none = LeagueStartupLoginEvidence.None;
+            int? http = null;
             try
             {
                 using (var response = await client.GetAsync(Paths[index], HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
+                    http = (int)response.StatusCode;
                     if (response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.Forbidden)
-                        return ("authorization_rejected", none, false);
-                    if (response.StatusCode == HttpStatusCode.NotFound) return ("endpoint_unavailable", none, false);
-                    if (!response.IsSuccessStatusCode) return ("http_error", none, false);
-                    if (response.Content == null) return ("unknown", none, false);
+                        return ("authorization_rejected", none, false, http, "not_read");
+                    if (response.StatusCode == HttpStatusCode.NotFound) return ("endpoint_unavailable", none, false, http, "not_read");
+                    if (!response.IsSuccessStatusCode) return ("http_error", none, false, http, "not_read");
+                    if (response.Content == null) return ("unknown", none, false, http, "empty");
                     var body = await ReadLocalJsonAsync(response.Content, 32768, token).ConfigureAwait(false);
                     var status = ClassifyBody(index == 0, body, out var evidence);
                     var queueEligible = index == 0 && (evidence == LeagueStartupLoginEvidence.InProgress ||
                         evidence == none && (status == "not_succeeded" || body.Trim() == "null"));
-                    return (status, evidence, queueEligible);
+                    return (status, evidence, queueEligible, http, includeShape ? ResponseShape(body) : null);
                 }
             }
-            catch (OperationCanceledException) { return ("timeout", none, false); }
-            catch (HttpRequestException) { return ("transport_error", none, false); }
-            catch (Exception) { return ("unknown", none, false); }
+            catch (OperationCanceledException) { return ("timeout", none, false, http, "unreadable"); }
+            catch (HttpRequestException) { return ("transport_error", none, false, http, "unreadable"); }
+            catch (Exception) { return ("unknown", none, false, http, "unreadable"); }
         }
 
-        private static async Task<LeagueLoginQueueObservation> ReadLoginQueueAsync(HttpClient client, CancellationToken token)
+        private static async Task<(LeagueLoginQueueObservation Observation, int? Http, string Shape)> ReadLoginQueueAsync(
+            HttpClient client, CancellationToken token, bool includeShape)
         {
+            int? http = null;
             try
             {
                 using (var response = await client.GetAsync(LoginQueue, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 {
-                    if (!response.IsSuccessStatusCode || response.Content == null) return null;
+                    http = (int)response.StatusCode;
+                    if (!response.IsSuccessStatusCode) return (null, http, "not_read");
+                    if (response.Content == null) return (null, http, "empty");
                     var body = await ReadLocalJsonAsync(response.Content, 4096, token).ConfigureAwait(false);
-                    return ParseLoginQueue(body);
+                    return (ParseLoginQueue(body), http, includeShape ? ResponseShape(body) : null);
                 }
             }
-            catch (OperationCanceledException) { return null; }
-            catch (HttpRequestException) { return null; }
-            catch (IOException) { return null; }
-            catch (InvalidDataException) { return null; }
-            catch (InvalidOperationException) { return null; }
-            catch (DecoderFallbackException) { return null; }
+            catch (Exception error) when (error is OperationCanceledException || error is HttpRequestException ||
+                error is IOException || error is InvalidDataException || error is InvalidOperationException ||
+                error is DecoderFallbackException) { return (null, http, "unreadable"); }
+        }
+
+        private static string ResponseShape(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body)) return "empty";
+            try
+            {
+                var value = new JavaScriptSerializer { MaxJsonLength = 32768, RecursionLimit = 24 }.DeserializeObject(body);
+                return value == null ? "null" : value is Dictionary<string, object> ? "object" :
+                    value is object[] ? "array" : value is bool ? "boolean" : "scalar";
+            }
+            catch (ArgumentException) { return "invalid_json"; }
+            catch (InvalidOperationException) { return "invalid_json"; }
+        }
+
+        private static void AppendRequestEvidence(StringBuilder report, string fixedRoute, int? http, long elapsedMs, string shape)
+        {
+            report.Append("StartupRequest=GET;Route=").Append(fixedRoute).Append(";HttpStatus=")
+                .Append(http?.ToString(CultureInfo.InvariantCulture) ?? "unavailable")
+                .Append(";ElapsedMs=").Append(elapsedMs.ToString(CultureInfo.InvariantCulture))
+                .Append(";Shape=").AppendLine(shape);
         }
 
         private static async Task<string> ReadLocalJsonAsync(HttpContent content, int limit, CancellationToken token)
@@ -276,6 +300,7 @@ namespace FACM.Services
         {
             var results = new string[Paths.Length];
             var elapsed = new long?[Paths.Length];
+            var requestEvidence = report == null ? null : new StringBuilder();
             const LeagueStartupLoginEvidence none = LeagueStartupLoginEvidence.None;
             var loginEvidence = none;
             var queueEligible = false;
@@ -288,20 +313,29 @@ namespace FACM.Services
                     return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
                 var attempted = !blocked && !token.IsCancellationRequested;
                 var started = watch.ElapsedMilliseconds;
-                var (result, evidence, canReadQueue) = attempted ? await ReadAsync(client, index, token).ConfigureAwait(false) :
-                    (blocked ? "not_run_authorization_rejected" : "not_run_deadline", none, false);
+                var (result, evidence, canReadQueue, http, shape) = attempted ?
+                    await ReadAsync(client, index, token, requestEvidence != null).ConfigureAwait(false) :
+                    (blocked ? "not_run_authorization_rejected" : "not_run_deadline", none, false, (int?)null, (string)null);
                 if (index == 0) { loginEvidence = evidence; queueEligible = canReadQueue; }
                 if (result == "authorization_rejected") blocked = true;
                 if (result == "succeeded" || result == "not_succeeded" || result == "ready" || result == "not_ready") observed++;
                 results[index] = result;
-                if (attempted) elapsed[index] = watch.ElapsedMilliseconds - started;
+                if (attempted)
+                {
+                    var duration = watch.ElapsedMilliseconds - started;
+                    elapsed[index] = duration;
+                    if (requestEvidence != null) AppendRequestEvidence(requestEvidence, Paths[index], http, duration, shape);
+                }
             }
             if (isCurrent != null && !isCurrent())
                 return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
             LeagueLoginQueueObservation loginQueue = null;
             if (queueEligible && !blocked && !token.IsCancellationRequested)
             {
-                loginQueue = await ReadLoginQueueAsync(client, token).ConfigureAwait(false);
+                var started = watch.ElapsedMilliseconds;
+                var (queue, http, shape) = await ReadLoginQueueAsync(client, token, requestEvidence != null).ConfigureAwait(false);
+                loginQueue = queue;
+                if (requestEvidence != null) AppendRequestEvidence(requestEvidence, LoginQueue, http, watch.ElapsedMilliseconds - started, shape);
                 if (isCurrent != null && !isCurrent())
                     return new LeagueStartupProbeResult(LeagueStartupProbeOutcome.ConnectionChanged);
             }
@@ -316,6 +350,7 @@ namespace FACM.Services
                     report.Append(Labels[index]).Append("ElapsedMs=").AppendLine(
                         elapsed[index]?.ToString(CultureInfo.InvariantCulture) ?? "unknown");
                 }
+                report.Append(requestEvidence);
                 report.Append("StartupProbe=").AppendLine(blocked ? "authorization_rejected" :
                     observed == Paths.Length ? "complete" : "partial");
                 report.Append("StartupAssessment=").AppendLine(snapshot.Assessment);
@@ -501,6 +536,8 @@ namespace FACM.Services
                     queued.LoginQueue?.Position?.Value == 1000 && queued.LoginQueue.Position.Value.Capped &&
                     queued.LoginQueue.WaitSeconds?.Value == 73 && !queued.LoginQueue.WaitSeconds.Value.Capped &&
                     queued.Assessment == "login_not_succeeded" && output.ToString().Contains("StartupLoginQueue=reported") &&
+                    output.ToString().Contains("StartupRequest=GET;Route=" + LoginQueue + ";HttpStatus=200;ElapsedMs=") &&
+                    output.ToString().Contains(";Shape=object") &&
                     !output.ToString().Contains("432123") && !output.ToString().Contains("fixture-secret"));
 
                 handler.Seen.Clear();
@@ -540,6 +577,17 @@ namespace FACM.Services
                     projected.Rows[3].EndsWith(ui.Get(UiTextKeys.LeagueStartupSkippedAfterRejection), StringComparison.Ordinal) &&
                     budget.Rows[3].EndsWith(ui.Get(UiTextKeys.LeagueStartupSkippedDeadline), StringComparison.Ordinal) &&
                     budget.Summary == ui.Get(UiTextKeys.LeagueStartupBudgetExhausted));
+
+                output.Clear();
+                handler.Seen.Clear();
+                CaptureAsync(client, output, CancellationToken.None).GetAwaiter().GetResult();
+                var rejection = output.ToString();
+                Require(rejection.Contains("StartupRequest=GET;Route=" + Login + ";HttpStatus=200;ElapsedMs=") &&
+                    rejection.Contains(";Shape=null") &&
+                    rejection.Contains("StartupRequest=GET;Route=" + Config + ";HttpStatus=401;ElapsedMs=") &&
+                    rejection.Contains(";Shape=not_read") &&
+                    !rejection.Contains("StartupRequest=GET;Route=" + Settings) &&
+                    !rejection.Contains("StartupRequest=GET;Route=" + LoginQueue));
 
                 handler.Seen.Clear(); handler.RejectConfig = false; handler.QueueBody = new string('x', 4097);
                 queued = ObserveAsync(client, CancellationToken.None).GetAwaiter().GetResult();
