@@ -220,6 +220,13 @@ namespace FACM.League
                 !health.Observe(replacement, true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
                 !health.Observe(replacement, false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
                 "The replacement can raise its own warning, which clears on recovery and phase exit.");
+            var oneSecond = (long)System.Diagnostics.Stopwatch.Frequency;
+            Require(!health.Observe(owner, true, true, false, start) &&
+                !health.Observe(owner, true, false, false, start + oneSecond) &&
+                !health.Observe(owner, true, false, false, start + 30 * oneSecond) &&
+                !health.Observe(owner, true, false, false, start + 34 * oneSecond) &&
+                health.Observe(owner, true, false, false, start + 36 * oneSecond),
+                "A paused observer must earn a fresh sustained loss window after it resumes.");
             var state = new LeagueBenchQuickPickState { SessionAvailable = true, GameMode = "CLASSIC", QueueId = 420 };
             var traits = new Dictionary<int, LeagueDraftChampionTraits>();
             var ranges = new Dictionary<int, int>();

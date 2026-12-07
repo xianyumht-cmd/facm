@@ -13,7 +13,9 @@ namespace FACM.League
     {
         private LeagueClientSession _owner;
         private bool _observed;
+        private static readonly long LossThreshold = 6L * Stopwatch.Frequency;
         private long? _missingSince;
+        private long _lastMissing;
 
         internal bool Observe(LeagueClientSession owner, bool inChampSelect, bool available, bool starting, long stamp)
         {
@@ -36,8 +38,12 @@ namespace FACM.League
                 return false;
             }
             if (!_observed) return false;
-            if (!_missingSince.HasValue || stamp < _missingSince.Value) _missingSince = stamp;
-            return stamp - _missingSince.Value >= 6d * Stopwatch.Frequency;
+            // A suspended observer cannot prove that data was missing between two distant polls.
+            if (!_missingSince.HasValue || stamp < _lastMissing ||
+                unchecked((ulong)stamp - (ulong)_lastMissing) > (ulong)LossThreshold)
+                _missingSince = stamp;
+            _lastMissing = stamp;
+            return unchecked((ulong)stamp - (ulong)_missingSince.Value) >= (ulong)LossThreshold;
         }
     }
 
