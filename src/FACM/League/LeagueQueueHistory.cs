@@ -228,10 +228,14 @@ namespace FACM.League
             {
                 var root = new JavaScriptSerializer { MaxJsonLength = 256 * 1024, RecursionLimit = 32 }
                     .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
-                object raw, id;
+                object raw, id, custom;
                 var game = root != null && root.TryGetValue("gameConfig", out raw) ? raw as Dictionary<string, object> : null;
+                // The lobby also reports a queue ID for custom contexts. An explicit
+                // custom (or undecodable) flag cannot prove ordinary matchmaking.
+                if (game == null || game.TryGetValue("isCustom", out custom) && (!(custom is bool) || (bool)custom))
+                    return 0;
                 int queue;
-                return game != null && game.TryGetValue("queueId", out id) &&
+                return game.TryGetValue("queueId", out id) &&
                     LeagueQueueStatusService.TryReadQueueId(id, out queue) && queue > 0 ? queue : 0;
             }
             catch (ArgumentException) { return 0; }
@@ -580,6 +584,7 @@ namespace FACM.League
                 ValidateEpisodeLoss(now, owner);
                 ValidateObservationAsync(now, owner).GetAwaiter().GetResult();
                 ValidateLateSearchAsync(now, owner).GetAwaiter().GetResult();
+                ValidateCustomLobbyFallbackAsync(now, owner).GetAwaiter().GetResult();
                 ValidateResponseTimeAsync(now, owner).GetAwaiter().GetResult();
                 ValidateRemainingAsync(owner).GetAwaiter().GetResult();
                 for (var index = 0; index < 60; index++) history.Record("HN1", 450, now, 15, 1, true);
@@ -872,6 +877,7 @@ namespace FACM.League
             internal LeagueClientSession Session;
             internal int LobbyReads;
             internal int Mode = 450;
+            internal string CustomFlag;
             internal string Search = "{\"isCurrentlyInQueue\":true,\"searchState\":\"Searching\",\"timeInQueue\":10}";
             internal Action OnSearch;
             public LeagueClientSession AssetSession => Session;
@@ -881,10 +887,31 @@ namespace FACM.League
                 if (path == LeagueMatchmakingAutomationController.LobbyPath)
                 {
                     LobbyReads++;
-                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":" + Mode + "}}"));
+                    return Task.FromResult(Encoding.UTF8.GetBytes("{\"gameConfig\":{\"queueId\":" + Mode +
+                        (CustomFlag == null ? "" : ",\"isCustom\":" + CustomFlag) + "}}"));
                 }
                 OnSearch?.Invoke();
                 return Task.FromResult(Encoding.UTF8.GetBytes(Search));
+            }
+        }
+
+        private static async Task ValidateCustomLobbyFallbackAsync(DateTime now, LeagueClientSession owner)
+        {
+            foreach (var invalidFlag in new[] { "true", "\"false\"", "null" })
+            {
+                var history = new LeagueQueueHistory(null);
+                var client = new QueueFixture { Session = owner, CustomFlag = "false" };
+                var clock = now;
+                var observer = new LeagueQueueHistoryObserver(client, history, () => clock);
+                await observer.ObserveAsync(new LeagueDashboardPhaseState { Connected = true,
+                    Phase = "Matchmaking", UpdatedAtUtc = clock }, owner, CancellationToken.None).ConfigureAwait(false);
+                client.CustomFlag = invalidFlag;
+                clock = now.AddSeconds(2);
+                await observer.ObserveAsync(new LeagueDashboardPhaseState { Connected = true,
+                    Phase = "ReadyCheck", UpdatedAtUtc = clock }, owner, CancellationToken.None).ConfigureAwait(false);
+                var counts = history.Summarize("HN1", 450, now, null);
+                if (client.LobbyReads != 2 || counts.Completed != 0 || counts.Interrupted != 1)
+                    throw new InvalidOperationException("A custom or unverified same-ID lobby cannot confirm ordinary queue completion.");
             }
         }
 
