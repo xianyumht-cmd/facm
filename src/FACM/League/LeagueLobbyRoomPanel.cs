@@ -26,7 +26,7 @@ namespace FACM.League
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly TextBox _customName, _customPassword;
         private readonly ComboBox _listedRooms;
-        private readonly Button _joinListed;
+        private readonly Button _joinListed, _joinLocked;
         private readonly Label _listedStatus;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
         private readonly Button _changeBotRole, _inviteRecent, _switchBlue, _switchRed;
@@ -122,7 +122,10 @@ namespace FACM.League
             _joinListed = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomListedJoin));
             _joinListed.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinListedRoom, Selected(_listedRooms)); };
             _listedRooms.SelectedIndexChanged += delegate { UpdateEnabled(); };
-            _controls.Controls.Add(MakeRow(_listedRooms, _joinListed));
+            _joinLocked = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinLocked));
+            _joinLocked.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinLockedListedRoom, Selected(_listedRooms)); };
+            _controls.Controls.Add(MakeRow(_listedRooms));
+            _controls.Controls.Add(MakeRow(_joinListed, _joinLocked));
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
@@ -213,6 +216,7 @@ namespace FACM.League
             _refresh.Enabled = idle;
             _listedRooms.Enabled = idle && _listedRooms.Items.Count > 0;
             _joinListed.Enabled = idle && _snapshot?.CanJoinListedRoom(Selected(_listedRooms)) == true;
+            _joinLocked.Enabled = idle && _snapshot?.CanJoinListedRoom(Selected(_listedRooms), true) == true;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
             var canCreate = idle && _snapshot != null && (_snapshot.CanCreateCustom || _snapshot.CanCreateCustomQueue);
@@ -254,7 +258,7 @@ namespace FACM.League
             _listedRooms.Items.Clear();
             _listedStatus.Text = LeagueLobbyRoomText.ListedRoomsStatus(snapshot);
             _listedStatus.Visible = _listedStatus.Text.Length > 0;
-            _listedRooms.Visible = _joinListed.Visible = snapshot?.ListedRooms?.Count > 0;
+            _listedRooms.Visible = _joinListed.Visible = _joinLocked.Visible = snapshot?.ListedRooms?.Count > 0;
             if (snapshot?.ListedRooms?.Count > 0)
             {
                 _listedRooms.Items.AddRange(snapshot.ListedRooms.Select((x, i) => new Option { Id = i + 1, Label = x.Label }).ToArray());
@@ -316,12 +320,42 @@ namespace FACM.League
             UpdateEnabled();
         }
 
+        internal static string PromptJoinPassword(IWin32Window owner)
+        {
+            if (owner == null) return null;
+            using (var dialog = new Form { Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinLocked),
+                ClientSize = new Size(320, 125), StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false })
+            using (var password = new TextBox { Left = 15, Top = 34, Width = 286, MaxLength = 32,
+                UseSystemPasswordChar = true, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinPassword) })
+            {
+                var label = new Label { Left = 15, Top = 12, AutoSize = true, Text = password.AccessibleName };
+                var accept = new Button { Left = 126, Top = 74, Width = 80, Enabled = false,
+                    Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinConfirm), DialogResult = DialogResult.OK };
+                var cancel = new Button { Left = 220, Top = 74, Width = 80,
+                    Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinCancel), DialogResult = DialogResult.Cancel };
+                password.TextChanged += delegate { accept.Enabled = LeagueLobbyRoomService.ValidJoinPassword(password.Text); };
+                dialog.Controls.AddRange(new Control[] { label, password, accept, cancel });
+                dialog.AcceptButton = accept; dialog.CancelButton = cancel; dialog.ActiveControl = password;
+                var result = dialog.ShowDialog(owner) == DialogResult.OK && accept.Enabled ? password.Text : null;
+                password.Clear();
+                return result;
+            }
+        }
+
         private async Task ExecuteAsync(LeagueLobbyRoomAction? action, long value)
         {
             if (IsDisposed || !Visible || _request != null || (action.HasValue &&
                 (_snapshot == null || !_snapshot.Allows(action.Value, value)))) return;
+            var expected = _snapshot;
             var options = action.HasValue && LeagueLobbyRoomService.IsCustomCreation(action.Value) ? CustomOptions() : null;
             if (options != null && !options.Valid) return;
+            if (action == LeagueLobbyRoomAction.JoinLockedListedRoom)
+            {
+                var password = PromptJoinPassword(FindForm());
+                if (password == null || IsDisposed || !Visible || _request != null || !ReferenceEquals(_snapshot, expected)) return;
+                options = new LeagueLobbyCustomOptions { Password = password };
+            }
             var source = new CancellationTokenSource();
             _request = source;
             _customPassword.Clear();
@@ -337,7 +371,7 @@ namespace FACM.League
                 }
                 else
                 {
-                    var result = await _module.ApplyLobbyRoomAsync(_snapshot, action.Value, value, source.Token, options);
+                    var result = await _module.ApplyLobbyRoomAsync(expected, action.Value, value, source.Token, options);
                     if (Current(source)) Render(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
                 }
             }

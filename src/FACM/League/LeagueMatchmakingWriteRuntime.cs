@@ -40,6 +40,12 @@ namespace FACM.League
             LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token);
     }
 
+    internal interface ILeagueLobbyLockedJoinWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryJoinLockedRoomAsync(LeagueLobbyRoomSnapshot snapshot,
+            long value, string password, CancellationToken token);
+    }
+
     internal interface ILeagueLobbyRoomChoiceWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
@@ -74,7 +80,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueEventRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueFriendConversationWriteApi, ILeaguePostgameSocialWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLobbyLockedJoinWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueEventRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueFriendConversationWriteApi, ILeaguePostgameSocialWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -435,6 +441,25 @@ namespace FACM.League
             }
         }
 
+        public Task<LeagueClientWriteResponse> TryJoinLockedRoomAsync(LeagueLobbyRoomSnapshot snapshot,
+            long value, string password, CancellationToken token)
+        {
+            if (!TryBuildLockedRoomJoin(snapshot, value, password, out var path, out var body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", path, body, token, snapshot.Owner);
+        }
+
+        internal static bool TryBuildLockedRoomJoin(LeagueLobbyRoomSnapshot snapshot, long value,
+            string password, out string path, out string body)
+        {
+            path = body = null;
+            if (snapshot?.Owner == null || !snapshot.CanJoinListedRoom(value, true) ||
+                !LeagueLobbyRoomService.ValidJoinPassword(password)) return false;
+            path = "/lol-lobby/v2/party/" + snapshot.ListedRoom(value).Party + "/join";
+            body = new JavaScriptSerializer().Serialize(new { asSpectator = false, lobbyPassword = password });
+            return true;
+        }
+
         public Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
             LeagueLobbyRoomAction action, long value, string uuid, CancellationToken token)
         {
@@ -449,7 +474,7 @@ namespace FACM.League
         {
             method = path = body = null;
             if (snapshot == null || snapshot.Owner == null || !LeagueLobbyRoomService.IsChoiceAction(action) ||
-                !snapshot.Allows(action, value)) return false;
+                !snapshot.Allows(action, value) || action == LeagueLobbyRoomAction.JoinLockedListedRoom) return false;
             if (action == LeagueLobbyRoomAction.JoinListedRoom)
             {
                 var party = snapshot.ListedRoom(value).Party;

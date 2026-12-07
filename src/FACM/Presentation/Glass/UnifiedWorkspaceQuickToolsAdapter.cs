@@ -797,6 +797,15 @@ namespace FACM.Presentation.Glass
                 }
                 else
                 {
+                    if (action == LeagueLobbyRoomAction.JoinLockedListedRoom)
+                    {
+                        await System.Threading.Tasks.Task.Yield();
+                        if (!RoomCurrent(module, source)) return;
+                        var password = LeagueLobbyRoomPanel.PromptJoinPassword(System.Windows.Forms.Form.ActiveForm);
+                        if (!RoomCurrent(module, source)) return;
+                        if (password == null) { PublishRoom(expected, null); return; }
+                        options = new LeagueLobbyCustomOptions { Password = password };
+                    }
                     var result = await module.ApplyLobbyRoomAsync(expected, action, value, source.Token, options);
                     if (RoomCurrent(module, source))
                         PublishRoom(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
@@ -1046,7 +1055,7 @@ namespace FACM.Presentation.Glass
                 customQueues = snapshot == null || snapshot.CustomQueues == null ? new object[0] : snapshot.CustomQueues
                     .OrderBy(x => x.Key).Select(x => new { id = x.Key, label = x.Value.Name, maxSize = x.Value.TeamSize }).ToArray(),
                 listedRoomStatus = LeagueLobbyRoomText.ListedRoomsStatus(snapshot),
-                listedRooms = snapshot?.ListedRooms?.Select((x, i) => new { id = i + 1, label = x.Label, canJoin = snapshot.CanJoinListedRoom(i + 1) }).ToArray(),
+                listedRooms = snapshot?.ListedRooms?.Select((x, i) => new { id = i + 1, label = x.Label, canJoin = snapshot.CanJoinListedRoom(i + 1), canJoinLocked = snapshot.CanJoinListedRoom(i + 1, true) }).ToArray(),
                 canStartCustom = snapshot != null && snapshot.CanStartCustom,
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,

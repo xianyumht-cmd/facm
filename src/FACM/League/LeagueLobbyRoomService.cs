@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace FACM.League
 {
-    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom, InviteRecent, SwitchCustomTeam }
+    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom, InviteRecent, SwitchCustomTeam, JoinLockedListedRoom }
 
     internal sealed class LeagueLobbyRoomMember
     {
@@ -107,10 +107,10 @@ namespace FACM.League
         internal LeagueLobbyListedRoom ListedRoom(long id) =>
             ListedRooms != null && id >= 1 && id <= ListedRooms.Count ? ListedRooms[(int)id - 1] : null;
 
-        internal bool CanJoinListedRoom(long id)
+        internal bool CanJoinListedRoom(long id, bool locked = false)
         {
             var room = ListedRoom(id);
-            return Phase == "None" && room != null && !room.Locked && room.Players < room.Capacity &&
+            return Phase == "None" && room != null && room.Locked == locked && room.Players < room.Capacity &&
                 LeagueLobbyRoomService.SafeSegment(room.Party) && ListedRooms.Count(x => x.Party == room.Party) == 1;
         }
 
@@ -221,6 +221,7 @@ namespace FACM.League
             switch (action)
             {
                 case LeagueLobbyRoomAction.JoinListedRoom: return CanJoinListedRoom(value);
+                case LeagueLobbyRoomAction.JoinLockedListedRoom: return CanJoinListedRoom(value, true);
                 case LeagueLobbyRoomAction.JoinFriend: return CanJoinFriend(value);
                 case LeagueLobbyRoomAction.InviteFriend: return CanInviteFriend(value);
                 case LeagueLobbyRoomAction.InviteRecent: return CanInviteRecent(value);
@@ -284,6 +285,10 @@ namespace FACM.League
         internal const string QueueCatalogPath = "/lol-game-queues/v1/queues";
         internal const string CustomStartPath = "/lol-lobby/v1/lobby/custom/start-champ-select";
         internal const string CustomRoomName = "GGman 自定义";
+        internal static bool IsListedJoin(LeagueLobbyRoomAction action) =>
+            action == LeagueLobbyRoomAction.JoinListedRoom || action == LeagueLobbyRoomAction.JoinLockedListedRoom;
+        internal static bool ValidJoinPassword(string value) =>
+            !string.IsNullOrWhiteSpace(value) && value.Length <= 32 && !value.Any(char.IsControl);
         internal static bool IsCustomCreation(LeagueLobbyRoomAction action) { return action == LeagueLobbyRoomAction.CustomCreate || action == LeagueLobbyRoomAction.CustomQueue; }
         private static readonly string[] SpectatorPolicies = { "", "NotAllowed", "LobbyAllowed", "FriendsAllowed", "AllAllowed" };
         internal static string CustomPolicy(long id) { return id >= 1 && id <= 4 ? SpectatorPolicies[(int)id] : null; }
@@ -310,14 +315,14 @@ namespace FACM.League
         {
             return action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
                 action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit || action == LeagueLobbyRoomAction.BotRemove ||
-                action == LeagueLobbyRoomAction.BotPosition || action == LeagueLobbyRoomAction.JoinListedRoom ||
+                action == LeagueLobbyRoomAction.BotPosition || IsListedJoin(action) ||
                 action == LeagueLobbyRoomAction.InviteRecent;
         }
         internal static bool IsChoiceValue(LeagueLobbyRoomAction action, long value)
         {
             if (action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
                 action == LeagueLobbyRoomAction.InviteRecent) return value > 0;
-            if (action == LeagueLobbyRoomAction.JoinListedRoom) return value >= 1 && value <= 512;
+            if (IsListedJoin(action)) return value >= 1 && value <= 512;
             if (action == LeagueLobbyRoomAction.BotRemove) return value > 0 && value <= 25;
             if (action == LeagueLobbyRoomAction.BotPosition)
                 return value / 10 >= 1 && value / 10 <= 25 && value % 10 >= 1 && value % 10 <= 5;
@@ -505,8 +510,10 @@ namespace FACM.League
             await _gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                var lockedJoin = action == LeagueLobbyRoomAction.JoinLockedListedRoom;
                 if (expected == null || !expected.Allows(action, value) || !Current(expected.Owner) ||
-                    options != null && (!IsCustomCreation(action) || !options.Valid))
+                    (lockedJoin ? options?.Name != null || !ValidJoinPassword(options?.Password) :
+                        options != null && (!IsCustomCreation(action) || !options.Valid)))
                     return Result("stale", null);
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
@@ -519,7 +526,7 @@ namespace FACM.League
                             action == LeagueLobbyRoomAction.CustomQueue;
                         var fresh = await ReadCoreAsync(expected.Owner, ct, needsCatalog, expected.IncludesChoices || choiceAction,
                             includeBotPositions: action == LeagueLobbyRoomAction.BotAdd,
-                            includeRoomBrowser: action == LeagueLobbyRoomAction.JoinListedRoom,
+                            includeRoomBrowser: IsListedJoin(action),
                             includeRecentInvites: action == LeagueLobbyRoomAction.InviteRecent).ConfigureAwait(false);
                         if (fresh != null && !needsCatalog && fresh.SelfId == expected.SelfId)
                             fresh.CopyCatalog(expected);
@@ -536,17 +543,21 @@ namespace FACM.League
                         ct.ThrowIfCancellationRequested();
                         var selectionWriter = _write as ILeagueLobbyRoomChoiceWriteApi;
                         var customWriter = _write as ILeagueLobbyCustomWriteApi;
-                        if (choiceAction && selectionWriter == null || options != null && customWriter == null)
+                        var lockedWriter = _write as ILeagueLobbyLockedJoinWriteApi;
+                        if (lockedJoin ? lockedWriter == null : choiceAction && selectionWriter == null ||
+                            options != null && customWriter == null)
                             return Result("stale", fresh);
                         var uuid = action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit
                             ? Guid.NewGuid().ToString("D") : null;
                         _uncertainRoom = fresh;
-                        var response = options != null
+                        var response = lockedJoin
+                            ? await lockedWriter.TryJoinLockedRoomAsync(fresh, value, options.Password, ct).ConfigureAwait(false)
+                            : options != null
                             ? await customWriter.TryCreateCustomAsync(action, value, options, fresh.Owner, ct).ConfigureAwait(false)
                             : choiceAction
                                 ? await selectionWriter.TryApplyRoomChoiceAsync(fresh, action, value, uuid, ct).ConfigureAwait(false)
                                 : await _write.TryApplyRoomAsync(action, value, fresh.Owner, ct).ConfigureAwait(false);
-                        var confirmedState = options != null && options.Password.Length > 0 ? "password-unverified" : "confirmed";
+                        var confirmedState = !lockedJoin && options != null && options.Password.Length > 0 ? "password-unverified" : "confirmed";
                         if (response != null && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != 408)
                         {
                             _uncertainRoom = null;
@@ -601,7 +612,7 @@ namespace FACM.League
         private static bool SameChoice(LeagueLobbyRoomSnapshot expected, LeagueLobbyRoomSnapshot fresh,
             LeagueLobbyRoomAction action, long value)
         {
-            if (action == LeagueLobbyRoomAction.JoinListedRoom)
+            if (IsListedJoin(action))
             {
                 var selected = expected.ListedRoom(value);
                 var current = fresh.ListedRoom(value);
@@ -933,8 +944,8 @@ namespace FACM.League
                 return before.CanStartCustom && after.Phase == "ChampSelect";
             if (action == LeagueLobbyRoomAction.Queue) return after.Phase == "Lobby" && after.QueueId == value && !after.IsCustom;
             if (action == LeagueLobbyRoomAction.Leave) return after.Phase == "None";
-            if (action == LeagueLobbyRoomAction.JoinListedRoom)
-                return before.CanJoinListedRoom(value) && after.Phase == "Lobby" && after.IsCustom &&
+            if (IsListedJoin(action))
+                return before.CanJoinListedRoom(value, action == LeagueLobbyRoomAction.JoinLockedListedRoom) && after.Phase == "Lobby" && after.IsCustom &&
                     after.IsSpectator == false && before.ListedRoom(value).Party == after.PartyId;
             if (action == LeagueLobbyRoomAction.JoinFriend)
                 return after.Phase == "Lobby" && before.Friends != null &&

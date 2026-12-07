@@ -1042,7 +1042,7 @@ slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));slotButton.cli
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:slot-craft:23:1:2:2,1,1';
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
-sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:[{id:1,label:'Friendly match · 3/10 人 · 需密码',canJoin:false},{id:2,label:'Open match · 1/10 人',canJoin:true}]});
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:[{id:1,label:'Friendly match · 3/10 人 · 需密码',canJoin:false,canJoinLocked:true},{id:2,label:'Open match · 1/10 人',canJoin:true}]});
 var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
 var listedRoom=document.querySelector('#roomListed'),listedRow=document.querySelector('#roomListedRow');
 var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!listedRoom.disabled&&
@@ -1050,6 +1050,12 @@ var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!l
 var listedJoin=document.querySelector('[data-room-action="JoinListedRoom"]');
 roomPass=roomPass&&listedJoin.disabled;
 listedRoom.value='1';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&listedJoin.disabled;
+var lockedJoin=document.querySelector('[data-room-action="JoinLockedListedRoom"]');
+roomPass=roomPass&&!lockedJoin.disabled;
+lockedJoin.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:2:JoinLockedListedRoom:1'&&lockedJoin.disabled;
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:[{id:2,label:'Open match · 1/10 人',canJoin:true}]});
+
 listedRoom.value='2';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&!listedJoin.disabled;
 listedJoin.click();
 roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:2:JoinListedRoom:2'&&listedJoin.disabled;

@@ -5086,7 +5086,13 @@ namespace FACM.League
             Require(!duplicate.CanJoinListedRoom(1), "Duplicate party IDs do not authorize a join.");
             api.ListedGames = "[" + openRow.Replace(":false", ":true") + "]";
             var locked = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
-            Require(!locked.CanJoinListedRoom(1), "Protected rooms remain browseable but cannot be joined by this flow.");
+            Require(!locked.CanJoinListedRoom(1) && locked.CanJoinListedRoom(1, true) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildLockedRoomJoin(locked, 1, "", out path, out body) &&
+                !LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(locked, LeagueLobbyRoomAction.JoinLockedListedRoom, 1,
+                    null, out method, out path, out body) &&
+                LeagueMatchmakingWriteApiClient.TryBuildLockedRoomJoin(locked, 1, "fixture-password", out path, out body) &&
+                path == "/lol-lobby/v2/party/fixture-party/join" && body.Contains("\"lobbyPassword\":\"fixture-password\"") &&
+                body.Contains("\"asSpectator\":false"), "Protected rooms use exactly one user-provided password in a scoped request.");
             api.ListedGames = "[" + openRow + "]";
             result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.JoinListedRoom, 1, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "confirmed" && result.Snapshot.PartyId == "fixture-party" && api.Writes == 1,
