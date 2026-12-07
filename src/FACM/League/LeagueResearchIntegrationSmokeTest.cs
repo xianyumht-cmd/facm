@@ -3601,6 +3601,15 @@ namespace FACM.League
 
         private static void ValidateAssetOverview()
         {
+            var damagedConfig = Bytes("{\"@urrenciesUsingCapWallets\":[\"CURRENCY_champion\"]}");
+            damagedConfig[Array.IndexOf(damagedConfig, (byte)'@')] = 0xff;
+            var damagedWallet = Bytes("{\"RP\":0,\"label\":\"@\"}");
+            damagedWallet[Array.IndexOf(damagedWallet, (byte)'@')] = 0xff;
+            Require(LeagueRewardsOverviewService.ReadBlueWalletMode(damagedConfig) == null &&
+                LeagueRewardsOverviewService.ReadBlueWalletMode(Bytes("{}")) == false &&
+                LeagueStoreCatalogSource.ParseWallet(damagedWallet, "RP", strictUtf8: true) == null &&
+                LeagueStoreCatalogSource.ParseWallet(Bytes("{\"RP\":0,\"label\":\"余额\"}"), "RP", strictUtf8: true) == 0,
+                "Malformed asset text cannot select the legacy wallet or display a verified zero; valid legacy and zero remain supported.");
             var partial = LeagueRewardsOverviewService.Parse(Bytes(
                 @"[{""lootId"":""CURRENCY_confirmed"",""count"":7,""type"":""CURRENCY""}," +
                 @"{""lootId"":""CURRENCY_duplicate"",""count"":1,""type"":""CURRENCY""}," +

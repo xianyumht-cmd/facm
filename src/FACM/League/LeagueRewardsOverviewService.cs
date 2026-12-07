@@ -2809,6 +2809,7 @@ namespace FACM.League
         internal const string DetailUnavailable = "数据不可用";
         internal const string DetailEmpty = "无匹配记录";
         private const int DetailLimit = 500;
+        private static readonly UTF8Encoding StrictAssetUtf8 = new UTF8Encoding(false, true);
         private readonly ILeagueClientApi _reader;
 
         public LeagueRewardsOverviewService(ILeagueClientApi reader)
@@ -2857,13 +2858,13 @@ namespace FACM.League
                 ct => _reader.TryGetBytesAsync(path, ct), token))).ConfigureAwait(false);
             snapshot.OwnedChampions = LeagueStoreCatalogSource.ParseOwnedContent(values[0], requireConsistentOwnership: true)?.Count;
             snapshot.OwnedSkins = LeagueStoreCatalogSource.ParseOwnedContent(values[1], requireConsistentOwnership: true)?.Count;
-            snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP");
+            snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP", strictUtf8: true);
             var mode = ReadBlueWalletMode(values[3]);
             if (mode == true)
             {
                 if (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)) return false;
                 snapshot.AssetBlueEssence = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
-                    ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence");
+                    ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence", strictUtf8: true);
             }
             else if (mode == false && snapshot.LootRows != null &&
                 snapshot.LootRows.TryGetValue(BlueCurrencyId, out var currency) && currency.LootType == "CURRENCY" &&
@@ -2895,7 +2896,8 @@ namespace FACM.League
 
         internal static bool? ReadBlueWalletMode(byte[] bytes)
         {
-            var config = ReadJson(bytes) as Dictionary<string, object>;
+            // An unreadable config must not silently select the legacy loot balance.
+            var config = ReadJson(bytes, strictUtf8: true) as Dictionary<string, object>;
             if (config == null) return null;
             object raw;
             if (!config.TryGetValue("currenciesUsingCapWallets", out raw) || raw == null) return false;
@@ -3982,10 +3984,10 @@ namespace FACM.League
         {
             return ReadString(ReadJson(bytes) as Dictionary<string, object>, "puuid", 128);
         }
-        private static object ReadJson(byte[] bytes, int limit = 65536)
+        private static object ReadJson(byte[] bytes, int limit = 65536, bool strictUtf8 = false)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > limit) return null;
-            try { return new JavaScriptSerializer { MaxJsonLength = limit }.DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+            try { return new JavaScriptSerializer { MaxJsonLength = limit }.DeserializeObject((strictUtf8 ? StrictAssetUtf8 : Encoding.UTF8).GetString(bytes)); }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }

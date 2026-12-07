@@ -447,7 +447,10 @@ namespace FACM.League
             return result.ToArray();
         }
 
-        internal static long? ParseWallet(byte[] bytes, string currency) { return Count(Field(Obj(Json(bytes)), currency)); }
+        internal static long? ParseWallet(byte[] bytes, string currency, bool strictUtf8 = false)
+        {
+            return Count(Field(Obj(Json(bytes, strictUtf8)), currency));
+        }
 
         internal static HashSet<string> ParseOwned(byte[] bytes)
         {
