@@ -18,6 +18,7 @@ namespace FACM.Presentation.Glass
         private readonly Func<LeagueEfficiencyModule> _owner;
         private CancellationTokenSource _request;
         private LeagueConversationSnapshot _snapshot;
+        private LeagueConversationArchive.View _archiveView;
         private int _revision;
         internal UnifiedWorkspaceConversationAdapter(Func<bool> canPublish, Action<string> publish, Func<LeagueEfficiencyModule> owner)
         { _canPublish = canPublish; _publish = publish; _owner = owner; }
@@ -58,6 +59,7 @@ namespace FACM.Presentation.Glass
             return command != null && command.Revision > 0 && LeagueConversationArchive.ValidQuery(command.Query) &&
                 Enum.TryParse(command.Action, false, out action) && Enum.IsDefined(typeof(LeagueConversationArchiveAction), action) &&
                 action.ToString() == command.Action && (action == LeagueConversationArchiveAction.Clear) == command.Confirm &&
+                (action != LeagueConversationArchiveAction.ClearMatches || !string.IsNullOrWhiteSpace(command.Query)) &&
                 (action == LeagueConversationArchiveAction.Save ? command.Index > 0 && command.Index <= 1000 : command.Index == 0);
         }
         private static bool Parse(string message, out Command command, out LeagueConversationAction action)
@@ -120,8 +122,20 @@ namespace FACM.Presentation.Glass
                         if (!Current(module, source)) return;
                         if (exportPath == null) { _publish("{\"type\":\"conversation-archive-cancelled\"}"); return; }
                     }
+                    string deleteStamp = null;
+                    if (archiveAction == LeagueConversationArchiveAction.ClearMatches)
+                    {
+                        var preview = _archiveView;
+                        await Task.Yield();
+                        if (!Current(module, source)) return;
+                        if (preview?.Query != archiveCommand.Query.Trim() ||
+                            !LeagueConversationPanel.ConfirmClearMatches(Form.ActiveForm, preview))
+                        { if (Current(module, source)) _publish("{\"type\":\"conversation-archive-cancelled\"}"); return; }
+                        if (!Current(module, source) || !ReferenceEquals(preview, _archiveView)) return;
+                        deleteStamp = preview.DeleteStamp;
+                    }
                     var result = await module.ArchiveConversationsAsync(expected, archiveAction, archiveCommand.Index, archiveCommand.Query,
-                        exportPath, source.Token);
+                        exportPath, source.Token, deleteStamp);
                     if (Current(module, source))
                         Publish(module, result.Snapshot, LeagueConversationService.Status(result.State), result.State, result.Archive);
                 }
@@ -152,7 +166,7 @@ namespace FACM.Presentation.Glass
         {
             if (!_canPublish()) return;
             var resetDisplayKeywords = _snapshot?.SameOwner(state) != true;
-            _snapshot = state; _revision++;
+            _snapshot = state; _archiveView = archive; _revision++;
             _publish(new JavaScriptSerializer { MaxJsonLength = 2 * 1024 * 1024 }.Serialize(new
             {
                 type = "conversation-state", revision = _revision, available = state != null, result,
@@ -165,7 +179,7 @@ namespace FACM.Presentation.Glass
                 archiveAvailable = LeagueConversationArchive.Supports(LeagueQueueHistory.Platform(state?.Owner), state?.Self),
                 archive = archive == null ? null : new
                 {
-                    query = archive.Query, matched = archive.Matched, count = archive.Count,
+                    query = archive.Query, matched = archive.Matched, count = archive.Count, canClearMatches = archive.DeleteStamp != null,
                     summaryTemplate = UiTextRuntime.Text(UiTextKeys.LeagueArchiveResults),
                     moreMatchesTemplate = UiTextRuntime.Text(UiTextKeys.LeagueArchiveMoreMatches),
                     rows = archive.Rows.Select(row => new { conversation = row.Conversation, sender = row.Sender,
@@ -193,7 +207,7 @@ namespace FACM.Presentation.Glass
         }
         internal void Cancel(bool publish)
         {
-            var source = _request; _request = null; _snapshot = null; _revision++;
+            var source = _request; _request = null; _snapshot = null; _archiveView = null; _revision++;
             if (source != null) source.Cancel();
             if (publish && _canPublish()) _publish("{\"type\":\"conversation-reset\"}");
         }

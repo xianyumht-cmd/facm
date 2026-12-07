@@ -868,6 +868,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
           <div id="conversationArchiveResults" role="log" aria-label="本地历史搜索结果" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
           <label><input id="conversationArchiveConfirm" type="checkbox" disabled>确认删除本账号的本地聊天历史</label>
           <button data-chat-action="ArchiveClear" disabled>删除本地历史</button>
+          <button data-chat-action="ArchiveClearMatches" disabled>删除本次匹配的本地记录</button>
         </details>
       </div>
       <div id="postgameSocialPanel" hidden>
@@ -1908,7 +1909,8 @@ function renderConversation(state){
         a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value)||
         a==="ArchiveSave"&&validArchive&&row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length||
         a==="ArchiveSearch"&&validArchive||a==="ArchiveExport"&&validArchive&&archive&&archive.matched>0&&query.value.trim()===archive.query||
-        a==="ArchiveClear"&&!confirm.disabled&&confirm.checked);
+        a==="ArchiveClear"&&!confirm.disabled&&confirm.checked||
+        a==="ArchiveClearMatches"&&validArchive&&archive&&archive.canClearMatches&&query.value.trim()===archive.query);
     });
   }
   function renderDetail(){

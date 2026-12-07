@@ -332,10 +332,10 @@ namespace FACM.AppHost.Modules
         }
 
         internal Task<LeagueConversationResult> ArchiveConversationsAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
-            int index, string query, string exportPath, CancellationToken token)
+            int index, string query, string exportPath, CancellationToken token, string deleteStamp = null)
         {
             ThrowIfDisposed();
-            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token);
+            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token, deleteStamp);
         }
 
         internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)

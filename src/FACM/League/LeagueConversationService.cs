@@ -12,7 +12,7 @@ using FACM.Services;
 namespace FACM.League
 {
     internal enum LeagueConversationAction { View, Activate, Deactivate, Send }
-    internal enum LeagueConversationArchiveAction { Save, Search, Export, Clear }
+    internal enum LeagueConversationArchiveAction { Save, Search, Export, Clear, ClearMatches }
 
     internal sealed class LeagueConversationEntry
     {
@@ -548,11 +548,13 @@ namespace FACM.League
         }
 
         internal async Task<LeagueConversationResult> ArchiveAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
-            int index, string query, string exportPath, CancellationToken token)
+            int index, string query, string exportPath, CancellationToken token, string deleteStamp = null)
         {
             var platform = LeagueQueueHistory.Platform(expected?.Owner);
             if (!LeagueConversationArchive.Supports(platform, expected?.Self) || !LeagueConversationArchive.ValidQuery(query) ||
                 !Enum.IsDefined(typeof(LeagueConversationArchiveAction), action) ||
+                (action == LeagueConversationArchiveAction.ClearMatches) != (deleteStamp != null) ||
+                action == LeagueConversationArchiveAction.ClearMatches && string.IsNullOrWhiteSpace(query) ||
                 (action == LeagueConversationArchiveAction.Export) != (exportPath != null) ||
                 exportPath != null && !string.Equals(System.IO.Path.GetExtension(exportPath), ".json", StringComparison.OrdinalIgnoreCase))
                 return Result("stale", null);
@@ -579,12 +581,13 @@ namespace FACM.League
                     {
                         if (!Current(expected.Owner)) return null;
                         return _archive.Apply(platform, expected.Self, fresh, query,
-                            action == LeagueConversationArchiveAction.Clear, exportPath, budget.Token);
+                            action == LeagueConversationArchiveAction.Clear, exportPath, budget.Token, deleteStamp);
                     }, budget.Token).ConfigureAwait(false);
                     if (view == null || !await VerifyArchiveOwnerAsync(expected, budget.Token).ConfigureAwait(false))
                         return Result("stale", null);
                     var state = save ? ArchiveSaveState(view) :
                         action == LeagueConversationArchiveAction.Clear ? "archive-cleared" :
+                        action == LeagueConversationArchiveAction.ClearMatches ? (view.Removed > 0 ? "archive-matches-cleared" : "archive-matches-changed") :
                         action == LeagueConversationArchiveAction.Export && view.Matched > 0 ? "archive-exported" : "archive-loaded";
                     return new LeagueConversationResult { State = state, Snapshot = fresh ?? expected, Archive = view };
                 }
@@ -620,6 +623,8 @@ namespace FACM.League
                 case "archive-capacity": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveCapacity);
                 case "archive-expired": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExpired);
                 case "archive-cleared": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveCleared);
+                case "archive-matches-cleared": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveMatchesCleared);
+                case "archive-matches-changed": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveMatchesChanged);
                 case "archive-exported": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveExported);
                 case "archive-failed": return UiTextRuntime.Text(UiTextKeys.LeagueArchiveFailed);
                 case "archive-loaded": return "";

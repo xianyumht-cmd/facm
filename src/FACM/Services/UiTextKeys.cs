@@ -172,6 +172,10 @@ namespace FACM.Services
         public const string LeagueArchiveSearch = "LeagueArchiveSearch";
         public const string LeagueArchiveExport = "LeagueArchiveExport";
         public const string LeagueArchiveClear = "LeagueArchiveClear";
+        public const string LeagueArchiveClearMatches = "LeagueArchiveClearMatches";
+        public const string LeagueArchiveClearMatchesPrompt = "LeagueArchiveClearMatchesPrompt";
+        public const string LeagueArchiveMatchesCleared = "LeagueArchiveMatchesCleared";
+        public const string LeagueArchiveMatchesChanged = "LeagueArchiveMatchesChanged";
         public const string LeagueArchiveClearPrompt = "LeagueArchiveClearPrompt";
         public const string LeagueArchiveSaved = "LeagueArchiveSaved";
         public const string LeagueArchivePreserved = "LeagueArchivePreserved";

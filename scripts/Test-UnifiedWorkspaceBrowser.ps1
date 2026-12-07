@@ -1140,6 +1140,12 @@ archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveExport.disabled;
 document.querySelector('[data-chat-action="ArchiveSearch"]').click();
 chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":6,"Index":0,"Action":"Search","Query":"Ally","Confirm":false}';
+sendFixture({type:'conversation-state',revision:8,available:true,archiveAvailable:true,rows:[],history:[],archive:{
+ query:'Ally',matched:1,count:4,canClearMatches:true,rows:[{sender:'Ally',body:'match'}]}});
+var clearMatches=document.querySelector('[data-chat-action="ArchiveClearMatches"]');
+chatPass=chatPass&&!clearMatches.disabled&&archiveClear.disabled;
+clearMatches.click();
+chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":8,"Index":0,"Action":"ClearMatches","Query":"Ally","Confirm":false}';
 sendFixture({type:'conversation-reset'});
 chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent&&
  !archiveResults.textContent&&archiveQuery.value==='';

@@ -45,7 +45,8 @@ namespace FACM.League
             internal int Saved;
             internal int OmittedByCapacity;
             internal bool PreservedVerifiedRows;
-            internal string Query;
+            internal string Query, DeleteStamp;
+            internal int Removed;
         }
 
         internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null, string legacyDirectory = null)
@@ -68,7 +69,7 @@ namespace FACM.League
         }
 
         internal View Apply(string platform, string account, LeagueConversationSnapshot snapshot, string query,
-            bool clear, string exportPath, CancellationToken token)
+            bool clear, string exportPath, CancellationToken token, string deleteStamp = null)
         {
             if (!Supports(platform, account) || !ValidQuery(query))
                 throw new ArgumentException("Invalid conversation archive scope.");
@@ -89,6 +90,24 @@ namespace FACM.League
                 var cutoff = now.Subtract(Retention);
                 var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks)
                     .ToDictionary(x => x.Key, StringComparer.Ordinal);
+                if (deleteStamp != null)
+                {
+                    if (string.IsNullOrWhiteSpace(query) || clear || snapshot != null || exportPath != null)
+                        throw new ArgumentException("A scoped deletion requires a prior nonempty search.");
+                    var visibleBefore = rows.Values.Where(row => row.SavedAt <= now.UtcTicks)
+                        .OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal).ToArray();
+                    var before = Search(visibleBefore, query);
+                    if (before.Matched == 0 || before.DeleteStamp != deleteStamp) return before;
+                    var selectedKeys = new HashSet<string>(Filter(visibleBefore, before.Query).Select(row => row.Key), StringComparer.Ordinal);
+                    var remaining = stored.Where(row => !selectedKeys.Contains(row.Key))
+                        .OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal).ToArray();
+                    token.ThrowIfCancellationRequested();
+                    if (remaining.Length == 0) Delete(file);
+                    else SaveArchive(file, key, remaining, false, token);
+                    var after = Search(remaining.Where(row => row.SavedAt > cutoff.UtcTicks && row.SavedAt <= now.UtcTicks).ToArray(), query);
+                    after.Removed = selectedKeys.Count;
+                    return after;
+                }
                 var candidates = snapshot == null ? null : new HashSet<string>(StringComparer.Ordinal);
                 var preservedVerifiedRows = false;
                 if (snapshot != null)
@@ -188,7 +207,9 @@ namespace FACM.League
         {
             query = query.Trim();
             var matching = Filter(rows, query).ToArray();
-            return new View { Rows = matching.Take(DisplayLimit).ToArray(), Matched = matching.Length, Count = rows.Length, Query = query };
+            return new View { Rows = matching.Take(DisplayLimit).ToArray(), Matched = matching.Length, Count = rows.Length, Query = query,
+                DeleteStamp = query.Length > 0 && matching.Length > 0 ?
+                    Convert.ToBase64String(Digest(Serializer().Serialize(new { query, matching }))) : null };
         }
 
         private static bool CanEncodeText(string value)
@@ -519,6 +540,21 @@ namespace FACM.League
                     mixedUnicodeRows.Rows.Count(row => row.Body == validUnicode.Body) != 1)
                     throw new InvalidOperationException("Malformed archive text must not overwrite a row or block a valid peer.");
                 snapshot.Messages.Remove(validUnicode);
+
+                const string deleteAccount = "delete-fixture";
+                message.Id = "deletable"; message.Time = now.AddMinutes(-1); message.Body = "remove this record";
+                var deletionPreview = rollbackStore.Apply(platform, deleteAccount, snapshot, "remove this", false, null, token);
+                message.Id = "retained"; message.Body = "leave this record";
+                rollbackStore.Apply(platform, deleteAccount, snapshot, "", false, null, token);
+                message.Id = "changed-match"; message.Body = "remove this additional record";
+                rollbackStore.Apply(platform, deleteAccount, snapshot, "", false, null, token);
+                var changedMatches = rollbackStore.Apply(platform, deleteAccount, null, "remove this", false, null, token, deletionPreview.DeleteStamp);
+                if (changedMatches.Removed != 0 || changedMatches.Matched != 2)
+                    throw new InvalidOperationException("Changed archive matches must not be deleted without a new preview.");
+                var removedMatches = rollbackStore.Apply(platform, deleteAccount, null, "remove this", false, null, token, changedMatches.DeleteStamp);
+                if (removedMatches.Removed != 2 || removedMatches.Matched != 0 || removedMatches.Count != 1 ||
+                    rollbackStore.Apply(platform, deleteAccount, null, "", false, null, token).Rows.Single().Body != "leave this record")
+                    throw new InvalidOperationException("Scoped archive deletion must preserve unmatched history.");
 
                 const string crowdedAccount = "crowded";
                 var crowdedKey = Digest(platform + "\n" + crowdedAccount);
