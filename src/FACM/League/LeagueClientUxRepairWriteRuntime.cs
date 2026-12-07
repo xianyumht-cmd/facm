@@ -323,6 +323,22 @@ namespace FACM.League
 
         private static string PreviewStatus(bool? disabled) => StatusText(disabled.HasValue ? (bool?)!disabled.Value : null);
         private static string StatusText(bool? value) => !value.HasValue ? "未知" : value.Value ? "开启" : "关闭";
+        internal static string DescribePerformanceSettings(Dictionary<string, object> data,
+            Dictionary<string, object> overrides, bool? previewAvailable)
+        {
+            var forced = ReadFlag(overrides, "PotatoModeForced");
+            var overrideKnown = forced.HasValue || (overrides != null && !overrides.ContainsKey("PotatoModeForced"));
+            var savedLow = StatusText(ReadFlag(data, "potatoModeEnabled"));
+            var low = forced == true ? "平台强制开启（本地设置：" + savedLow + "）" :
+                overrideKnown ? savedLow : "本地设置：" + savedLow + "（实际状态未知）";
+            return "低配：" + low +
+                "；减少动画设置：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
+                (forced == true ? "（平台配置限制修改）" : !overrideKnown ? "（修改权限未知）" : "") +
+                "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
+                "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
+                    previewAvailable == false ? "不支持" : "可用性未知");
+        }
+
         private static LeagueGameRepairResult UxResult(bool ok, bool changed, string state, string message) =>
             new LeagueGameRepairResult { Success = ok, Changed = changed, State = state, Message = message, Diagnostic = "ux-settings:" + state };
 
@@ -387,8 +403,6 @@ namespace FACM.League
                     var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false)) : null;
                     var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
                     if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
-                    var forced = ReadFlag(overrides, "PotatoModeForced");
-                    var overrideKnown = overrides != null && (!overrides.ContainsKey("PotatoModeForced") || forced.HasValue);
                     if (field == null && notification)
                         return UxResult(true, false, "observed", "赛事通知：" + PreviewStatus(ReadFlag(data, "disableEsportsNotifications")) +
                             "；收藏通知：" + PreviewStatus(ReadFlag(data, "disableCollectionsNotifications")) +
@@ -396,12 +410,7 @@ namespace FACM.League
                     if (field == null && audio)
                         return UxResult(true, false, "observed", DescribeAudioSettings(data));
                     if (field == null)
-                        return UxResult(true, false, "observed", "低配：" + StatusText(forced == true ? true : ReadFlag(data, "potatoModeEnabled")) +
-                            "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
-                            "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
-                            "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
-                                previewAvailable == false ? "不支持" : "可用性未知") +
-                            (!overrideKnown ? "；强制配置未知" : forced == true ? "；低配受客户端强制配置限制" : ""));
+                        return UxResult(true, false, "observed", DescribePerformanceSettings(data, overrides, previewAvailable));
                     if (!notification && (audio ? !CanModifyAudio(data) : !CanModifyUxSetting(field, overrides, previewAvailable)))
                         return UxResult(false, false, "restricted", audio ? "请先开启客户端总声音及音乐，未修改" : "客户端设置受限制，未修改");
                     var before = ReadFlag(data, field);

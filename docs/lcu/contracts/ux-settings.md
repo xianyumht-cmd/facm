@@ -16,6 +16,8 @@ Example single-field PATCH body:
 {"schemaVersion":3,"data":{"potatoModeEnabled":true}}
 ```
 
+The read-only Native/Glass status distinguishes a platform-forced low-spec profile from the saved local preference. With unavailable platform config it reports effective low-spec as unknown; the separate motion setting is a stored value, not measured animation behavior.
+
 Current candidate requires a known boolean value and schema 3, same session, ready and observed idle phase; performs one write, up to two readbacks, reports unverified without repeating. No arbitrary keys, replacement of whole configuration, changes to system security settings, or claims about measured performance. Source and deterministic tests are separate from Tencent field acceptance.
 
 ## Account notification preferences

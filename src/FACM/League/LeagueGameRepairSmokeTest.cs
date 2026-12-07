@@ -80,9 +80,22 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("closeLeagueClientDuringGame", restrictions) &&
                 !LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("potatoModeEnabled", null),
                 "Do not bypass forced low-spec configuration or an unknown restriction.");
+            var performance = new System.Collections.Generic.Dictionary<string, object>
+                { { "potatoModeEnabled", false }, { "motionEffectsDisabled", true } };
+            var forcedStatus = LeagueClientUxRepairWriteApiClient.DescribePerformanceSettings(performance, restrictions, true);
+            var unknownStatus = LeagueClientUxRepairWriteApiClient.DescribePerformanceSettings(performance, null, false);
+            Require(forcedStatus.Contains("低配：平台强制开启（本地设置：关闭）") &&
+                forcedStatus.Contains("减少动画设置：开启（平台配置限制修改）") &&
+                unknownStatus.Contains("低配：本地设置：关闭（实际状态未知）") &&
+                unknownStatus.Contains("减少动画设置：开启（修改权限未知）") &&
+                unknownStatus.Contains("技能预览：不支持"),
+                "Separate platform-forced performance state, stored preferences and unavailable override evidence.");
             restrictions["PotatoModeForced"] = false;
             Require(LeagueClientUxRepairWriteApiClient.CanModifyUxSetting("motionEffectsDisabled", restrictions),
                 "Explicit nonforced platform config permits motion settings.");
+            Require(LeagueClientUxRepairWriteApiClient.DescribePerformanceSettings(performance, restrictions, true)
+                    .Contains("低配：关闭；减少动画设置：开启；"),
+                "An explicit nonforced config preserves separate local performance preferences.");
             Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-off", out var previewField, out var previewDisabled) &&
                 previewField == "abilityPreviewsDisabled" && previewDisabled &&
                 LeagueClientUxRepairWriteApiClient.TryUxAction("ux-preview-on", out _, out var enabledDisabled) && !enabledDisabled &&
