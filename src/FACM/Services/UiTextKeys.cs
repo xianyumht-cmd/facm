@@ -115,6 +115,8 @@ namespace FACM.Services
         public const string LeaguePostgameReviewEmpty = "LeaguePostgameReviewEmpty";
         public const string LeaguePostgameReviewOnlyMine = "LeaguePostgameReviewOnlyMine";
         public const string LeaguePostgameReviewShowAll = "LeaguePostgameReviewShowAll";
+        public const string LeaguePostgameEconomyCheckpoint = "LeaguePostgameEconomyCheckpoint";
+        public const string LeaguePostgameEconomyCs = "LeaguePostgameEconomyCs";
         public const string LeaguePostgameReviewPage = "LeaguePostgameReviewPage";
         public const string LeaguePostgameReviewPrevious = "LeaguePostgameReviewPrevious";
         public const string LeaguePostgameReviewNext = "LeaguePostgameReviewNext";

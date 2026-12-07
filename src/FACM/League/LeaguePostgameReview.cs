@@ -53,14 +53,15 @@ namespace FACM.League
         private const int DurationToleranceSeconds = 60;
         private readonly string[] _events, _personalEvents;
         private readonly bool _hasTimeline;
-        internal readonly string[] Rating;
+        internal readonly string[] Rating, Economy;
 
-        private LeaguePostgameReview(string[] events, string[] personalEvents, bool hasTimeline, string[] rating)
+        private LeaguePostgameReview(string[] events, string[] personalEvents, bool hasTimeline, string[] rating, string[] economy)
         {
             _events = events;
             _personalEvents = personalEvents;
             _hasTimeline = hasTimeline;
             Rating = rating;
+            Economy = economy;
         }
 
         internal bool CanFilterPersonal => _personalEvents.Length > 0;
@@ -132,7 +133,54 @@ namespace FACM.League
                 rows.Add(row);
             }
             return new LeaguePostgameReview(rows.ToArray(), personal.ToArray(), hasTimeline, rating ?? (context.IsStandardTeams || context.IsArena
-                ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()));
+                ? new[] { UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) } : Array.Empty<string>()),
+                ProjectEconomy(context, history, hasTimeline ? timeline : null));
+        }
+
+        private static string[] ProjectEconomy(LeaguePostgameReviewContext context, LeaguePlayerMatchBreakdown history,
+            LeagueMatchTimeline timeline)
+        {
+            if (context.Mode != "CLASSIC" || history == null || timeline == null || context.DurationSeconds <= 0)
+                return Array.Empty<string>();
+            var result = new List<string>(3);
+            var durationMs = 1000L * context.DurationSeconds;
+            foreach (var minute in new[] { 10, 15, 20 })
+            {
+                var mark = minute * 60000L;
+                var frame = timeline.Frames.FirstOrDefault(f => f != null && f.Timestamp >= mark &&
+                    f.Timestamp <= mark + 10000 && f.Timestamp <= durationMs);
+                if (frame == null || timeline.Frames.Count(f => f?.Timestamp == frame.Timestamp) != 1 ||
+                    frame.Participants.Count != history.Participants.Count) continue;
+                long ally = 0, enemy = 0;
+                Dictionary<string, object> self = null;
+                foreach (var player in history.Participants)
+                {
+                    if (!frame.Participants.TryGetValue(player.ParticipantId, out var stats) ||
+                        !TryEconomyNumber(stats, "totalGold", 1000000, out var gold) || gold <= 0)
+                    { ally = 0; break; }
+                    if (player.TeamId == context.TeamId) ally += gold;
+                    else enemy += gold;
+                    if (player.ParticipantId == history.Match.ParticipantId) self = stats;
+                }
+                if (ally <= 0 || enemy <= 0 || self == null) continue;
+                var difference = (ally - enemy).ToString("+0;-0;0", CultureInfo.InvariantCulture);
+                var text = LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCheckpoint,
+                    LeagueMatchTimelineParser.Time(frame.Timestamp), ally, enemy, difference);
+                if (TryEconomyNumber(self, "minionsKilled", 10000, out var lane) &&
+                    TryEconomyNumber(self, "jungleMinionsKilled", 10000, out var jungle))
+                    text += LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCs, lane + jungle);
+                result.Add(text);
+            }
+            return result.ToArray();
+        }
+
+        private static bool TryEconomyNumber(Dictionary<string, object> row, string key, long maximum, out long number)
+        {
+            number = -1;
+            if (row == null || !row.TryGetValue(key, out var raw)) return false;
+            if (raw is int i) number = i;
+            else if (raw is long l) number = l;
+            return number >= 0 && number <= maximum;
         }
 
         private static bool IsVerifiedObjectiveAssist(LeagueMatchTimelineEvent entry, int team, int selfId,

@@ -891,6 +891,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div id="postgameReviewCard" class="dashboard-card" style="grid-column:1/-1" hidden>
           <button id="postgameReviewButton" data-action="postgame-review">查看本局回顾</button>
           <div id="postgameReviewRating" style="overflow-wrap:anywhere;white-space:pre-line"></div>
+          <div id="postgameReviewEconomy" style="overflow-wrap:anywhere;white-space:pre-line"></div>
           <div id="postgameReviewStatus" class="muted" role="status"></div>
           <button id="postgameReviewFilter" data-action="postgame-review-filter" hidden>仅看本人事件</button>
           <ol id="postgameReviewEvents" aria-label="关键事件" style="max-height:180px;overflow:auto"></ol>
@@ -2442,6 +2443,7 @@ function resetPostgameReview(visible){
   get("postgameReviewButton").disabled=!visible;
   get("postgameReviewStatus").textContent="";
   get("postgameReviewRating").textContent="";
+  get("postgameReviewEconomy").textContent="";
   get("postgameReviewEvents").replaceChildren();
   get("postgameReviewNavigation").hidden=true;
   get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
@@ -3458,6 +3460,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
         var row=document.createElement("li");row.textContent=String(text);events.appendChild(row);
       });
       get("postgameReviewRating").textContent=(Array.isArray(review.rating)?review.rating.slice(0,2):[]).join("\n");
+      get("postgameReviewEconomy").textContent=(Array.isArray(review.economy)?review.economy.slice(0,3):[]).join("\n");
       get("postgameReviewStatus").textContent=String(review.status||"");
       get("postgameReviewButton").disabled=false;
       get("postgameReviewNavigation").hidden=review.pages===1;

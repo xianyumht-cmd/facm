@@ -102,6 +102,26 @@ namespace FACM.League
             var timeline = new LeagueMatchTimeline { GameId = context.GameId };
             timeline.Frames.Add(new LeagueMatchTimelineFrame { Timestamp = 0 });
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_KILL", Timestamp = 80000, KillerId = 1, VictimId = 6 });
+            var goldFrame = new LeagueMatchTimelineFrame { Timestamp = 603000 };
+            foreach (var member in breakdown.Participants)
+                goldFrame.Participants.Add(member.ParticipantId, new Dictionary<string, object> {
+                    ["totalGold"] = member.TeamId == 100 ? 2000 : 1800,
+                    ["minionsKilled"] = 72, ["jungleMinionsKilled"] = 8 });
+            timeline.Frames.Add(goldFrame);
+            var economy = LeaguePostgameReview.Project(context, timeline, breakdown).Economy;
+            Require(economy.SequenceEqual(new[] {
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCheckpoint, "10:03", 10000, 9000, "+1000") +
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCs, 80) }),
+                "The exact observed checkpoint must show both team totals and verified personal farm.");
+            goldFrame.Participants[1].Remove("jungleMinionsKilled");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Economy.Single() ==
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCheckpoint, "10:03", 10000, 9000, "+1000"),
+                "Missing farm must not discard independently confirmed economy or become zero.");
+            goldFrame.Participants[6].Remove("totalGold");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Economy.Length == 0 &&
+                LeaguePostgameReview.Project(context, timeline).Economy.Length == 0,
+                "Incomplete opponent data or unmatched roster must not yield an economy lead.");
+            timeline.Frames.Remove(goldFrame);
             var review = LeaguePostgameReview.Project(context, timeline, breakdown);
             Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.EventsAtPage(1).Length == 1 &&
                 review.EventsAtPage(1)[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&

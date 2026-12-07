@@ -1372,7 +1372,7 @@ namespace FACM.League
             var review = _postgameReviewResult;
             _postgameReviewPage = page;
             var pages = review.PageCountFor(_postgameReviewPersonalOnly);
-            _postgameReviewText.Lines = review.Rating.Concat(new[] { review.PageStatus(page, _postgameReviewPersonalOnly) })
+            _postgameReviewText.Lines = review.Rating.Concat(review.Economy).Concat(new[] { review.PageStatus(page, _postgameReviewPersonalOnly) })
                 .Concat(review.EventsAtPage(page, _postgameReviewPersonalOnly))
                 .Where(line => !string.IsNullOrEmpty(line)).ToArray();
             _postgameReviewText.SelectionStart = 0;

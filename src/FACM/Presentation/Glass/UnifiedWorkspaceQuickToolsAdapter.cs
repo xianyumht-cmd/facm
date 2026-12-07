@@ -733,7 +733,7 @@ namespace FACM.Presentation.Glass
             var review = _postgameReviewResult;
             _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", revision = _postgameReviewRevision,
                 page, pages = review?.PageCountFor(_postgameReviewPersonalOnly) ?? 1,
-                events = review?.EventsAtPage(page, _postgameReviewPersonalOnly), rating = review?.Rating,
+                events = review?.EventsAtPage(page, _postgameReviewPersonalOnly), rating = review?.Rating, economy = review?.Economy,
                 canFilterPersonal = review?.CanFilterPersonal == true, personalOnly = _postgameReviewPersonalOnly,
                 status = review?.PageStatus(page, _postgameReviewPersonalOnly) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
         }

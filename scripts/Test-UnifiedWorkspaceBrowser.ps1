@@ -616,11 +616,12 @@ sendFixture({type:'quick-insights',canReviewPostgame:true});
 reviewButton.click();
 scenePass=scenePass&&!reviewCard.hidden&&reviewButton.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:read';
 var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,canFilterPersonal:true,status:'第 1 / 2 页 · 事件 1–24 / 25',
- rating:['MVP 参考 · Fixture','KDA 1/1'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
+ rating:['MVP 参考 · Fixture','KDA 1/1'],economy:['10:03 · 团队经济 己方 10000 / 对方 9000'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewRows.children.length===24&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
  !reviewNav.hidden&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
- document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1');
+ document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1')&&
+ document.querySelector('#postgameReviewEconomy').textContent.includes('10:03');
 reviewNext.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:page:7:2';
 sendFixture({type:'postgame-review',revision:7,page:2,pages:2,status:'第 2 / 2 页 · 事件 25–25 / 25',rating:reviewFirst.rating,events:['22:00 · 基地水晶摧毁']});
