@@ -2859,7 +2859,7 @@ namespace FACM.League
             var champions = LeagueStoreCatalogSource.ParseOwnedContent(values[0], requireConsistentOwnership: true)?.Count;
             var skins = LeagueStoreCatalogSource.ParseOwnedContent(values[1], requireConsistentOwnership: true)?.Count;
             var rp = LeagueStoreCatalogSource.ParseWallet(values[2], "RP", strictUtf8: true);
-            int? blue = null;
+            long? blue = null;
             var mode = ReadBlueWalletMode(values[3]);
             if (mode == true)
             {
