@@ -51,7 +51,7 @@ namespace FACM.League
         public const string WindowCenter = "大厅居中";
         public const string WindowCenterHint = "在当前显示器工作区内居中，不改变窗口大小。";
         public const string WindowNextMonitor = "移动到下一显示器";
-        public const string WindowNextMonitorHint = "保持窗口大小，移动到下一显示器工作区。";
+        public const string WindowNextMonitorHint = "移动到下一显示器工作区；放不下时尝试等比缩小。";
         public const string WindowSmaller = "缩小大厅";
         public const string WindowSmallerHint = "在当前显示器内按比例缩小实际大厅窗口。";
         public const string WindowLarger = "放大大厅";

@@ -183,6 +183,13 @@ namespace FACM.League
                 "Do not silently resize or move an oversized window offscreen.");
             Require(LeagueGameRepairService.CenterWindow(Rectangle.Empty, new Rectangle(0, 0, 1920, 1080)) == null,
                 "Reject unknown window dimensions.");
+            var switchBounds = new Rectangle(100, 140, 1280, 720);
+            var smallDisplay = new Rectangle(-960, 40, 960, 600);
+            Require(LeagueGameRepairService.CenterOnNextDisplay(switchBounds, smallDisplay) == new Rectangle(-960, 70, 960, 540) &&
+                LeagueGameRepairService.CenterOnNextDisplay(switchBounds, new Rectangle(0, 0, 1920, 1040)) == new Rectangle(320, 160, 1280, 720) &&
+                !LeagueGameRepairService.CenterOnNextDisplay(switchBounds, new Rectangle(0, 0, 639, 480)).HasValue &&
+                !LeagueGameRepairService.CenterOnNextDisplay(new Rectangle(0, 0, 1200, 900), smallDisplay).HasValue,
+                "Monitor switching may downsize supported geometry only if necessary and fully within the target work area.");
             var targetArea = new Rectangle(-1920, 0, 1920, 1040);
             var target = new Rectangle(-1600, 160, 1280, 720);
             Require(LeagueGameRepairService.ConfirmWindowPosition(target, target, targetArea) &&

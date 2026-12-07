@@ -354,6 +354,14 @@ namespace FACM.League
                 area.Top + (area.Height - current.Height) / 2, current.Width, current.Height);
         }
 
+        internal static Rectangle? CenterOnNextDisplay(Rectangle current, Rectangle area)
+        {
+            var sameSize = CenterWindow(current, area);
+            if (sameSize.HasValue) return sameSize;
+            var fitted = LeagueLobbyWindowPlacement.FitForDisplaySwitch(current.Size, area);
+            return fitted.HasValue ? CenterWindow(new Rectangle(current.Location, fitted.Value), area) : null;
+        }
+
         internal static bool ConfirmWindowPosition(Rectangle observed, Rectangle requested, Rectangle workingArea)
         {
             return observed == requested && workingArea.Contains(observed);
@@ -521,7 +529,7 @@ namespace FACM.League
                         targetArea = screen.WorkingArea;
                         bounds = action == "window-smaller" || action == "window-larger"
                             ? LeagueLobbyWindowPlacement.Scale(before, targetArea, action == "window-larger")
-                            : CenterWindow(before, targetArea);
+                            : action == "window-next-monitor" ? CenterOnNextDisplay(before, targetArea) : CenterWindow(before, targetArea);
                     }
                     if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
                     var requested = bounds.Value;
@@ -556,7 +564,8 @@ namespace FACM.League
                     if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
                         return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
                     return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :
-                        action == "window-next-monitor" ? "大厅已移动到目标显示器" :
+                        action == "window-next-monitor" ? UiTextRuntime.Text(after.Size == before.Size
+                            ? UiTextKeys.LeagueLobbyNextMonitorMoved : UiTextKeys.LeagueLobbyNextMonitorFitted) :
                         action == "window-load-placement" ? "已恢复记忆的大厅位置和尺寸" : "大厅尺寸已调整", "bounds-confirmed");
                 }
             }, token);

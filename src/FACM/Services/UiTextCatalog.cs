@@ -474,6 +474,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueUxRecoveryWindowObserved, "已检测到新客户端窗口，页面是否加载完成仍待确认"),
             Pair(UiTextKeys.LeagueLobbySavedMonitorUnavailable, "找不到记忆中的显示器，未移动大厅。可连接原显示器，或在当前屏幕重新记住位置。"),
             Pair(UiTextKeys.LeagueLobbySavedMonitorLegacy, "旧位置记录无法确认原显示器，未移动大厅。请在目标屏幕重新记住位置。"),
+            Pair(UiTextKeys.LeagueLobbyNextMonitorMoved, "大厅已移动到目标显示器"),
+            Pair(UiTextKeys.LeagueLobbyNextMonitorFitted, "大厅已移动，窗口已按目标屏幕等比缩小"),
             Pair(UiTextKeys.LeagueLobbyPlacementSaveMonitorUnverified, "无法确认当前显示器，原有大厅位置记录未改动。"),
             Pair(UiTextKeys.LeagueUxRecoveryProtected, "请在退出对局和匹配流程后恢复客户端界面"),
             Pair(UiTextKeys.LeagueUxRecoveryChanged, "恢复期间客户端或游戏进程状态发生变化，请先查看大厅"),

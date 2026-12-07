@@ -97,6 +97,8 @@ namespace FACM.League
             return ValidSize(size) && size.Width <= area.Width && size.Height <= area.Height ? size : (Size?)null;
         }
 
+        internal static Size? FitForDisplaySwitch(Size current, Rectangle area) => Fit(current, area, 1.0);
+
         internal static Rectangle? Scale(Rectangle current, Rectangle area, bool larger)
         {
             var size = Fit(current.Size, area, larger ? 1.1 : 0.9);
