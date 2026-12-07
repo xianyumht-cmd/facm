@@ -25,6 +25,7 @@ namespace FACM.League
         private LeagueClientSession _owner;
         private bool _ready, _ownerKnown, _done, _busy, _disposed, _configuredEnabled;
         private long _generation;
+        private long? _deferredGeneration;
         private int _attempts;
         private PendingDelivery _pending;
 
@@ -128,7 +129,12 @@ namespace FACM.League
                     _attempts = 0;
                 }
                 _ownerKnown = true;
-                if (_busy || _done || _attempts >= 2) return;
+                if (_done || _attempts >= 2) return;
+                if (_busy)
+                {
+                    if (_attempts == 0) _deferredGeneration = _generation;
+                    return;
+                }
                 if (_pending != null && _pending.Generation == _generation && Fresh(_pending.Started)) return;
                 _pending = null;
                 _busy = true;
@@ -178,7 +184,20 @@ namespace FACM.League
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { AppLog.Info("Ready reminder observation unavailable: " + error.GetType().Name); }
-            finally { lock (_sync) _busy = false; }
+            finally
+            {
+                LeagueDashboardPhaseState deferred = null;
+                lock (_sync)
+                {
+                    _busy = false;
+                    if (_deferredGeneration == _generation && _generation != generation && _attempts == 0 &&
+                        CurrentLocked(_generation))
+                        deferred = _currentPhase();
+                    _deferredGeneration = null;
+                }
+                // This confirmed replacement may emit no further phase event once the old read exits.
+                if (deferred != null) await ObserveAsync(deferred).ConfigureAwait(false);
+            }
         }
 
         private bool Fresh(long started)
@@ -361,6 +380,29 @@ namespace FACM.League
                 Parse(Encoding.UTF8.GetBytes("{\"state\":\"InProgress\",\"playerResponse\":\"Declined\"}")) != 2)
                 throw new InvalidOperationException("Ready reminder accepted invalid, suppressed or final response.");
             await ValidateDeferredDeliveryAsync(ready, owner).ConfigureAwait(false);
+            await ValidateReplacementDuringReadAsync(ready, owner).ConfigureAwait(false);
+        }
+
+        private static async Task ValidateReplacementDuringReadAsync(LeagueDashboardPhaseState ready,
+            LeagueClientSession owner)
+        {
+            var pending = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var api = new Fixture { Pending = pending };
+            var alerts = 0;
+            using (var observer = new LeagueReadyReminderController(api, () => owner, () => owner, () => true,
+                () => ready, guard => { if (guard()) alerts++; }, () => 0L))
+            {
+                var original = observer.ObserveAsync(ready);
+                owner = new LeagueClientSession("fixture", 2, 12346, "fixture2", "https", "fixture", "HN1");
+                await observer.ObserveAsync(ready).ConfigureAwait(false);
+                if (api.Reads != 1 || alerts != 0)
+                    throw new InvalidOperationException("Replacement reminder overlapped the old read.");
+                api.Pending = null;
+                pending.SetResult(Encoding.UTF8.GetBytes(api.Body));
+                await original.ConfigureAwait(false);
+                if (api.Reads != 2 || alerts != 1)
+                    throw new InvalidOperationException("Confirmed replacement lost its reminder without another phase observation.");
+            }
         }
 
         private static async Task ValidateDeferredDeliveryAsync(LeagueDashboardPhaseState ready, LeagueClientSession owner)
