@@ -487,6 +487,55 @@ jobs:
                 (Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash -cne $hash) {
               throw 'Candidate legacy asset is not byte-identical to GGman.exe.'
             }
+            # Stage the publisher's complete asset set and a disabled manifest.
+            # Ship it only as a CI artifact, with the manifest outside online/version.json.
+            Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $temp 'GGman.exe')
+            $releaseHashes = @("$hash *GGman.exe", "$hash *FACM.exe")
+            $releaseHashes | Set-Content -LiteralPath (Join-Path $temp 'SHA256.txt') -Encoding ascii
+            [ordered]@{
+              enabled = $false
+              version = $candidateProduct
+              minimum_version = [string]$baseManifest.minimum_version
+              force_update = $false
+              download_url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$($candidateProduct)/FACM.exe"
+              sha256 = $hash
+              release_notes = 'CI rehearsal only, not an authorized update.'
+              published_at = $null
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $temp 'DISABLED-MANIFEST.json') -Encoding utf8
+            $stagedZip = Join-Path $PWD 'artifacts/HLMD-RELEASE-REHEARSAL.zip'
+            Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $temp -File | ForEach-Object FullName) -DestinationPath $stagedZip
+            $stagedArchive = [IO.Compression.ZipFile]::OpenRead($stagedZip)
+            try {
+              $expectedNames = @('DISABLED-MANIFEST.json', 'FACM.exe', 'GGman.exe', 'SHA256.txt')
+              if ($stagedArchive.Entries.Count -ne $expectedNames.Count -or
+                  @($expectedNames | Where-Object { $null -eq $stagedArchive.GetEntry($_) }).Count -ne 0) {
+                throw 'The release rehearsal did not stage the complete update asset set.'
+              }
+              foreach ($name in @('GGman.exe', 'FACM.exe')) {
+                $entry = $stagedArchive.GetEntry($name)
+                $stream = $entry.Open()
+                try {
+                  if ($entry.Length -ne $source.Length -or (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -cne $hash) {
+                    throw "Release rehearsal $name does not match the expected signed candidate."
+                  }
+                }
+                finally { $stream.Dispose() }
+              }
+              $reader = [IO.StreamReader]::new($stagedArchive.GetEntry('DISABLED-MANIFEST.json').Open())
+              try { $dryManifest = $reader.ReadToEnd() | ConvertFrom-Json }
+              finally { $reader.Dispose() }
+              if ($dryManifest.enabled -ne $false -or $dryManifest.force_update -ne $false -or
+                  [string]$dryManifest.version -cne $candidateProduct -or [string]$dryManifest.sha256 -cne $hash -or
+                  [string]$dryManifest.download_url -cne "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$($candidateProduct)/FACM.exe") {
+                throw 'The staged disabled manifest does not identify its exact updater asset.'
+              }
+              $reader = [IO.StreamReader]::new($stagedArchive.GetEntry('SHA256.txt').Open())
+              try { $dryChecksumLines = @($reader.ReadToEnd().TrimEnd() -split '\r?\n') }
+              finally { $reader.Dispose() }
+              if ($dryChecksumLines.Count -ne 2 -or $dryChecksumLines[0] -cne $releaseHashes[0] -or
+                  $dryChecksumLines[1] -cne $releaseHashes[1]) { throw 'Incorrect release rehearsal checksum file.' }
+            }
+            finally { $stagedArchive.Dispose() }
             [ordered]@{
               purpose = 'offline_asset_name_rehearsal_not_a_release'
               source_head = $env:CANDIDATE_SOURCE
@@ -514,6 +563,8 @@ jobs:
               zip_size_bytes = $zipFile.Length
               zip_sha256 = $zipHash
               zip_entries_verified = @('GGman.exe', 'BUILD-INFO.json', 'SHA256.txt')
+              release_rehearsal_zip_sha256 = (Get-FileHash -LiteralPath $stagedZip -Algorithm SHA256).Hash
+              release_rehearsal_manifest_disabled = $true
               production_manifest_changed = $false
             } | ConvertTo-Json | Set-Content -LiteralPath 'artifacts/HLMD-UPDATER-PREFLIGHT.json' -Encoding utf8
           }
@@ -532,3 +583,4 @@ jobs:
             artifacts/SIGNATURE.txt
             artifacts/BUILD-INFO.json
             artifacts/HLMD-UPDATER-PREFLIGHT.json
+            artifacts/HLMD-RELEASE-REHEARSAL.zip
