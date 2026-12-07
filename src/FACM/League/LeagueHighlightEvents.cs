@@ -9,7 +9,7 @@ namespace FACM.League
     [Flags]
     internal enum LeagueHighlightOptions
     {
-        FirstBlood = 1, Ace = 2, Objective = 4, Picture = 8, Clip = 16
+        FirstBlood = 1, Ace = 2, Objective = 4, Picture = 8, Clip = 16, Multikill = 32
     }
 
     internal sealed class LeagueHighlightEvent
@@ -29,8 +29,9 @@ namespace FACM.League
         private LeagueHighlightEvent _cursor;
         private bool _gap;
 
-        internal static bool Valid(LeagueHighlightOptions options) => ((int)options & ~31) == 0 &&
-            ((int)options & 7) != 0 && ((int)options & 24) != 0;
+        internal static bool Valid(LeagueHighlightOptions options) => ((int)options & ~63) == 0 &&
+            (options & (LeagueHighlightOptions.FirstBlood | LeagueHighlightOptions.Ace | LeagueHighlightOptions.Objective | LeagueHighlightOptions.Multikill)) != 0 &&
+            (options & (LeagueHighlightOptions.Picture | LeagueHighlightOptions.Clip)) != 0;
 
         internal LeagueHighlightObservation Observe(byte[] bytes, LeagueHighlightOptions options, out LeagueHighlightEvent selected)
         {
@@ -86,7 +87,7 @@ namespace FACM.League
                     var time = Convert.ToDouble(rawTime, CultureInfo.InvariantCulture);
                     var previous = events.Count == 0 ? null : events[events.Count - 1];
                     if (double.IsNaN(time) || time < 0 || time > 43200 || previous != null && (id <= previous.Id || time < previous.Time || name == "GameStart")) return null;
-                    events.Add(new LeagueHighlightEvent { Id = id, Name = name, Time = time, Trigger = Trigger(name) });
+                    events.Add(new LeagueHighlightEvent { Id = id, Name = name, Time = time, Trigger = Trigger(name, entry) });
                 }
                 return events;
             }
@@ -94,12 +95,15 @@ namespace FACM.League
             catch (InvalidOperationException) { return null; }
         }
 
-        private static LeagueHighlightOptions Trigger(string name)
+        private static LeagueHighlightOptions Trigger(string name, Dictionary<string, object> entry)
         {
             switch (name)
             {
                 case "FirstBlood": return LeagueHighlightOptions.FirstBlood;
                 case "Ace": return LeagueHighlightOptions.Ace;
+                case "Multikill":
+                    return entry.TryGetValue("KillStreak", out var raw) && raw is int count && count >= 3 && count <= 5
+                        ? LeagueHighlightOptions.Multikill : 0;
                 case "BaronKill": case "DragonKill": case "HeraldKill": case "HordeKill": return LeagueHighlightOptions.Objective;
                 default: return 0;
             }

@@ -1243,6 +1243,7 @@ namespace FACM.Services
         public const string LeagueHighlightConsent = "LeagueHighlightConsent";
         public const string LeagueHighlightFirstBlood = "LeagueHighlightFirstBlood";
         public const string LeagueHighlightAce = "LeagueHighlightAce";
+        public const string LeagueHighlightMultikill = "LeagueHighlightMultikill";
         public const string LeagueHighlightObjective = "LeagueHighlightObjective";
         public const string LeagueHighlightPicture = "LeagueHighlightPicture";
         public const string LeagueHighlightClip = "LeagueHighlightClip";

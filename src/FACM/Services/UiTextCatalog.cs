@@ -1249,6 +1249,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueHighlightConsent, "仅在你开启的本局中捕获前台游戏窗口。图片和静音短片保存在本机，每次保存时清理超过 7 天的捕获，最多 60 个文件、合计 256 MiB。关闭此面板后仍可捕获，比赛结束自动停止。"),
             Pair(UiTextKeys.LeagueHighlightFirstBlood, "首杀"),
             Pair(UiTextKeys.LeagueHighlightAce, "团灭"),
+            Pair(UiTextKeys.LeagueHighlightMultikill, "三杀及以上"),
             Pair(UiTextKeys.LeagueHighlightObjective, "地图资源（男爵、巨龙、先锋、巢虫）"),
             Pair(UiTextKeys.LeagueHighlightPicture, "PNG 截图"),
             Pair(UiTextKeys.LeagueHighlightClip, "3 秒静音短片（AVI）"),

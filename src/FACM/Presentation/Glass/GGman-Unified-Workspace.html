@@ -1147,6 +1147,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <label><input type="checkbox" data-highlight-option="1" checked>首杀</label>
         <label><input type="checkbox" data-highlight-option="2" checked>团灭</label>
         <label><input type="checkbox" data-highlight-option="4" checked>地图资源</label>
+        <label><input type="checkbox" data-highlight-option="32">三杀及以上</label>
       </fieldset>
       <fieldset><legend>保存格式</legend>
         <label><input type="checkbox" data-highlight-option="8" checked>PNG 截图</label>
@@ -4588,7 +4589,7 @@ function updateCompanionReopen(){
 function updateHighlightControls(){
   var running=!!(highlightState&&highlightState.Running);
   var mask=highlightOptions();
-  get("highlightArm").disabled=running||!(sceneState&&sceneState.connected&&sceneState.phase==="InProgress")||!(mask&7)||!(mask&24);
+  get("highlightArm").disabled=running||!(sceneState&&sceneState.connected&&sceneState.phase==="InProgress")||!(mask&39)||!(mask&24);
   get("highlightStop").disabled=!running||highlightState.Status==="stopping";
   get("liveHighlightPanel").querySelectorAll("[data-highlight-option]").forEach(function(item){item.disabled=running;});
 }

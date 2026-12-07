@@ -23,6 +23,7 @@ namespace FACM.League
                 Choice(LeagueHighlightOptions.FirstBlood, UiTextKeys.LeagueHighlightFirstBlood, true, ui),
                 Choice(LeagueHighlightOptions.Ace, UiTextKeys.LeagueHighlightAce, true, ui),
                 Choice(LeagueHighlightOptions.Objective, UiTextKeys.LeagueHighlightObjective, true, ui),
+                Choice(LeagueHighlightOptions.Multikill, UiTextKeys.LeagueHighlightMultikill, false, ui),
                 Choice(LeagueHighlightOptions.Picture, UiTextKeys.LeagueHighlightPicture, true, ui),
                 Choice(LeagueHighlightOptions.Clip, UiTextKeys.LeagueHighlightClip, false, ui)
             };

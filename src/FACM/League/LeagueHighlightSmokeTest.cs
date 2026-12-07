@@ -19,7 +19,9 @@ namespace FACM.League
             Require(sampled.Contains("3100 ms") && sampled.Contains("CPU 时间 0 ms") &&
                 sampled.Contains("MiB") && unavailable.Contains("CPU 时间 未知") && unavailable.Contains("峰值工作集 未知"),
                 "Capture telemetry must distinguish real zero CPU time from unavailable helper measurements.");
-            Require(LeagueHighlightEvents.Valid(Enabled) && !LeagueHighlightEvents.Valid((LeagueHighlightOptions)32) &&
+            Require(LeagueHighlightEvents.Valid(Enabled) && !LeagueHighlightEvents.Valid((LeagueHighlightOptions)64) &&
+                LeagueHighlightEvents.Valid(LeagueHighlightOptions.Multikill | LeagueHighlightOptions.Picture) &&
+                !LeagueHighlightEvents.Valid(LeagueHighlightOptions.Multikill) &&
                 !LeagueHighlightEvents.Valid(LeagueHighlightOptions.Clip) && !LeagueHighlightEvents.Valid(LeagueHighlightOptions.FirstBlood),
                 "Highlight consent requires a supported event and media format.");
             var feed = new LeagueHighlightEvents();
@@ -59,6 +61,20 @@ namespace FACM.League
             feed.Observe(Bytes(start, blood), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out _);
             Require(feed.Observe(Bytes(start, blood, baron), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out result) == LeagueHighlightObservation.Live && result == null,
                 "An unselected objective must never be captured.");
+            var multikill = LeagueHighlightOptions.Multikill | LeagueHighlightOptions.Picture;
+            const string two = "{\"EventID\":1,\"EventTime\":300,\"EventName\":\"Multikill\",\"KillStreak\":2}";
+            const string invalid = "{\"EventID\":2,\"EventTime\":301,\"EventName\":\"Multikill\",\"KillStreak\":\"3\"}";
+            const string three = "{\"EventID\":3,\"EventTime\":302,\"EventName\":\"Multikill\",\"KillStreak\":3}";
+            feed = new LeagueHighlightEvents();
+            feed.Observe(Bytes(start), multikill, out _);
+            Require(feed.Observe(Bytes(start, two, invalid), multikill, out result) == LeagueHighlightObservation.Live && result == null &&
+                feed.Observe(Bytes(start, two, invalid, three), multikill, out result) == LeagueHighlightObservation.Live && result?.Id == 3 &&
+                feed.Observe(Bytes(start, two, invalid, three), multikill, out result) == LeagueHighlightObservation.Live && result == null,
+                "Multikill capture requires an explicit supported numeric streak and cannot repeat on a cumulative read.");
+            feed = new LeagueHighlightEvents();
+            feed.Observe(Bytes(start), Enabled, out _);
+            Require(feed.Observe(Bytes(start, two, invalid, three), Enabled, out result) == LeagueHighlightObservation.Live && result == null,
+                "The opt-in multikill option must not change default capture triggers.");
             ValidateStoreAndAvi();
             Require(LeagueHighlightCapture.CaptureStartTimely(TimeSpan.FromSeconds(4)) &&
                 !LeagueHighlightCapture.CaptureStartTimely(TimeSpan.FromMilliseconds(4001)) &&
