@@ -85,6 +85,10 @@ namespace FACM.League
                         LeagueReconnectOutcome.Unavailable && write.Count == 0,
                     "Owner replacement during manual phase preflight was ignored.");
                 current = owner;
+                read.OnSessionRead = () => { throw new OperationCanceledException(); };
+                Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
+                        LeagueReconnectOutcome.Unavailable && write.Count == 0,
+                    "A cancelled preflight must not show an uncertain write receipt or claim the reconnect.");
                 read.OnSessionRead = null;
                 Require(controller.RequestAsync(state, CancellationToken.None).GetAwaiter().GetResult() ==
                         LeagueReconnectOutcome.Submitted && write.Count == 1 && ReferenceEquals(write.Expected, owner),

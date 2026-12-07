@@ -157,6 +157,7 @@ namespace FACM.League
                 revision = _observationRevision;
             }
 
+            var dispatchClaimed = false;
             try
             {
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -174,13 +175,14 @@ namespace FACM.League
                         deadline.Token.ThrowIfCancellationRequested();
                         trace = CompactTraceLog.NewId();
                         ClaimWrite(trace);
+                        dispatchClaimed = true;
                     }
                     return await SubmitAsync(expected, trace, deadline.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                return LeagueReconnectOutcome.Unconfirmed;
+                return dispatchClaimed ? LeagueReconnectOutcome.Unconfirmed : LeagueReconnectOutcome.Unavailable;
             }
             finally
             {
