@@ -3674,6 +3674,14 @@ namespace FACM.League
             api.StoreBodies[champions] = @"[{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":2,""ownershipType"":""RENTED""}]";
             api.StoreBodies[skins] = "[]";
             api.StoreBodies[LeagueStoreCatalogSource.WalletPath("RP")] = @"{""RP"":0}";
+            var staged = new LeagueRewardsOverview { OwnedChampions = 42, RiotPoints = 15 };
+            var confirmations = 0;
+            var replaced = new LeagueRewardsOverviewService(api).ReadAssetOverviewAsync(staged, CancellationToken.None,
+                includeCollection: true, confirmAccount: _ => Task.FromResult(++confirmations < 5)).GetAwaiter().GetResult();
+            Require(!replaced && confirmations == 5 && !staged.AssetOverviewLoaded && !staged.Available &&
+                staged.OwnedChampions == 42 && staged.RiotPoints == 15 && !staged.AssetBlueEssence.HasValue &&
+                staged.OwnedCollectionCounts == null,
+                "Losing the account after the last asset wave must leave its prior snapshot untouched.");
             var service = new LeagueLootActionService(api, api, () => api.Owner);
             var result = service.ApplyAsync(api.Snapshot(), LeagueLootAction.Refresh, null, CancellationToken.None).GetAwaiter().GetResult();
             Require(result.State == "refreshed" && result.Rewards.AssetOverviewLoaded && result.Rewards.OwnedChampions == 1 &&

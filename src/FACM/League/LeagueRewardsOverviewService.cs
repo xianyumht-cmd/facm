@@ -2856,22 +2856,23 @@ namespace FACM.League
                 CurrencyConfigurationPath };
             var values = await Task.WhenAll(paths.Select(path => LeagueInsightService.ReadGroupAsync(
                 ct => _reader.TryGetBytesAsync(path, ct), token))).ConfigureAwait(false);
-            snapshot.OwnedChampions = LeagueStoreCatalogSource.ParseOwnedContent(values[0], requireConsistentOwnership: true)?.Count;
-            snapshot.OwnedSkins = LeagueStoreCatalogSource.ParseOwnedContent(values[1], requireConsistentOwnership: true)?.Count;
-            snapshot.RiotPoints = LeagueStoreCatalogSource.ParseWallet(values[2], "RP", strictUtf8: true);
+            var champions = LeagueStoreCatalogSource.ParseOwnedContent(values[0], requireConsistentOwnership: true)?.Count;
+            var skins = LeagueStoreCatalogSource.ParseOwnedContent(values[1], requireConsistentOwnership: true)?.Count;
+            var rp = LeagueStoreCatalogSource.ParseWallet(values[2], "RP", strictUtf8: true);
+            int? blue = null;
             var mode = ReadBlueWalletMode(values[3]);
             if (mode == true)
             {
                 if (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)) return false;
-                snapshot.AssetBlueEssence = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
+                blue = LeagueStoreCatalogSource.ParseWallet(await LeagueInsightService.ReadGroupAsync(
                     ct => _reader.TryGetBytesAsync(BlueWalletPath, ct), token).ConfigureAwait(false), "lol_blue_essence", strictUtf8: true);
             }
             else if (mode == false && snapshot.LootRows != null &&
                 snapshot.LootRows.TryGetValue(BlueCurrencyId, out var currency) && currency.LootType == "CURRENCY" &&
                 snapshot.AmbiguousLootIds?.Contains(BlueCurrencyId) != true &&
                 !snapshot.LootRows.Values.Any(row => row.LootId != BlueCurrencyId && row.LootName == BlueCurrencyId))
-                snapshot.AssetBlueEssence = currency.Count;
-            else snapshot.AssetBlueEssence = null;
+                blue = currency.Count;
+            int?[] collection = null;
             if (includeCollection)
             {
                 var counts = new int?[CollectionAssetTypes.Length];
@@ -2885,8 +2886,16 @@ namespace FACM.League
                     for (var i = 0; i < batch.Length; i++)
                         counts[start + i] = LeagueStoreCatalogSource.ParseOwnedContent(bodies[i], requireConsistentOwnership: true)?.Count;
                 }
-                snapshot.OwnedCollectionCounts = counts;
+                collection = counts;
             }
+            // Publish the staged values only after the last request is bound to the same account.
+            if (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)) return false;
+            token.ThrowIfCancellationRequested();
+            snapshot.OwnedChampions = champions;
+            snapshot.OwnedSkins = skins;
+            snapshot.RiotPoints = rp;
+            snapshot.AssetBlueEssence = blue;
+            if (includeCollection) snapshot.OwnedCollectionCounts = collection;
             snapshot.AssetOverviewLoaded = true;
             snapshot.Available |= snapshot.OwnedChampions.HasValue || snapshot.OwnedSkins.HasValue ||
                 snapshot.RiotPoints.HasValue || snapshot.AssetBlueEssence.HasValue ||
