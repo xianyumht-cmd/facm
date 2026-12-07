@@ -2631,7 +2631,7 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 - 发布基础 main：47f7fe499d41f975b0548508382e986c540bc3a3
 - 发布元数据提交：89f248ae2a6deae7d0b5d65f5e66ccc118449f42
 - Release GGman.exe SHA-256：2179AF5864FC8C058ABD9000B59A0427F63EB88357667C4148877421518AAA37
-- release_notes：GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录：https://github.com/xianyumht-cmd/facm/blob/9cc858fdf25d68b26f581e836cae8c4c54b6c83b/docs/lcu/DELIVERY-QUEUE.md
+- release_notes：GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
