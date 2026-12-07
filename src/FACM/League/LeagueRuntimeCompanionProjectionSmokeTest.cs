@@ -204,14 +204,29 @@ namespace FACM.League
         {
             var start = System.Diagnostics.Stopwatch.Frequency * 10L;
             var health = new LeagueDraftObservationHealth();
-            Require(!health.Observe(true, false, false, start) &&
-                !health.Observe(true, true, false, start) &&
-                !health.Observe(true, false, false, start) &&
-                !health.Observe(true, false, false, start + 5 * System.Diagnostics.Stopwatch.Frequency) &&
-                health.Observe(true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
-                !health.Observe(true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
-                !health.Observe(false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
-                "Only sustained loss after an observed draft may raise a local data interruption warning.");
+            var owner = new LeagueClientSession("LeagueClientUx", 123, 48001, "fixture", "https", "test", "HN1");
+            var replacement = new LeagueClientSession("LeagueClientUx", 456, 48002, "fixture", "https", "test", "HN1");
+            Require(!health.Observe(owner, true, false, false, start) &&
+                !health.Observe(owner, true, true, false, start) &&
+                !health.Observe(owner, true, false, false, start) &&
+                !health.Observe(owner, true, false, false, start + 5 * System.Diagnostics.Stopwatch.Frequency) &&
+                health.Observe(owner, true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, false, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, false, false, start + 14 * System.Diagnostics.Stopwatch.Frequency),
+                "Only sustained loss after an observed draft in the same client session may raise a local warning.");
+            Require(!health.Observe(replacement, true, true, false, start) &&
+                !health.Observe(replacement, true, false, false, start) &&
+                health.Observe(replacement, true, false, false, start + 6 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, true, true, false, start + 7 * System.Diagnostics.Stopwatch.Frequency) &&
+                !health.Observe(replacement, false, false, false, start + 8 * System.Diagnostics.Stopwatch.Frequency),
+                "The replacement can raise its own warning, which clears on recovery and phase exit.");
+            var oneSecond = (long)System.Diagnostics.Stopwatch.Frequency;
+            Require(!health.Observe(owner, true, true, false, start) &&
+                !health.Observe(owner, true, false, false, start + oneSecond) &&
+                !health.Observe(owner, true, false, false, start + 30 * oneSecond) &&
+                !health.Observe(owner, true, false, false, start + 34 * oneSecond) &&
+                health.Observe(owner, true, false, false, start + 36 * oneSecond),
+                "A paused observer must earn a fresh sustained loss window after it resumes.");
             var state = new LeagueBenchQuickPickState { SessionAvailable = true, GameMode = "CLASSIC", QueueId = 420 };
             var traits = new Dictionary<int, LeagueDraftChampionTraits>();
             var ranges = new Dictionary<int, int>();
@@ -234,9 +249,17 @@ namespace FACM.League
             state.Players.Reverse();
             var full = LeagueDraftComposition.Project(state, traits, catalog);
             Require(full.Warnings.Contains("偏物理") && full.Warnings.Contains("缺高耐久") &&
-                full.Warnings.Contains("缺高控制") && full.Warnings.Contains("缺长普攻") &&
-                full.Summary.Contains("位置齐全") && full.Evidence.Contains("16.23.1"),
-                "Full observed composition must expose damage, durability, control, range and role evidence.");
+                full.Warnings.Contains("缺高控制") && !full.Warnings.Contains("缺长普攻") &&
+                full.Summary.Contains("长普攻参考 0/5") && full.Summary.Contains("位置齐全") &&
+                full.Evidence.Contains("16.23.1") && full.Evidence.Contains("不参与缺口判定"),
+                "Reference range cannot create a warning, even for complete all-short-range catalog data.");
+            var nativeOnly = new Dictionary<int, LeagueDraftChampionTraits>(traits)
+            {
+                [1] = LeagueDraftChampionTraits.Parse(1, System.Text.Encoding.UTF8.GetBytes(
+                    "{\"id\":1,\"tacticalInfo\":{\"damageType\":\"kMagic\"},\"playstyleInfo\":{\"durability\":3,\"crowdControl\":3}}"))
+            };
+            Require(LeagueDraftComposition.Project(state, nativeOnly, null).Warnings == "未触发伤害、耐久或控制缺口规则",
+                "Missing reference range cannot block a complete conclusion about verified native traits.");
             state.Players[4].ChampionId = 0; state.Players[4].ChampionPickIntent = 5;
             Require(LeagueDraftComposition.RosterKey(state) != rosterKey,
                 "Selected-to-intent transition must invalidate derived presentation.");

@@ -214,7 +214,7 @@ Glass companion coalesces independent controller snapshot notifications into one
 
 ## 2026-11-30 — Comparative GGman and client diagnostics (WP8 candidate)
 
-Explicit diagnostics collects five CPU groups within one shared short sampling interval: LeagueClient, Ux, UxRender, GGmanHost and GGmanWebView. The latter is scoped to a process-tree snapshot rooted at current host and rechecks executable/start time, not all WebView processes on the machine. Indexed breadth-first traversal replaces repeated full snapshot scans and bounds metric reads. Host peak and WebView aggregate handles/cumulative CPU/individual peak sums supplement existing metrics; separate samples are not simultaneous aggregate peaks. No background sampling, no claimed savings without field measurements.
+Explicit diagnostics collects five CPU groups within one shared short sampling interval: LeagueClient, Ux, UxRender, GGmanHost and GGmanWebView. The latter is scoped to a process-tree snapshot rooted at current host and rechecks executable/start time, not all WebView processes on the machine. Indexed breadth-first traversal replaces repeated full snapshot scans and bounds metric reads. Host peak and WebView aggregate handles/cumulative CPU/individual peak sums supplement existing metrics; separate samples are not simultaneous aggregate peaks. Complete group CPU is reported as MachineCpuPercent; a stable partial sample reports MatchedMachineCpuPercent separately and leaves the group total unknown. No background sampling, no claimed savings without field measurements.
 
 ## 2026-11-30 — Hidden unified workspace browser lifecycle (WP8 candidate)
 

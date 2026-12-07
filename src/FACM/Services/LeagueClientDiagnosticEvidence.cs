@@ -17,6 +17,9 @@ namespace FACM.Services
         internal string Kind, App, Version, ExceptionCode, Module, WerType;
         internal DateTime ObservedUtc;
         internal bool Launcher;
+        // Identity for local recovery only; deliberately absent from ExportLine.
+        internal int FaultingProcessId;
+        internal long FaultingProcessStartedUtcTicks;
 
         internal string ExportLine() => "Event=" + Kind + ";Utc=" + ObservedUtc.ToString("O", CultureInfo.InvariantCulture) +
             ";App=" + App + (Launcher ? ";Scope=riot_launcher" : "") + ";Version=" + Version +
@@ -46,33 +49,77 @@ namespace FACM.Services
             var output = new StringBuilder();
             output.AppendLine("LeagueClientEvidenceSchema=4");
             output.AppendLine("CapturedUtc=" + utcNow.ToString("O", Invariant));
-            AppendProcesses(output);
-            LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit);
-            AppendEvents(output, utcNow);
-            try { AppendDumps(output, ResolveDumpSources(output), utcNow); }
+            var desktop = ReadDesktopSession();
+            output.AppendLine("LeagueProcessScope=current_windows_session");
+            output.AppendLine("LeagueEventScope=windows_application_log_unattributed");
+            AppendProcesses(output, desktop);
+            LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit, desktop);
+            var incidents = AppendEvents(output, utcNow);
+            try
+            {
+                var sources = ResolveDumpSources(output, out var incompleteConfig);
+                AppendDumps(output, sources, utcNow, incompleteConfig, incidents);
+            }
             catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
             return output.ToString();
         }
 
-        private static void AppendProcesses(StringBuilder output)
+        internal static int? ReadDesktopSession()
         {
+            try
+            {
+                using (var host = Process.GetCurrentProcess())
+                    return host.SessionId;
+            }
+            catch (Exception) { return null; }
+        }
+
+        internal static int? ReadProcessSession(Process process)
+        {
+            try { return process.SessionId; }
+            catch (Exception) { return null; }
+        }
+
+        internal static List<T> SelectDesktopProcesses<T>(IEnumerable<T> processes, int? desktop,
+            Func<T, int?> readSession, out bool complete)
+        {
+            var selected = new List<T>();
+            complete = desktop.HasValue;
+            if (!desktop.HasValue) return selected;
+            foreach (var process in processes)
+            {
+                var session = readSession(process);
+                if (session == desktop) selected.Add(process);
+                else if (!session.HasValue) complete = false;
+            }
+            return selected;
+        }
+
+        private static void AppendProcesses(StringBuilder output, int? desktop)
+        {
+            var verifiedComponents = new List<long>();
             foreach (var name in ProcessNames)
             {
                 Process[] processes = null;
                 try
                 {
                     processes = Process.GetProcessesByName(name);
-                    output.AppendLine("ProcessGroup=" + name + ";Count=" + processes.Length.ToString(Invariant));
+                    var scoped = SelectDesktopProcesses(processes, desktop, ReadProcessSession, out var complete);
+                    output.AppendLine("ProcessGroup=" + name + ";Count=" + scoped.Count.ToString(Invariant) +
+                        ";ScopeState=" + (complete ? "complete" : desktop.HasValue ? "partial" : "unavailable"));
+                    var privateSamples = new List<long>();
                     var count = 0;
-                    foreach (var process in processes)
+                    foreach (var process in scoped)
                     {
                         if (count++ >= ProcessLimit) { output.AppendLine("ProcessMetrics=limited"); break; }
                         try
                         {
+                            var privateBytes = process.PrivateMemorySize64;
+                            if (!process.HasExited) privateSamples.Add(privateBytes);
                             output.AppendLine("Process=" + name +
                                 ";WorkingSetBytes=" + process.WorkingSet64.ToString(Invariant) +
                                 ";PeakWorkingSetBytes=" + process.PeakWorkingSet64.ToString(Invariant) +
-                                ";PrivateBytes=" + process.PrivateMemorySize64.ToString(Invariant) +
+                                ";PrivateBytes=" + privateBytes.ToString(Invariant) +
                                 ";TotalCpuMs=" + ((long)process.TotalProcessorTime.TotalMilliseconds).ToString(Invariant) +
                                 ";UptimeMs=" + Math.Max(0L, (long)(DateTime.UtcNow - process.StartTime.ToUniversalTime()).TotalMilliseconds).ToString(Invariant) +
                                 ";Threads=" + process.Threads.Count.ToString(Invariant) +
@@ -80,18 +127,46 @@ namespace FACM.Services
                         }
                         catch (Exception error) { output.AppendLine("Process=" + name + ";Metrics=unavailable_" + error.GetType().Name); }
                     }
+                    var privateTotal = VerifiedPrivateBytes(privateSamples, scoped.Count, complete);
+                    if (privateTotal.HasValue) verifiedComponents.Add(privateTotal.Value);
+                    output.AppendLine("ProcessMemoryGroup=" + name + ";PrivateBytesTotal=" +
+                        (privateTotal?.ToString(Invariant) ?? "unknown") +
+                        ";PrivateSamples=" + privateSamples.Count.ToString(Invariant));
                 }
                 catch (Exception error) { output.AppendLine("ProcessGroup=" + name + ";State=unavailable_" + error.GetType().Name); }
                 finally { if (processes != null) foreach (var process in processes) process.Dispose(); }
             }
+            AppendClientPrivateBytes(output, verifiedComponents);
         }
 
-        private static void AppendEvents(StringBuilder output, DateTime utcNow)
+        private static void AppendClientPrivateBytes(StringBuilder output, IReadOnlyList<long> componentTotals)
+        {
+            // The total includes the three lobby client components, not the game renderer, GGman, or shared RAM.
+            var total = VerifiedPrivateBytes(componentTotals, ProcessNames.Length, true);
+            output.AppendLine("LeagueLobbyPrivateBytesTotal=" + (total?.ToString(Invariant) ?? "unknown") +
+                ";VerifiedComponents=" + componentTotals.Count.ToString(Invariant) + "/" + ProcessNames.Length.ToString(Invariant));
+        }
+
+        // Private bytes are per-process committed memory, not a sum of shared resident pages.
+        private static long? VerifiedPrivateBytes(IReadOnlyList<long> samples, int expected, bool complete)
+        {
+            if (!complete || samples.Count != expected) return null;
+            long total = 0;
+            foreach (var value in samples)
+            {
+                if (value < 0 || value > long.MaxValue - total) return null;
+                total += value;
+            }
+            return total;
+        }
+
+        private static LeagueClientIncidentScan AppendEvents(StringBuilder output, DateTime utcNow)
         {
             var scan = ScanEvents(utcNow, 7 * 24 * 60, true, CancellationToken.None);
             foreach (var item in scan.Incidents) output.AppendLine(item.ExportLine());
             output.AppendLine("EventScan=" + scan.State);
             output.AppendLine("EventScanned=" + scan.Scanned.ToString(Invariant) + ";EventIncluded=" + scan.Incidents.Count.ToString(Invariant));
+            return scan;
         }
 
         internal static LeagueClientIncidentScan ReadRecentIncidents(DateTime utcNow, CancellationToken token) =>
@@ -107,7 +182,7 @@ namespace FACM.Services
                 token.ThrowIfCancellationRequested();
                 var query = "*[System[TimeCreated[timediff(@SystemTime) <= " + (minutes * 60000L).ToString(Invariant) + "] and " +
                     "((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002)" +
-                    (exporting ? " or (Provider[@Name='Windows Error Reporting'] and EventID=1001)" : "") + ")]]";
+                    " or (Provider[@Name='Windows Error Reporting'] and EventID=1001))]]";
                 var watch = Stopwatch.StartNew();
                 using (var reader = new EventLogReader(new EventLogQuery("Application", PathType.LogName, query) { ReverseDirection = true }))
                 {
@@ -175,12 +250,33 @@ namespace FACM.Services
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
             var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
+            long faultPid = 0, faultStarted = 0;
+            if (crash)
+            {
+                faultPid = ReadEventHex(Get(fields, "ProcessId"));
+                var fileTime = ReadEventHex(Get(fields, "ProcessCreationTime"));
+                if (fileTime > 0)
+                {
+                    try { faultStarted = DateTime.FromFileTimeUtc(fileTime).Ticks; }
+                    catch (ArgumentOutOfRangeException) { }
+                }
+            }
             return new LeagueClientIncident
             {
                 Kind = crash ? "crash" : hang ? "hang" : "wer_report", App = app, ObservedUtc = utc,
                 Launcher = launcher, Version = SafeVersion(version), ExceptionCode = exception,
-                Module = module, WerType = wer ? eventName : null
+                Module = module, WerType = wer ? eventName : null,
+                FaultingProcessId = faultPid > 0 && faultPid <= int.MaxValue ? (int)faultPid : 0,
+                FaultingProcessStartedUtcTicks = faultStarted
             };
+        }
+
+        private static long ReadEventHex(string value)
+        {
+            if (value == null || value.Length < 3 || value.Length > 18 ||
+                !value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return 0;
+            return long.TryParse(value.Substring(2), NumberStyles.AllowHexSpecifier, Invariant, out var number) &&
+                number > 0 ? number : 0;
         }
 
         private static string Get(Dictionary<string, string> fields, string key) =>
@@ -242,15 +338,18 @@ namespace FACM.Services
             internal string Kind => Default ? "default" : "wer_registry";
         }
 
-        private static IEnumerable<DumpSource> ResolveDumpSources(StringBuilder output)
+        private static IEnumerable<DumpSource> ResolveDumpSources(StringBuilder output, out bool incomplete)
         {
             var sources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+            incomplete = false;
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!string.IsNullOrEmpty(local))
             {
                 var fallback = LocalDumpFolder(Path.Combine(local, "CrashDumps"));
+                incomplete = fallback == null;
                 foreach (var name in ProcessNames) AddDumpSource(sources, fallback, name + ".exe", true);
             }
+            else incomplete = true;
             var views = Environment.Is64BitOperatingSystem
                 ? new[] { RegistryView.Registry64, RegistryView.Registry32 } : new[] { RegistryView.Default };
             foreach (var view in views)
@@ -263,7 +362,11 @@ namespace FACM.Services
                         if (settings == null) continue;
                         string global = null;
                         try { global = DumpFolderValue(settings); }
-                        catch (Exception error) { output.AppendLine("DumpConfig=global_unavailable_" + error.GetType().Name); }
+                        catch (Exception error)
+                        {
+                            incomplete = true;
+                            output.AppendLine("DumpConfig=global_unavailable_" + error.GetType().Name);
+                        }
                         foreach (var name in ProcessNames)
                         {
                             var app = name + ".exe";
@@ -274,15 +377,26 @@ namespace FACM.Services
                                     var configured = DumpFolderValue(overrideKey) ?? global;
                                     var folder = LocalDumpFolder(configured);
                                     if (configured != null && folder == null)
+                                    {
+                                        incomplete = true;
                                         output.AppendLine("DumpConfig=" + app + ";State=nonlocal_or_invalid");
+                                    }
                                     AddDumpSource(sources, folder, app, false);
                                 }
                             }
-                            catch (Exception error) { output.AppendLine("DumpConfig=" + app + ";State=unavailable_" + error.GetType().Name); }
+                            catch (Exception error)
+                            {
+                                incomplete = true;
+                                output.AppendLine("DumpConfig=" + app + ";State=unavailable_" + error.GetType().Name);
+                            }
                         }
                     }
                 }
-                catch (Exception error) { output.AppendLine("DumpConfig=unavailable_" + error.GetType().Name); }
+                catch (Exception error)
+                {
+                    incomplete = true;
+                    output.AppendLine("DumpConfig=unavailable_" + error.GetType().Name);
+                }
             }
             return sources.Values.OrderBy(x => x.Default);
         }
@@ -328,24 +442,29 @@ namespace FACM.Services
             source.Apps.Add(app);
         }
 
-        private static void AppendDumps(StringBuilder output, IEnumerable<DumpSource> sources, DateTime utcNow)
+        private static void AppendDumps(StringBuilder output, IEnumerable<DumpSource> sources, DateTime utcNow,
+            bool incompleteConfig = false, LeagueClientIncidentScan incidents = null)
         {
             var scanned = 0; var included = 0;
-            var inspected = false;
+            var observedRoot = false;
+            var incomplete = incompleteConfig;
             var watch = Stopwatch.StartNew();
             foreach (var source in sources)
             {
                 if (DumpBudgetReached(scanned, included, watch)) break;
-                inspected = true;
+                var folderIncomplete = false;
+                var beganEnumeration = false;
                 try
                 {
                     var ancestors = new Stack<DirectoryInfo>();
                     for (var dir = new DirectoryInfo(source.Root); dir != null; dir = dir.Parent) ancestors.Push(dir);
                     if (ancestors.Any(dir => (File.GetAttributes(dir.FullName) & FileAttributes.ReparsePoint) != 0))
                     {
+                        incomplete = true;
                         output.AppendLine("DumpFolder=" + source.Kind + ";State=reparse_path_skipped");
                         continue;
                     }
+                    beganEnumeration = true;
                     foreach (var app in source.Apps)
                     {
                         if (DumpBudgetReached(scanned, included, watch)) break;
@@ -354,50 +473,108 @@ namespace FACM.Services
                             if (DumpBudgetReached(scanned, included, watch)) break;
                             scanned++;
                             if (DumpApp(Path.GetFileName(path)) != app) continue;
-                            if (AppendDump(output, path, app, source.Kind, utcNow)) included++;
+                            if (AppendDump(output, path, app, source.Kind, utcNow, out var unreadable, incidents)) included++;
+                            folderIncomplete |= unreadable;
+                            incomplete |= unreadable;
                         }
                     }
+                    observedRoot = true;
                     output.AppendLine("DumpFolder=" + source.Kind + ";State=" +
-                        (DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+                        (DumpBudgetReached(scanned, included, watch) ? "limited" : folderIncomplete ? "partial" : "complete"));
                 }
-                catch (DirectoryNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
-                catch (FileNotFoundException) { output.AppendLine("DumpFolder=" + source.Kind + ";State=missing"); }
-                catch (Exception error) { output.AppendLine("DumpFolder=" + source.Kind + ";State=unavailable_" + error.GetType().Name); }
+                catch (IOException error) when (!beganEnumeration &&
+                    (error is DirectoryNotFoundException || error is FileNotFoundException))
+                {
+                    observedRoot = true;
+                    output.AppendLine("DumpFolder=" + source.Kind + ";State=missing");
+                }
+                catch (Exception error)
+                {
+                    incomplete = true;
+                    output.AppendLine("DumpFolder=" + source.Kind + ";State=unavailable_" + error.GetType().Name);
+                }
             }
-            output.AppendLine("DumpScan=" + (!inspected ? "unavailable" :
-                DumpBudgetReached(scanned, included, watch) ? "limited" : "complete"));
+            output.AppendLine("DumpScan=" + DumpScanState(observedRoot || included > 0, incomplete,
+                DumpBudgetReached(scanned, included, watch)));
             output.AppendLine("DumpScanned=" + scanned.ToString(Invariant) + ";DumpIncluded=" + included.ToString(Invariant));
         }
+
+        private static string DumpScanState(bool observed, bool incomplete, bool limited) =>
+            limited ? "limited" : !observed ? "unavailable" : incomplete ? "partial" : "complete";
 
         private static bool DumpBudgetReached(int scanned, int included, Stopwatch watch)
         {
             return scanned >= DumpScanLimit || included >= ResultLimit || watch.ElapsedMilliseconds >= 1000;
         }
 
-        private static bool AppendDump(StringBuilder output, string path, string app, string source, DateTime utcNow)
+        private static bool AppendDump(StringBuilder output, string path, string app, string source, DateTime utcNow,
+            out bool unreadable, LeagueClientIncidentScan incidents)
         {
+            unreadable = false;
             try
             {
                 var info = new FileInfo(path);
-                if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LastWriteTimeUtc < utcNow.AddDays(-7) ||
-                    info.LastWriteTimeUtc > utcNow.AddMinutes(1)) return false;
+                if (!info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    unreadable = true;
+                    output.AppendLine("Dump=" + app + ";State=unavailable");
+                    return false;
+                }
+                if (info.LastWriteTimeUtc < utcNow.AddDays(-7)) return false;
+                if (info.LastWriteTimeUtc > utcNow.AddMinutes(1))
+                {
+                    // A clock correction can put a recent dump outside the trusted age window.
+                    // Do not describe the folder as completely observed or read the uncertain file.
+                    unreadable = true;
+                    output.AppendLine("Dump=" + app + ";State=timestamp_unverified");
+                    return false;
+                }
                 using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     var initialLength = stream.Length;
                     var initialWrite = info.LastWriteTimeUtc;
-                    var evidence = InspectDump(stream);
+                    var evidence = InspectDump(stream, out var coreMetadataVerified);
                     info.Refresh();
                     if (!info.Exists || info.LastWriteTimeUtc != initialWrite || stream.Length != initialLength ||
                         (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                    { output.AppendLine("Dump=" + app + ";State=changed_during_read"); return false; }
+                    {
+                        unreadable = true;
+                        output.AppendLine("Dump=" + app + ";State=changed_during_read");
+                        return false;
+                    }
+                    unreadable = !coreMetadataVerified;
                     output.AppendLine("Dump=" + app + ";Source=" + source + ";Utc=" + initialWrite.ToString("O", Invariant) +
-                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence);
+                        ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence +
+                        (coreMetadataVerified ? string.Empty : ";Metadata=partial") +
+                        NearbyCrashEvidence(incidents, app, initialWrite, evidence));
                     return true;
                 }
             }
-            catch (IOException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
-            catch (UnauthorizedAccessException) { output.AppendLine("Dump=" + app + ";State=unavailable"); }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            {
+                unreadable = true;
+                output.AppendLine("Dump=" + app + ";State=unavailable");
+            }
             return false;
+        }
+
+        private static string NearbyCrashEvidence(LeagueClientIncidentScan scan, string app, DateTime dumpWrittenUtc, string evidence)
+        {
+            if (scan == null) return string.Empty;
+            var code = evidence.Split(';').FirstOrDefault(field => field.StartsWith("Exception=0x", StringComparison.Ordinal));
+            if (code == null) return ";NearbyCrash=not_comparable";
+            code = code.Substring("Exception=".Length);
+            // A matching time, application and exception are only corroboration, never process identity.
+            var matches = scan.Incidents.Where(x => x.Kind == "crash" && !x.Launcher &&
+                string.Equals(x.App, app, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(x.ExceptionCode, code, StringComparison.OrdinalIgnoreCase) &&
+                (x.ObservedUtc - dumpWrittenUtc).Duration() <= TimeSpan.FromMinutes(2)).Take(2).ToArray();
+            if (matches.Length > 1) return ";NearbyCrash=ambiguous";
+            if (matches.Length == 0) return scan.State == "complete"
+                ? ";NearbyCrash=not_observed" : ";NearbyCrash=log_coverage_incomplete";
+            return ";NearbyCrash=possible_time_and_code_match;NearbyCrashUtc=" +
+                matches[0].ObservedUtc.ToString("O", Invariant) +
+                (scan.State == "complete" ? string.Empty : ";NearbyCrashLogCoverage=partial");
         }
 
         private enum DumpStreamType : uint { ThreadList = 3, ModuleList = 4, Exception = 6, SystemInfo = 7 }
@@ -408,8 +585,45 @@ namespace FACM.Services
             internal uint Rva, Bytes;
         }
 
-        internal static string InspectDump(Stream stream)
+        internal static string InspectSelectedDump(string rawPath, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(rawPath) || rawPath.IndexOf('%') >= 0) return null;
+            var path = LocalDumpFolder(rawPath);
+            if (path == null || !path.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)) return null;
+            try
+            {
+                var info = new FileInfo(path);
+                var ancestors = new Stack<DirectoryInfo>();
+                for (var folder = info.Directory; folder != null; folder = folder.Parent) ancestors.Push(folder);
+                if (ancestors.Any(folder => (folder.Attributes & FileAttributes.ReparsePoint) != 0) ||
+                    !info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                var lastWrite = info.LastWriteTimeUtc;
+                var length = info.Length;
+                if (length < 32 || length > 2L * 1024 * 1024 * 1024) return null;
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (stream.Length != length) return null;
+                    token.ThrowIfCancellationRequested();
+                    var result = InspectDump(stream, out var verified);
+                    token.ThrowIfCancellationRequested();
+                    info.Refresh();
+                    if (!info.Exists || info.Length != length || info.LastWriteTimeUtc != lastWrite ||
+                        (info.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                        !result.StartsWith("Format=minidump;", StringComparison.Ordinal)) return null;
+                    return result + (verified ? string.Empty : ";Metadata=partial");
+                }
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                error is ArgumentException || error is NotSupportedException || error is System.Security.SecurityException)
+            { return null; }
+        }
+
+        internal static string InspectDump(Stream stream) => InspectDump(stream, out _);
+
+        private static string InspectDump(Stream stream, out bool coreMetadataVerified)
+        {
+            coreMetadataVerified = false;
             try
             {
                 using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
@@ -431,14 +645,19 @@ namespace FACM.Services
 
                     var exception = UniqueStream(entries, DumpStreamType.Exception, 168, size, directory, count, out var exceptionPresent);
                     if (exceptionPresent && exception == null) return "Format=minidump;Exception=invalid";
-                    var system = ProjectSystemArchitecture(reader, entries, directory, count);
-                    if (!exceptionPresent) return "Format=minidump;Exception=not_present" + system;
+                    var system = ProjectSystemArchitecture(reader, entries, directory, count, out var systemMetadataReadable);
+                    if (!exceptionPresent)
+                    {
+                        coreMetadataVerified = systemMetadataReadable;
+                        return "Format=minidump;Exception=not_present" + system;
+                    }
                     if (OverlapsOtherEntry(entries, exception))
                         return "Format=minidump;Exception=invalid" + system + ";FaultModule=unverified";
                     stream.Position = (long)exception.Rva + 8;
                     var code = reader.ReadUInt32();
                     stream.Position = (long)exception.Rva + 24;
                     var address = reader.ReadUInt64();
+                    coreMetadataVerified = systemMetadataReadable;
                     var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant) + system;
                     result += ProjectFaultAccess(reader, exception, code);
                     result += ProjectFaultThread(reader, entries, exception, directory, count);
@@ -449,7 +668,7 @@ namespace FACM.Services
                     return result + ";" + ProjectFaultModule(reader, modules, address, directory, count, entries);
                 }
             }
-            catch (IOException) { return "Format=unavailable_or_incomplete"; }
+            catch (IOException) { coreMetadataVerified = false; return "Format=unavailable_or_incomplete"; }
         }
 
         private static DumpEntry UniqueStream(List<DumpEntry> entries, DumpStreamType type, uint minimum, long size,
@@ -470,11 +689,14 @@ namespace FACM.Services
                 !entries.Any(entry => entry.Bytes > 0 && RangesOverlap(entry.Rva, entry.Bytes, rva, bytes));
 
         private static string ProjectSystemArchitecture(BinaryReader reader, List<DumpEntry> entries,
-            uint directory, uint streams)
+            uint directory, uint streams, out bool metadataReadable)
         {
             var info = UniqueStream(entries, DumpStreamType.SystemInfo, 56, reader.BaseStream.Length, directory, streams, out var present);
+            // An optional stream may be absent. If declared but unreadable, preserve other
+            // verified evidence while marking the dump metadata partial.
+            metadataReadable = !present || (info != null && !OverlapsOtherEntry(entries, info));
             if (!present) return string.Empty;
-            if (info == null || OverlapsOtherEntry(entries, info)) return ";SystemArch=unverified";
+            if (!metadataReadable) return ";SystemArch=unverified";
             reader.BaseStream.Position = info.Rva;
             switch (reader.ReadUInt16())
             {
@@ -653,17 +875,98 @@ namespace FACM.Services
                 AddDumpSource(sources, configured.ToUpperInvariant(), "LeagueClientUx.exe", false);
                 AddDumpSource(sources, fallback, "LeagueClientUxRender.exe", true);
                 var output = new StringBuilder();
+                const string exception = "Format=minidump;Exception=0xC0000005";
+                var incidents = new LeagueClientIncidentScan { State = "complete" };
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "hang", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception) == ";NearbyCrash=not_observed");
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "crash", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now.AddSeconds(-15) });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception)
+                    .Contains("possible_time_and_code_match") &&
+                    NearbyCrashEvidence(incidents, "LeagueClient.exe", now, exception) == ";NearbyCrash=not_observed" &&
+                    NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now.AddMinutes(3), exception) == ";NearbyCrash=not_observed");
+                incidents.State = "limited";
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception).Contains("LogCoverage=partial") &&
+                    NearbyCrashEvidence(incidents, "LeagueClient.exe", now, exception) == ";NearbyCrash=log_coverage_incomplete");
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "crash", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now.AddSeconds(-4) });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception) == ";NearbyCrash=ambiguous" &&
+                    NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, "Format=minidump;Exception=not_present") ==
+                    ";NearbyCrash=not_comparable");
                 AppendDumps(output, sources.Values, now);
                 var summary = output.ToString();
                 Require(sources.Count == 2 && summary.Contains("DumpIncluded=2") &&
                     summary.Contains("Dump=LeagueClientUx.exe;Source=wer_registry;") &&
                     summary.Contains("Dump=LeagueClientUxRender.exe;Source=default;") &&
+                    summary.Contains("Format=unknown_or_incomplete;Metadata=partial") && summary.Contains("DumpScan=partial") &&
                     !summary.Contains("Dump=LeagueClient.exe;") && !summary.Contains("unrelated") &&
                     !summary.Contains("private-") && !summary.Contains("12345.dmp") && !summary.Contains("54321.dmp"));
+                output.Clear();
+                AppendDumps(output, sources.Values, now, incompleteConfig: true);
+                Require(output.ToString().Contains("DumpScan=partial") && output.ToString().Contains("DumpIncluded=2"));
+                output.Clear();
+                AppendDumps(output, Array.Empty<DumpSource>(), now, incompleteConfig: true);
+                Require(output.ToString().Contains("DumpScan=unavailable"));
+                using (new FileStream(Path.Combine(configured, "LeagueClientUx.exe.12345.dmp"), FileMode.Open,
+                    FileAccess.Read, FileShare.None))
+                {
+                    output.Clear();
+                    AppendDumps(output, sources.Values, now);
+                    Require(output.ToString().Contains("DumpFolder=wer_registry;State=partial") &&
+                        output.ToString().Contains("DumpScan=partial") && output.ToString().Contains("DumpIncluded=1"));
+                }
+                output.Clear();
+                var valid = Path.Combine(root, "valid");
+                Directory.CreateDirectory(valid);
+                using (var writer = new BinaryWriter(File.Create(Path.Combine(valid, "LeagueClientUx.exe.1.dmp"))))
+                {
+                    writer.Write(0x504d444du); writer.Write(0xa793u);
+                    writer.Write(0u); writer.Write(32u); writer.Write(new byte[16]);
+                }
+                var validSources = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+                AddDumpSource(validSources, valid, "LeagueClientUx.exe", true);
+                AppendDumps(output, validSources.Values, now);
+                Require(output.ToString().Contains("Exception=not_present") &&
+                    output.ToString().Contains("DumpScan=complete") && !output.ToString().Contains("Metadata=partial"));
+                var second = Path.Combine(valid, "LeagueClientUx.exe.3.dmp");
+                using (var stream = File.Create(second))
+                using (var writer = new BinaryWriter(stream))
+                {
+                    stream.SetLength(256);
+                    writer.Write(0x504d444du); writer.Write(0xa793u);
+                    writer.Write(2u); writer.Write(32u); stream.Position = 32;
+                    writer.Write(6u); writer.Write(168u); writer.Write(64u);
+                    writer.Write(7u); writer.Write(56u); writer.Write(240u); // truncated architecture stream
+                    stream.Position = 72; writer.Write(0xc0000005u);
+                }
+                output.Clear();
+                AppendDumps(output, validSources.Values, now);
+                var partialSystem = output.ToString();
+                Require(partialSystem.Contains("Exception=0xC0000005;SystemArch=unverified;") &&
+                    partialSystem.Contains("Metadata=partial") && partialSystem.Contains("DumpScan=partial") &&
+                    partialSystem.Contains("DumpIncluded=2") && !partialSystem.Contains(".3.dmp"));
+                File.Delete(second);
+                output.Clear();
+                var absent = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
+                AddDumpSource(absent, Path.Combine(root, "not-created"), "LeagueClientUx.exe", true);
+                AppendDumps(output, absent.Values, now);
+                Require(output.ToString().Contains("DumpFolder=default;State=missing") &&
+                    output.ToString().Contains("DumpScan=complete") && output.ToString().Contains("DumpIncluded=0"));
+                Require(DumpScanState(true, false, true) == "limited" && DumpScanState(true, false, false) == "complete");
                 Require(LocalDumpFolder(@"\\server\share\dumps") == null && LocalDumpFolder(@"C:relative") == null &&
                     LocalDumpFolder(@"C:\folder:alternate") == null && LocalDumpFolder(@"\\?\C:\device") == null);
                 if (Path.DirectorySeparatorChar == '\\' && new DriveInfo(Path.GetPathRoot(root)).DriveType == DriveType.Fixed)
                     Require(string.Equals(LocalDumpFolder(configured + "\\"), configured, StringComparison.OrdinalIgnoreCase));
+                var future = Path.Combine(valid, "LeagueClientUx.exe.2.dmp");
+                File.WriteAllText(future, "must-not-be-read");
+                File.SetLastWriteTimeUtc(future, now.AddMinutes(15));
+                output.Clear();
+                AppendDumps(output, validSources.Values, now);
+                var withFuture = output.ToString();
+                Require(withFuture.Contains("Dump=LeagueClientUx.exe;State=timestamp_unverified") &&
+                    withFuture.Contains("DumpScan=partial") && withFuture.Contains("DumpIncluded=1") &&
+                    !withFuture.Contains("must-not-be-read") && !withFuture.Contains(".2.dmp"));
             }
             finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
         }
@@ -737,6 +1040,23 @@ namespace FACM.Services
         internal static void ValidateForSmokeTest()
         {
             LeagueClientCpuSample.ValidateForSmokeTest();
+            Require(VerifiedPrivateBytes(new long[] { 2048, 1024 }, 2, true) == 3072);
+            Require(VerifiedPrivateBytes(Array.Empty<long>(), 0, true) == 0);
+            Require(!VerifiedPrivateBytes(new long[] { 1024 }, 2, true).HasValue &&
+                !VerifiedPrivateBytes(Array.Empty<long>(), 0, false).HasValue &&
+                !VerifiedPrivateBytes(new long[] { long.MaxValue, 1 }, 2, true).HasValue);
+            var combinedMemory = new StringBuilder();
+            AppendClientPrivateBytes(combinedMemory, new long[] { 2048, 1024, 0 });
+            AppendClientPrivateBytes(combinedMemory, new long[] { 2048, 1024 });
+            AppendClientPrivateBytes(combinedMemory, new long[] { 0, 0, 0 });
+            Require(combinedMemory.ToString() ==
+                "LeagueLobbyPrivateBytesTotal=3072;VerifiedComponents=3/3" + Environment.NewLine +
+                "LeagueLobbyPrivateBytesTotal=unknown;VerifiedComponents=2/3" + Environment.NewLine +
+                "LeagueLobbyPrivateBytesTotal=0;VerifiedComponents=3/3" + Environment.NewLine);
+            var peers = SelectDesktopProcesses(new int?[] { 4, 0, null, 7, 4 }, 4, value => value, out var complete);
+            Require(!complete && peers.SequenceEqual(new int?[] { 4, 4 }));
+            Require(SelectDesktopProcesses(new[] { 4, 7 }, 4, value => value, out complete).Count == 1 && complete);
+            Require(SelectDesktopProcesses(new[] { 4 }, null, value => value, out complete).Count == 0 && !complete);
             ValidateModuleProjection();
             ValidateFaultContext();
             ValidateDumpSources();
@@ -775,6 +1095,19 @@ namespace FACM.Services
                     stream.Position = 72; writer.Write(0xc0000005u);
                 }
                 Require(InspectDump(stream) == "Format=minidump;Exception=0xC0000005;FaultModule=not_present");
+                var path = Path.Combine(Path.GetTempPath(), "ggman-dump-smoke-" + Guid.NewGuid().ToString("N") + ".dmp");
+                try
+                {
+                    File.WriteAllBytes(path, stream.ToArray());
+                    Require(InspectSelectedDump(path, CancellationToken.None) ==
+                        "Format=minidump;Exception=0xC0000005;FaultModule=not_present");
+                    Require(InspectSelectedDump(Path.ChangeExtension(path, ".txt"), CancellationToken.None) == null);
+                    var malformed = stream.ToArray();
+                    Array.Clear(malformed, 0, 4);
+                    File.WriteAllBytes(path, malformed);
+                    Require(InspectSelectedDump(path, CancellationToken.None) == null);
+                }
+                finally { if (File.Exists(path)) File.Delete(path); }
                 stream.Position = 40;
                 using (var writer = new BinaryWriter(stream, Encoding.UTF8, true)) writer.Write(uint.MaxValue);
                 Require(InspectDump(stream) == "Format=minidump;Exception=invalid");

@@ -141,7 +141,9 @@ namespace FACM.Presentation.Glass
                 !UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-stop") ||
                 !UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-folder") ||
                 UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:7") ||
+                !UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:40") ||
                 UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:32") ||
+                UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:72") ||
                 UnifiedWorkspaceForm.RecognizesHighlightCommand("live-highlight-arm:+9"))
                 throw new InvalidOperationException("The live capture bridge must require an explicit supported trigger and format.");
             var snapshot = new LeagueLiveSnapshot

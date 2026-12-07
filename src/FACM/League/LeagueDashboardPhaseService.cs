@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Performance;
+using FACM.Services;
 
 namespace FACM.League
 {
@@ -160,6 +161,8 @@ namespace FACM.League
         internal static bool? ProbeProcessPresence(string[] processNames)
         {
             if (processNames == null || processNames.Length == 0) return null;
+            var desktop = LeagueClientDiagnosticEvidence.ReadDesktopSession();
+            if (!desktop.HasValue) return null;
             var unavailable = false;
             foreach (var processName in processNames)
             {
@@ -167,7 +170,9 @@ namespace FACM.League
                 try
                 {
                     processes = Process.GetProcessesByName(processName);
-                    if (processes.Length > 0) return true;
+                    var presence = ClassifyDesktopPresence(processes, desktop, LeagueClientDiagnosticEvidence.ReadProcessSession);
+                    if (presence == true) return true;
+                    if (!presence.HasValue) unavailable = true;
                 }
                 catch
                 {
@@ -182,6 +187,12 @@ namespace FACM.League
                 }
             }
             return unavailable ? (bool?)null : false;
+        }
+
+        internal static bool? ClassifyDesktopPresence<T>(IEnumerable<T> processes, int? desktop, Func<T, int?> readSession)
+        {
+            var scoped = LeagueClientDiagnosticEvidence.SelectDesktopProcesses(processes, desktop, readSession, out var complete);
+            return scoped.Count != 0 ? true : complete ? false : (bool?)null;
         }
     }
 }

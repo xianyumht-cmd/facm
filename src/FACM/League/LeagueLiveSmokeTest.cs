@@ -86,8 +86,10 @@ namespace FACM.League
             const string identity = "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1,";
             const string firstActions = "\"actions\":[[{\"id\":1,\"completed\":false}],[{\"id\":2,\"completed\":false}]]";
             const string nextActions = "\"actions\":[[{\"id\":1,\"completed\":true}],[{\"id\":2,\"completed\":false}]]";
+            var epoch = (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 100)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
             var earlierTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions +
-                ",\"timer\":{\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":20000}}"));
+                ",\"timer\":{\"phase\":\"BAN_PICK\",\"adjustedTimeLeftInPhase\":20000,\"internalNowInEpochMs\":" + epoch + "}}"));
             var sameSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + firstActions + "}"));
             var laterSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + nextActions + "}"));
             var invalidSetTimer = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(identity + "\"actions\":null}"));
@@ -97,6 +99,17 @@ namespace FACM.League
             Require(earlierTimer.TimerSample != null && ReferenceEquals(sameSetTimer.TimerSample, earlierTimer.TimerSample) &&
                 laterSetTimer.TimerSample == null && invalidSetTimer.TimerSample == null,
                 "Compatibility timer crossed a changed or explicitly malformed action set.");
+            var inferredOnly = LeagueLiveDataService.ParseBenchPayload(Encoding.UTF8.GetBytes(
+                "{\"gameId\":123456,\"queueId\":420,\"localPlayerCellId\":1}"));
+            LeagueLiveDataService.MergeObservedTimer(earlierTimer, inferredOnly);
+            Require(sameSetTimer.TimerPhase == null && sameSetTimer.DraftMutationDeadlineUtcMs == null &&
+                LeagueChampSelectVoiceReminder.ResolveVoicePhase(earlierTimer, earlierTimer.TimerSample) == "BAN_PICK" &&
+                LeagueChampSelectVoiceReminder.ResolveVoicePhase(sameSetTimer, sameSetTimer.TimerSample) == "BAN_PICK" &&
+                ReferenceEquals(inferredOnly.TimerSample, earlierTimer.TimerSample) &&
+                LeagueChampSelectVoiceReminder.ResolveVoicePhase(inferredOnly, inferredOnly.TimerSample) == null &&
+                LeagueChampSelectVoiceReminder.ResolveVoicePhase(laterSetTimer, earlierTimer.TimerSample) == null,
+                "Voice compatibility must require a matching action set without populating the direct or mutation timer.");
+
             foreach (var payload in new[] { "null", "{\"phase\":\"BAN_PICK\",\"isInfinite\":true,\"adjustedTimeLeftInPhase\":10000}",
                 "{\"phase\":\"UNKNOWN\",\"adjustedTimeLeftInPhase\":10000}" })
             {

@@ -45,7 +45,10 @@ namespace FACM
             if (string.Equals(name, LeagueGroupName, StringComparison.Ordinal))
                 item.Click += delegate { LeagueHubUiBridge.RequestOpen(); };
             else if (string.Equals(name, MoreGroupName, StringComparison.Ordinal))
+            {
                 item.DropDownItems.Add(DiagnosticsShellAction.CreateMenuItem());
+                item.DropDownItems.Add(DiagnosticsShellAction.CreateFieldMenuItem());
+            }
             return item;
         }
 

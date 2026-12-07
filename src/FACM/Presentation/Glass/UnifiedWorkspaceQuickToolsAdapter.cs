@@ -22,6 +22,7 @@ namespace FACM.Presentation.Glass
         private CancellationTokenSource _postgameReviewCancellation;
         private LeaguePostgameReview _postgameReviewResult;
         private int _postgameReviewRevision;
+        private bool _postgameReviewPersonalOnly;
         private LeagueInsightSnapshot _insightSnapshot;
         private int _rewardRevision;
         private CancellationTokenSource _roomCancellation;
@@ -678,6 +679,19 @@ namespace FACM.Presentation.Glass
                 revision > 0 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
         }
 
+        internal static bool TryParsePostgameReviewFilter(string request, out int revision, out bool personalOnly)
+        {
+            revision = 0;
+            personalOnly = false;
+            const string prefix = "room:review:filter:";
+            if (string.IsNullOrEmpty(request) || request.Length > prefix.Length + 19 || !request.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            var parts = request.Substring(prefix.Length).Split(':');
+            if (parts.Length != 2 || (parts[1] != "all" && parts[1] != "personal") ||
+                !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out revision) || revision <= 0) return false;
+            personalOnly = parts[1] == "personal";
+            return true;
+        }
+
         private async void ReadPostgameReview()
         {
             var expected = _insightSnapshot?.PostgameReview;
@@ -686,6 +700,7 @@ namespace FACM.Presentation.Glass
             var source = new CancellationTokenSource();
             _postgameReviewCancellation = source;
             _postgameReviewResult = null;
+            _postgameReviewPersonalOnly = false;
             _postgameReviewRevision++;
             try
             {
@@ -717,18 +732,32 @@ namespace FACM.Presentation.Glass
         {
             var review = _postgameReviewResult;
             _publish(new JavaScriptSerializer().Serialize(new { type = "postgame-review", revision = _postgameReviewRevision,
-                page, pages = review?.PageCount ?? 1, events = review?.EventsAtPage(page), rating = review?.Rating,
-                status = review?.PageStatus(page) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
+                page, pages = review?.PageCountFor(_postgameReviewPersonalOnly) ?? 1,
+                events = review?.EventsAtPage(page, _postgameReviewPersonalOnly), rating = review?.Rating, economy = review?.Economy,
+                canFilterPersonal = review?.CanFilterPersonal == true, personalOnly = _postgameReviewPersonalOnly,
+                status = review?.PageStatus(page, _postgameReviewPersonalOnly) ?? UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewUnavailable) }));
         }
 
         internal async void HandleRoom(string request)
         {
             if (request == "room:review:read") { ReadPostgameReview(); return; }
+            if (TryParsePostgameReviewFilter(request, out var filterRevision, out var personalOnly))
+            {
+                if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
+                    filterRevision == _postgameReviewRevision && _postgameReviewResult?.CanFilterPersonal == true &&
+                    personalOnly != _postgameReviewPersonalOnly && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                {
+                    _postgameReviewPersonalOnly = personalOnly;
+                    _postgameReviewRevision++;
+                    PublishPostgameReviewPage(1);
+                }
+                return;
+            }
             if (TryParsePostgameReviewPage(request, out var reviewRevision, out var reviewPage))
             {
                 if (_insightsOpen && _canPublish() && _postgameReviewCancellation == null &&
                     reviewRevision == _postgameReviewRevision && _postgameReviewResult != null &&
-                    reviewPage <= _postgameReviewResult.PageCount && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
+                    reviewPage <= _postgameReviewResult.PageCountFor(_postgameReviewPersonalOnly) && _owner()?.CanShowPostgameReview(_insightSnapshot?.PostgameReview) == true)
                     PublishPostgameReviewPage(reviewPage);
                 return;
             }
@@ -768,6 +797,15 @@ namespace FACM.Presentation.Glass
                 }
                 else
                 {
+                    if (action == LeagueLobbyRoomAction.JoinLockedListedRoom)
+                    {
+                        await System.Threading.Tasks.Task.Yield();
+                        if (!RoomCurrent(module, source)) return;
+                        var password = LeagueLobbyRoomPanel.PromptJoinPassword(System.Windows.Forms.Form.ActiveForm);
+                        if (!RoomCurrent(module, source)) return;
+                        if (password == null) { PublishRoom(expected, null); return; }
+                        options = new LeagueLobbyCustomOptions { Password = password };
+                    }
                     var result = await module.ApplyLobbyRoomAsync(expected, action, value, source.Token, options);
                     if (RoomCurrent(module, source))
                         PublishRoom(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
@@ -803,8 +841,20 @@ namespace FACM.Presentation.Glass
             var request = message.Substring(prefix.Length);
             SocialCommand command;
             LeagueSocialAction action;
-            return request == "read" || TryParseSocialCommand(request, out command, out action) ||
+            return request == "read" || TryParseSocialSelectionRefresh(request, out _, out _) ||
+                TryParseSocialCommand(request, out command, out action) ||
                 TryParseFriendRemoval(request, out _, out _);
+        }
+
+        private static bool TryParseSocialSelectionRefresh(string request, out int revision, out int index)
+        {
+            revision = index = 0;
+            if (string.IsNullOrEmpty(request) || request.Length > 24 || !request.StartsWith("read:", StringComparison.Ordinal))
+                return false;
+            var parts = request.Split(':');
+            return parts.Length == 3 &&
+                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision > 0 &&
+                int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out index) && index > 0 && index <= 12000;
         }
 
         private static bool TryParseFriendRemoval(string request, out int revision, out int[] indices)
@@ -850,7 +900,8 @@ namespace FACM.Presentation.Glass
             if (!_insightsOpen || !_canPublish() || _socialCancellation != null) return;
             var module = _owner();
             if (module == null) { PublishSocial(null, "社交状态不可用"); return; }
-            var read = request == "read";
+            var selectionRefresh = TryParseSocialSelectionRefresh(request, out var selectedRevision, out var selectedIndex);
+            var read = request == "read" || selectionRefresh;
             var batch = TryParseFriendRemoval(request, out var batchRevision, out var batchIndices);
             SocialCommand command = null;
             LeagueSocialAction action = LeagueSocialAction.Request;
@@ -885,8 +936,10 @@ namespace FACM.Presentation.Glass
             {
                 if (read)
                 {
+                    var selectedFriend = selectionRefresh && selectedRevision == _socialRevision ? expected?.At(selectedIndex) : null;
                     var snapshot = await module.ReadSocialAsync(source.Token);
-                    if (SocialCurrent(module, source)) PublishSocial(snapshot, null);
+                    if (SocialCurrent(module, source)) PublishSocial(snapshot, null, selectionRefresh
+                        ? LeagueFriendRosterView.ResolveSelection(expected, snapshot, selectedFriend) : (int?)null);
                 }
                 else if (batch)
                 {
@@ -900,7 +953,8 @@ namespace FACM.Presentation.Glass
                     {
                         var openingChat = action == LeagueSocialAction.OpenFriendChat;
                         var row = openingChat || LeagueSocialManagementService.IsPresenceAction(action) ? expected?.At(command.Index) : null;
-                        var selected = row == null ? 0 : result.Snapshot?.Friends?.FindIndex(x => x.Id == row.Id && x.Puuid == row.Puuid) + 1 ?? 0;
+                        int? selected = openingChat || LeagueSocialManagementService.IsPresenceAction(action)
+                            ? LeagueFriendRosterView.ResolveSelection(expected, result.Snapshot, row) : (int?)null;
                         var status = result.Conversation != null && !_conversation.PresentFriend(module, result.Conversation)
                             ? UiTextRuntime.Text(UiTextKeys.LeagueFriendChatBusy) : LeagueSocialManagementService.Status(result.State);
                         PublishSocial(result.Snapshot, status, selected, openingChat ? (int?)command.Group : null);
@@ -922,11 +976,11 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(_socialCancellation, source) && !source.IsCancellationRequested;
         }
 
-        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int selected = 0, int? filter = null)
+        private void PublishSocial(LeagueSocialSnapshot snapshot, string status, int? selected = null, int? filter = null)
         {
             if (!_insightsOpen || !_canPublish()) return;
             var sameOwner = _socialSnapshot?.SameOwner(snapshot) == true && snapshot.Friends != null;
-            if (!sameOwner && (!filter.HasValue || snapshot?.Friends == null)) filter = -1;
+            if (!sameOwner) filter = -1;
             _socialSnapshot = snapshot;
             _socialRevision++;
             var friendKeys = new HashSet<string>(snapshot?.Friends?.GroupBy(x => x.Puuid, StringComparer.Ordinal)
@@ -942,12 +996,18 @@ namespace FACM.Presentation.Glass
                 maxRemoval = LeagueSocialManagementService.MaximumBatchRemoval,
                 friendOrders = new[] { roster.Order(LeagueFriendRosterSort.Name).Take(friendCount).ToArray(),
                     roster.Order(LeagueFriendRosterSort.Presence).Take(friendCount).ToArray(),
-                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray() },
+                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.ObservationSpan).Take(friendCount).ToArray() },
+                observedSort = UiTextRuntime.Text(UiTextKeys.LeagueSocialSortObservedOnline),
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
-                    index = i + 1, label = x.Label, kind = x.Kind, direction = x.Direction,
+                    index = i + 1, label = x.Label, rosterLabel =
+                        x.Activity == null && !x.ObservedOnlineSpanSeconds.HasValue ? null : x.RosterLabel,
+                    friendIdentity = x.Kind == "friend" ? x.DisplayIdentity : null,
+                    online = x.Kind == "friend" && LeagueFriendPresenceReminder.IsOnline(x.Availability) == true,
+                    kind = x.Kind, direction = x.Direction,
                     group = x.Group, note = x.Note, presenceReminder = x.PresenceReminder,
                     activity = x.Activity?.Describe(x.Availability),
                     canQueueRemoval = LeagueSocialManagementService.HasRemovalIdentity(snapshot, x) &&
@@ -956,6 +1016,7 @@ namespace FACM.Presentation.Glass
                         LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
                         friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&
                         !blockedChatKeys.Contains(x.Id) && !blockedChatKeys.Contains(x.Puuid),
+                    canPrioritizeGroup = LeagueSocialManagementService.PriorityForTop(snapshot, x).HasValue,
                     canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
                     canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
                         !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),
@@ -996,10 +1057,14 @@ namespace FACM.Presentation.Glass
                 canCreateCustomQueue = snapshot != null && snapshot.CanCreateCustomQueue,
                 customQueues = snapshot == null || snapshot.CustomQueues == null ? new object[0] : snapshot.CustomQueues
                     .OrderBy(x => x.Key).Select(x => new { id = x.Key, label = x.Value.Name, maxSize = x.Value.TeamSize }).ToArray(),
+                listedRoomStatus = LeagueLobbyRoomText.ListedRoomsStatus(snapshot),
+                listedRooms = snapshot?.ListedRooms?.Select((x, i) => new { id = i + 1, label = x.Label, canJoin = snapshot.CanJoinListedRoom(i + 1), canJoinLocked = snapshot.CanJoinListedRoom(i + 1, true) }).ToArray(),
                 canStartCustom = snapshot != null && snapshot.CanStartCustom,
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
                 canSpectate = snapshot != null && snapshot.CanSpectate,
+                canSwitchBlue = snapshot?.CanSwitchCustomTeam(100) == true,
+                canSwitchRed = snapshot?.CanSwitchCustomTeam(200) == true,
                 canBots = snapshot != null && snapshot.CanManageBots,
                 blueCount = snapshot == null ? 0 : snapshot.BlueCount,
                 redCount = snapshot == null ? 0 : snapshot.RedCount,
@@ -1008,10 +1073,14 @@ namespace FACM.Presentation.Glass
                     .Where(x => snapshot.CanJoinFriend(x.Id) || snapshot.CanInviteFriend(x.Id))
                     .Select(x => new { id = x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), label = x.Name,
                         canJoin = snapshot.CanJoinFriend(x.Id), canInvite = snapshot.CanInviteFriend(x.Id) }).ToArray(),
+                recentInvitees = snapshot?.RecentInvitees?.Where(x => snapshot.CanInviteRecent(x.Id))
+                    .Select(x => new { id = x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), label = x.Name }).ToArray(),
                 botChoices = snapshot == null || snapshot.BotChoices == null ? new object[0] : snapshot.BotChoices
                     .Select(x => new { id = x.Value, label = x.Name + " · " + LeagueLobbyRoomService.DifficultyLabel(x.Difficulty) }).ToArray(),
                 bots = snapshot == null || snapshot.Bots == null ? new object[0] : snapshot.Bots
-                    .Select((x, i) => new { id = i + 1, team = x.Team / 100, label = (x.Team == 100 ? "蓝队" : "红队") +
+                    .Select((x, i) => new { id = i + 1, team = x.Team / 100, role = LeagueLobbyRoomService.BotRoleId(x.Position),
+                        canChangeRole = Enumerable.Range(1, 5).Any(role => snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, (i + 1) * 10L + role)),
+                        label = (x.Team == 100 ? "蓝队" : "红队") +
                         " · " + (string.IsNullOrWhiteSpace(x.Name) ? "#" + x.Champion : x.Name) }).ToArray(),
                 firstRole = snapshot == null ? 0 : snapshot.FirstRole,
                 secondRole = snapshot == null ? 0 : snapshot.SecondRole,
@@ -1060,6 +1129,12 @@ namespace FACM.Presentation.Glass
                 throw new InvalidOperationException("Home settings allowlist regression.");
             UnifiedWorkspaceConversationAdapter.ValidateForSmokeTest();
             UnifiedWorkspacePostgameSocialAdapter.ValidateForSmokeTest();
+            if (!TryParsePostgameReviewFilter("room:review:filter:7:personal", out var filterRevision, out var personalOnly) ||
+                filterRevision != 7 || !personalOnly ||
+                !TryParsePostgameReviewFilter("room:review:filter:8:all", out _, out personalOnly) || personalOnly ||
+                TryParsePostgameReviewFilter("room:review:filter:0:personal", out _, out _) ||
+                TryParsePostgameReviewFilter("room:review:filter:7:arbitrary", out _, out _))
+                throw new InvalidOperationException("Postgame review filter command contract changed.");
             if (!TryParsePostgameReviewPage("room:review:page:7:2", out var reviewRevision, out var reviewPage) ||
                 reviewRevision != 7 || reviewPage != 2 || TryParsePostgameReviewPage("room:review:page:0:2", out _, out _) ||
                 TryParsePostgameReviewPage("room:review:page:7:0", out _, out _) ||
@@ -1241,7 +1316,11 @@ namespace FACM.Presentation.Glass
                 RecognizesCustomRoomCommand("room:custom:{broken"))
                 throw new InvalidOperationException("Custom room command validation failed.");
             const string social = "room:social:apply:{\"Revision\":3,\"Action\":\"SetNote\",\"Index\":1,\"Group\":0,\"Text\":\"note\"}";
-            if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand(social) ||
+            if (!RecognizesSocialCommand("room:social:read") || !RecognizesSocialCommand("room:social:read:3:4") ||
+                !TryParseSocialSelectionRefresh("read:3:4", out revision, out var refreshIndex) || revision != 3 || refreshIndex != 4 ||
+                RecognizesSocialCommand("room:social:read:0:4") || RecognizesSocialCommand("room:social:read:3:0") ||
+                RecognizesSocialCommand("room:social:read:3:12001") || RecognizesSocialCommand("room:social:read:3:4:5") ||
+                !RecognizesSocialCommand(social) ||
                 RecognizesSocialCommand(social.Replace("\"SetNote\"", "\"99\"")) ||
                 RecognizesSocialCommand(social.Replace("\"Revision\":3", "\"Revision\":0")) ||
                 RecognizesSocialCommand(social.Replace("\"Index\":1", "\"Index\":-1")) ||

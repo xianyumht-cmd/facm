@@ -225,7 +225,13 @@ namespace FACM.League
                 string.Equals(process.Name, "LeagueClient", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
             {
                 _token.ThrowIfCancellationRequested();
-                _platform.Kill(target);
+                // The backend can relaunch while closing the original set. Never
+                // proceed to another process once that scope changes or is unreadable.
+                var live = ReadProcesses(LobbyProcessNames);
+                if (live == null) return Result("unconfirmed", "lobby-process-scope-unavailable");
+                if (live.Any(process => !targets.Any(process.Matches)))
+                    return Result("restarted", "lobby-process-exit", targets.Count(original => !live.Any(original.Matches)));
+                if (live.Any(target.Matches)) _platform.Kill(target);
             }
             return await ObserveLobbyExitAsync(targets, "lobby-process-exit").ConfigureAwait(false);
         }

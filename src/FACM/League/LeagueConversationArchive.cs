@@ -43,7 +43,10 @@ namespace FACM.League
             internal int Matched;
             internal int Count;
             internal int Saved;
-            internal string Query;
+            internal int OmittedByCapacity;
+            internal bool PreservedVerifiedRows;
+            internal string Query, DeleteStamp;
+            internal int Removed;
         }
 
         internal LeagueConversationArchive(string directory = null, Func<DateTimeOffset> clock = null, string legacyDirectory = null)
@@ -66,7 +69,7 @@ namespace FACM.League
         }
 
         internal View Apply(string platform, string account, LeagueConversationSnapshot snapshot, string query,
-            bool clear, string exportPath, CancellationToken token)
+            bool clear, string exportPath, CancellationToken token, string deleteStamp = null)
         {
             if (!Supports(platform, account) || !ValidQuery(query))
                 throw new ArgumentException("Invalid conversation archive scope.");
@@ -87,7 +90,26 @@ namespace FACM.League
                 var cutoff = now.Subtract(Retention);
                 var rows = stored.Where(x => x.SavedAt > cutoff.UtcTicks)
                     .ToDictionary(x => x.Key, StringComparer.Ordinal);
-                var saved = 0;
+                if (deleteStamp != null)
+                {
+                    if (string.IsNullOrWhiteSpace(query) || clear || snapshot != null || exportPath != null)
+                        throw new ArgumentException("A scoped deletion requires a prior nonempty search.");
+                    var visibleBefore = rows.Values.Where(row => row.SavedAt <= now.UtcTicks)
+                        .OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal).ToArray();
+                    var before = Search(visibleBefore, query);
+                    if (before.Matched == 0 || before.DeleteStamp != deleteStamp) return before;
+                    var selectedKeys = new HashSet<string>(Filter(visibleBefore, before.Query).Select(row => row.Key), StringComparer.Ordinal);
+                    var remaining = stored.Where(row => !selectedKeys.Contains(row.Key))
+                        .OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal).ToArray();
+                    token.ThrowIfCancellationRequested();
+                    if (remaining.Length == 0) Delete(file);
+                    else SaveArchive(file, key, remaining, false, token);
+                    var after = Search(remaining.Where(row => row.SavedAt > cutoff.UtcTicks && row.SavedAt <= now.UtcTicks).ToArray(), query);
+                    after.Removed = selectedKeys.Count;
+                    return after;
+                }
+                var candidates = snapshot == null ? null : new HashSet<string>(StringComparer.Ordinal);
+                var preservedVerifiedRows = false;
                 if (snapshot != null)
                 {
                     var entry = snapshot.At(snapshot.IndexOf(snapshot.SelectedId));
@@ -97,33 +119,74 @@ namespace FACM.League
                         var old = rows.TryGetValue(id, out var prior) ? prior : null;
                         var utc = message.Time?.ToUniversalTime();
                         if (utc.HasValue && (utc.Value <= cutoff || utc.Value > now)) continue;
+                        // A row hidden by a clock rollback must not be replaced even if the
+                        // incoming row now provides a timestamp older than the rolled-back clock.
+                        if (old != null && old.SavedAt > now.UtcTicks)
+                        {
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
+                        if (old?.Timestamp != null && (!utc.HasValue ||
+                            DateTimeOffset.TryParseExact(old.Timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None,
+                                out var previousTime) && utc.Value < previousTime))
+                        {
+                            // A late page can still carry the older observation for a recycled message ID.
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
                         var timestamp = utc?.ToString("O", CultureInfo.InvariantCulture);
                         var body = new string(message.Body.Where(c => !char.IsControl(c) || c == '\n' || c == '\t').ToArray());
+                        var conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250);
+                        var sender = Limit(snapshot.SenderLabel(message), 150);
+                        // A row with undecodable text must neither replace verified history
+                        // nor prevent the remaining rows from being saved.
+                        if (!CanEncodeText(body) || !CanEncodeText(conversation) || !CanEncodeText(sender))
+                        {
+                            preservedVerifiedRows |= old != null;
+                            continue;
+                        }
                         // A recycled message ID with a different timestamp is a fresh observation.
                         var sameObservation = old != null && old.Timestamp == timestamp;
-                        rows[id] = new Row
+                        if (sameObservation && old.Body != body &&
+                            DateTimeOffset.TryParseExact(old.ObservedChange, "O", CultureInfo.InvariantCulture,
+                                DateTimeStyles.None, out var lastChange) && lastChange > now)
                         {
-                            Key = id, Conversation = Limit(string.IsNullOrEmpty(entry.Name) ? entry.Label : entry.Name, 250),
-                            Sender = Limit(snapshot.SenderLabel(message), 150),
+                            // A rolled-back clock cannot order a conflicting body against the last verified edit.
+                            preservedVerifiedRows = true;
+                            continue;
+                        }
+                        var updated = new Row
+                        {
+                            Key = id, Conversation = conversation, Sender = sender,
                             Body = body, Timestamp = timestamp,
                             ObservedChange = sameObservation ? (old.Body == body || timestamp == null ? old.ObservedChange :
                                 now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)) : null,
                             SavedAt = sameObservation ? old.SavedAt : utc?.UtcTicks ?? now.UtcTicks
                         };
-                        saved++;
+                        rows[id] = Unchanged(old, updated) ? old : updated;
+                        candidates.Add(id);
                     }
                 }
                 var retained = rows.Values.OrderByDescending(row => row.SavedAt).ThenBy(row => row.Key, StringComparer.Ordinal)
                     .Take(Capacity).ToArray();
+                // Accepted messages can still lose admission to newer rows at the per-account limit.
+                var saved = candidates == null ? 0 : retained.Count(row => candidates.Contains(row.Key));
                 token.ThrowIfCancellationRequested();
                 if (retained.Length == 0) Delete(file);
-                else if (snapshot != null || retained.Length != stored.Count)
-                    SaveArchive(file, key, retained, snapshot != null, token);
-                var result = Search(retained, query);
+                // A repeated save of identical observations can acknowledge the retained rows
+                // without rewriting the encrypted file or touching its modification time.
+                else if (retained.Length != stored.Count || !retained.SequenceEqual(stored))
+                    SaveArchive(file, key, retained, saved > 0, token);
+                // A wall-clock rollback should not display or export future-dated rows,
+                // but it also must not delete them from the protected local archive.
+                var visible = retained.Where(row => row.SavedAt <= now.UtcTicks).ToArray();
+                var result = Search(visible, query);
                 result.Saved = saved;
+                result.OmittedByCapacity = (candidates?.Count ?? 0) - saved;
+                result.PreservedVerifiedRows = preservedVerifiedRows;
                 if (exportPath != null && result.Matched > 0)
                 {
-                    var rowsForExport = Filter(retained, result.Query).Select(row => new
+                    var rowsForExport = Filter(visible, result.Query).Select(row => new
                         { conversation = row.Conversation, sender = row.Sender, timestamp = row.Timestamp, body = row.Body,
                             observedChange = row.ObservedChange });
                     var content = Serializer().Serialize(new { version = 1, messages = rowsForExport.ToArray() });
@@ -133,23 +196,49 @@ namespace FACM.League
             }
         }
 
+        private static bool Unchanged(Row old, Row updated)
+        {
+            return old != null && old.Key == updated.Key && old.Conversation == updated.Conversation &&
+                old.Sender == updated.Sender && old.Body == updated.Body && old.Timestamp == updated.Timestamp &&
+                old.ObservedChange == updated.ObservedChange && old.SavedAt == updated.SavedAt;
+        }
+
         private static View Search(Row[] rows, string query)
         {
             query = query.Trim();
             var matching = Filter(rows, query).ToArray();
-            return new View { Rows = matching.Take(DisplayLimit).ToArray(), Matched = matching.Length, Count = rows.Length, Query = query };
+            return new View { Rows = matching.Take(DisplayLimit).ToArray(), Matched = matching.Length, Count = rows.Length, Query = query,
+                DeleteStamp = query.Length > 0 && matching.Length > 0 ?
+                    Convert.ToBase64String(Digest(Serializer().Serialize(new { query, matching }))) : null };
+        }
+
+        private static bool CanEncodeText(string value)
+        {
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (char.IsHighSurrogate(value[i]))
+                {
+                    if (++i == value.Length || !char.IsLowSurrogate(value[i])) return false;
+                }
+                else if (char.IsLowSurrogate(value[i])) return false;
+            }
+            return true;
         }
 
         private static string Limit(string text, int max)
         {
-            return text.Length <= max ? text : text.Substring(0, max);
+            if (text.Length <= max) return text;
+            // The byte encoder is strict: never leave half a supplementary character in a clipped label.
+            if (max > 0 && char.IsHighSurrogate(text[max - 1]) && char.IsLowSurrogate(text[max])) max--;
+            return text.Substring(0, max);
         }
 
         private static IEnumerable<Row> Filter(IEnumerable<Row> rows, string query)
         {
-            return rows.Where(row => row.Body.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                row.Sender.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                row.Conversation.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+            var needle = LeagueSearchText.FoldWidth(query);
+            if (needle.Length == 0) return rows;
+            bool Matches(string field) => LeagueSearchText.FoldWidth(field).IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+            return rows.Where(row => Matches(row.Body) || Matches(row.Sender) || Matches(row.Conversation));
         }
 
         private static List<Row> Read(string path, byte[] key)
@@ -308,6 +397,19 @@ namespace FACM.League
 
         internal static void ValidateForSmokeTest()
         {
+            // A supplementary glyph crossing the limit must not invalidate the encrypted archive or export.
+            const string glyph = "\U0001F41D";
+            foreach (var limit in new[] { 150, 250 })
+            {
+                var prefix = new string('x', limit - 1);
+                var clipped = Limit(prefix + glyph + "tail", limit);
+                var fitting = new string('x', limit - 2) + glyph;
+                if (clipped != prefix || Limit(fitting + "tail", limit) != fitting ||
+                    Utf8.GetString(Utf8.GetBytes(clipped)) != prefix ||
+                    Utf8.GetString(Utf8.GetBytes(fitting)) != fitting)
+                    throw new InvalidOperationException("Conversation archive clipped a Unicode character.");
+            }
+
             var root = Path.Combine(Path.GetTempPath(), "GGman-ArchiveRetention-" + Guid.NewGuid().ToString("N"));
             var portable = Path.Combine(root, "portable");
             var legacy = Path.Combine(root, "legacy");
@@ -339,6 +441,151 @@ namespace FACM.League
                     throw new InvalidOperationException("Archive maintenance lost live or unreadable history.");
                 store.Maintain(CancellationToken.None);
                 if (Read(target, key).Count != 1) throw new InvalidOperationException("Archive maintenance is not idempotent.");
+
+                const string platform = "fixture", account = "account";
+                var message = new LeagueConversationMessage { Id = "one", Body = "initial", Time = now.AddHours(-1) };
+                var snapshot = new LeagueConversationSnapshot
+                {
+                    SelectedId = "chat",
+                    Entries = new List<LeagueConversationEntry> { new LeagueConversationEntry { Id = "chat", Name = "fixture" } },
+                    Messages = new List<LeagueConversationMessage> { message }
+                };
+                var token = CancellationToken.None;
+                store.Apply(platform, account, snapshot, "", false, null, token);
+                var verifiedTime = message.Time;
+                message.Body = "verified change";
+                var verified = store.Apply(platform, account, snapshot, "", false, null, token).Rows.Single();
+                message.Time = null;
+                message.Body = "untimed response";
+                var preserved = store.Apply(platform, account, snapshot, "", false, null, token);
+                var original = preserved.Rows.Single();
+                if (verified.ObservedChange == null || !preserved.PreservedVerifiedRows || preserved.Saved != 0 ||
+                    original.Body != verified.Body || original.Timestamp != verified.Timestamp ||
+                    original.ObservedChange != verified.ObservedChange || original.SavedAt != verified.SavedAt)
+                    throw new InvalidOperationException("An untimed response replaced a verified archive record.");
+                message.Time = verifiedTime;
+                message.Body = "next verified change";
+                var fresh = store.Apply(platform, account, snapshot, "", false, null, token);
+                if (fresh.PreservedVerifiedRows || fresh.Saved != 1 || fresh.Rows.Single().Body != message.Body)
+                    throw new InvalidOperationException("A timestamped response did not resume updating the archive.");
+                message.Time = now.AddMinutes(-30);
+                message.Body = "new message with recycled ID";
+                var recycled = store.Apply(platform, account, snapshot, "", false, null, token).Rows.Single();
+                if (recycled.Body != message.Body || recycled.ObservedChange != null)
+                    throw new InvalidOperationException("A newer recycled ID is not an edit to the previous message.");
+                message.Time = verifiedTime;
+                message.Body = "late older page";
+                var late = store.Apply(platform, account, snapshot, "", false, null, token);
+                if (!late.PreservedVerifiedRows || late.Saved != 0 || late.Rows.Single().Body != recycled.Body ||
+                    late.Rows.Single().Timestamp != recycled.Timestamp || late.Rows.Single().SavedAt != recycled.SavedAt)
+                    throw new InvalidOperationException("A late older page overwrote the newer archived message.");
+
+                var clock = now;
+                var rollbackStore = new LeagueConversationArchive(portable, () => clock);
+                message.Id = "untimed-rollback";
+                message.Time = null;
+                message.Body = "original untimed archive row";
+                var baseline = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                if (baseline.Saved != 1 || baseline.Rows.Single().SavedAt != now.UtcTicks)
+                    throw new InvalidOperationException("Could not seed an untimed archive row before rollback.");
+
+                clock = now.AddMinutes(-5);
+                message.Body = "unverified rollback replacement";
+                var export = Path.Combine(root, "rollback.json");
+                var rollback = rollbackStore.Apply(platform, account, snapshot, message.Body, false, export, token);
+                if (rollback.Saved != 0 || !rollback.PreservedVerifiedRows || rollback.Matched != 0 || File.Exists(export))
+                    throw new InvalidOperationException("An untimed refresh replaced a hidden archive row during rollback.");
+
+                message.Time = clock.AddMinutes(-1);
+                var newlyTimed = rollbackStore.Apply(platform, account, snapshot, message.Body, false, export, token);
+                if (newlyTimed.Saved != 0 || !newlyTimed.PreservedVerifiedRows || newlyTimed.Matched != 0 || File.Exists(export))
+                    throw new InvalidOperationException("A newly timestamped refresh replaced a hidden archive row during rollback.");
+
+                clock = now;
+                var recovered = rollbackStore.Apply(platform, account, null, "original untimed archive row", false, null, token);
+                if (recovered.Rows.Single().SavedAt != now.UtcTicks)
+                    throw new InvalidOperationException("Clock recovery did not restore the original untimed archive row.");
+
+                message.Id = "timed-rollback";
+                message.Time = now.AddHours(-1);
+                message.Body = "first timed archive body";
+                rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                message.Body = "confirmed edit before rollback";
+                var edit = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token).Rows.Single();
+                if (edit.ObservedChange == null)
+                    throw new InvalidOperationException("Could not seed a confirmed observation time for the archive edit.");
+
+                clock = now.AddMinutes(-5);
+                message.Body = "conflicting body after rollback";
+                var held = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
+                var preservedEdit = held.Rows.Single(row => row.Key == edit.Key);
+                if (held.Saved != 0 || !held.PreservedVerifiedRows || preservedEdit.Body != edit.Body ||
+                    preservedEdit.ObservedChange != edit.ObservedChange)
+                    throw new InvalidOperationException("A rolled-back clock rewrote the confirmed body or edit timestamp.");
+
+                clock = now.AddMinutes(1);
+                var resumed = rollbackStore.Apply(platform, account, snapshot, message.Body, false, null, token);
+                var resumedEdit = resumed.Rows.Single();
+                if (resumed.Saved != 1 || resumed.PreservedVerifiedRows ||
+                    resumedEdit.Body != message.Body || resumedEdit.ObservedChange == edit.ObservedChange)
+                    throw new InvalidOperationException("A recovered clock did not allow a new archived edit.");
+
+                message.Body = "malformed \ud800";
+                var validUnicode = new LeagueConversationMessage { Id = "valid-unicode", Body = "箭头 \U0001f680",
+                    Time = now.AddMinutes(-3) };
+                snapshot.Messages.Add(validUnicode);
+                var mixedUnicodeRows = rollbackStore.Apply(platform, account, snapshot, "", false, null, token);
+                if (mixedUnicodeRows.Saved != 1 || !mixedUnicodeRows.PreservedVerifiedRows ||
+                    mixedUnicodeRows.Rows.Single(row => row.Key == resumedEdit.Key).Body != resumedEdit.Body ||
+                    mixedUnicodeRows.Rows.Count(row => row.Body == validUnicode.Body) != 1)
+                    throw new InvalidOperationException("Malformed archive text must not overwrite a row or block a valid peer.");
+                snapshot.Messages.Remove(validUnicode);
+
+                const string deleteAccount = "delete-fixture";
+                message.Id = "deletable"; message.Time = now.AddMinutes(-1); message.Body = "remove this record";
+                var deletionPreview = rollbackStore.Apply(platform, deleteAccount, snapshot, "remove this", false, null, token);
+                message.Id = "retained"; message.Body = "leave this record";
+                rollbackStore.Apply(platform, deleteAccount, snapshot, "", false, null, token);
+                message.Id = "changed-match"; message.Body = "remove this additional record";
+                rollbackStore.Apply(platform, deleteAccount, snapshot, "", false, null, token);
+                var changedMatches = rollbackStore.Apply(platform, deleteAccount, null, "remove this", false, null, token, deletionPreview.DeleteStamp);
+                if (changedMatches.Removed != 0 || changedMatches.Matched != 2)
+                    throw new InvalidOperationException("Changed archive matches must not be deleted without a new preview.");
+                var removedMatches = rollbackStore.Apply(platform, deleteAccount, null, "remove this", false, null, token, changedMatches.DeleteStamp);
+                if (removedMatches.Removed != 2 || removedMatches.Matched != 0 || removedMatches.Count != 1 ||
+                    rollbackStore.Apply(platform, deleteAccount, null, "", false, null, token).Rows.Single().Body != "leave this record")
+                    throw new InvalidOperationException("Scoped archive deletion must preserve unmatched history.");
+
+                const string crowdedAccount = "crowded";
+                var crowdedKey = Digest(platform + "\n" + crowdedAccount);
+                var crowdedName = Convert.ToBase64String(crowdedKey).Replace('/', '_').Replace('+', '-').TrimEnd('=') + ".bin";
+                var crowdedPath = Path.Combine(portable, crowdedName);
+                var seed = Enumerable.Range(0, Capacity).Select(i => new Row
+                {
+                    Key = Convert.ToBase64String(Digest("capacity-" + i.ToString(CultureInfo.InvariantCulture))),
+                    Conversation = "fixture", Sender = "fixture", Body = "already saved",
+                    SavedAt = now.AddMinutes(-10).AddSeconds(-i).UtcTicks
+                }).ToArray();
+                WriteAtomic(crowdedPath, ProtectedData.Protect(Utf8.GetBytes(Serializer().Serialize(seed)), crowdedKey,
+                    DataProtectionScope.CurrentUser), token);
+                var originalBytes = File.ReadAllBytes(crowdedPath);
+                message.Id = "older-at-capacity";
+                message.Time = now.AddDays(-2);
+                message.Body = "older at capacity";
+                var omitted = store.Apply(platform, crowdedAccount, snapshot, message.Body, false, null, token);
+                if (omitted.Saved != 0 || omitted.OmittedByCapacity != 1 || omitted.Matched != 0 || omitted.Count != Capacity ||
+                    LeagueConversationService.ArchiveSaveState(omitted) != "archive-capacity" ||
+                    !File.ReadAllBytes(crowdedPath).SequenceEqual(originalBytes))
+                    throw new InvalidOperationException("An older message discarded by the archive cap reported success or rewrote the archive.");
+
+                snapshot.Messages.Add(new LeagueConversationMessage { Id = "new-at-capacity", Body = "new at capacity", Time = now.AddMinutes(-1) });
+                var mixed = store.Apply(platform, crowdedAccount, snapshot, "at capacity", false, null, token);
+                var persisted = Read(crowdedPath, crowdedKey);
+                if (mixed.Saved != 1 || mixed.OmittedByCapacity != 1 || mixed.Matched != 1 || persisted.Count != Capacity ||
+                    LeagueConversationService.ArchiveSaveState(mixed) != "archive-capacity" ||
+                    !persisted.Any(row => row.Body == "new at capacity") || persisted.Any(row => row.Body == message.Body))
+                    throw new InvalidOperationException("A partial archive save did not distinguish the persisted and omitted messages.");
+
             }
             finally { Directory.Delete(root, true); }
         }

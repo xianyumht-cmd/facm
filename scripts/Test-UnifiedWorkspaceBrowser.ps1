@@ -13,7 +13,7 @@ if ($homeTiles.Count -ne 4 -or $moreRoutes.Count -ne 23 -or @($moreRoutes | Sort
   throw 'Launcher or browse cards regressed to redundant subcaptions.'
 }
 $repairActions = @([regex]::Matches($source, '<div class="tool-row"><button[^>]*data-repair-action="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-tray','queue-restore','launch-recovery','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','settlement','restart','client-incidents','exit')
+$expectedRepairActions = @('window','auto','window-pin','window-unpin','window-center','window-next-monitor','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','window-reset','queue-minimize','queue-tray','queue-restore','launch-recovery','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-friend-toast-status','ux-friend-toast-on','ux-friend-toast-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','settlement','restart','crash-watch','client-incidents','inspect-local-dump','exit')
 if ($repairActions.Count -ne $expectedRepairActions.Count -or
     @(Compare-Object -ReferenceObject ($expectedRepairActions | Sort-Object) -DifferenceObject ($repairActions | Sort-Object) -CaseSensitive).Count) {
   throw 'Repair direct-action allowlist mismatch.'
@@ -33,6 +33,38 @@ $edge = @(
 if (-not $edge) { throw 'Edge missing from Windows visual runner.' }
 $target = New-Item -ItemType Directory -Path 'artifacts/Visual-Checks' -Force
 Add-Type -AssemblyName System.Drawing
+
+function Wait-VisualPng([string]$Path, [string]$Label) {
+  # Edge is a GUI executable; it can finish writing after the invocation returns.
+  # A plateau in file size is not proof that the output stream is closed.
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $iend = '00-00-00-00-49-45-4E-44-AE-42-60-82'
+  $lastState = 'not created'
+  do {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+      $stream = $null
+      try {
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+        $lastState = "$($stream.Length) bytes; PNG not complete"
+        if ($stream.Length -gt 1536) {
+          $null = $stream.Seek(-12, [System.IO.SeekOrigin]::End)
+          $footer = [byte[]]::new(12)
+          if ($stream.Read($footer, 0, $footer.Length) -eq $footer.Length -and [System.BitConverter]::ToString($footer) -eq $iend) { return }
+        }
+      } catch [System.IO.IOException] {
+        $lastState = 'not yet exclusively readable'
+      } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+      }
+    }
+    Start-Sleep -Milliseconds 250
+  } while ($clock.Elapsed.TotalSeconds -lt 25)
+  throw "${Label} screenshot missing or incomplete (25 s; $lastState)."
+}
+
+function Clear-VisualPng([string]$Path) {
+  if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
+}
 $cases = @(
   @{ Mode='home'; Width=342; Height=410; Tag='home-v2-collapsed' },
   @{ Mode='home'; Width=420; Height=400 },
@@ -120,16 +152,9 @@ document.body.appendChild(marker);
   $edgeArgs = @('--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--hide-scrollbars',"--user-data-dir=$profile","--screenshot=$imagePath","--window-size=$windowSize")
   if ($scene.Dpi) { $edgeArgs += "--force-device-scale-factor=$($scene.Dpi.ToString([System.Globalization.CultureInfo]::InvariantCulture))" }
   $edgeArgs += $uri
+  Clear-VisualPng $imagePath
   & $edge @edgeArgs
-  $previousSize = -1
-  $stable = $false
-  for ($attempt=0; $attempt -lt 40; $attempt++) {
-    $size = if (Test-Path -LiteralPath $imagePath) { (Get-Item $imagePath).Length } else { 0 }
-    if ($size -gt 1536 -and $size -eq $previousSize) { $stable = $true; break }
-    $previousSize = $size
-    Start-Sleep -Milliseconds 250
-  }
-  if (-not $stable) { throw "Unified browser screenshot missing: $mode" }
+  Wait-VisualPng $imagePath "Unified browser ($caseName)"
   $image = [System.Drawing.Bitmap]::FromFile($imagePath)
   try {
     $sample = $image.GetPixel(20,70)
@@ -315,16 +340,9 @@ $companionPng=Join-Path $target.FullName 'champselect-companion.png'
 Set-Content -LiteralPath $companionPath -Value $companionPage -Encoding utf8 -NoNewline
 $companionUri=([System.Uri]::new($companionPath)).AbsoluteUri
 $companionProfile=Join-Path $env:RUNNER_TEMP 'ggman-companion-browser-fixture'
+Clear-VisualPng $companionPng
 & $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$companionProfile" "--screenshot=$companionPng" '--window-size=380,480' $companionUri
-$companionPrevious=-1
-$companionStable=$false
-for ($attempt=0; $attempt -lt 40; $attempt++) {
-  $size=if (Test-Path -LiteralPath $companionPng) { (Get-Item -LiteralPath $companionPng).Length } else { 0 }
-  if ($size -gt 1536 -and $size -eq $companionPrevious) { $companionStable=$true; break }
-  $companionPrevious=$size
-  Start-Sleep -Milliseconds 250
-}
-if (-not $companionStable) { throw 'Champion Select overlay screenshot missing or incomplete.' }
+Wait-VisualPng $companionPng 'Champion Select overlay'
 $picture=[System.Drawing.Bitmap]::FromFile($companionPng)
 try {
   $mark=$picture.GetPixel(4,4)
@@ -382,14 +400,16 @@ scenePass=scenePass&&captureArm.disabled;
 captureClip.click();
 captureArm.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-arm:23';
-sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,Skipped:2});
+sendFixture({type:'highlight-status',Status:'armed',Running:true,Saved:1,SavedPictures:1,SavedClips:0,Skipped:2,LastSkip:'Fixture <b>skip</b>'});
 scenePass=scenePass&&captureArm.disabled&&!captureStop.disabled&&captureClip.disabled&&
- document.querySelector('#highlightStatus').textContent.includes('已保存 1');
+ document.querySelector('#highlightStatus').textContent.includes('已保存截图 1 · 已保存短片 0 · 已跳过 2 · Fixture <b>skip</b>')&&
+ !document.querySelector('#highlightStatus b');
 captureStop.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='live-highlight-stop';
 sendFixture({type:'live-failed'});
 sendFixture({type:'highlight-status',Status:'off',Running:false});
-scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled;
+scenePass=scenePass&&!captureArm.disabled&&captureStop.disabled&&
+ !document.querySelector('#highlightStatus').textContent.includes('Fixture');
 sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'9007199254740993',players:[
  {side:'enemy',name:'Opponent',champion:55},{side:'ally',name:'Ally',champion:22,score:'补刀 37'},
  {side:'ally',local:true,name:'Self',champion:99,score:'等级 6 · KDA 0/1/2 · 视野 0'},
@@ -412,8 +432,12 @@ sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'GameStart',launchDelayed:true});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('30 秒')&&
  document.querySelector('#sceneShortcut').dataset.route==='repair';
-sendFixture({type:'status',connected:true,phase:'GameStart',rankedLoading:true});
-scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='recommendation';
+sendFixture({type:'status',connected:true,phase:'GameStart',rankedLoading:true,launchStatus:'Unobservable'});
+scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='recommendation'&&
+ document.querySelector('#statusHint').textContent.includes('状态待确认');
+sendFixture({type:'status',connected:true,phase:'GameStart',launchStatus:'ProcessPresent'});
+scenePass=scenePass&&document.querySelector('#statusHint').textContent.includes('画面是否加载完成仍待确认')&&
+ document.querySelector('#sceneShortcut').dataset.route!=='repair';
 sendFixture({type:'status',connected:true,phase:'FailedToLaunch',launchDelayed:false});
 scenePass=scenePass&&document.querySelector('#statusHint').textContent===''&&
  document.querySelector('#statusConnection').textContent==='游戏启动失败'&&
@@ -422,7 +446,7 @@ sendFixture({type:'status',connected:false,observed:true,clientProcess:true,game
 scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
 sendFixture('detail:repair');
 sendFixture({type:'repair-state',available:true,auto:false});
-['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','queue-restore','launch-recovery'].forEach(function(action){
+['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-friend-toast-status','ux-friend-toast-on','ux-friend-toast-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','queue-restore','launch-recovery'].forEach(function(action){
  var button=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
  scenePass=scenePass&&!!button&&!button.disabled;
  if(button)button.click();
@@ -444,6 +468,23 @@ var incidentResult=document.querySelector('#repairResult');
 scenePass=scenePass&&incidentResult.textContent.includes('\n界面渲染进程 · 未响应')&&
  incidentResult.textContent.includes('后台 1 · 界面 0')&&
  getComputedStyle(incidentResult).whiteSpace==='pre-line';
+var inspectDump=document.querySelector('#repairPage [data-repair-action="inspect-local-dump"]');
+inspectDump.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:inspect-local-dump';
+sendFixture({type:'repair-result',status:'success',message:'转储元数据\nException=0xC0000005'});
+scenePass=scenePass&&incidentResult.textContent.includes('Exception=0xC0000005');
+var watch=document.querySelector('#repairPage [data-repair-action="crash-watch"]');
+var cancelWatch=document.querySelector('#repairPage [data-repair-action="crash-unwatch"]');
+sendFixture({type:'repair-state',available:true,queueMinimize:true,watchLabel:'Watch once',cancelWatchLabel:'Cancel watch'});
+scenePass=scenePass&&watch.textContent==='Watch once'&&!watch.disabled&&cancelWatch.hidden&&cancelWatch.disabled;
+watch.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:crash-watch';
+sendFixture({type:'repair-state',available:true,busy:true,crashWatching:true,watchLabel:'Watch once',cancelWatchLabel:'Cancel watch'});
+scenePass=scenePass&&watch.disabled&&!cancelWatch.hidden&&!cancelWatch.disabled&&cancelWatch.textContent==='Cancel watch';
+cancelWatch.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:crash-unwatch';
+sendFixture({type:'repair-state',available:true,queueMinimize:true});
+scenePass=scenePass&&cancelWatch.hidden&&cancelWatch.disabled;
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();
@@ -586,17 +627,18 @@ scenePass=scenePass&&document.querySelector('#insightPostgame').textContent.incl
  getComputedStyle(document.querySelector('#insightPostgame')).whiteSpace==='pre-line';
 var reviewCard=document.querySelector('#postgameReviewCard'),reviewButton=document.querySelector('#postgameReviewButton');
 var reviewRows=document.querySelector('#postgameReviewEvents'),reviewStatus=document.querySelector('#postgameReviewStatus');
-var reviewNav=document.querySelector('#postgameReviewNavigation'),reviewPrev=document.querySelector('#postgameReviewPrevious'),reviewNext=document.querySelector('#postgameReviewNext');
+var reviewNav=document.querySelector('#postgameReviewNavigation'),reviewPrev=document.querySelector('#postgameReviewPrevious'),reviewNext=document.querySelector('#postgameReviewNext'),reviewFilter=document.querySelector('#postgameReviewFilter');
 scenePass=scenePass&&reviewCard.hidden;
 sendFixture({type:'quick-insights',canReviewPostgame:true});
 reviewButton.click();
 scenePass=scenePass&&!reviewCard.hidden&&reviewButton.disabled&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:read';
-var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,status:'第 1 / 2 页 · 事件 1–24 / 25',
- rating:['MVP 参考 · Fixture','KDA 1/1'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
+var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,canFilterPersonal:true,status:'第 1 / 2 页 · 事件 1–24 / 25',
+ rating:['MVP 参考 · Fixture','KDA 1/1'],economy:['10:03 · 团队经济 己方 10000 / 对方 9000'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewRows.children.length===24&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
  !reviewNav.hidden&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
- document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1');
+ document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1')&&
+ document.querySelector('#postgameReviewEconomy').textContent.includes('10:03');
 reviewNext.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:page:7:2';
 sendFixture({type:'postgame-review',revision:7,page:2,pages:2,status:'第 2 / 2 页 · 事件 25–25 / 25',rating:reviewFirst.rating,events:['22:00 · 基地水晶摧毁']});
@@ -606,6 +648,16 @@ scenePass=scenePass&&reviewRows.children.length===1&&reviewRows.start===25&&revi
 reviewPrev.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:review:page:7:1';
 sendFixture(reviewFirst);
+reviewFilter.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:7:personal'&&reviewFilter.disabled;
+sendFixture(reviewFirst);
+scenePass=scenePass&&reviewFilter.disabled&&reviewRows.children.length===24;
+sendFixture({type:'postgame-review',revision:8,page:1,pages:1,personalOnly:true,canFilterPersonal:true,events:['只显示本人事件']});
+scenePass=scenePass&&!reviewFilter.disabled&&reviewFilter.textContent==='查看全部事件'&&reviewRows.children.length===1&&reviewNav.hidden;
+reviewFilter.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:8:all';
+sendFixture(Object.assign({},reviewFirst,{revision:9}));
+scenePass=scenePass&&reviewFilter.textContent==='仅看本人事件'&&reviewRows.children.length===24;
 sendFixture({type:'quick-insights-loading'});
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewCard.hidden&&reviewNav.hidden&&reviewRows.children.length===0&&reviewStatus.textContent==='';
@@ -613,7 +665,7 @@ sendFixture({type:'quick-insights',canReviewPostgame:true});
 reviewButton.click();
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewButton.disabled&&reviewRows.children.length===0&&reviewNav.hidden;
-sendFixture({type:'postgame-review',revision:8,page:1,pages:1,status:'unavailable'});
+sendFixture({type:'postgame-review',revision:10,page:1,pages:1,status:'unavailable'});
 scenePass=scenePass&&!reviewButton.disabled&&reviewRows.children.length===0&&reviewNav.hidden&&reviewStatus.textContent==='unavailable';
 sendFixture({type:'quick-insights',ranked:'单双排 黄金 II 50 LP · 评级相对段位参考 +12 LP',rewards:'Reward overview',
  rewardDetails:{summary:'Fixture totals',loot:['Essence ×23','<img src=x> shard ×2'],missions:['Active task · 0/5']}});
@@ -1002,9 +1054,24 @@ slotRepeat.value='2';slotRepeat.dispatchEvent(new Event('input'));slotButton.cli
 rewardPass=rewardPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:loot:slot-craft:23:1:2:2,1,1';
 sendFixture({type:'quick-insights-loading'});rewardPass=rewardPass&&rewardPanel.hidden&&rewardList.textContent===''&&rewardFilter.value==='';
 document.querySelector('[data-room-action="read"]').click();
-sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:[{id:1,label:'Friendly match · 3/10 人 · 需密码',canJoin:false,canJoinLocked:true},{id:2,label:'Open match · 1/10 人',canJoin:true}]});
 var createCustom=document.querySelector('[data-room-action="CustomCreate"]'),startCustom=document.querySelector('[data-room-action="CustomStart"]');
-var roomPass=!createCustom.disabled&&startCustom.disabled;
+var listedRoom=document.querySelector('#roomListed'),listedRow=document.querySelector('#roomListedRow');
+var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!listedRoom.disabled&&
+ listedRoom.options.length===2&&listedRoom.options[0].textContent.includes('3/10')&&listedRoom.options[0].textContent.includes('需密码');
+var listedJoin=document.querySelector('[data-room-action="JoinListedRoom"]');
+roomPass=roomPass&&listedJoin.disabled;
+listedRoom.value='1';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&listedJoin.disabled;
+var lockedJoin=document.querySelector('[data-room-action="JoinLockedListedRoom"]');
+roomPass=roomPass&&!lockedJoin.disabled;
+lockedJoin.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:2:JoinLockedListedRoom:1'&&lockedJoin.disabled;
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false,listedRoomStatus:'自定义房间 · 1 间',listedRooms:[{id:2,label:'Open match · 1/10 人',canJoin:true}]});
+
+listedRoom.value='2';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&!listedJoin.disabled;
+listedJoin.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:2:JoinListedRoom:2'&&listedJoin.disabled;
+sendFixture({type:'room-state',revision:2,available:true,canCreateCustom:true,canStartCustom:false});
 createCustom.click();
 var customMessage=window.__sceneCommands[window.__sceneCommands.length-1];
 roomPass=roomPass&&customMessage.startsWith('room:custom:')&&createCustom.disabled;
@@ -1013,11 +1080,22 @@ if(customMessage.startsWith('room:custom:')){
  roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
 }
 sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
-roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled;
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&listedRoom.options.length===0;
 startCustom.click();
 roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:true,recentInvitees:[{id:'3000000002',label:'Recent player'}]});
+var recentInvitee=document.querySelector('#roomRecentInvitee'),recentInvite=document.querySelector('[data-room-action="InviteRecent"]');
+roomPass=roomPass&&!recentInvitee.disabled&&recentInvite.disabled;
+recentInvitee.value='3000000002';recentInvitee.dispatchEvent(new Event('change'));recentInvite.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:4:InviteRecent:3000000002'&&recentInvite.disabled;
 sendFixture({type:'room-state',revision:4,available:false});
 roomPass=roomPass&&createCustom.disabled&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:true,canSwitchRed:true,canSwitchBlue:false});
+var switchRed=document.querySelector('[data-room-action="SwitchCustomTeam"][data-team="200"]');
+var switchBlue=document.querySelector('[data-room-action="SwitchCustomTeam"][data-team="100"]');
+roomPass=roomPass&&!switchRed.disabled&&switchBlue.disabled;
+switchRed.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:4:SwitchCustomTeam:200'&&switchRed.disabled;
 sendFixture({type:'room-state',revision:5,available:true,canCreateCustomQueue:true,customQueues:[{id:1235,label:'ARAM',maxSize:3}]});
 var modernCustom=document.querySelector('[data-room-action="CustomQueue"]'),customSize=document.querySelector('#roomCustomSize'),customPolicy=document.querySelector('#roomCustomPolicy');
 roomPass=roomPass&&modernCustom.disabled&&createCustom.disabled;
@@ -1065,15 +1143,33 @@ chatPass=chatPass&&!archiveSave.disabled;
 archiveSave.click();
 chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":5,"Index":1,"Action":"Save","Query":"","Confirm":false}';
 sendFixture({type:'conversation-state',revision:6,available:true,archiveAvailable:true,rows:[],presets:[],
- archive:{query:'',matched:1,summary:'1 条',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>',note:'再次保存时发现内容变化'}]}});
+ archive:{query:'',matched:3,count:4,summaryTemplate:'共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条',
+ moreMatchesTemplate:'还有 {0} 条匹配未载入，缩小搜索范围可查看。',rows:[{conversation:'Friend',sender:'Ally',body:'<img src=x>',note:'再次保存时发现内容变化'}]}});
 var archiveQuery=document.querySelector('#conversationArchiveQuery'),archiveResults=document.querySelector('#conversationArchiveResults');
+var archiveSummary=document.querySelector('#conversationArchiveSummary');
 var archiveExport=document.querySelector('[data-chat-action="ArchiveExport"]'),archiveClear=document.querySelector('[data-chat-action="ArchiveClear"]');
 chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&!archiveExport.disabled&&archiveClear.disabled;
-chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化');
+chatPass=chatPass&&archiveResults.textContent.includes('再次保存时发现内容变化')&&archiveResults.textContent.includes('还有 2 条匹配未载入');
+var archiveKeywords=document.querySelector('#conversationDisplayKeywords');
+var beforeKeyword=window.__sceneCommands.length;
+archiveKeywords.value='img';archiveKeywords.dispatchEvent(new Event('input'));
+chatPass=chatPass&&!archiveKeywords.disabled&&!archiveExport.disabled&&archiveResults.textContent.includes('已隐藏 1 条消息')&&
+ !archiveResults.textContent.includes('img src=x')&&archiveResults.textContent.includes('还有 2 条匹配未载入')&&
+ archiveSummary.textContent==='共 4 条 · 匹配 3 条 · 已显示 0 条'&&
+ window.__sceneCommands.length===beforeKeyword;
+archiveKeywords.value='';archiveKeywords.dispatchEvent(new Event('input'));
+chatPass=chatPass&&archiveResults.textContent.includes('<img src=x>')&&!archiveResults.querySelector('img')&&
+ archiveSummary.textContent==='共 4 条 · 匹配 3 条 · 已显示 1 条';
 archiveQuery.value='Ally';archiveQuery.dispatchEvent(new Event('input'));
 chatPass=chatPass&&archiveExport.disabled;
 document.querySelector('[data-chat-action="ArchiveSearch"]').click();
 chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":6,"Index":0,"Action":"Search","Query":"Ally","Confirm":false}';
+sendFixture({type:'conversation-state',revision:8,available:true,archiveAvailable:true,rows:[],history:[],archive:{
+ query:'Ally',matched:1,count:4,canClearMatches:true,rows:[{sender:'Ally',body:'match'}]}});
+var clearMatches=document.querySelector('[data-chat-action="ArchiveClearMatches"]');
+chatPass=chatPass&&!clearMatches.disabled&&archiveClear.disabled;
+clearMatches.click();
+chatPass=chatPass&&window.__sceneCommands.at(-1)==='room:chat:archive:{"Revision":8,"Index":0,"Action":"ClearMatches","Query":"Ally","Confirm":false}';
 sendFixture({type:'conversation-reset'});
 chatPass=chatPass&&document.querySelector('#conversationPanel').hidden&&chatTarget.options.length===0&&!chatHistory.textContent&&
  !archiveResults.textContent&&archiveQuery.value==='';
@@ -1100,6 +1196,17 @@ if(socialCommand.startsWith('room:social:apply:')){
  var parsedSocial=JSON.parse(socialCommand.substring('room:social:apply:'.length));
  socialPass=socialPass&&parsedSocial.Revision===5&&parsedSocial.Index===2&&parsedSocial.Action==='ToggleGroup';
 }
+sendFixture({type:'social-state',revision:5,available:true,selected:2,rows:[
+ {index:1,label:'Default',kind:'group'}, {index:2,label:'Group',kind:'group',canPrioritizeGroup:true}]});
+var prioritizeGroup=document.querySelector('[data-social-action="PrioritizeGroup"]');
+socialPass=socialPass&&!prioritizeGroup.disabled;
+prioritizeGroup.click();
+var prioritizeCommand=window.__sceneCommands.at(-1);
+socialPass=socialPass&&prioritizeCommand.startsWith('room:social:apply:');
+if(prioritizeCommand.startsWith('room:social:apply:')){
+ var parsedPriority=JSON.parse(prioritizeCommand.substring('room:social:apply:'.length));
+ socialPass=socialPass&&parsedPriority.Revision===5&&parsedPriority.Index===2&&parsedPriority.Action==='PrioritizeGroup';
+}
 sendFixture({type:'social-state',revision:6,available:true,selected:2,rows:[
  {index:1,label:'Group',kind:'group'}, {index:2,label:'Watched',kind:'friend',note:'private note',presenceReminder:false}]});
 var presenceOn=document.querySelector('[data-social-action="FriendPresenceOn"]');
@@ -1125,18 +1232,31 @@ sendFixture({type:'conversation-state',revision:9,result:'friend-chat-open',frie
  historyKnown:true,rows:[{index:1,label:'Chosen friend',canSend:true}],history:[],presets:[]});
 socialPass=socialPass&&chatText.value===''&&chatSend.disabled&&chatTarget.options.length===1&&chatTarget.options[0].textContent==='Chosen friend';
 var socialSearch=document.querySelector('#socialSearch'),socialSort=document.querySelector('#socialSort');
-var socialActivity=document.querySelector('#socialActivity');
+var socialActivity=document.querySelector('#socialActivity'),socialOnline=document.querySelector('#socialOnlineOnly');
 var rosterFixture={type:'social-state',revision:9,available:true,hasFriends:true,maxRemoval:8,selected:1,
  friendOrders:[[2,1],[1,2],[2,1]],rows:[
- {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',note:'Weekly duo',activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
- {index:2,label:'好友 · Alpha#CN1',kind:'friend',activity:'离线',canQueueRemoval:true},
+ {index:1,label:'好友 · Zulu#CN1 · Weekly duo',kind:'friend',friendIdentity:'Zulu#CN1',note:'Weekly duo',rosterLabel:'好友 · Zulu#CN1 · 游戏中 · Weekly duo',online:true,activity:'在线 · 游戏中 · 英雄 #22',canQueueRemoval:true},
+ {index:2,label:'好友 · Alpha#CN1',kind:'friend',friendIdentity:'Alpha#CN1',rosterLabel:'好友 · Alpha#CN1 · 离线',activity:'离线',canQueueRemoval:true},
  {index:3,label:'分组 · Team',kind:'group'}]};
 sendFixture(rosterFixture);
 socialText.value='draft note';
 socialSort.value='3';socialSort.dispatchEvent(new Event('change'));
-socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.value==='1'&&
- socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
-socialSearch.value='alpha#cn1';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.options[0].value==='2'&&socialTarget.options[0].textContent.includes('离线')&&
+ socialTarget.options[1].textContent.includes('游戏中')&&socialTarget.options[2].textContent==='分组 · Team'&&
+ socialTarget.value==='1'&&socialText.value==='draft note'&&socialActivity.textContent.includes('英雄 #22');
+var onlineCommands=window.__sceneCommands.length;
+socialOnline.checked=true;socialOnline.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.value==='1'&&socialText.value==='draft note'&&window.__sceneCommands.length===onlineCommands;
+socialOnline.checked=false;socialOnline.dispatchEvent(new Event('change'));
+socialPass=socialPass&&socialTarget.options.length===3;
+socialSearch.value='好友';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
+socialSearch.value=' weekly DUO ';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='1';
+socialSearch.value='Ｗｅｅｋｌｙ　ＤＵＯ';socialSearch.dispatchEvent(new Event('input'));
+socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='1'&&
+ window.__sceneCommands.length===onlineCommands;
+socialSearch.value='　ＡＬＰＨＡ＃ｃｎ１　';socialSearch.dispatchEvent(new Event('input'));
 var removeFriend=document.querySelector('[data-social-action="RemoveFriend"]');
 socialPass=socialPass&&socialTarget.options.length===1&&socialTarget.options[0].value==='2'&&
  socialTarget.value===''&&removeFriend.disabled&&socialActivity.hidden;
@@ -1155,13 +1275,19 @@ batchAdd.click();batchDelete.click();
 socialPass=socialPass&&batchDelete.disabled&&window.__sceneCommands.at(-1)==='room:social:remove:{"Revision":9,"Indices":[2,1]}';
 sendFixture(Object.assign({},rosterFixture,{revision:10,sameOwner:true}));
 socialPass=socialPass&&batchList.options.length===0;
+socialTarget.value='2';socialTarget.dispatchEvent(new Event('change'));
+document.querySelector('#socialPanel [data-social-action="read"]').click();
+socialPass=socialPass&&window.__sceneCommands.at(-1)==='room:social:read:10:2';
+sendFixture(Object.assign({},rosterFixture,{revision:13,sameOwner:true,selected:0}));
+socialPass=socialPass&&socialTarget.selectedIndex===-1&&removeFriend.disabled;
 socialSearch.value='absent';socialSearch.dispatchEvent(new Event('input'));
 socialPass=socialPass&&socialTarget.disabled&&socialActivity.textContent.includes('没有符合条件');
+socialOnline.checked=true;socialOnline.dispatchEvent(new Event('change'));
 sendFixture({type:'social-state',revision:11,available:true,hasFriends:false,sameOwner:false,filter:-1,
  rows:[{index:1,label:'Incoming',kind:'request',direction:'in',canRequestAction:true}]});
-socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
+socialPass=socialPass&&socialSearch.value===''&&socialSearch.disabled&&!socialOnline.checked&&socialOnline.disabled&&socialTarget.options.length===1&&socialActivity.hidden;
 sendFixture(Object.assign({},rosterFixture,{revision:12,sameOwner:false,selected:0}));
-socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3;
+socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTarget.options.length===3&&socialTarget.selectedIndex===-1;
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');
@@ -1297,6 +1423,20 @@ sendFixture('detail:client-status');
 startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+var fieldButton=document.querySelector('#fieldDiagnosticExport');
+var draftConsentButton=document.querySelector('#draftEvidenceToggle');
+var fieldResult=document.querySelector('#fieldDiagnosticResult');
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled;
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:false});
+var fieldCommands=window.__sceneCommands.length;
+fieldButton.click();fieldButton.click();draftConsentButton.click();
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled&&
+ window.__sceneCommands.slice(fieldCommands).join(',')==='field-diagnostics,draft-evidence-toggle';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Stop fixture',
+  busy:false,collectionEnabled:true,summary:'<b>Saved fixture</b>'});
+startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
+ draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
+ !fieldResult.querySelector('b');
 sendFixture('home');
 var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
 var actualRoutes=Array.from(document.querySelectorAll('#other .tile:not(.subroute)')).map(x=>x.dataset.route);
@@ -1306,7 +1446,115 @@ var search=document.querySelector('#toolSearch');search.value='自动选禁';sea
 var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);
 indexPass=indexPass&&found.length===1&&found[0].dataset.route==='auto-selection';
 if(found.length===1){found[0].click();indexPass=indexPass&&window.__sceneCommands.at(-1)==='open:auto-selection';}
-search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');
+var aliasStart=window.__sceneCommands.length;
+search.value='ＣＰＵ　内存';search.dispatchEvent(new Event('input',{bubbles:true}));
+var aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
+indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.section==='performance';
+search.value='重连　卡住';search.dispatchEvent(new Event('input',{bubbles:true}));
+aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
+indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.route==='repair'&&
+ window.__sceneCommands.length===aliasStart;
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');sendFixture('sidebar:close');
+var toolKeysStart=window.__sceneCommands.length;
+document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.at(-1)==='sidebar:open'&&window.__sceneCommands.length===toolKeysStart+1;
+sendFixture('sidebar:open');
+indexPass=indexPass&&document.activeElement===search;
+search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement.dataset.route==='client-status'&&window.__sceneCommands.length===toolKeysStart+1;
+document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement===search;
+search.value='战绩';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement.dataset.route==='player'&&window.__sceneCommands.length===toolKeysStart+1;
+var heldResultEnter=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var freshResultEnter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldResultEnter);
+document.activeElement.dispatchEvent(freshResultEnter);
+indexPass=indexPass&&heldResultEnter.defaultPrevented&&!freshResultEnter.defaultPrevented&&
+ document.activeElement.dataset.route==='player'&&window.__sceneCommands.length===toolKeysStart+1;
+search.focus();
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+var firstSearchMatch=document.activeElement;
+firstSearchMatch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+indexPass=indexPass&&firstSearchMatch.dataset.route==='player'&&document.activeElement.dataset.route==='player-advanced';
+document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement===firstSearchMatch&&window.__sceneCommands.length===toolKeysStart+1;
+var enabledSearchTiles=Array.from(document.querySelectorAll('#other .tile:not([hidden]):not([disabled])'));
+var endResult=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true});
+firstSearchMatch.dispatchEvent(endResult);
+indexPass=indexPass&&endResult.defaultPrevented&&document.activeElement===enabledSearchTiles.at(-1);
+var homeResult=new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(homeResult);
+indexPass=indexPass&&homeResult.defaultPrevented&&document.activeElement===firstSearchMatch;
+search.focus();
+var searchCaretHome=new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true});
+var searchCaretEnd=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true});
+search.dispatchEvent(searchCaretHome);search.dispatchEvent(searchCaretEnd);
+indexPass=indexPass&&!searchCaretHome.defaultPrevented&&!searchCaretEnd.defaultPrevented&&
+ document.activeElement===search&&window.__sceneCommands.length===toolKeysStart+1;
+search.setSelectionRange(1,1);
+var composingSearchShortcut=new KeyboardEvent('keydown',{key:'k',ctrlKey:true,isComposing:true,bubbles:true,cancelable:true});
+search.dispatchEvent(composingSearchShortcut);
+indexPass=indexPass&&!composingSearchShortcut.defaultPrevented&&search.selectionStart===1&&search.selectionEnd===1;
+var searchAgain=new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true});
+search.dispatchEvent(searchAgain);
+indexPass=indexPass&&searchAgain.defaultPrevented&&search.value==='战绩'&&search.selectionStart===0&&
+ search.selectionEnd===search.value.length&&window.__sceneCommands.length===toolKeysStart+1;
+firstSearchMatch.focus();
+firstSearchMatch.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement===search&&search.selectionStart===0&&
+ search.selectionEnd===search.value.length&&window.__sceneCommands.length===toolKeysStart+1;
+firstSearchMatch.focus();
+var escapeFromResult=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+firstSearchMatch.dispatchEvent(escapeFromResult);
+indexPass=indexPass&&escapeFromResult.defaultPrevented&&search.value===''&&document.activeElement===search&&
+ window.__sceneCommands.length===toolKeysStart+1;
+search.value='战绩';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+indexPass=indexPass&&search.value===''&&window.__sceneCommands.length===toolKeysStart+1;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
+sendFixture('sidebar:close');
+indexPass=indexPass&&document.activeElement===document.querySelector('#sidebarToggle')&&document.querySelector('#other').hidden;
+var repeatAfterClose=new KeyboardEvent('keydown',{key:'Escape',repeat:true,bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(repeatAfterClose);
+indexPass=indexPass&&repeatAfterClose.defaultPrevented&&
+ window.__sceneCommands.length===toolKeysStart+2&&window.__sceneCommands.at(-1)==='sidebar:close';
+sendFixture('sidebar:open');
+var enterStart=window.__sceneCommands.length;
+search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&window.__sceneCommands.length===enterStart;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+var enterCommands=window.__sceneCommands.slice(enterStart);
+// The normal route click also requests sidebar dismissal in narrow layouts.
+var expectedEnterCommands=innerWidth<=650?'sidebar:close,open:client-status':'open:client-status';
+indexPass=indexPass&&enterCommands.join(',')===expectedEnterCommands;
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
+sendFixture('sidebar:close');
+sendFixture('detail:presence');
+sendFixture({type:'presence-state',connected:true,message:'原签名'});
+var editingSignature=document.querySelector('#presenceSignature');
+var savedSignature=editingSignature.value;
+editingSignature.value='未保存的签名';editingSignature.focus();
+var editEscapeStart=window.__sceneCommands.length;
+var editEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+editingSignature.dispatchEvent(editEscape);
+indexPass=indexPass&&!editEscape.defaultPrevented&&document.activeElement===editingSignature&&
+ editingSignature.value==='未保存的签名'&&window.__sceneCommands.length===editEscapeStart;
+var editCtrlHome=new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true});
+var editAltLeft=new KeyboardEvent('keydown',{key:'ArrowLeft',altKey:true,bubbles:true,cancelable:true});
+editingSignature.dispatchEvent(editCtrlHome);editingSignature.dispatchEvent(editAltLeft);
+indexPass=indexPass&&!editCtrlHome.defaultPrevented&&!editAltLeft.defaultPrevented&&
+ document.activeElement===editingSignature&&editingSignature.value==='未保存的签名'&&window.__sceneCommands.length===editEscapeStart;
+var passiveCtrlHome=new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true});
+document.body.dispatchEvent(passiveCtrlHome);
+indexPass=indexPass&&passiveCtrlHome.defaultPrevented&&window.__sceneCommands.length===editEscapeStart+1&&
+ window.__sceneCommands.at(-1)==='home';
+editingSignature.value=savedSignature;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
@@ -1387,14 +1635,9 @@ foreach ($skin in $skins) {
   Set-Content -LiteralPath $htmlPath -Value $page -Encoding utf8 -NoNewline
   $uri=([System.Uri]::new($htmlPath)).AbsoluteUri
   $profile=Join-Path $env:RUNNER_TEMP "ggman-skin-$($skin.Id)"
+  Clear-VisualPng $imagePath
   & $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$profile" "--screenshot=$imagePath" '--window-size=420,400' $uri
-  $previous=-1;$stable=$false
-  for($attempt=0;$attempt -lt 40;$attempt++){
-    $size=if(Test-Path -LiteralPath $imagePath){(Get-Item -LiteralPath $imagePath).Length}else{0}
-    if($size -gt 1536 -and $size -eq $previous){$stable=$true;break}
-    $previous=$size;Start-Sleep -Milliseconds 250
-  }
-  if(-not $stable){throw "Skin screenshot missing: $($skin.Id)"}
+  Wait-VisualPng $imagePath "Skin ($($skin.Id))"
   $bitmap=[System.Drawing.Bitmap]::FromFile($imagePath)
   try{
     $marker=$bitmap.GetPixel(4,4)

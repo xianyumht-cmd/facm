@@ -70,12 +70,16 @@ namespace FACM.League
         private const int FreshnessMs = 3000;
         private readonly int _remaining;
         private readonly long _stamp;
+        private readonly int _sourceAgeMs;
         internal bool Precise { get; }
+        internal string Phase { get; }
 
-        private LeagueChampSelectTimerSample(int remaining, long stamp, bool precise)
+        private LeagueChampSelectTimerSample(string phase, int remaining, long stamp, bool precise, int sourceAgeMs = 0)
         {
+            Phase = phase;
             _remaining = remaining;
             _stamp = stamp;
+            _sourceAgeMs = sourceAgeMs;
             Precise = precise;
         }
 
@@ -86,12 +90,13 @@ namespace FACM.League
             if ((phase != "PLANNING" && phase != "BAN_PICK" && phase != "FINALIZATION" && phase != "GAME_STARTING") ||
                 !int.TryParse(Convert.ToString(remaining, CultureInfo.InvariantCulture), NumberStyles.None,
                     CultureInfo.InvariantCulture, out milliseconds) || milliseconds > MaxPhaseMs) return null;
-            if (sourceEpoch == null) return new LeagueChampSelectTimerSample(milliseconds, stamp, false);
+            if (sourceEpoch == null) return new LeagueChampSelectTimerSample(phase, milliseconds, stamp, false);
             long epoch;
             if (!long.TryParse(Convert.ToString(sourceEpoch, CultureInfo.InvariantCulture), NumberStyles.None,
                     CultureInfo.InvariantCulture, out epoch) || epoch <= 0 || epoch > observedEpoch ||
                 observedEpoch - epoch > MaxPhaseMs) return null;
-            return new LeagueChampSelectTimerSample(Math.Max(0, milliseconds - (int)(observedEpoch - epoch)), stamp, true);
+            var sourceAge = (int)(observedEpoch - epoch);
+            return new LeagueChampSelectTimerSample(phase, Math.Max(0, milliseconds - sourceAge), stamp, true, sourceAge);
         }
 
         private double Age(long stamp) => (stamp - (double)_stamp) * 1000d / Stopwatch.Frequency;
@@ -106,6 +111,12 @@ namespace FACM.League
         {
             if (ValidFor(stamp) <= 0) return null;
             return Precise ? Math.Max(0, _remaining - (int)Math.Floor(Age(stamp))) : _remaining;
+        }
+
+        internal int? VoiceRemainingAt(long stamp)
+        {
+            var localAge = Age(stamp);
+            return Precise && localAge >= 0 && _sourceAgeMs + localAge < FreshnessMs ? RemainingAt(stamp) : null;
         }
 
         internal static string Format(int milliseconds, bool precise) =>
@@ -124,8 +135,15 @@ namespace FACM.League
                 sample.RemainingAt(start - Stopwatch.Frequency) != null ||
                 Format(3250, true) != "3.3s" || Format(3250, false) != "4s")
                 throw new InvalidOperationException("Champ Select timer lost source correction, monotonic age or freshness.");
+            var late = Create("BAN_PICK", 5500, epoch - 2500, epoch, start);
+            var expired = start + Stopwatch.Frequency;
+            if (late?.VoiceRemainingAt(start) != 3000 || late.VoiceRemainingAt(expired) != null ||
+                late.RemainingAt(expired) != 2000 || late.VoiceRemainingAt(start - Stopwatch.Frequency) != null ||
+                Create("BAN_PICK", 5500, epoch - 3000, epoch, start)?.VoiceRemainingAt(start) != null)
+                throw new InvalidOperationException("A delayed source timer was still eligible for voice, or display freshness changed.");
             var fallback = Create("BAN_PICK", 4500, null, epoch, start);
             if (fallback == null || fallback.Precise || fallback.RemainingAt(elapsed) != 4500 ||
+                fallback.VoiceRemainingAt(start) != null ||
                 Create("BAN_PICK", 4500, epoch + 1, epoch, start) != null ||
                 Create("BAN_PICK", 4500, epoch - 600001, epoch, start) != null ||
                 Create("BAN_PICK", 4500, "invalid", epoch, start) != null ||
@@ -243,6 +261,9 @@ namespace FACM.League
         internal bool HasDraftMutationTime => !DraftMutationDeadlineUtcMs.HasValue ||
             DraftMutationDeadlineUtcMs.Value > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         internal bool TimerActionSetsPresent { get; set; }
+        internal bool AllowsTeamBoost { get; set; }
+        internal bool CanReadTeamBoost => SessionAvailable && ClientSession != null && DraftSwapLocalCellKnown &&
+            AllowsTeamBoost && TimerPhase == "FINALIZATION" && DraftMutationDeadlineUtcMs.HasValue && HasDraftMutationTime;
         internal LeagueChampSelectActionSetSample TimerActionSet { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public List<int> ChampionIds { get; private set; }

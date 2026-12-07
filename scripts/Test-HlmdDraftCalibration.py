@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+from random import Random
 import re
 import sys
 
@@ -14,6 +15,8 @@ MAX_STRATA = 1_024
 MAX_LINE_BYTES = 2_048
 MAX_EXPORT_BYTES = 128 * 1024
 MAX_EXPORT_FILES = 20_000
+MIN_PAIRED_INTERVAL = 30
+PAIR_RESAMPLES = 500
 FIELDS = {"episode", "patch", "queueId", "phase", "observedAtMs", "outcomeAtMs", "ally", "enemy", "won"}
 ROLE_FIELDS = {"allyRoles", "enemyRoles"}
 ROLES = ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")
@@ -124,7 +127,15 @@ def load_outcome_exports(directory):
                     and type(row.get("participantId")) is int and row["participantId"] == record["selectedParticipant"]]
         if len(selected) != 1 or not valid_int(selected[0].get("championId"), 1, 65535):
             raise ValueError(f"match export #{number}: selected champion is unresolved")
-        outcomes[record["gameId"]] = (record["queueId"], selected[0]["championId"], record["selectedOutcome"] == "win")
+        created, duration = record.get("playedAtUnixMs"), record.get("durationSeconds")
+        if ((created is not None and not valid_int(created, 1, MAX_EPOCH_MS))
+                or (duration is not None and not valid_int(duration, 1, 2**31 - 1))):
+            raise ValueError(f"match export #{number}: invalid match timing")
+        earliest_end = created + duration * 1000 if created is not None and duration is not None else None
+        if earliest_end is not None and earliest_end > MAX_EPOCH_MS:
+            raise ValueError(f"match export #{number}: invalid match completion time")
+        outcomes[record["gameId"]] = (record["queueId"], selected[0]["championId"],
+                                      record["selectedOutcome"] == "win", earliest_end)
     if not outcomes:
         raise ValueError("no ggman-match-detail exports found")
     return outcomes
@@ -137,6 +148,14 @@ def pair_outcome(row, outcomes):
     match = outcomes.get(row["gameId"])
     if match is None or (row["queueId"], row["selfChampion"]) != match[:2] or row["selfChampion"] not in read_team(row["ally"]):
         raise ValueError("no outcome matches the draft's game, queue and local champion")
+    # A result dated before the exported game could have ended must not leak into an earlier cohort.
+    earliest_end = match[3]
+    if earliest_end is not None and (not valid_int(row["outcomeAtMs"], 1, MAX_EPOCH_MS)
+                                     or row["outcomeAtMs"] < earliest_end):
+        raise ValueError("claimed outcome predates the exported match's possible completion")
+    if (earliest_end is not None and valid_int(row["observedAtMs"], 1, MAX_EPOCH_MS)
+            and row["observedAtMs"] >= earliest_end):
+        raise ValueError("draft observation is not before exported match completion")
     return {key: value for key, value in row.items() if key not in ("gameId", "selfChampion")} | {"won": match[2]}
 
 
@@ -162,11 +181,16 @@ def split_drafts(path, calibration_start, evaluation_start, outcomes=None):
                     raise ValueError("one game maps to multiple draft episodes")
                 episode_key = (draft.patch, draft.queue, draft.outcome, draft.won, game)
                 if draft.episode not in episodes:
-                    episodes[draft.episode] = (episode_key, set())
+                    episodes[draft.episode] = (episode_key, {})
                 key, phases = episodes[draft.episode]
                 if key != episode_key or draft.phase in phases:
                     raise ValueError("duplicate or conflicting episode observation")
-                phases.add(draft.phase)
+                phases[draft.phase] = draft.observed
+                # File order is irrelevant; a phase from after finalization cannot
+                # serve as the earlier BAN_PICK observation for the same game.
+                if ("BAN_PICK" in phases and "FINALIZATION" in phases
+                        and phases["BAN_PICK"] > phases["FINALIZATION"]):
+                    raise ValueError("BAN_PICK observation follows FINALIZATION in the same episode")
             except json.JSONDecodeError as exc:
                 raise ValueError(f"line {line_number}: malformed JSON") from exc
             except (ValueError, RecursionError) as exc:
@@ -255,6 +279,54 @@ def metrics(rows):
             "logLoss": round(-sum(math.log(p if won else 1 - p) for p, won in rows) / count, 8)}
 
 
+def paired_deltas(rows):
+    """Candidate minus reference loss on the same chronological holdout rows."""
+    bp, lp = [0.0], [0.0]
+    for candidate, reference, won in rows:
+        bp.append(bp[-1] + ((candidate - won) ** 2 - (reference - won) ** 2))
+        c, r = (candidate, reference) if won else (1 - candidate, 1 - reference)
+        lp.append(lp[-1] + (math.log(r) - math.log(c)))
+    count = len(bp) - 1
+    if not count:
+        return {"n": 0, "brierDelta": None, "logLossDelta": None, "interval95": None}
+    result = {"n": count, "brierDelta": round(bp[-1] / count, 8),
+              "logLossDelta": round(lp[-1] / count, 8), "interval95": None}
+    if count < MIN_PAIRED_INTERVAL:
+        return result
+
+    def circular_sum(prefix, start, length):
+        end = start + length
+        return (prefix[end] if end <= count else prefix[count] + prefix[end - count]) - prefix[start]
+
+    # Use one set of consecutive-block draws for both losses on every replicate.
+    length = math.isqrt(count)
+    blocks, remainder = divmod(count, length)
+    rng = Random(0)
+    b_draws, l_draws = [], []
+    for _ in range(PAIR_RESAMPLES):
+        b_total = l_total = 0.0
+        for _ in range(blocks):
+            start = rng.randrange(count)
+            b_total += circular_sum(bp, start, length)
+            l_total += circular_sum(lp, start, length)
+        if remainder:
+            start = rng.randrange(count)
+            b_total += circular_sum(bp, start, remainder)
+            l_total += circular_sum(lp, start, remainder)
+        b_draws.append(b_total / count)
+        l_draws.append(l_total / count)
+
+    def limits(draws):
+        draws.sort()
+        return [round(draws[math.floor(0.025 * (PAIR_RESAMPLES - 1))], 8),
+                round(draws[math.ceil(0.975 * (PAIR_RESAMPLES - 1))], 8)]
+
+    result["interval95"] = {"method": "chronological-circular-block-percentile",
+                            "blockLength": length, "resamples": PAIR_RESAMPLES,
+                            "brier": limits(b_draws), "logLoss": limits(l_draws)}
+    return result
+
+
 def evaluate_visibility(name, use_enemy, calib, test, baseline, effects, minimum):
     bins = defaultdict(list)
     calibrated = defaultdict(list)
@@ -295,6 +367,8 @@ def evaluate_visibility(name, use_enemy, calib, test, baseline, effects, minimum
             "abstainedInsufficientCalibration": insufficient_calibration,
             "candidate": metrics(list(predictions.values())),
             "matchedBaseline": metrics([(baseline, won) for _, won in predictions.values()]),
+            "pairedVsBaseline": paired_deltas((predictions[row.episode][0], baseline, row.won)
+                                              for row in eligible if row.episode in predictions),
             "bins": reliability}, predictions
 
 
@@ -308,18 +382,22 @@ def evaluate(strata, dropped, calibration_start, evaluation_start, minimum):
             result["status"] = "insufficient-cohorts"
         else:
             baseline, effects = train(training, minimum)
+            test = sorted(test, key=lambda row: (row.observed, row.episode))
             result["baseline"] = metrics([(baseline, row.won) for row in test])
             ally, _ = evaluate_visibility("ally-visible", False, calib, test, baseline, effects, minimum)
             both, both_predictions = evaluate_visibility("both-visible", True, calib, test, baseline, effects, minimum)
             ally_when_both, ally_predictions = evaluate_visibility("both-visible", False, calib, test, baseline, effects, minimum)
             result["visibility"] = {"ally-visible": ally, "both-visible": both,
                                     "ally-model-on-both-visible": ally_when_both}
-            shared = sorted(both_predictions.keys() & ally_predictions.keys())
+            shared_keys = both_predictions.keys() & ally_predictions.keys()
+            shared = [row.episode for row in test if row.episode in shared_keys]
             result["matchedBothVisible"] = {
                 "count": len(shared),
                 "baseline": metrics([(baseline, both_predictions[key][1]) for key in shared]),
                 "ally": metrics([ally_predictions[key] for key in shared]),
                 "both": metrics([both_predictions[key] for key in shared]),
+                "pairedBothVsAlly": paired_deltas((both_predictions[key][0], ally_predictions[key][0],
+                                                  both_predictions[key][1]) for key in shared),
             }
             result["status"] = ("evaluated" if any(x["predicted"] for x in result["visibility"].values())
                                 else "no-supported-predictions")
@@ -359,6 +437,22 @@ def self_test():
         assert ally["predicted"] == 50 and ally["candidate"]["brier"] < ally["matchedBaseline"]["brier"]
         assert both["predicted"] == 50 and both["abstainedInsufficientFeatures"] == 1
         assert report["matchedBothVisible"]["count"] == 50
+        delta = ally["pairedVsBaseline"]
+        assert delta["n"] == 50 and delta["brierDelta"] < 0 and delta["interval95"]["brier"][1] < 0
+        assert abs(delta["brierDelta"] - (ally["candidate"]["brier"] - ally["matchedBaseline"]["brier"])) < 2e-8
+        assert report["matchedBothVisible"]["pairedBothVsAlly"]["n"] == 50
+        assert paired_deltas([(0.7, 0.7, True)] * 31)["interval95"]["brier"] == [0.0, 0.0]
+        small = paired_deltas([(0.8, 0.5, True)] * 29)
+        assert small["logLossDelta"] < 0 and small["interval95"] is None
+        assert paired_deltas([])["brierDelta"] is None
+        balanced = paired_deltas([(0.8, 0.5, True)] * 25 + [(0.5, 0.8, True)] * 25)
+        assert abs(balanced["brierDelta"]) < 1e-8
+        assert balanced["interval95"]["brier"][0] < 0 < balanced["interval95"]["brier"][1]
+        write(list(reversed(records)))
+        shuffled, excluded = split_drafts(path, first, second)
+        shuffled_report = evaluate(shuffled, excluded, first, second, 20)["strata"][0]
+        assert shuffled_report["matchedBothVisible"]["pairedBothVsAlly"] == report["matchedBothVisible"]["pairedBothVsAlly"]
+        assert shuffled_report["visibility"]["ally-visible"]["pairedVsBaseline"] == delta
         assert evaluate(strata, dropped, first, second, 120)["strata"][0]["status"] == "insufficient-cohorts"
         alternate_roles = [read_draft(dict(record, ally=[1, None, None, None, None],
                                            allyRoles=["TOP" if record["won"] else "MIDDLE", None, None, None, None]))
@@ -374,6 +468,23 @@ def self_test():
             assert "duplicate or conflicting" in str(exc)
         else:
             raise AssertionError("accepted duplicated episode")
+
+        final = dict(records[10], observedAtMs=24)
+        earlier = dict(final, phase="BAN_PICK", observedAtMs=20)
+        for ordered_rows in ([earlier, final], [final, earlier],
+                             [final, dict(earlier, observedAtMs=final["observedAtMs"])]):
+            write(ordered_rows)
+            phase_strata, excluded = split_drafts(path, first, second)
+            assert len(phase_strata) == 2 and excluded == 0
+        reversed_phase = dict(earlier, observedAtMs=25)
+        for ordered_rows in ([reversed_phase, final], [final, reversed_phase]):
+            write(ordered_rows)
+            try:
+                split_drafts(path, first, second)
+            except ValueError as exc:
+                assert "BAN_PICK observation follows FINALIZATION" in str(exc) and final["episode"] not in str(exc)
+            else:
+                raise AssertionError("accepted reversed episode phase times")
 
         directory = Path(temp) / "outcomes"
         directory.mkdir()
@@ -393,6 +504,29 @@ def self_test():
             assert "local champion" in str(exc) and known_match not in str(exc)
         else:
             raise AssertionError("accepted mismatched outcome export")
+        export = directory / "export.json"
+        earned = json.loads(export.read_text(encoding="utf-8-sig"))
+        export.write_text(json.dumps(dict(earned, playedAtUnixMs=100, durationSeconds=1)), encoding="utf-8")
+        dated = load_outcome_exports(directory)
+        try:
+            write([pair])
+            split_drafts(path, first, second, dated)
+        except ValueError as exc:
+            assert "predates" in str(exc) and known_match not in str(exc)
+        else:
+            raise AssertionError("accepted a result before exported completion")
+        write([dict(pair, outcomeAtMs=1100)])
+        kept, excluded = split_drafts(path, first, second, dated)
+        assert not kept and excluded == 1  # The outcome crossing the first boundary cannot train either cohort.
+        assert pair_outcome(dict(pair, observedAtMs=1099, outcomeAtMs=1101), dated)["won"]
+        for observed_at in (1100, 1101):
+            suspicious = dict(pair, observedAtMs=observed_at, outcomeAtMs=1200)
+            try:
+                pair_outcome(suspicious, dated)
+            except ValueError as exc:
+                assert "not before exported match completion" in str(exc) and known_match not in str(exc)
+            else:
+                raise AssertionError("accepted a draft observed after the exported game could have finished")
         write([pair, dict(pair, episode="c" * 32)])
         try:
             split_drafts(path, first, second, outcomes)

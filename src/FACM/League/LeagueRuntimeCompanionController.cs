@@ -122,6 +122,12 @@ namespace FACM.League
         public bool SupportsReroll { get { return !_disposed && _bench.SupportsReroll; } }
         public bool SupportsDraftSwaps { get { return !_disposed && _bench.SupportsDraftSwaps; } }
 
+        public Task<LeagueTeamBoostQuote> ReadTeamBoostQuoteAsync(LeagueRuntimeCompanionSnapshot expected, CancellationToken token)
+        {
+            ThrowIfDisposed();
+            return _bench.ReadTeamBoostQuoteAsync(expected?.QuickPickState, token);
+        }
+
         public Task<LeagueDraftSwapObservation[]> ReadDraftSwapsAsync(LeagueRuntimeCompanionSnapshot expected, CancellationToken token)
         {
             ThrowIfDisposed();
@@ -202,6 +208,8 @@ namespace FACM.League
                     }
                 }
 
+                var observationOwner = (_leagueClient as ILeagueClientAssetSessionSource)?.AssetSession;
+
                 CancellationTokenSource obsoleteBuild = null;
                 CancellationTokenSource obsoleteComposition, compositionRequest;
                 LeagueBenchQuickPickState compositionOwner;
@@ -238,8 +246,12 @@ namespace FACM.League
                     _snapshot.TimerPhase = state == null ? null : state.TimerPhase;
                     _snapshot.TimerMillisecondsLeft = state == null ? 0 : state.TimerMillisecondsLeft;
                     _snapshot.TimerSample = sessionAvailable ? state.TimerSample : null;
-                    _snapshot.DraftObservationInterrupted = _draftHealth.Observe(phaseObserved,
-                        sessionAvailable, string.Equals(state?.TimerPhase ?? prior?.TimerPhase, "GAME_STARTING", StringComparison.Ordinal), Stopwatch.GetTimestamp());
+                    var currentStateObserved = sessionAvailable &&
+                        LeagueEncounterReplayService.SessionMatches(state.ClientSession, observationOwner);
+                    var currentTimerPhase = currentStateObserved ? state.TimerPhase :
+                        LeagueEncounterReplayService.SessionMatches(prior?.ClientSession, observationOwner) ? prior.TimerPhase : null;
+                    _snapshot.DraftObservationInterrupted = _draftHealth.Observe(observationOwner, phaseObserved,
+                        currentStateObserved, string.Equals(currentTimerPhase, "GAME_STARTING", StringComparison.Ordinal), Stopwatch.GetTimestamp());
                     _snapshot.AllyBans = CopyInts(state == null ? null : state.AllyBans);
                     _snapshot.EnemyBans = CopyInts(state == null ? null : state.EnemyBans);
                     _snapshot.Players = CopyPlayers(state == null ? null : state.Players);

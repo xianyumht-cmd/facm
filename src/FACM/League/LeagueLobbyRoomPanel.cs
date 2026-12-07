@@ -25,7 +25,12 @@ namespace FACM.League
         private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart, _customQueueCreate;
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly TextBox _customName, _customPassword;
-        private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
+        private readonly ComboBox _listedRooms;
+        private readonly Button _joinListed, _joinLocked;
+        private readonly Label _listedStatus;
+        private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
+        private readonly Button _changeBotRole, _inviteRecent, _switchBlue, _switchRed;
+        private readonly ComboBox _recentInvitees;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
         private readonly FlowLayoutPanel _controls;
@@ -64,6 +69,10 @@ namespace FACM.League
             }
             _positions = MakeButton("设置位置");
             _spectator = MakeButton("进入观战位");
+            _switchBlue = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomSwitchBlue));
+            _switchRed = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomSwitchRed));
+            _switchBlue.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.SwitchCustomTeam, 100); };
+            _switchRed.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.SwitchCustomTeam, 200); };
             _grant = MakeButton("授予邀请权限");
             _revoke = MakeButton("撤销邀请权限");
             _positions.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.Positions, Selected(_firstRole) * 10 + Selected(_secondRole)); };
@@ -104,10 +113,23 @@ namespace FACM.League
                 combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _controls.Controls.Add(MakeRow(_customQueues, _customSize, _customPolicy));
             _controls.Controls.Add(_customQueueCreate);
+            _listedRooms = MakeCombo();
+            _listedRooms.Width = 250;
+            _listedRooms.DropDownWidth = 350;
+            _listedRooms.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomListedLabel);
+            _listedStatus = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
+            _controls.Controls.Add(_listedStatus);
+            _joinListed = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomListedJoin));
+            _joinListed.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinListedRoom, Selected(_listedRooms)); };
+            _listedRooms.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _joinLocked = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinLocked));
+            _joinLocked.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinLockedListedRoom, Selected(_listedRooms)); };
+            _controls.Controls.Add(MakeRow(_listedRooms));
+            _controls.Controls.Add(MakeRow(_joinListed, _joinLocked));
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
-            _controls.Controls.Add(MakeRow(_spectator));
+            _controls.Controls.Add(MakeRow(_spectator, _switchBlue, _switchRed));
             _members.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _firstRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _secondRole.SelectedIndexChanged += delegate { UpdateEnabled(); };
@@ -115,6 +137,13 @@ namespace FACM.League
             _bots = MakeCombo();
             _botChoice = MakeCombo();
             _botTeam = MakeCombo();
+            _botRole = MakeCombo();
+            _botRole.Width = 100;
+            _botRole.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomBotRole);
+            for (var role = 1; role <= 5; role++)
+                _botRole.Items.Add(new Option { Id = role, Label = LeagueLobbyRoomText.RoleLabel(role) });
+            _changeBotRole = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomChangeBotRole));
+            _changeBotRole.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotPosition, Selected(_bots) * 10 + Selected(_botRole)); };
             _botTeam.Width = 78;
             _botTeam.Items.Add(new Option { Id = 1, Label = "蓝队" });
             _botTeam.Items.Add(new Option { Id = 2, Label = "红队" });
@@ -130,9 +159,16 @@ namespace FACM.League
             _editBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotEdit, BotValue(true)); };
             _removeBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotRemove, Selected(_bots)); };
             _controls.Controls.Add(MakeRow(_friends, _joinFriend, _inviteFriend));
+            _recentInvitees = MakeCombo();
+            _recentInvitees.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomRecentPlayers);
+            _recentInvitees.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _inviteRecent = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomInviteRecent));
+            _inviteRecent.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.InviteRecent, Selected(_recentInvitees)); };
+            _controls.Controls.Add(MakeRow(_recentInvitees, _inviteRecent));
             _controls.Controls.Add(MakeRow(_botChoice, _botTeam, _addBot));
             _controls.Controls.Add(MakeRow(_bots, _editBot, _removeBot));
-            foreach (var combo in new[] { _friends, _bots, _botChoice, _botTeam })
+            _controls.Controls.Add(MakeRow(_botRole, _changeBotRole));
+            foreach (var combo in new[] { _friends, _bots, _botChoice, _botTeam, _botRole })
                 combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _controls.Controls.Add(_status);
             Controls.Add(_controls);
@@ -178,6 +214,9 @@ namespace FACM.League
         {
             var idle = _request == null;
             _refresh.Enabled = idle;
+            _listedRooms.Enabled = idle && _listedRooms.Items.Count > 0;
+            _joinListed.Enabled = idle && _snapshot?.CanJoinListedRoom(Selected(_listedRooms)) == true;
+            _joinLocked.Enabled = idle && _snapshot?.CanJoinListedRoom(Selected(_listedRooms), true) == true;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
             var canCreate = idle && _snapshot != null && (_snapshot.CanCreateCustom || _snapshot.CanCreateCustomQueue);
@@ -193,9 +232,13 @@ namespace FACM.League
             _positions.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.Positions,
                 Selected(_firstRole) * 10 + Selected(_secondRole));
             _spectator.Enabled = idle && _snapshot != null && _snapshot.CanSpectate;
+            _switchBlue.Enabled = idle && _snapshot?.CanSwitchCustomTeam(100) == true;
+            _switchRed.Enabled = idle && _snapshot?.CanSwitchCustomTeam(200) == true;
             _grant.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.GrantInvite, Selected(_members));
             _revoke.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.RevokeInvite, Selected(_members));
             _friends.Enabled = idle && _friends.Items.Count > 0;
+            _recentInvitees.Enabled = idle && _recentInvitees.Items.Count > 0;
+            _inviteRecent.Enabled = idle && _snapshot?.CanInviteRecent(Selected(_recentInvitees)) == true;
             _joinFriend.Enabled = idle && _snapshot != null && _snapshot.CanJoinFriend(Selected(_friends));
             _inviteFriend.Enabled = idle && _snapshot != null && _snapshot.CanInviteFriend(Selected(_friends));
             var bots = idle && _snapshot != null && _snapshot.CanManageBots;
@@ -204,11 +247,22 @@ namespace FACM.League
             _addBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, BotValue(false));
             _editBot.Enabled = bots && Selected(_bots) > 0 && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotEdit, BotValue(true));
             _removeBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotRemove, Selected(_bots));
+            _botRole.Enabled = bots && _snapshot.IsSpectator == false && Selected(_bots) > 0;
+            _changeBotRole.Enabled = _botRole.Enabled &&
+                _snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, Selected(_bots) * 10 + Selected(_botRole));
         }
 
         private void Render(LeagueLobbyRoomSnapshot snapshot, string status)
         {
             _snapshot = snapshot;
+            _listedRooms.Items.Clear();
+            _listedStatus.Text = LeagueLobbyRoomText.ListedRoomsStatus(snapshot);
+            _listedStatus.Visible = _listedStatus.Text.Length > 0;
+            _listedRooms.Visible = _joinListed.Visible = _joinLocked.Visible = snapshot?.ListedRooms?.Count > 0;
+            if (snapshot?.ListedRooms?.Count > 0)
+            {
+                _listedRooms.Items.AddRange(snapshot.ListedRooms.Select((x, i) => new Option { Id = i + 1, Label = x.Label }).ToArray());
+            }
             if (snapshot == null || snapshot.Phase != "None") _customPassword.Clear();
             _controls.Visible = true;
             _description.Text = snapshot == null ? T(LeagueEfficiencyUiTextKeys.RoomUnavailable) :
@@ -220,6 +274,10 @@ namespace FACM.League
             _queues.Items.Clear();
             _customQueues.Items.Clear();
             _friends.Items.Clear();
+            _recentInvitees.Items.Clear();
+            if (snapshot?.RecentInvitees != null)
+                _recentInvitees.Items.AddRange(snapshot.RecentInvitees.Where(x => snapshot.CanInviteRecent(x.Id))
+                    .Select(x => new Option { Id = x.Id, Label = x.Name }).ToArray());
             _bots.Items.Clear();
             _botChoice.Items.Clear();
             _firstRole.SelectedIndex = snapshot == null ? 0 : snapshot.FirstRole;
@@ -262,12 +320,42 @@ namespace FACM.League
             UpdateEnabled();
         }
 
+        internal static string PromptJoinPassword(IWin32Window owner)
+        {
+            if (owner == null) return null;
+            using (var dialog = new Form { Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinLocked),
+                ClientSize = new Size(320, 125), StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false })
+            using (var password = new TextBox { Left = 15, Top = 34, Width = 286, MaxLength = 32,
+                UseSystemPasswordChar = true, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinPassword) })
+            {
+                var label = new Label { Left = 15, Top = 12, AutoSize = true, Text = password.AccessibleName };
+                var accept = new Button { Left = 126, Top = 74, Width = 80, Enabled = false,
+                    Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinConfirm), DialogResult = DialogResult.OK };
+                var cancel = new Button { Left = 220, Top = 74, Width = 80,
+                    Text = UiTextRuntime.Text(UiTextKeys.LeagueRoomJoinCancel), DialogResult = DialogResult.Cancel };
+                password.TextChanged += delegate { accept.Enabled = LeagueLobbyRoomService.ValidJoinPassword(password.Text); };
+                dialog.Controls.AddRange(new Control[] { label, password, accept, cancel });
+                dialog.AcceptButton = accept; dialog.CancelButton = cancel; dialog.ActiveControl = password;
+                var result = dialog.ShowDialog(owner) == DialogResult.OK && accept.Enabled ? password.Text : null;
+                password.Clear();
+                return result;
+            }
+        }
+
         private async Task ExecuteAsync(LeagueLobbyRoomAction? action, long value)
         {
             if (IsDisposed || !Visible || _request != null || (action.HasValue &&
                 (_snapshot == null || !_snapshot.Allows(action.Value, value)))) return;
+            var expected = _snapshot;
             var options = action.HasValue && LeagueLobbyRoomService.IsCustomCreation(action.Value) ? CustomOptions() : null;
             if (options != null && !options.Valid) return;
+            if (action == LeagueLobbyRoomAction.JoinLockedListedRoom)
+            {
+                var password = PromptJoinPassword(FindForm());
+                if (password == null || IsDisposed || !Visible || _request != null || !ReferenceEquals(_snapshot, expected)) return;
+                options = new LeagueLobbyCustomOptions { Password = password };
+            }
             var source = new CancellationTokenSource();
             _request = source;
             _customPassword.Clear();
@@ -283,7 +371,7 @@ namespace FACM.League
                 }
                 else
                 {
-                    var result = await _module.ApplyLobbyRoomAsync(_snapshot, action.Value, value, source.Token, options);
+                    var result = await _module.ApplyLobbyRoomAsync(expected, action.Value, value, source.Token, options);
                     if (Current(source)) Render(result.Snapshot, LeagueLobbyRoomText.Status(result.State));
                 }
             }

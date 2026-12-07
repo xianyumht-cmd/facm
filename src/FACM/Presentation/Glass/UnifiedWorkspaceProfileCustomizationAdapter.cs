@@ -15,7 +15,7 @@ namespace FACM.Presentation.Glass
         private readonly Func<bool> _canPublish;
         private readonly Action<string> _publish;
         private CancellationTokenSource _cancellation;
-        private int _generation;
+        private int _generation, _skinChampion;
         private LeagueClientSession _session;
         private LeagueProfileCustomizationService _service;
         private HashSet<int> _champions = new HashSet<int>();
@@ -43,7 +43,7 @@ namespace FACM.Presentation.Glass
             if (!_canPublish() || !TryProfileId(raw, 10000, _champions))
             { PostResult("invalid"); return; }
             if (_cancellation != null) { PostResult("busy"); return; }
-            _skins.Clear();
+            _skins.Clear(); _skinChampion = 0;
             ReadOptions(owner, "skins", int.Parse(raw, CultureInfo.InvariantCulture));
         }
 
@@ -80,6 +80,7 @@ namespace FACM.Presentation.Glass
                     }
                     var items = result.Where(item => item.Id > 0 && item.Id <= 99999999).Take(200).ToArray();
                     _skins = new HashSet<int>(items.Select(item => item.Id));
+                    _skinChampion = championId;
                     PostOptions(kind, items.Select(item => new { id = item.Id, name = item.Name }).ToArray());
                 }
             }
@@ -95,6 +96,33 @@ namespace FACM.Presentation.Glass
             finally
             {
                 if (ReferenceEquals(source, _cancellation)) _cancellation = null;
+                source.Dispose();
+            }
+        }
+
+        internal async void PreviewSkin(LeagueDashboardModule owner, string raw)
+        {
+            if (!_canPublish() || _cancellation != null || _skinChampion <= 0 || !SessionCurrent(owner) ||
+                !TryProfileId(raw, 99999999, _skins)) { PostResult("preview-unavailable"); return; }
+            var source = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            _cancellation = source;
+            var generation = _generation;
+            var skin = int.Parse(raw, CultureInfo.InvariantCulture);
+            try
+            {
+                var jpeg = await _service.LoadUnownedSplashAsync(_skinChampion, skin, source.Token);
+                if (Current(owner, source, generation))
+                    _publish(new JavaScriptSerializer().Serialize(new { type = "profile-unowned-preview", skin,
+                        jpeg = jpeg == null ? null : Convert.ToBase64String(jpeg) }));
+                else if (Current(owner, source, generation, false)) PostResult("session-changed");
+            }
+            catch (Exception)
+            {
+                if (Current(owner, source, generation, false)) PostResult("preview-unavailable");
+            }
+            finally
+            {
+                if (ReferenceEquals(_cancellation, source)) _cancellation = null;
                 source.Dispose();
             }
         }
@@ -207,6 +235,7 @@ namespace FACM.Presentation.Glass
             _generation++;
             _session = null;
             _service = null;
+            _skinChampion = 0;
             _champions.Clear();
             _skins.Clear();
             var source = _cancellation;

@@ -717,7 +717,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 </header>
 <div id="workspaceBody"><section id="other" aria-label="全部功能" hidden><div class="sidebar-head"><button class="shell-icon" data-action="home" aria-label="返回首页" title="返回首页">⌂</button><label class="tool-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
-      <input id="toolSearch" type="search" inputmode="search" placeholder="搜索功能名称" aria-label="搜索功能" autocomplete="off" spellcheck="false">
+      <input id="toolSearch" type="search" inputmode="search" placeholder="搜索功能或关键词" aria-label="搜索功能" aria-keyshortcuts="Control+K" autocomplete="off" spellcheck="false">
     </label><button class="shell-icon" data-action="sidebar-toggle" aria-label="收起侧栏" title="收起侧栏">‹</button></div><div id="sidebarList"><div class="tool-section"><h3>对局与攻略</h3><div class="tiles"><button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
 <button class="tile" data-route="player"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V5m6 12V9"/><path d="M4 9l5-3 4 2 6-5"/></svg></span><span class="tile-copy"><strong>我的战绩</strong></span></button>
 <button class="tile" data-route="player-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 14l4-4 3 3 5-7"/></svg></span><span class="tile-copy"><strong>高级战绩</strong></span></button>
@@ -734,7 +734,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <button class="tile" data-route="efficiency-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M7 4v4M16 10v4M10 16v4"/></svg></span><span class="tile-copy"><strong>高级自动化</strong></span></button></div></div>
 <div class="tool-section"><h3>社交与资产</h3><div class="tiles"><button class="tile subroute" data-route="efficiency" data-section="room"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>房间管理</strong></span></button>
 <button class="tile subroute" data-route="efficiency" data-section="social"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>好友管理</strong></span></button>
-<button class="tile subroute" data-route="efficiency" data-section="chat"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>会话管理</strong></span></button>
+<button class="tile subroute" data-route="efficiency" data-section="chat" data-search="聊天记录 归档 导出"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>会话管理</strong></span></button>
 <button class="tile" data-route="presence"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="tile-copy"><strong>在线状态</strong></span></button>
 <button class="tile" data-route="presence-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span class="tile-copy"><strong>个性资料</strong></span></button>
 <button class="tile subroute" data-route="efficiency" data-section="assets"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>资产总览</strong></span></button>
@@ -742,14 +742,14 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <button class="tile subroute" data-route="efficiency" data-section="missions"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>任务奖励</strong></span></button>
 <button class="tile subroute" data-route="efficiency" data-section="store"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>商城</strong></span></button>
 <button class="tile subroute" data-route="efficiency" data-section="events"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>活动奖励</strong></span></button></div></div>
-<div class="tool-section"><h3>客户端维护</h3><div class="tiles"><button class="tile" data-route="client-status"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></span><span class="tile-copy"><strong>客户端状态</strong></span></button>
+<div class="tool-section"><h3>客户端维护</h3><div class="tiles"><button class="tile" data-route="client-status" data-search="启动诊断 登录 检查"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg></span><span class="tile-copy"><strong>客户端状态</strong></span></button>
 <button class="tile" data-route="dashboard"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 10v10"/></svg></span><span class="tile-copy"><strong>LOL 工作台</strong></span></button>
 <button class="tile" data-route="dashboard-advanced"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M10 10v10"/></svg></span><span class="tile-copy"><strong>完整工作台</strong></span></button>
-<button class="tile" data-route="repair"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 4 6 6-4 4-6-6zM11 11l-7 7a2 2 0 0 0 3 3l7-7"/></svg></span><span class="tile-copy"><strong>游戏修复</strong></span></button>
+<button class="tile" data-route="repair" data-search="启动失败 加载 卡住 重连"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m14 4 6 6-4 4-6-6zM11 11l-7 7a2 2 0 0 0 3 3l7-7"/></svg></span><span class="tile-copy"><strong>游戏修复</strong></span></button>
 <button class="tile subroute" data-route="repair" data-section="window"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>窗口管理</strong></span></button>
-<button class="tile subroute" data-route="repair" data-section="performance"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>性能设置</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="performance" data-search="低配 资源占用 CPU 内存 动画"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>性能设置</strong></span></button>
 <button class="tile subroute" data-route="repair" data-section="settings"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>客户端设置</strong></span></button>
-<button class="tile subroute" data-route="repair" data-section="incidents"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>故障记录</strong></span></button>
+<button class="tile subroute" data-route="repair" data-section="incidents" data-search="崩溃 未响应 闪退"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>故障记录</strong></span></button>
 <button class="tile" data-route="cleanup"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></span><span class="tile-copy"><strong>清理修复</strong></span></button></div></div>
 <div class="tool-section"><h3>个人设置</h3><div class="tiles"><button class="tile" data-route="profile"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span><span class="tile-copy"><strong>我的 GGman</strong></span></button>
 <button class="tile" data-route="appearance"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4 2 2 0 0 1 0-4h3a4 4 0 0 0 4-4 6 6 0 0 0-6-6z"/></svg></span><span class="tile-copy"><strong>皮肤与桌宠</strong></span></button>
@@ -772,6 +772,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="actions"><button id="startupDiagnosticCheck" data-action="startup-diagnostics" aria-controls="startupDiagnosticResult startupDiagnosticRows" disabled>检查启动就绪状态</button></div>
     <p id="startupDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <ul id="startupDiagnosticRows" hidden></ul>
+    <div class="actions"><button id="fieldDiagnosticExport" data-action="field-diagnostics" aria-controls="fieldDiagnosticResult" disabled></button>
+      <button id="draftEvidenceToggle" data-action="draft-evidence-toggle" aria-pressed="false" disabled></button></div>
+    <p id="fieldDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <div class="actions"><button data-route="dashboard">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
   </section>
   <section id="quicktools"><p id="directEntryStatus" role="status" aria-live="polite" hidden></p>
@@ -809,26 +812,30 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><select id="roomCustomQueue" aria-label="自定义模式" disabled></select><select id="roomCustomSize" aria-label="队伍规模" disabled><option value="1">1v1</option><option value="2">2v2</option><option value="3">3v3</option><option value="4">4v4</option><option value="5" selected>5v5</option></select><select id="roomCustomPolicy" aria-label="观战权限" disabled><option value="1">禁止观战</option><option value="2">房间内</option><option value="3">好友</option><option value="4">所有人</option></select></div>
         <div class="actions"><input id="roomCustomName" aria-label="房间名称" placeholder="房间名称" maxlength="64" value="GGman 自定义" disabled><input id="roomCustomPassword" aria-label="房间密码（选填）" placeholder="房间密码（选填）" type="password" autocomplete="off" maxlength="32" disabled></div>
         <div class="actions"><button data-room-action="CustomQueue" disabled>创建自定义</button><button data-room-action="CustomCreate" disabled>传统峡谷5v5</button><button data-room-action="CustomStart" disabled>开始选人</button></div>
+        <div id="roomListedRow" class="tool-row" hidden><strong id="roomListedStatus"></strong><select id="roomListed" aria-label="自定义房间列表" disabled hidden></select><button data-room-action="JoinListedRoom" disabled hidden>加入所选公开房间</button><button data-room-action="JoinLockedListedRoom" disabled hidden>输入密码加入</button></div>
         <div class="actions"><select id="roomMember" aria-label="队员" disabled></select><button data-room-action="Kick" disabled>踢出队员</button><button data-room-action="Promote" disabled>转让队长</button></div>
         <div class="actions"><select id="roomFriend" aria-label="好友" disabled></select><button data-room-action="JoinFriend" disabled>加入队伍</button><button data-room-action="InviteFriend" disabled>邀请好友</button></div>
+        <div class="actions"><select id="roomRecentInvitee" aria-label="近期同局玩家" disabled></select><button data-room-action="InviteRecent" disabled>邀请所选近期玩家</button></div>
         <div class="actions"><select id="roomBotChoice" aria-label="人机英雄与难度" disabled></select><select id="roomBotTeam" aria-label="人机队伍" disabled><option value="1">蓝队</option><option value="2">红队</option></select><button data-room-action="BotAdd" disabled>添加人机</button></div>
         <div class="actions"><select id="roomBot" aria-label="现有人机" disabled></select><button data-room-action="BotEdit" disabled>修改人机</button><button data-room-action="BotRemove" disabled>移除人机</button></div>
+        <div class="actions"><select id="roomBotRole" aria-label="人机位置" disabled><option value="">选择位置</option></select><button data-room-action="BotPosition" disabled>修改人机位置</button></div>
         <div class="actions"><button data-room-action="GrantInvite" disabled>授予邀请权限</button><button data-room-action="RevokeInvite" disabled>撤销邀请权限</button></div>
         <div class="actions"><select id="roomFirstRole" aria-label="首选位置" disabled></select><select id="roomSecondRole" aria-label="次选位置" disabled></select><button data-room-action="Positions" disabled>设置位置</button></div>
-        <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button></div>
+        <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button><button data-room-action="SwitchCustomTeam" data-team="100" disabled>转入蓝队</button><button data-room-action="SwitchCustomTeam" data-team="200" disabled>转入红队</button></div>
         <div id="roomStatus" class="muted" role="status" aria-live="polite"></div>
       </div>
       <div id="socialPanel" hidden>
         <div class="tool-row"><strong>社交管理</strong><button data-social-action="read">刷新社交</button></div>
         <input id="socialSearch" type="search" maxlength="128" placeholder="搜索好友名称、Riot ID 或备注" aria-label="搜索好友名称、Riot ID 或备注" disabled>
-        <label>好友排序<select id="socialSort" disabled><option value="0">默认顺序</option><option value="1">按名称</option><option value="2">按在线状态</option><option value="3">按好友段位</option></select></label>
+        <label>好友排序<select id="socialSort" disabled><option value="0">默认顺序</option><option value="1">按名称</option><option value="2">按在线状态</option><option value="3">按好友段位</option><option value="4" hidden></option></select></label>
         <label>按分组筛选好友<select id="socialFilter" disabled></select></label>
+        <label><input type="checkbox" id="socialOnlineOnly" disabled> 仅看在线好友</label>
         <label>好友 / 请求 / 分组 / 黑名单<select id="socialTarget" disabled></select></label>
         <p id="socialActivity" class="muted" role="status" hidden></p>
         <label>目标分组<select id="socialGroup" disabled></select></label>
         <input id="socialText" type="text" maxlength="128" placeholder="Riot ID、备注或分组名称" aria-label="好友名称、备注或分组名称" disabled>
         <div class="actions"><button data-social-action="Request" disabled>添加好友</button><button data-social-action="Accept" disabled>接受请求</button><button data-social-action="Reject" disabled>拒绝请求</button><button data-social-action="Cancel" disabled>取消请求</button></div>
-        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
+        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button><button data-social-action="PrioritizeGroup" disabled>置顶自建分组</button></div>
         <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
         <div class="actions"><button id="socialBatchAdd" disabled>加入待删除</button></div>
         <div id="socialBatchPanel" hidden>
@@ -846,7 +853,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <label>会话<select id="conversationTarget" disabled></select></label>
         <div class="actions"><button data-chat-action="View" disabled>查看记录</button><button data-chat-action="Activate" disabled>切换会话</button><button data-chat-action="Deactivate" disabled>取消当前会话</button></div>
         <div id="conversationMembers" class="muted"></div>
-        <label>本窗口隐藏关键词（逗号分隔，区分大小写）<input id="conversationDisplayKeywords" maxlength="120" type="search" autocomplete="off" disabled></label>
+        <label>隐藏关键词（逗号分隔，区分大小写，仅影响显示）<input id="conversationDisplayKeywords" maxlength="120" type="search" autocomplete="off" disabled></label>
         <div id="conversationHistory" role="log" aria-label="聊天记录" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
         <div class="actions"><select id="conversationPreset" aria-label="快捷消息" disabled></select><button data-chat-action="preset" disabled>填入</button></div>
         <textarea id="conversationText" aria-label="聊天消息" maxlength="300" rows="3" disabled></textarea>
@@ -861,10 +868,11 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
           <div id="conversationArchiveResults" role="log" aria-label="本地历史搜索结果" style="max-height:180px;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap"></div>
           <label><input id="conversationArchiveConfirm" type="checkbox" disabled>确认删除本账号的本地聊天历史</label>
           <button data-chat-action="ArchiveClear" disabled>删除本地历史</button>
+          <button data-chat-action="ArchiveClearMatches" disabled>删除本次匹配的本地记录</button>
         </details>
       </div>
       <div id="postgameSocialPanel" hidden>
-        <div class="actions"><button data-postgame-social="read">赛后玩家操作</button></div>
+        <div class="actions"><button data-postgame-social="read">赛后玩家操作</button><button data-postgame-social="dismiss" disabled hidden></button></div>
         <label id="postgameSocialPlayerLabel" hidden>选择本局玩家<select id="postgameSocialPlayer" disabled></select></label>
         <div id="postgameSocialActions" class="actions" hidden><button data-postgame-social="Request" disabled>添加好友</button><button data-postgame-social="Block" disabled>屏蔽玩家</button><button data-postgame-social="Unblock" disabled>解除屏蔽</button></div>
         <div id="postgameSocialReport" hidden>
@@ -885,7 +893,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div id="postgameReviewCard" class="dashboard-card" style="grid-column:1/-1" hidden>
           <button id="postgameReviewButton" data-action="postgame-review">查看本局回顾</button>
           <div id="postgameReviewRating" style="overflow-wrap:anywhere;white-space:pre-line"></div>
+          <div id="postgameReviewEconomy" style="overflow-wrap:anywhere;white-space:pre-line"></div>
           <div id="postgameReviewStatus" class="muted" role="status"></div>
+          <button id="postgameReviewFilter" data-action="postgame-review-filter" hidden>仅看本人事件</button>
           <ol id="postgameReviewEvents" aria-label="关键事件" style="max-height:180px;overflow:auto"></ol>
           <div id="postgameReviewNavigation" class="actions" hidden>
             <button id="postgameReviewPrevious" data-postgame-review-step="-1" disabled>上一页</button>
@@ -949,6 +959,8 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="actions">
         <button data-action="profile-customization-refresh">读取英雄目录</button>
         <button id="profileSkinApply" data-profile-action="skin" disabled>应用选中背景</button>
+        <button id="profileUnownedPreview" data-action="profile-unowned-preview" disabled>预览未拥有皮肤原画</button>
+        <img id="profileUnownedArt" alt="未拥有皮肤原画" style="max-width:100%;max-height:190px" hidden>
       </div>
     </div>
     <div class="profile-control">
@@ -1142,6 +1154,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <label><input type="checkbox" data-highlight-option="1" checked>首杀</label>
         <label><input type="checkbox" data-highlight-option="2" checked>团灭</label>
         <label><input type="checkbox" data-highlight-option="4" checked>地图资源</label>
+        <label><input type="checkbox" data-highlight-option="32">三杀及以上</label>
       </fieldset>
       <fieldset><legend>保存格式</legend>
         <label><input type="checkbox" data-highlight-option="8" checked>PNG 截图</label>
@@ -1326,7 +1339,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="tool-row"><button data-repair-action="window-pin">大厅置顶</button></div>
       <div class="tool-row"><button data-repair-action="window-unpin">取消大厅置顶</button></div>
       <div class="tool-row"><button data-repair-action="window-center">大厅居中</button></div>
-      <div class="tool-row"><button data-repair-action="window-next-monitor">移动到下一显示器</button></div>
+      <div class="tool-row"><button data-repair-action="window-next-monitor" title="目标屏幕放不下时尝试等比缩小">移动到下一显示器</button></div>
       <div class="tool-row"><button data-repair-action="window-smaller">缩小大厅</button></div>
       <div class="tool-row"><button data-repair-action="window-larger">放大大厅</button></div>
       <div class="tool-row"><button data-repair-action="window-save-placement">记住大厅位置</button></div>
@@ -1358,6 +1371,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="tool-row"><button data-repair-action="ux-selection-music-on">开启选人音乐</button></div>
       <div class="tool-row"><button data-repair-action="ux-selection-music-off">关闭选人音乐</button></div>
       <h3 class="repair-group">账号通知</h3>
+      <div class="tool-row"><button data-repair-action="ux-friend-toast-status">查看好友申请弹窗设置</button></div>
+      <div class="tool-row"><button data-repair-action="ux-friend-toast-on">开启好友申请弹窗</button></div>
+      <div class="tool-row"><button data-repair-action="ux-friend-toast-off">关闭好友申请弹窗</button></div>
       <div class="tool-row"><button data-repair-action="ux-notifications-status">查询客户端通知设置</button></div>
       <div class="tool-row"><button data-repair-action="ux-esports-off">关闭赛事通知</button></div>
       <div class="tool-row"><button data-repair-action="ux-esports-on">开启赛事通知</button></div>
@@ -1378,7 +1394,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <h3 class="repair-group">游戏修复</h3>
       <div class="tool-row"><button data-repair-action="settlement">跳过结算</button></div>
       <div class="tool-row"><button data-repair-action="restart">恢复客户端界面</button></div>
+      <div class="tool-row"><button id="crashWatch" data-repair-action="crash-watch" disabled></button><button id="crashUnwatch" data-repair-action="crash-unwatch" disabled hidden></button></div>
       <div class="tool-row"><button data-repair-action="client-incidents">查看崩溃与未响应记录</button></div>
+      <div class="tool-row"><button data-repair-action="inspect-local-dump">检查本地崩溃转储</button></div>
       <div class="tool-row"><button data-repair-action="exit">退出当前游戏</button></div>
     </div>
   </section>
@@ -1563,7 +1581,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 var titles={"profile-customization":"LOL 个性资料","bench":"ARAM 替补席","live-advanced":"ARAM 替补席","quick-messages":"快捷消息", "cloud-sync":"云同步",updates:"更新中心",dashboard:"LOL 工作台",player:"我的战绩",live:"实时对局",mayhem:"海斗攻略",profile:"我的 GGman",recommendation:"出装推荐",efficiency:"快捷工具",repair:"游戏修复",presence:"在线状态",cleanup:"清理与修复",appearance:"皮肤","client-status":"客户端状态","efficiency-advanced":"高级工具设置","matchmaking-settings":"排队详细设置","auto-selection":"自动选禁","postgame-settings":"赛后处理","dashboard-advanced":"完整工作台","presence-advanced":"LOL 个性资料","player-advanced":"高级战绩与对局详情"};
 var mode="home";
 var sceneState=null,quickSettingsState=null,hotkeyDirty=new Set(),savedHotkeys={};
-var updateForced=false,sidebarOpen=false,activeRoute="",activeSection="",pendingRewardEntry="";
+var updateForced=false,sidebarOpen=false,toolSearchFocusPending=false,activeRoute="",activeSection="",pendingRewardEntry="";
 function get(id){return document.getElementById(id);}
 function modeName(value){
   var names={ARAM:"极地大乱斗",CLASSIC:"召唤师峡谷",CHERRY:"斗魂竞技场",ARENA:"斗魂竞技场",
@@ -1595,6 +1613,8 @@ var roomRevision=0;
 function roomLoading(){
   get("roomPanel").hidden=false;
   get("roomStatus").textContent="读取中…";
+  get("roomListedRow").hidden=true;
+  get("roomListed").replaceChildren();
   get("roomCustomPassword").value="";
   get("roomPanel").querySelectorAll("button,select,input").forEach(function(x){x.disabled=true;});
 }
@@ -1603,6 +1623,15 @@ function renderRoom(state){
   roomRevision=Number(state.revision)||0;
   get("roomDescription").textContent=String(state.description||"房间状态不可用");
   get("roomStatus").textContent=String(state.status||"");
+  var listedRooms=get("roomListed"),listedStatus=String(state.listedRoomStatus||"");
+  listedRooms.replaceChildren();
+  (state.listedRooms||[]).forEach(function(row){listedRooms.appendChild(new Option(String(row.label||""),String(row.id)));});
+  listedRooms.selectedIndex=-1;
+  listedRooms.hidden=listedRooms.disabled=!listedRooms.options.length;
+  panel.querySelector('[data-room-action="JoinListedRoom"]').hidden=listedRooms.hidden;
+  panel.querySelector('[data-room-action="JoinLockedListedRoom"]').hidden=listedRooms.hidden;
+  get("roomListedStatus").textContent=listedStatus;
+  get("roomListedRow").hidden=!listedStatus;
   var queues=get("roomQueue"),members=get("roomMember"),first=get("roomFirstRole"),second=get("roomSecondRole");
   queues.replaceChildren();members.replaceChildren();first.replaceChildren();second.replaceChildren();
   var customQueue=get("roomCustomQueue"),customSize=get("roomCustomSize"),customPolicy=get("roomCustomPolicy");
@@ -1616,14 +1645,23 @@ function renderRoom(state){
   customName.disabled=customPassword.disabled=!(state.canCreateCustom||state.canCreateCustomQueue);
   customPassword.value="";
   var friends=get("roomFriend"),botChoice=get("roomBotChoice"),botTeam=get("roomBotTeam"),bots=get("roomBot");
-  [[friends,state.friends],[botChoice,state.botChoices],[bots,state.bots]].forEach(function(pair){
+  var recentInvitees=get("roomRecentInvitee");
+  [[friends,state.friends],[botChoice,state.botChoices],[bots,state.bots],[recentInvitees,state.recentInvitees]].forEach(function(pair){
     pair[0].replaceChildren();
     (pair[1]||[]).forEach(function(row){
       var option=document.createElement("option");option.value=String(row.id);option.textContent=String(row.label||"");
       pair[0].appendChild(option);
     });
   });
+  var botRole=get("roomBotRole");
+  botRole.replaceChildren(new Option("选择位置",""));
+  (state.roles||[]).filter(function(row){return row.id>=1&&row.id<=5;}).forEach(function(row){
+    botRole.appendChild(new Option(String(row.label),String(row.id)));
+  });
   friends.disabled=!friends.options.length;
+  recentInvitees.selectedIndex=-1;
+  recentInvitees.disabled=!recentInvitees.options.length;
+  recentInvitees.onchange=updateActions;
   botChoice.disabled=botTeam.disabled=!state.canBots||!botChoice.options.length;
   bots.disabled=!state.canBots||!bots.options.length;
   (state.roles||[]).forEach(function(row){
@@ -1644,10 +1682,13 @@ function renderRoom(state){
     members.appendChild(option);
   });
   queues.disabled=!state.canQueue;members.disabled=!state.canManage;
+  listedRooms.onchange=updateActions;
   function updateActions(){
     var member=(state.members||[]).find(function(row){return String(row.id)===members.value;});
     var friend=(state.friends||[]).find(function(row){return String(row.id)===friends.value;});
+    var listed=(state.listedRooms||[]).find(function(row){return String(row.id)===listedRooms.value;});
     var bot=(state.bots||[]).find(function(row){return String(row.id)===bots.value;});
+    botRole.disabled=!(state.canBots&&bot&&bot.canChangeRole);
     var team=Number(botTeam.value);
     var custom=(state.customQueues||[]).find(function(row){return String(row.id)===customQueue.value;});
     var validOptions=customName.value.length>0&&customName.value.length<=64&&customName.value===customName.value.trim()&&!/[\x00-\x1f\x7f-\x9f]/.test(customName.value)&&customPassword.value.length<=32&&!/[\x00-\x1f\x7f-\x9f]/.test(customPassword.value);
@@ -1655,17 +1696,23 @@ function renderRoom(state){
     panel.querySelectorAll("button[data-room-action]").forEach(function(button){
       var action=button.dataset.roomAction;
       button.disabled=action==="read"?false:action==="Queue"?!state.canQueue:action==="Leave"?!state.canLeave:
+        action==="InviteRecent"?!recentInvitees.value:
+        action==="JoinListedRoom"?!(listed&&listed.canJoin):
+        action==="JoinLockedListedRoom"?!(listed&&listed.canJoinLocked):
         action==="CustomCreate"?(!state.canCreateCustom||!validOptions):action==="CustomStart"?!state.canStartCustom:
         action==="CustomQueue"?(!validOptions||!state.canCreateCustomQueue||!custom||Number(customSize.value)<1||Number(customSize.value)>Number(custom.maxSize)||Number(customPolicy.value)<1||Number(customPolicy.value)>4):
         action==="Positions"?(!state.canSetPositions||Number(first.value)<=0||Number(second.value)<=0||first.value===second.value):
-        action==="Spectator"?!state.canSpectate:action==="GrantInvite"?!(member&&member.canGrant):
+        action==="Spectator"?!state.canSpectate:
+        action==="SwitchCustomTeam"?!(button.dataset.team==="100"?state.canSwitchBlue:state.canSwitchRed):
+        action==="GrantInvite"?!(member&&member.canGrant):
         action==="RevokeInvite"?!(member&&member.canRevoke):action==="JoinFriend"?!(friend&&friend.canJoin):
         action==="InviteFriend"?!(friend&&friend.canInvite):action==="BotAdd"?(!state.canBots||!botChoice.value||!roomAvailable):
         action==="BotEdit"?(!state.canBots||!bot||!botChoice.value||!(roomAvailable||Number(bot.team)===team)):
+        action==="BotPosition"?(botRole.disabled||!botRole.value||Number(botRole.value)===Number(bot.role)):
         action==="BotRemove"?(!state.canBots||!bot):!state.canManage;
     });
   }
-  members.onchange=first.onchange=second.onchange=friends.onchange=botChoice.onchange=botTeam.onchange=bots.onchange=customQueue.onchange=customSize.onchange=customPolicy.onchange=updateActions;
+  members.onchange=first.onchange=second.onchange=friends.onchange=botChoice.onchange=botTeam.onchange=bots.onchange=botRole.onchange=customQueue.onchange=customSize.onchange=customPolicy.onchange=updateActions;
   customName.oninput=customPassword.oninput=updateActions;
   updateActions();
 }
@@ -1680,13 +1727,15 @@ function renderSocial(state){
   socialState=state;socialRevision=Number(state.revision)||0;
   get("socialPanel").hidden=false;
   var target=get("socialTarget"),group=get("socialGroup"),filter=get("socialFilter"),text=get("socialText");
-  var search=get("socialSearch"),sort=get("socialSort"),activity=get("socialActivity");
+  var search=get("socialSearch"),sort=get("socialSort"),online=get("socialOnlineOnly"),activity=get("socialActivity");
+  var observedOption=sort.querySelector('option[value="4"]');
+  observedOption.textContent=String(state.observedSort||"");observedOption.hidden=!state.observedSort;
   var batchAdd=get("socialBatchAdd"),batchUnmark=get("socialBatchUnmark"),batchDelete=get("socialBatchDelete");
   var batchList=get("socialBatchList"),batchPanel=get("socialBatchPanel"),batch=[];
   var maxRemoval=Number.isInteger(state.maxRemoval)&&state.maxRemoval>0?state.maxRemoval:0;
   var rows=state.rows||[],byIndex=new Map(rows.map(function(row){return [row.index,row];}));
   var otherRows=rows.filter(function(row){return row.kind!=="friend";});
-  if(state.sameOwner!==true){search.value="";sort.value="0";}
+  if(state.sameOwner!==true){search.value="";sort.value="0";online.checked=false;}
   var preferred=Number.isInteger(state.filter)?String(state.filter):filter.value;
   target.replaceChildren();group.replaceChildren();filter.replaceChildren();text.value="";
   function option(container,id,label){
@@ -1696,7 +1745,7 @@ function renderSocial(state){
   (state.groups||[]).forEach(function(row){option(group,row.id,row.label);option(filter,row.id,row.label);});
   if(Array.from(filter.options).some(function(x){return x.value===preferred;}))filter.value=preferred;
   filter.disabled=!state.available||state.hasFriends===false||filter.options.length<2;
-  search.disabled=sort.disabled=!state.available||!state.hasFriends;
+  search.disabled=sort.disabled=online.disabled=!state.available||!state.hasFriends;
   group.disabled=!state.available||!group.options.length;text.disabled=!state.available;
   get("socialStatus").textContent=String(state.status||"");
   function update(){
@@ -1713,6 +1762,7 @@ function renderSocial(state){
         action==="RenameGroup"&&row&&row.canGroupEdit&&value.length>0&&value.length<=40||
         action==="RemoveGroup"&&row&&row.canGroupRemove||
         action==="ToggleGroup"&&row&&row.canToggle||
+        action==="PrioritizeGroup"&&row&&row.canPrioritizeGroup||
         action==="MoveFriend"&&kind==="friend"&&row.canMove&&group.value!==""&&Number(group.value)!==Number(row.group)||
         action==="SetNote"&&kind==="friend"&&row.canNote&&text.value.length<=128&&text.value!==(row.note||"")||
         action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||
@@ -1752,18 +1802,24 @@ function renderSocial(state){
     group.selectedIndex=-1;
     if(row&&row.kind==="friend"&&Array.from(group.options).some(function(x){return x.value===String(row.group);}))group.value=String(row.group);
     activity.textContent=row&&row.activity||(state.hasFriends&&!target.options.length&&
-      (search.value.trim()||Number(filter.value)>=0)?"没有符合条件的好友":"");
+      (search.value.trim()||Number(filter.value)>=0||online.checked)?"没有符合条件的好友":"");
     activity.hidden=!activity.textContent;
     update();
   }
+  function foldFriendSearchWidth(value){
+    return String(value||"").replace(/[\uff01-\uff5e\u3000]/g,function(character){
+      return character==="\u3000"?" ":String.fromCharCode(character.charCodeAt(0)-0xfee0);
+    }).toLowerCase();
+  }
   function populateTargets(selected,selectFirst,preserveDraft){
-    var filterId=Number(filter.value),query=search.value.trim().toLowerCase();
+    var filterId=Number(filter.value),query=foldFriendSearchWidth(search.value).trim();
     var order=state.friendOrders&&state.friendOrders[Number(sort.value)-1];
     var candidates=order?order.map(function(index){return byIndex.get(index);}).concat(otherRows):rows;
     target.replaceChildren();
     candidates.forEach(function(row){
-      if(row&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
-          (!query||row.kind==="friend"&&String(row.label).toLowerCase().includes(query)))option(target,row.index,row.label);
+      if(row&&(!online.checked||row.kind==="friend"&&row.online===true)&&(filterId<0||row.kind==="friend"&&row.group===filterId)&&
+          (!query||row.kind==="friend"&&(foldFriendSearchWidth(row.friendIdentity).includes(query)||
+           foldFriendSearchWidth(row.note).includes(query))))option(target,row.index,row.rosterLabel||row.label);
     });
     if(selected>0&&Array.from(target.options).some(function(x){return x.value===String(selected);}))target.value=String(selected);
     else if(!selectFirst)target.selectedIndex=-1;
@@ -1773,14 +1829,14 @@ function renderSocial(state){
   }
   target.onchange=selectSocialRow;group.onchange=text.oninput=update;
   filter.onchange=function(){populateTargets(0,true);};
-  search.oninput=sort.onchange=function(){populateTargets(Number(target.value),false,true);};
+  search.oninput=sort.onchange=online.onchange=function(){populateTargets(Number(target.value),false,true);};
   showBatch();
-  populateTargets(state.selected,!search.value.trim()&&Number(filter.value)<0&&sort.value==="0");
+  populateTargets(state.selected,state.selected!==0&&!search.value.trim()&&Number(filter.value)<0&&sort.value==="0"&&!online.checked);
 }
 function resetSocialPanel(){
   get("socialPanel").hidden=true;socialRevision=0;socialState=null;
   get("socialTarget").replaceChildren();get("socialGroup").replaceChildren();get("socialFilter").replaceChildren();get("socialText").value="";
-  get("socialSearch").value="";get("socialSort").value="0";get("socialActivity").textContent="";get("socialActivity").hidden=true;
+  get("socialSearch").value="";get("socialSort").value="0";get("socialOnlineOnly").checked=false;get("socialActivity").textContent="";get("socialActivity").hidden=true;
   get("socialBatchPanel").hidden=true;get("socialBatchList").replaceChildren();
 }
 var conversationRevision=0,conversationState=null;
@@ -1811,15 +1867,36 @@ function renderConversation(state){
   get("conversationStatus").textContent=String(state.status||"");
   var target=get("conversationTarget"),preset=get("conversationPreset"),input=get("conversationText");
   var archive=state.archive,query=get("conversationArchiveQuery"),confirm=get("conversationArchiveConfirm");
-  var archiveRows=get("conversationArchiveResults");archiveRows.replaceChildren();
-  get("conversationArchiveSummary").textContent=archive?String(archive.summary||""):"";
+  var archiveRows=get("conversationArchiveResults"),displayWords=[];
   query.value=archive?String(archive.query||""):"";confirm.checked=false;
-  if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
-    var row=document.createElement("div");
-    row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+String(x.body||"")+
-      (x.note?" · "+String(x.note):"");
-    archiveRows.appendChild(row);
-  });
+  function refreshDisplayWords(){
+    displayWords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean);
+  }
+  function hiddenBody(body){return displayWords.some(function(term){return body.includes(term);});}
+  function appendHiddenCount(container,hidden){
+    if(hidden){var count=document.createElement("div");count.className="muted";count.textContent="已隐藏 "+hidden+" 条消息";container.appendChild(count);}
+  }
+  function renderArchive(){
+    archiveRows.replaceChildren();
+    var hidden=0,visible=0;
+    if(archive&&Array.isArray(archive.rows))archive.rows.forEach(function(x){
+      var body=String(x.body||"");
+      if(hiddenBody(body)){hidden++;return;}
+      var row=document.createElement("div");
+      row.textContent=[x.time,x.conversation,x.sender].filter(Boolean).join(" · ")+": "+body+(x.note?" · "+String(x.note):"");
+      archiveRows.appendChild(row);visible++;
+    });
+    var summary=archive&&String(archive.summaryTemplate||"共 {0} 条 · 匹配 {1} 条 · 已显示 {2} 条");
+    var values=archive?[Number(archive.count)||0,Number(archive.matched)||0,visible]:[];
+    get("conversationArchiveSummary").textContent=summary?summary.replace(/\{([012])\}/g,function(_,index){return String(values[index]);}):"";
+    appendHiddenCount(archiveRows,hidden);
+    var unlisted=archive&&Array.isArray(archive.rows)?values[1]-archive.rows.length:0;
+    if(unlisted>0){
+      var more=document.createElement("div");more.className="muted";
+      more.textContent=String(archive.moreMatchesTemplate||"还有 {0} 条匹配未载入，缩小搜索范围可查看。").replace("{0}",String(unlisted));
+      archiveRows.appendChild(more);
+    }
+  }
   target.replaceChildren();preset.replaceChildren();
   (state.rows||[]).forEach(function(x){var o=document.createElement("option");o.value=String(x.index);o.textContent=String(x.label||"");target.appendChild(o);});
   (state.presets||[]).forEach(function(x,i){var o=document.createElement("option");o.value=String(i);o.textContent=String(x).replace(/\n/g," ");preset.appendChild(o);});
@@ -1830,7 +1907,8 @@ function renderConversation(state){
     var row=selectedRow();
     target.disabled=!state.available||!target.options.length;
     input.disabled=!(row&&row.canSend);preset.disabled=input.disabled||!preset.options.length;
-    displayKeywords.disabled=!(row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length);
+    displayKeywords.disabled=!(archive&&Array.isArray(archive.rows)&&archive.rows.length||
+      row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length);
     query.disabled=confirm.disabled=!state.archiveAvailable;
     var validArchive=!query.disabled&&!/[\u0000-\u001f\u007f-\u009f]/.test(query.value);
     get("conversationPanel").querySelectorAll("button[data-chat-action]").forEach(function(b){
@@ -1840,7 +1918,8 @@ function renderConversation(state){
         a==="Send"&&row&&row.canSend&&normalizedConversationText(input.value)||
         a==="ArchiveSave"&&validArchive&&row&&Number(row.index)===state.detailIndex&&state.historyKnown&&state.history.length||
         a==="ArchiveSearch"&&validArchive||a==="ArchiveExport"&&validArchive&&archive&&archive.matched>0&&query.value.trim()===archive.query||
-        a==="ArchiveClear"&&!confirm.disabled&&confirm.checked);
+        a==="ArchiveClear"&&!confirm.disabled&&confirm.checked||
+        a==="ArchiveClearMatches"&&validArchive&&archive&&archive.canClearMatches&&query.value.trim()===archive.query);
     });
   }
   function renderDetail(){
@@ -1851,23 +1930,25 @@ function renderConversation(state){
     if(!state.historyKnown){history.textContent="聊天记录不可用";return;}
     if(!state.history.length){history.textContent="暂无聊天记录";return;}
     if(state.historyLimited){var note=document.createElement("div");note.className="muted";note.textContent="仅显示最近80条聊天消息";history.appendChild(note);}
-    var keywords=displayKeywords.value.split(/[,，]/).map(function(term){return term.replace(/^[ \t\u3000]+|[ \t\u3000]+$/g,"");}).filter(Boolean),hidden=0;
+    var hidden=0;
     state.history.forEach(function(x){
       var body=String(x.body||"");
-      if(keywords.some(function(term){return body.includes(term);})){hidden++;return;}
+      if(hiddenBody(body)){hidden++;return;}
       var row=document.createElement("div");
       row.textContent=(x.time?x.time+" ":"")+String(x.sender||"")+": "+body;
       history.appendChild(row);
     });
-    if(hidden){var count=document.createElement("div");count.className="muted";count.textContent="已隐藏 "+hidden+" 条消息";history.appendChild(count);}
+    appendHiddenCount(history,hidden);
     history.scrollTop=history.scrollHeight;
   }
   target.onchange=function(){input.value="";get("conversationStatus").textContent="";renderDetail();update();};
-  displayKeywords.oninput=renderDetail;input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;renderDetail();update();
+  displayKeywords.oninput=function(){refreshDisplayWords();renderDetail();renderArchive();};
+  input.oninput=update;preset.onchange=update;query.oninput=update;confirm.onchange=update;
+  refreshDisplayWords();renderDetail();renderArchive();update();
   if(state.result==="friend-chat-open"&&state.friendTarget&&!input.disabled)input.focus();
 }
 var postgameSocialState=null;
-var postgameReviewPaging=null,postgameReviewLastRevision=0;
+var postgameReviewPaging=null,postgameReviewLastRevision=0,postgameReviewPendingFilter=null;
 function resetPostgameSocial(){
   postgameSocialState=null;
   get("postgameSocialPanel").hidden=true;
@@ -1879,6 +1960,9 @@ function renderPostgameSocial(state){
   var players=state&&Array.isArray(state.players)?state.players:[];
   var report=panel.querySelector('[data-postgame-social="Report"]');
   panel.querySelector('[data-postgame-social="read"]').disabled=false;
+  var dismiss=panel.querySelector('[data-postgame-social="dismiss"]');
+  dismiss.textContent=state?String(state.dismissLabel||""):"";
+  dismiss.hidden=dismiss.disabled=!(state&&state.dismiss);
   target.replaceChildren();reasons.replaceChildren();comment.value="";comment.disabled=false;
   get("postgameSocialStatus").textContent=state?String(state.message||""):"";
   var placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="选择本局玩家";target.appendChild(placeholder);
@@ -2373,11 +2457,14 @@ function lootLoading(){
   get("lootActionStatus").textContent="读取中…";
 }
 function resetPostgameReview(visible){
-  postgameReviewPaging=null;
+  postgameReviewPaging=null;postgameReviewPendingFilter=null;
+  get("postgameReviewFilter").hidden=true;
+  get("postgameReviewFilter").disabled=true;
   get("postgameReviewCard").hidden=!visible;
   get("postgameReviewButton").disabled=!visible;
   get("postgameReviewStatus").textContent="";
   get("postgameReviewRating").textContent="";
+  get("postgameReviewEconomy").textContent="";
   get("postgameReviewEvents").replaceChildren();
   get("postgameReviewNavigation").hidden=true;
   get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
@@ -2386,6 +2473,7 @@ function resetQuickInsights(open){
   get("lootActionStatus").textContent="";
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
+  get("roomListedRow").hidden=true;get("roomListed").replaceChildren();
   get("roomCustomName").value="GGman 自定义";get("roomCustomPassword").value="";
   resetSocialPanel();resetConversation();resetPostgameSocial();resetPostgameReview(false);
   get("quickToolsActions").style.display=open?"none":"block";
@@ -2406,11 +2494,21 @@ function renderStartupDiagnostic(data){
   });
   rows.hidden=rows.childElementCount===0;
 }
+function focusToolSearchForShortcut(){
+  var search=get("toolSearch");
+  search.focus();
+  search.select();
+}
 function setSidebar(open){
+  var restoreToggle=sidebarOpen&&!open&&!updateForced&&get("other").contains(document.activeElement);
   sidebarOpen=!!open;document.body.dataset.sidebar=sidebarOpen?"open":"closed";
   get("other").hidden=!sidebarOpen;get("sidebarToggle").setAttribute("aria-expanded",String(sidebarOpen));
   get("sidebarToggle").setAttribute("aria-label",sidebarOpen?"收起侧栏":"展开侧栏");
   get("sidebarToggle").title=sidebarOpen?"收起侧栏":"展开侧栏";
+  var focusSearch=sidebarOpen&&toolSearchFocusPending&&!updateForced;
+  toolSearchFocusPending=false;
+  if(focusSearch)focusToolSearchForShortcut();
+  else if(restoreToggle)get("sidebarToggle").focus();
 }
 function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
 function markSidebar(){
@@ -2458,6 +2556,7 @@ function renderDirectReward(data){
 function setMode(next,title){
   if(next==="more"){setSidebar(true);next="home";title="";}
   var previous=mode;
+  toolSearchFocusPending=false;
   activeRoute=title||"";activeSection="";pendingRewardEntry="";markSidebar();
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
@@ -2473,7 +2572,11 @@ function setMode(next,title){
     if(previous==="auto-selection"&&mode!=="auto-selection"){closeSelectionProfiles();profileChampions=[];}
     if(previous==="live"||mode==="live"){get("companionReopenResult").textContent="";updateCompanionReopen();}
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
-    if(previous==="client-status"||mode==="client-status")renderStartupDiagnostic({busy:true});
+    if(previous==="client-status"||mode==="client-status"){
+      renderStartupDiagnostic({busy:true});
+      get("fieldDiagnosticExport").disabled=true;
+      get("draftEvidenceToggle").disabled=true;
+    }
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
     else if(mode==="home")requestAnimationFrame(function(){get("clientConnection").closest("button").focus();});
@@ -2484,6 +2587,13 @@ document.addEventListener("click",function(event){
   var target=event.target.closest("button");
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
+  if(target.dataset.action==="field-diagnostics"||target.dataset.action==="draft-evidence-toggle"){
+    if(mode==="client-status"&&!target.disabled){
+      target.disabled=true;
+      post(target.dataset.action);
+    }
+    return;
+  }
   if(target.dataset.action==="startup-diagnostics"){
     if(mode==="client-status"&&!target.disabled){target.disabled=true;post("startup-diagnostics");}
     return;
@@ -2568,6 +2678,14 @@ document.addEventListener("click",function(event){
     if(!advancedHistoryIds.has(gameId))return;
     selectLocalMatch(gameId);
     post("history-advanced-detail:"+gameId);return;
+  }
+  if(target.dataset.action==="profile-unowned-preview"){
+    var skin=Number(get("profileSkin").value);
+    if(target.disabled||!profileSkinIds.has(skin))return;
+    clearUnownedArt();
+    target.disabled=true;
+    get("profileCustomizationStatus").textContent="正在读取本地原画";
+    post("profile-unowned-preview:"+skin);return;
   }
   if(target.dataset.action==="profile-customization-refresh"){
     get("profileCustomizationStatus").textContent="正在读取当前客户端英雄目录";
@@ -2760,6 +2878,13 @@ document.addEventListener("click",function(event){
       get("postgameReviewStatus").textContent="读取中…";
       post("room:review:read");return;
     }
+    if(target.dataset.action==="postgame-review-filter"){
+      if(target.disabled||!postgameReviewPaging||postgameReviewPendingFilter!==null)return;
+      postgameReviewPendingFilter=!postgameReviewPaging.personalOnly;
+      target.disabled=true;
+      get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
+      post("room:review:filter:"+postgameReviewPaging.revision+":"+(postgameReviewPendingFilter?"personal":"all"));return;
+    }
     if(target.dataset.postgameReviewStep){
       if(target.disabled||!postgameReviewPaging)return;
       var reviewPage=postgameReviewPaging.page+Number(target.dataset.postgameReviewStep);
@@ -2768,6 +2893,12 @@ document.addEventListener("click",function(event){
   }
   if(mode==="quicktools"&&target.dataset.postgameSocial&&get("quickInsights").style.display!=="none"&&!get("postgameSocialPanel").hidden){
     var action=target.dataset.postgameSocial;
+    if(action==="dismiss"){
+      if(postgameSocialState&&postgameSocialState.dismiss&&postgameSocialState.revision){
+        startPostgameSocial();post("room:postgame:dismiss:"+postgameSocialState.revision);
+      }
+      return;
+    }
     if(action==="read"){startPostgameSocial();post("room:postgame:read");return;}
     var index=Number(get("postgameSocialPlayer").value);
     if(!postgameSocialState||!postgameSocialState.revision||!index)return;
@@ -2799,7 +2930,12 @@ document.addEventListener("click",function(event){
   if(mode==="quicktools"&&target.dataset.socialAction&&get("quickInsights").style.display!=="none"){
     if(target.disabled)return;
     var action=target.dataset.socialAction;
-    if(action==="read"){socialLoading();post("room:social:read");return;}
+    if(action==="read"){
+      var selection=Number(get("socialTarget").value);
+      var row=socialState?.rows?.find(function(value){return value.index===selection;});
+      var readCommand=socialRevision>0&&row?.kind==="friend"?"room:social:read:"+socialRevision+":"+selection:"room:social:read";
+      socialLoading();post(readCommand);return;
+    }
     if(socialRevision>0&&socialState){
       var presenceAction=action==="FriendPresenceOn"||action==="FriendPresenceOff";
       var openingChat=action==="OpenFriendChat";
@@ -2817,8 +2953,12 @@ document.addEventListener("click",function(event){
       roomAction==="CustomQueue"?String(Number(get("roomCustomQueue").value)*100+Number(get("roomCustomSize").value)*10+Number(get("roomCustomPolicy").value)):
       roomAction==="CustomCreate"?"5":roomAction==="Leave"||roomAction==="Spectator"||roomAction==="CustomStart"?"0":roomAction==="Positions"?
       String(Number(get("roomFirstRole").value)*10+Number(get("roomSecondRole").value)):
+      roomAction==="SwitchCustomTeam"?target.dataset.team:
+      roomAction==="InviteRecent"?get("roomRecentInvitee").value:
+      roomAction==="JoinListedRoom"||roomAction==="JoinLockedListedRoom"?get("roomListed").value:
       roomAction==="JoinFriend"||roomAction==="InviteFriend"?get("roomFriend").value:
       roomAction==="BotRemove"?get("roomBot").value:
+      roomAction==="BotPosition"?String(Number(get("roomBot").value)*10+Number(get("roomBotRole").value)):
       roomAction==="BotAdd"||roomAction==="BotEdit"?String((roomAction==="BotEdit"?Number(get("roomBot").value)*1000000:0)+
         Number(get("roomBotChoice").value)+Number(get("roomBotTeam").value)*10):get("roomMember").value;
     if(roomRevision>0&&/^\d+$/.test(roomValue)){
@@ -2893,26 +3033,69 @@ document.addEventListener("keydown",function(event){
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
   if(event.key==="Escape"){
-    if(editing&&target.tagName==="INPUT"&&target.type==="search"&&target.value){
-      target.value="";
-      if(target.id==="historySearch")drawHistoryRows();
-      else if(target.id==="liveSearch")drawLiveRows();
-      else if(target.id==="toolSearch")filterToolCards();
-      target.dispatchEvent(new Event("input",{bubbles:true}));
+    // A held key can repeat after the host has acknowledged closing the sidebar.
+    if(event.repeat){event.preventDefault();return;}
+    var resultFocused=!updateForced&&sidebarOpen&&target&&get("other").contains(target)&&
+      target.closest(".tile[data-route]");
+    var currentSearch=resultFocused?get("toolSearch"):
+      editing&&target.tagName==="INPUT"&&target.type==="search"?target:null;
+    if(currentSearch&&currentSearch.value){
+      currentSearch.value="";
+      currentSearch.dispatchEvent(new Event("input",{bubbles:true}));
+      if(resultFocused)currentSearch.focus();
       event.preventDefault();return;
+    }
+    // Keep an empty search or text editor on its current route; only the
+    // sidebar's own search may close the sidebar after it has been cleared.
+    if(editing&&!(sidebarOpen&&target===get("toolSearch")))return;
+    if(!updateForced&&sidebarOpen&&(get("other").contains(target)||target===get("sidebarToggle"))){
+      event.preventDefault();
+      requestSidebar(false);
+      return;
     }
     event.preventDefault();navigateBack();return;
   }
-  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="ArrowLeft"){
+  if(!editing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="ArrowLeft"){
     event.preventDefault();navigateBack();return;
   }
-  if(event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
+  if(!editing&&event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
     event.preventDefault();post("home");return;
   }
-  if(!editing&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="/"){
+  if(updateForced)return;
+  var toolSearchShortcut=event.ctrlKey&&String(event.key).toLowerCase()==="k";
+  if((!editing||(toolSearchShortcut&&sidebarOpen&&target===get("toolSearch")))&&
+      !event.repeat&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
+      (event.ctrlKey?toolSearchShortcut:event.key==="/")){
     event.preventDefault();
-    if(!sidebarOpen)requestSidebar(true);
-    else get("toolSearch").focus();
+    if(sidebarOpen)focusToolSearchForShortcut();
+    else{toolSearchFocusPending=true;requestSidebar(true);}
+    return;
+  }
+  // Enter in a multi-result search moves focus to a button. The same held
+  // key must not activate that button before the user presses Enter again.
+  if(sidebarOpen&&event.key==="Enter"&&event.repeat&&target&&
+      get("other").contains(target)&&target.closest(".tile[data-route]")){
+    event.preventDefault();return;
+  }
+  if(sidebarOpen&&target===get("toolSearch")&&event.key==="Enter"&&
+      !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&String(target.value).trim()){
+    event.preventDefault();
+    if(event.repeat)return;
+    var matches=Array.from(document.querySelectorAll("#other .tile:not([hidden]):not([disabled])"));
+    if(matches.length===1)matches[0].click();
+    else if(matches.length>1)matches[0].focus();
+    return;
+  }
+  if(sidebarOpen&&(event.key==="ArrowDown"||event.key==="ArrowUp"||event.key==="Home"||event.key==="End")&&
+      !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
+    var search=get("toolSearch");
+    var tiles=Array.from(document.querySelectorAll("#other .tile:not([hidden]):not([disabled])"));
+    var index=tiles.indexOf(target);
+    var edge=event.key==="Home"||event.key==="End";
+    if(index<0&&(target!==search||edge))return;
+    var next=edge?tiles[event.key==="Home"?0:tiles.length-1]:
+      event.key==="ArrowDown"?tiles[index+1]:index===0?search:tiles[index-1];
+    if(next){event.preventDefault();next.focus();}
   }
 });
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",function(e){
@@ -3098,6 +3281,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("queueMinimize").textContent=e.data.queueMinimize?"关闭排队自动最小化":"排队自动最小化";
     get("queueTray").textContent=e.data.queueTray?"关闭排队托盘收纳":"排队收纳到托盘";
     document.querySelectorAll("[data-repair-action]").forEach(function(b){b.disabled=!e.data.available||e.data.busy===true;});
+    get("crashWatch").textContent=e.data.watchLabel||"";
+    get("crashUnwatch").textContent=e.data.cancelWatchLabel||"";
+    get("crashUnwatch").hidden=get("crashUnwatch").disabled=e.data.crashWatching!==true;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-result"){
@@ -3150,17 +3336,30 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="profile-customization-options"){
     renderProfileCustomizationOptions(e.data);return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="profile-unowned-preview"){
+    var selected=Number(get("profileSkin").value), raw=e.data.jpeg;
+    get("profileUnownedPreview").disabled=!profileSkinIds.has(selected);
+    if(e.data.skin!==selected||!profileSkinIds.has(selected))return;
+    clearUnownedArt();
+    if(typeof raw==="string"&&raw.length>0&&raw.length<=700000&&/^[A-Za-z0-9+/]+={0,2}$/.test(raw)){
+      get("profileUnownedArt").src="data:image/jpeg;base64,"+raw;
+      get("profileUnownedArt").hidden=false;
+      get("profileCustomizationStatus").textContent="仅原画预览，不会装备或解锁皮肤";
+    }else get("profileCustomizationStatus").textContent="所选皮肤没有可验证的未拥有原画预览";
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="profile-customization-result"){
     var messages={loading:"正在读取当前账号",success:"操作成功，游戏客户端已确认",
       overridden:"游戏客户端覆盖了修改，请重新查看",unverified:"已提交，但未确认是否生效，请查看游戏客户端",
       invalid:"输入不符合要求或皮肤不在已读取目录中",unavailable:"当前客户端不支持此操作",
       "write-failed":"操作失败，客户端拒绝写入",failed:"请求未完成，请检查客户端",
       "session-changed":"账号或客户端会话发生变化，旧结果已丢弃",
-      busy:"前一个请求尚未完成，请稍后重选英雄"};
+      busy:"前一个请求尚未完成，请稍后重选英雄",
+      "preview-unavailable":"所选皮肤没有可验证的未拥有原画预览"};
     get("profileCustomizationStatus").textContent=messages[e.data.status]||"操作状态待确认";
     if(e.data.status!=="loading"){
       document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){b.disabled=false;});
-      get("profileSkinApply").disabled=!profileSkinIds.has(Number(get("profileSkin").value));
+      get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.has(Number(get("profileSkin").value));
     }
     return;
   }
@@ -3295,16 +3494,26 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       var review=e.data;
       if(!Number.isInteger(review.revision)||!Number.isInteger(review.page)||!Number.isInteger(review.pages)||
         review.page<1||review.page>review.pages)return;
-      if(postgameReviewPaging? review.revision!==postgameReviewPaging.revision||review.pages!==postgameReviewPaging.pages :
-        !get("postgameReviewButton").disabled||review.revision<=postgameReviewLastRevision||review.page!==1)return;
+      var personalOnly=review.personalOnly===true;
+      if(postgameReviewPendingFilter!==null){
+        if(!postgameReviewPaging||review.revision!==postgameReviewPaging.revision+1||review.page!==1||
+            personalOnly!==postgameReviewPendingFilter||review.canFilterPersonal!==true)return;
+        postgameReviewPendingFilter=null;
+      }else if(postgameReviewPaging? review.revision!==postgameReviewPaging.revision||review.pages!==postgameReviewPaging.pages||
+          personalOnly!==postgameReviewPaging.personalOnly :
+        !get("postgameReviewButton").disabled||review.revision<=postgameReviewLastRevision||review.page!==1||personalOnly)return;
       postgameReviewLastRevision=review.revision;
-      postgameReviewPaging={revision:review.revision,page:review.page,pages:review.pages};
+      postgameReviewPaging={revision:review.revision,page:review.page,pages:review.pages,personalOnly:personalOnly};
+      var filter=get("postgameReviewFilter");
+      filter.hidden=filter.disabled=review.canFilterPersonal!==true;
+      filter.textContent=personalOnly?"查看全部事件":"仅看本人事件";
       var events=get("postgameReviewEvents");events.replaceChildren();
       events.start=(review.page-1)*24+1;events.scrollTop=0;
       (Array.isArray(review.events)?review.events.slice(0,24):[]).forEach(function(text){
         var row=document.createElement("li");row.textContent=String(text);events.appendChild(row);
       });
       get("postgameReviewRating").textContent=(Array.isArray(review.rating)?review.rating.slice(0,2):[]).join("\n");
+      get("postgameReviewEconomy").textContent=(Array.isArray(review.economy)?review.economy.slice(0,3):[]).join("\n");
       get("postgameReviewStatus").textContent=String(review.status||"");
       get("postgameReviewButton").disabled=false;
       get("postgameReviewNavigation").hidden=review.pages===1;
@@ -3352,6 +3561,19 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     if(mode==="client-status")renderStartupDiagnostic(e.data);
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="field-diagnostic"){
+    if(mode==="client-status"){
+      var fieldButton=get("fieldDiagnosticExport"),collectionButton=get("draftEvidenceToggle"),fieldResult=get("fieldDiagnosticResult");
+      fieldButton.textContent=e.data.action;
+      fieldButton.disabled=e.data.busy===true;
+      collectionButton.textContent=e.data.collectionAction;
+      collectionButton.disabled=e.data.collectionBusy===true;
+      collectionButton.setAttribute("aria-pressed",e.data.collectionEnabled===true?"true":"false");
+      fieldResult.textContent=e.data.summary||"";
+      fieldResult.hidden=!e.data.summary;
+    }
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){
     document.querySelectorAll("[data-setting]").forEach(function(button){button.disabled=false;});
     document.getElementById("toolResult").textContent="保存失败，请检查程序日志";
@@ -3379,8 +3601,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("clientConnection").textContent="LOL · "+headline;
     document.getElementById("statusConnection").textContent=headline;
     document.getElementById("statusPhase").textContent=secondary;
-    document.getElementById("statusHint").textContent=e.data.connected&&e.data.phase==="GameStart"&&e.data.launchDelayed===true?
-      "上次观测：启动阶段至少 30 秒未检测到游戏进程":"";
+    var launchHint="";
+    if(e.data.connected&&e.data.phase==="GameStart"){
+      if(e.data.launchDelayed===true)launchHint="上次观测：启动阶段至少 30 秒未检测到游戏进程";
+      else if(e.data.launchStatus==="ProcessPresent")launchHint="已检测到游戏进程，画面是否加载完成仍待确认";
+      else if(e.data.launchStatus==="Observing")launchHint="大厅正在启动游戏，继续观察游戏进程";
+      else if(e.data.launchStatus==="Unobservable")launchHint="大厅处于启动阶段，游戏进程状态待确认";
+    }
+    document.getElementById("statusHint").textContent=launchHint;
     document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
     renderHomeSession(e.data);
@@ -4351,12 +4579,16 @@ function renderAdvancedMatchDetail(data){
     "对局仅返回基础资料；当前数据源未提供可核实的玩家记分板";
 }
 var pendingProfileAction=null,profileChampionIds=new Set(),profileSkinIds=new Set();
+function clearUnownedArt(){
+  var art=get("profileUnownedArt");art.removeAttribute("src");art.hidden=true;
+}
+get("profileSkin").addEventListener("change",clearUnownedArt);
 function renderProfileCustomizationOptions(data){
   var select,items;
   if(data.kind==="champions"){
-    profileChampionIds.clear();profileSkinIds.clear();
+    clearUnownedArt();profileChampionIds.clear();profileSkinIds.clear();
     select=get("profileChampion");select.replaceChildren();
-    get("profileSkin").replaceChildren();get("profileSkinApply").disabled=true;
+    get("profileSkin").replaceChildren();get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=true;
     items=Array.isArray(data.items)?data.items.slice(0,300):[];
     items.forEach(function(item){
       var id=Number(item.id);
@@ -4370,7 +4602,7 @@ function renderProfileCustomizationOptions(data){
     return;
   }
   if(data.kind==="skins"){
-    profileSkinIds.clear();select=get("profileSkin");select.replaceChildren();
+    clearUnownedArt();profileSkinIds.clear();select=get("profileSkin");select.replaceChildren();
     items=Array.isArray(data.items)?data.items.slice(0,200):[];
     items.forEach(function(item){
       var id=Number(item.id);
@@ -4379,14 +4611,14 @@ function renderProfileCustomizationOptions(data){
       select.appendChild(opt);profileSkinIds.add(id);
     });
     if(select.options.length)select.selectedIndex=0;
-    get("profileSkinApply").disabled=!profileSkinIds.size;
+    get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.size;
     get("profileCustomizationStatus").textContent=profileSkinIds.size?
       "已读取 "+profileSkinIds.size+" 个背景皮肤，可选择后应用":"当前英雄没有可用的背景皮肤";
   }
 }
 get("profileChampion").addEventListener("change",function(){
   var id=Number(this.value);
-  profileSkinIds.clear();get("profileSkin").replaceChildren();get("profileSkinApply").disabled=true;
+  clearUnownedArt();profileSkinIds.clear();get("profileSkin").replaceChildren();get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=true;
   if(!profileChampionIds.has(id))return;
   get("profileCustomizationStatus").textContent="正在读取选中英雄的背景皮肤";
   post("profile-customization-champion:"+id);
@@ -4446,7 +4678,7 @@ function updateCompanionReopen(){
 function updateHighlightControls(){
   var running=!!(highlightState&&highlightState.Running);
   var mask=highlightOptions();
-  get("highlightArm").disabled=running||!(sceneState&&sceneState.connected&&sceneState.phase==="InProgress")||!(mask&7)||!(mask&24);
+  get("highlightArm").disabled=running||!(sceneState&&sceneState.connected&&sceneState.phase==="InProgress")||!(mask&39)||!(mask&24);
   get("highlightStop").disabled=!running||highlightState.Status==="stopping";
   get("liveHighlightPanel").querySelectorAll("[data-highlight-option]").forEach(function(item){item.disabled=running;});
 }
@@ -4454,7 +4686,10 @@ function renderHighlightStatus(state){
   if(!state)return;
   highlightState=state;
   var status={off:"捕获已关闭",starting:"正在核对本局",armed:"本局捕获已开启",stopping:"正在停止",unavailable:"无法确认当前对局或游戏窗口"};
-  get("highlightStatus").textContent=(status[state.Status]||status.off)+" · 已保存 "+(state.Saved||0)+" · 已跳过 "+(state.Skipped||0);
+  get("highlightStatus").textContent=(status[state.Status]||status.off)+" · 已保存截图 "+(state.SavedPictures||0)+
+    " · 已保存短片 "+(state.SavedClips||0)+" · 已跳过 "+(state.Skipped||0)+
+    (typeof state.LastSkip==="string"&&state.LastSkip?" · "+state.LastSkip:"")+
+    (typeof state.LastResourceSummary==="string"&&state.LastResourceSummary?" · "+state.LastResourceSummary:"");
   updateHighlightControls();
 }
 get("liveHighlightPanel").addEventListener("change",updateHighlightControls);
@@ -4767,10 +5002,12 @@ function saveMatchmaking(){
   post("save-matchmaking:"+JSON.stringify(payload));
 }
 function filterToolCards(){
-  var query=(document.getElementById("toolSearch").value||"").trim().toLocaleLowerCase();
+  var query=(document.getElementById("toolSearch").value||"").normalize("NFKC").trim().toLowerCase();
+  var terms=query?query.split(/\s+/):[];
   var count=0;
   document.querySelectorAll("#other .tool-section .tile").forEach(function(tile){
-    var visible=tile.textContent.toLocaleLowerCase().indexOf(query)>=0;
+    var evidence=(tile.textContent+" "+(tile.dataset.search||"")).normalize("NFKC").toLowerCase();
+    var visible=terms.every(function(term){return evidence.indexOf(term)>=0;});
     tile.hidden=!visible;if(visible)count++;
   });
   document.querySelectorAll("#other .tool-section").forEach(function(section){

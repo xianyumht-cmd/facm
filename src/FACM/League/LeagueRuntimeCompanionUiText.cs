@@ -40,6 +40,10 @@ namespace FACM.League
         public const string MasteryChosen = "LeagueRuntimeCompanionMasteryChosen";
         public const string MasteryUnavailable = "LeagueRuntimeCompanionMasteryUnavailable";
         public const string SwapMenu = "LeagueRuntimeCompanionSwapMenu";
+        public const string TeamBoostQuote = "LeagueRuntimeCompanionTeamBoostQuote";
+        public const string TeamBoostCost = "LeagueRuntimeCompanionTeamBoostCost";
+        public const string TeamBoostUnlocked = "LeagueRuntimeCompanionTeamBoostUnlocked";
+        public const string TeamBoostUnavailable = "LeagueRuntimeCompanionTeamBoostUnavailable";
         public const string SwapChampion = "LeagueRuntimeCompanionSwapChampion";
         public const string SwapPosition = "LeagueRuntimeCompanionSwapPosition";
         public const string SwapPickOrder = "LeagueRuntimeCompanionSwapPickOrder";
@@ -104,6 +108,14 @@ namespace FACM.League
 
     internal static class LeagueRuntimeCompanionText
     {
+        internal static string FormatTeamBoost(LeagueTeamBoostQuote quote, Func<string, string> copy)
+        {
+            if (quote == null) return copy(LeagueRuntimeCompanionUiTextKeys.TeamBoostUnavailable);
+            if (quote.Unlocked) return copy(LeagueRuntimeCompanionUiTextKeys.TeamBoostUnlocked);
+            var template = copy(LeagueRuntimeCompanionUiTextKeys.TeamBoostCost);
+            return template.Replace("{0}", quote.Price.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                .Replace("{1}", quote.Balance.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
         private static readonly Dictionary<string, string> Defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { LeagueRuntimeCompanionUiTextKeys.StarterItems, "出门装" },
@@ -140,6 +152,10 @@ namespace FACM.League
             { LeagueRuntimeCompanionUiTextKeys.MasteryChosen, "已换上已知熟练度最高的可用英雄" },
             { LeagueRuntimeCompanionUiTextKeys.MasteryUnavailable, "熟练度或换人结果未确认" },
             { LeagueRuntimeCompanionUiTextKeys.SwapMenu, "交换" },
+            { LeagueRuntimeCompanionUiTextKeys.TeamBoostQuote, "查询团队增益" },
+            { LeagueRuntimeCompanionUiTextKeys.TeamBoostCost, "团队增益：{0} RP，余额 {1} RP。仅查询，未扣费。" },
+            { LeagueRuntimeCompanionUiTextKeys.TeamBoostUnlocked, "本局团队增益已解锁。" },
+            { LeagueRuntimeCompanionUiTextKeys.TeamBoostUnavailable, "当前无法核实团队增益或余额。" },
             { LeagueRuntimeCompanionUiTextKeys.SwapChampion, "英雄交换" },
             { LeagueRuntimeCompanionUiTextKeys.SwapPosition, "位置交换" },
             { LeagueRuntimeCompanionUiTextKeys.SwapPickOrder, "选人顺序交换" },

@@ -16,8 +16,13 @@ Example single-field PATCH body:
 {"schemaVersion":3,"data":{"potatoModeEnabled":true}}
 ```
 
+The read-only Native/Glass status distinguishes a platform-forced low-spec profile from the saved local preference. With unavailable platform config it reports effective low-spec as unknown; the separate motion setting is a stored value, not measured animation behavior.
+
 Current candidate requires a known boolean value and schema 3, same session, ready and observed idle phase; performs one write, up to two readbacks, reports unverified without repeating. No arbitrary keys, replacement of whole configuration, changes to system security settings, or claims about measured performance. Source and deterministic tests are separate from Tencent field acceptance.
 
 ## Account notification preferences
 
 Original `rcp-fe-lol-settings/00000000.jsonl` around 48843 defines `disableEsportsNotifications`, `disableCollectionsNotifications` and `blockNonFriendGameInvites`, account namespace `lol-notifications`, schema 1. Original `rcp-fe-rpcs/00000000.jsonl` command `SET_BLOCK_NONFRIENDS_INVITES` sends partial schema-1 data to `/lol-settings/v2/account/LCUPreferences/lol-notifications`; its `s.e` export maps to the PATCH transport. Candidate scopes all three typed fields to this account endpoint, checks current summoner identity before/after read and mutation, and retains the existing idle-phase gate and bounded readback. No account identity is exposed to the UI or logs. Other startup popups remain unimplemented; actual notification effect and reverse write acceptance require live validation.
+
+
+The separate friend-request popup preference is `friendRequestToastsDisabled` in account `LCUPreferences/lol-chat`. Settings JS offsets 25391, 50300, 51084, 52260 and 182885 establish the binding, inverse toggle, regional restriction and schema-1 partial PATCH. The existing idle-lobby account fence also scopes this action. The candidate refuses a write under forced or unconfirmed configuration, checks the saved value, and does not suppress arbitrary popups or modify the language filter.

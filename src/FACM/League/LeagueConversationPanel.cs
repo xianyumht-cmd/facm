@@ -24,7 +24,7 @@ namespace FACM.League
         private readonly TextBox _history, _message, _displayKeywords;
         private readonly TextBox _archiveQuery, _archiveHistory;
         private readonly Label _archiveCount;
-        private readonly Button _archiveSave, _archiveSearch, _archiveExport, _archiveClear;
+        private readonly Button _archiveSave, _archiveSearch, _archiveExport, _archiveClear, _archiveClearMatches;
         private LeagueConversationArchive.View _archiveView;
         private readonly Label _active, _members, _status;
         private readonly Button _refresh, _view, _activate, _deactivate, _send, _usePreset;
@@ -76,6 +76,7 @@ namespace FACM.League
             _archiveSearch = MakeButton(UiTextKeys.LeagueArchiveSearch);
             _archiveExport = MakeButton(UiTextKeys.LeagueArchiveExport);
             _archiveClear = MakeButton(UiTextKeys.LeagueArchiveClear);
+            _archiveClearMatches = MakeButton(UiTextKeys.LeagueArchiveClearMatches);
             _archiveQuery = new TextBox { Width = 280, MaxLength = LeagueConversationArchive.QueryLimit,
                 AccessibleName = T(UiTextKeys.LeagueArchiveSearch) };
             _archiveHistory = new TextBox { Width = 280, Height = 160, Multiline = true, ReadOnly = true,
@@ -86,9 +87,10 @@ namespace FACM.League
             _archiveSearch.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Search); };
             _archiveExport.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Export); };
             _archiveClear.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.Clear); };
+            _archiveClearMatches.Click += async delegate { await ArchiveAsync(LeagueConversationArchiveAction.ClearMatches); };
             _archiveQuery.TextChanged += delegate { UpdateEnabled(); };
             _body.Controls.Add(_archiveSave); _body.Controls.Add(_archiveQuery); _body.Controls.Add(Row(_archiveSearch, _archiveExport));
-            _body.Controls.Add(_archiveClear); _body.Controls.Add(_archiveCount); _body.Controls.Add(_archiveHistory);
+            _body.Controls.Add(_archiveClear); _body.Controls.Add(_archiveClearMatches); _body.Controls.Add(_archiveCount); _body.Controls.Add(_archiveHistory);
             Controls.Add(_body);
             _entries.SelectedIndexChanged += delegate
             {
@@ -97,7 +99,7 @@ namespace FACM.League
                 _status.Text = string.Empty;
                 RenderDetail(); UpdateEnabled();
             };
-            _displayKeywords.TextChanged += delegate { if (!_rendering) RenderDetail(); };
+            _displayKeywords.TextChanged += delegate { if (!_rendering) { RenderDetail(); RenderArchive(); } };
             _message.TextChanged += delegate { UpdateEnabled(); };
             _presets.SelectedIndexChanged += delegate { UpdateEnabled(); };
             UpdateEnabled();
@@ -130,7 +132,8 @@ namespace FACM.League
             var row = _snapshot?.At(Selected);
             _refresh.Enabled = idle; _entries.Enabled = idle && _entries.Items.Count > 0;
             _view.Enabled = idle && row != null;
-            _displayKeywords.Enabled = idle && row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0;
+            _displayKeywords.Enabled = idle && (_archiveView?.Rows.Length > 0 ||
+                row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0);
             _activate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Activate, row.Id);
             _deactivate.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Deactivate, row.Id);
             _message.Enabled = _presets.Enabled = idle && row != null && _snapshot.Allows(LeagueConversationAction.Send, row.Id);
@@ -141,6 +144,8 @@ namespace FACM.League
             _archiveSave.Enabled = _archiveSearch.Enabled && row != null && row.Id == _snapshot.SelectedId && _snapshot.Messages?.Count > 0;
             _archiveExport.Enabled = _archiveSearch.Enabled && _archiveView?.Matched > 0 && _archiveView.Query == _archiveQuery.Text.Trim();
             _archiveClear.Enabled = _archiveQuery.Enabled;
+            _archiveClearMatches.Enabled = _archiveSearch.Enabled && _archiveView?.DeleteStamp != null &&
+                _archiveView.Query == _archiveQuery.Text.Trim();
         }
         private void RenderDetail()
         {
@@ -242,14 +247,29 @@ namespace FACM.League
                 Filter = T(UiTextKeys.LeagueArchiveExportFilter), OverwritePrompt = true, RestoreDirectory = true })
                 return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.FileName : null;
         }
+        internal static bool ConfirmClearMatches(IWin32Window owner, LeagueConversationArchive.View view)
+        {
+            return owner != null && view?.DeleteStamp != null && view.Matched > 0 &&
+                MessageBox.Show(owner, LeagueQueueText.Format(UiTextKeys.LeagueArchiveClearMatchesPrompt, view.Matched),
+                    T(UiTextKeys.LeagueArchiveClearMatches), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
+
         private async Task ArchiveAsync(LeagueConversationArchiveAction action)
         {
             if (IsDisposed || !Visible || _request != null || _snapshot == null) return;
             var expected = _snapshot;
             var query = _archiveQuery.Text;
             var index = action == LeagueConversationArchiveAction.Save ? Selected : 0;
-            string file = null;
-            if (action == LeagueConversationArchiveAction.Export)
+            string file = null, deleteStamp = null;
+            if (action == LeagueConversationArchiveAction.ClearMatches)
+            {
+                var preview = _archiveView;
+                if (preview?.Query != query.Trim() || !ConfirmClearMatches(FindForm(), preview) ||
+                    !ReferenceEquals(preview, _archiveView) || _archiveQuery.Text != query) return;
+                deleteStamp = preview.DeleteStamp;
+            }
+            else if (action == LeagueConversationArchiveAction.Export)
             {
                 file = ChooseArchiveExport(FindForm());
                 if (file == null) return;
@@ -262,17 +282,11 @@ namespace FACM.League
             _status.Text = T(UiTextKeys.LeagueSocialLoading); UpdateEnabled();
             try
             {
-                var result = await _module.ArchiveConversationsAsync(expected, action, index, query, file, source.Token);
+                var result = await _module.ArchiveConversationsAsync(expected, action, index, query, file, source.Token, deleteStamp);
                 if (!Current(source)) return;
                 Render(result.Snapshot, LeagueConversationService.Status(result.State));
                 _archiveView = result.Archive;
-                _archiveHistory.Visible = _archiveView != null;
-                _archiveCount.Text = _archiveView == null ? string.Empty : LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
-                    _archiveView.Count, _archiveView.Matched, _archiveView.Rows.Length);
-                _archiveHistory.Text = _archiveView == null ? string.Empty : string.Join(Environment.NewLine, _archiveView.Rows
-                    .Select(row => (row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " +
-                        LeagueConversationService.DisplayBody(row.Body) + (row.ObservedChange == null ? string.Empty :
-                            " · " + T(UiTextKeys.LeagueArchiveObservedChange))));
+                RenderArchive();
             }
             catch (OperationCanceledException) { }
             catch (Exception) { if (Current(source)) Render(null, T(UiTextKeys.LeagueArchiveFailed)); }
@@ -281,6 +295,27 @@ namespace FACM.League
                 if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateEnabled(); }
                 source.Dispose();
             }
+        }
+        private void RenderArchive()
+        {
+            _archiveHistory.Visible = _archiveView != null;
+            if (_archiveView == null) { _archiveCount.Text = string.Empty; _archiveHistory.Clear(); return; }
+            var keywords = LeagueConversationSnapshot.DisplayKeywords(_displayKeywords.Text);
+            var lines = new List<string>();
+            var hidden = 0;
+            foreach (var row in _archiveView.Rows)
+            {
+                var body = LeagueConversationService.DisplayBody(row.Body);
+                if (LeagueConversationSnapshot.HidesDisplayBody(body, keywords)) { hidden++; continue; }
+                lines.Add((row.Timestamp ?? "") + " " + row.Conversation + " · " + row.Sender + ": " + body +
+                    (row.ObservedChange == null ? string.Empty : " · " + T(UiTextKeys.LeagueArchiveObservedChange)));
+            }
+            _archiveCount.Text = LeagueQueueText.Format(UiTextKeys.LeagueArchiveResults,
+                _archiveView.Count, _archiveView.Matched, lines.Count);
+            if (hidden > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueConversationHiddenCount, hidden));
+            var notLoaded = _archiveView.Matched - _archiveView.Rows.Length;
+            if (notLoaded > 0) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueArchiveMoreMatches, notLoaded));
+            _archiveHistory.Lines = lines.ToArray();
         }
         private void ResetArchive()
         {

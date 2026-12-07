@@ -40,6 +40,12 @@ namespace FACM.League
             LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token);
     }
 
+    internal interface ILeagueLobbyLockedJoinWriteApi
+    {
+        Task<LeagueClientWriteResponse> TryJoinLockedRoomAsync(LeagueLobbyRoomSnapshot snapshot,
+            long value, string password, CancellationToken token);
+    }
+
     internal interface ILeagueLobbyRoomChoiceWriteApi
     {
         Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
@@ -74,7 +80,7 @@ namespace FACM.League
             LeagueClientSession session, string conversationId, string message, CancellationToken token);
     }
 
-    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueEventRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueFriendConversationWriteApi, ILeaguePostgameSocialWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
+    internal sealed class LeagueMatchmakingWriteApiClient : ILeagueMatchmakingWriteApi, ILeagueScopedMatchmakingWriteApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyRoomChoiceWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLobbyLockedJoinWriteApi, ILeagueLootWriteApi, ILeagueLootCraftWriteApi, ILeagueMassDisenchantWriteApi, ILeagueMissionWriteApi, ILeagueSeriesOptWriteApi, ILeagueProgressRewardWriteApi, ILeagueGenericGrantWriteApi, ILeagueEventRewardWriteApi, ILeagueStoreCatalogWriteApi, ILeagueStorePurchaseWriteApi, ILeagueSocialWriteApi, ILeagueConversationWriteApi, ILeagueFriendConversationWriteApi, ILeaguePostgameSocialWriteApi, ILeagueLobbyInviteWriteApi, ILeagueLobbyNoticeWriteApi, ILeagueChampSelectSideWriteApi, ILeaguePrivateChatWriteApi, ILeagueQuickMessageWriteApi, ILeagueTaggedPlayerNoticeWriteApi, IDisposable
     {
         internal const string SearchPath = "/lol-lobby/v2/lobby/matchmaking/search";
         internal const string AcceptPath = "/lol-matchmaking/v1/ready-check/accept";
@@ -411,6 +417,11 @@ namespace FACM.League
                         secondPreference = LeagueLobbyRoomService.RoleName(value % 10)
                     });
                     return true;
+                case LeagueLobbyRoomAction.SwitchCustomTeam:
+                    if (value != 100 && value != 200) return false;
+                    method = "POST";
+                    path = lobby + (value == 100 ? "/team/TEAM1" : "/team/TEAM2");
+                    return true;
                 case LeagueLobbyRoomAction.Spectator:
                     if (value != 0) return false;
                     method = "POST";
@@ -430,6 +441,25 @@ namespace FACM.League
             }
         }
 
+        public Task<LeagueClientWriteResponse> TryJoinLockedRoomAsync(LeagueLobbyRoomSnapshot snapshot,
+            long value, string password, CancellationToken token)
+        {
+            if (!TryBuildLockedRoomJoin(snapshot, value, password, out var path, out var body))
+                return Task.FromResult<LeagueClientWriteResponse>(null);
+            return SendAllowedAsync("POST", path, body, token, snapshot.Owner);
+        }
+
+        internal static bool TryBuildLockedRoomJoin(LeagueLobbyRoomSnapshot snapshot, long value,
+            string password, out string path, out string body)
+        {
+            path = body = null;
+            if (snapshot?.Owner == null || !snapshot.CanJoinListedRoom(value, true) ||
+                !LeagueLobbyRoomService.ValidJoinPassword(password)) return false;
+            path = "/lol-lobby/v2/party/" + snapshot.ListedRoom(value).Party + "/join";
+            body = new JavaScriptSerializer().Serialize(new { asSpectator = false, lobbyPassword = password });
+            return true;
+        }
+
         public Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
             LeagueLobbyRoomAction action, long value, string uuid, CancellationToken token)
         {
@@ -444,18 +474,38 @@ namespace FACM.League
         {
             method = path = body = null;
             if (snapshot == null || snapshot.Owner == null || !LeagueLobbyRoomService.IsChoiceAction(action) ||
-                !snapshot.Allows(action, value)) return false;
+                !snapshot.Allows(action, value) || action == LeagueLobbyRoomAction.JoinLockedListedRoom) return false;
+            if (action == LeagueLobbyRoomAction.JoinListedRoom)
+            {
+                var party = snapshot.ListedRoom(value).Party;
+                method = "POST"; path = "/lol-lobby/v2/party/" + party + "/join";
+                body = "{\"asSpectator\":false}"; return true;
+            }
             if (action == LeagueLobbyRoomAction.JoinFriend)
             {
                 var party = snapshot.Friends.Single(x => x.Id == value).Party;
                 if (!LeagueLobbyRoomService.SafeSegment(party)) return false;
                 method = "POST"; path = "/lol-lobby/v2/party/" + party + "/join"; return true;
             }
-            if (action == LeagueLobbyRoomAction.InviteFriend)
+            if (action == LeagueLobbyRoomAction.InviteFriend || action == LeagueLobbyRoomAction.InviteRecent)
             {
                 method = "POST"; path = OutgoingInvitationsPath; body = BuildOutgoingInvitationJson(value); return true;
             }
             const string bots = "/lol-lobby/v1/lobby/custom/bots";
+            if (action == LeagueLobbyRoomAction.BotPosition)
+            {
+                var selected = snapshot.BotForPosition(value);
+                if (selected == null || !LeagueLobbyRoomService.SafeSegment(selected.Id) ||
+                    !LeagueLobbyRoomService.SafeSegment(selected.Uuid)) return false;
+                method = "POST"; path = bots + "/" + selected.Id + "/" + selected.Uuid;
+                body = new JavaScriptSerializer().Serialize(new
+                {
+                    championId = selected.Champion, botDifficulty = LeagueLobbyRoomService.DifficultyName(selected.Difficulty),
+                    teamId = selected.Team.ToString(CultureInfo.InvariantCulture),
+                    position = LeagueLobbyRoomService.RoleName(value % 10), botUuid = selected.Uuid
+                });
+                return true;
+            }
             LeagueLobbyBot target = null;
             if (action != LeagueLobbyRoomAction.BotAdd)
             {
@@ -477,7 +527,7 @@ namespace FACM.League
                 championId = value % 1000000 / 100,
                 botDifficulty = LeagueLobbyRoomService.DifficultyName((int)(value % 10)),
                 teamId = (value % 100 / 10 * 100).ToString(CultureInfo.InvariantCulture),
-                position = target == null ? string.Empty : target.Position,
+                position = target == null ? snapshot.BotAddPosition(value) : target.Position,
                 botUuid = uuid
             });
             return true;

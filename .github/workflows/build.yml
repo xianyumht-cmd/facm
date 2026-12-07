@@ -34,6 +34,9 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          # The HLMD package preflight reads the verified test merge's base manifest.
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 374 && 2 || 1 }}
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -343,6 +346,232 @@ jobs:
           Compress-Archive -Path "$artifactDir\*" -DestinationPath $zip -Force
           Write-Host "Package created: $zip"
 
+      - name: Rehearse legacy updater asset naming for the HLMD draft
+        if: >-
+          ${{ github.event_name == 'pull_request' && github.repository == 'xianyumht-cmd/facm' &&
+              github.event.pull_request.number == 374 && github.event.pull_request.draft &&
+              github.event.pull_request.head.repo.full_name == github.repository &&
+              github.event.pull_request.head.ref == 'feat/hlmd-field-evidence' }}
+        shell: pwsh
+        env:
+          CANDIDATE_SOURCE: ${{ github.event.pull_request.head.sha }}
+          CANDIDATE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:CANDIDATE_SOURCE -cnotmatch '^[0-9a-f]{40}$' -or $env:CANDIDATE_BASE -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Missing exact draft head or base SHA.'
+          }
+          $builtCommit = [string](git rev-parse HEAD)
+          if ($LASTEXITCODE -ne 0 -or $builtCommit -cne $env:GITHUB_SHA) {
+            throw 'Checked-out commit disagrees with the pull request build revision.'
+          }
+          # Read the raw merge parents rather than inferring the parents from branch names.
+          $header = @(git cat-file -p HEAD)
+          if ($LASTEXITCODE -ne 0 -or $header.Count -lt 4 -or
+              $header[0] -cnotmatch '^tree [0-9a-f]{40}$' -or
+              $header[1] -cne "parent $env:CANDIDATE_BASE" -or
+              $header[2] -cne "parent $env:CANDIDATE_SOURCE" -or
+              $header[3] -cmatch '^parent ') {
+            throw 'Candidate checkout is not the exact draft-head/base test merge.'
+          }
+          $builtTree = $header[0].Substring(5)
+          $source = Get-Item -LiteralPath 'artifacts/GGman.exe'
+          $buildInfo = Get-Content -LiteralPath 'artifacts/BUILD-INFO.json' -Raw | ConvertFrom-Json
+          if ([string]$buildInfo.commit -cne $builtCommit) {
+            throw 'Candidate build metadata names a different checked-out commit.'
+          }
+          $hash = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+          if ($source.Length -le 0 -or $source.Length -ne $buildInfo.size_bytes -or $hash -cne $buildInfo.sha256) {
+            throw 'Candidate binary disagrees with its build metadata.'
+          }
+          # The real lightweight publisher rejects binaries over this limit.
+          if ($source.Length -gt 10MB) { throw 'Candidate exceeds the lightweight release limit (10 MiB).' }
+          $checksums = Get-Item -LiteralPath 'artifacts/SHA256.txt'
+          $checksumLines = @(Get-Content -LiteralPath $checksums.FullName -Encoding ascii)
+          if ($checksumLines.Count -ne 1 -or $checksumLines[0] -cne "$hash *GGman.exe") {
+            throw 'Candidate checksum file does not identify the exact staged binary.'
+          }
+          $checksumFileHash = (Get-FileHash -LiteralPath $checksums.FullName -Algorithm SHA256).Hash
+
+          # Offline comparison only: the base commit's tracked manifest is not a live update check.
+          # AssemblyName reads the assembly metadata without loading or executing the candidate.
+          $candidateVersion = [Reflection.AssemblyName]::GetAssemblyName($source.FullName).Version
+          $candidateFile = [Diagnostics.FileVersionInfo]::GetVersionInfo($source.FullName)
+          $candidateProduct = [string]$candidateFile.ProductVersion
+          # The publisher accepts a three-part release tag and requires the native file
+          # version to carry the same version plus .0. Check the actual bytes, not just assembly metadata.
+          if ($candidateProduct -cnotmatch '^3\.5\.\d+$' -or $candidateFile.ProductName -cne 'GGman' -or
+              $null -eq $candidateVersion -or $candidateVersion.ToString() -cne ($candidateProduct + '.0') -or
+              $candidateFile.FileVersion -cne ($candidateProduct + '.0') -or
+              [string]$buildInfo.file_version -cne $candidateFile.FileVersion -or
+              [string]$buildInfo.product_version -cne $candidateProduct) {
+            throw 'Candidate assembly, native file metadata and release tag do not agree.'
+          }
+          $baseManifestText = @(git show "${env:CANDIDATE_BASE}:online/version.json")
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the base revision updater manifest.' }
+          $baseManifest = ($baseManifestText -join "`n") | ConvertFrom-Json
+          $baseVersion = [version]::new(0, 0)
+          if ($null -eq $candidateVersion -or -not [version]::TryParse([string]$baseManifest.version, [ref]$baseVersion)) {
+            throw 'Cannot verify the candidate and base manifest versions.'
+          }
+          function Normalize-ProductVersion([version]$version) {
+            [version]::new($version.Major, $version.Minor, [Math]::Max(0, $version.Build), [Math]::Max(0, $version.Revision))
+          }
+          $versionComparison = (Normalize-ProductVersion $candidateVersion).CompareTo((Normalize-ProductVersion $baseVersion))
+          $versionRelation = if ($versionComparison -gt 0) { 'newer' } elseif ($versionComparison -lt 0) { 'older' } else { 'same' }
+
+          # WinVerifyTrust is the updater's cache-only native verifier. PowerShell's
+          # SignatureStatus alone can report UnknownError for a healthy self-signed package.
+          # Reuse the published package audit's signer pin, without making any network request.
+          $routeAudit = Get-Content -LiteralPath 'scripts/Test-PackageRoutes.ps1' -Raw
+          $pinAssignment = [regex]::Matches($routeAudit, '(?m)^\$expectedSigner = ''([0-9A-F]{40})''\s*$')
+          if ($pinAssignment.Count -ne 1) { throw 'Cannot resolve the published-package audit signer pin.' }
+          $expectedSigner = $pinAssignment[0].Groups[1].Value
+          Add-Type -Path (Join-Path $PWD 'src/FACM/Services/SignatureInspector.cs') -IgnoreWarnings
+          $inspector = [AppDomain]::CurrentDomain.GetAssemblies() |
+            ForEach-Object { $_.GetType('FACM.Services.SignatureInspector', $false) } |
+            Where-Object { $null -ne $_ } | Select-Object -First 1
+          if (-not $inspector) { throw 'Cannot load updater signature verifier.' }
+          $verify = $inspector.GetMethod('VerifyAuthenticode', [Reflection.BindingFlags]'NonPublic,Static')
+          if (-not $verify) { throw 'Cannot resolve the updater Authenticode check.' }
+          $trustCode = [int]$verify.Invoke($null, [object[]]@($source.FullName))
+          $trustHex = '0x' + $trustCode.ToString('X8')
+          $candidateSigner = Get-AuthenticodeSignature -LiteralPath $source.FullName
+          $signerThumbprint = ''
+          $isSelfSigned = $false
+          if ($candidateSigner.SignerCertificate) {
+            $signerThumbprint = [string]$candidateSigner.SignerCertificate.Thumbprint
+            $isSelfSigned = $candidateSigner.SignerCertificate.Subject -ieq $candidateSigner.SignerCertificate.Issuer
+          }
+          $signatureEvidence = if ($candidateSigner.Status -eq 'NotSigned') { 'unsigned' }
+            elseif ($signerThumbprint -ine $expectedSigner) { 'published-signer-not-confirmed' }
+            elseif ($candidateSigner.Status -in @('HashMismatch','NotSupportedFileFormat')) { 'native-signature-not-accepted' }
+            elseif ($trustCode -eq 0) { 'native-trust-valid' }
+            elseif ($isSelfSigned -and $trustHex -in @('0x800B0109','0x800B010A')) { 'published-self-signed-chain-warning' }
+            else { 'native-signature-not-accepted' }
+
+          # Read back the actual downloadable ZIP without extracting or executing it.
+          $zipFile = Get-Item -LiteralPath (Join-Path $PWD ($env:PACKAGE_NAME + '.zip'))
+          $metadata = Get-Item -LiteralPath 'artifacts/BUILD-INFO.json'
+          $metadataHash = (Get-FileHash -LiteralPath $metadata.FullName -Algorithm SHA256).Hash
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipFile.FullName)
+          try {
+            foreach ($expected in @(
+              @{ Name = 'GGman.exe'; Length = $source.Length; Hash = $hash },
+              @{ Name = 'BUILD-INFO.json'; Length = $metadata.Length; Hash = $metadataHash },
+              @{ Name = 'SHA256.txt'; Length = $checksums.Length; Hash = $checksumFileHash }
+            )) {
+              $entries = @($archive.Entries | Where-Object { $_.Name -ieq $expected.Name })
+              if ($entries.Count -ne 1 -or $entries[0].FullName -cne $expected.Name -or
+                  $entries[0].Length -ne $expected.Length) {
+                throw "Candidate ZIP has an absent, misplaced, duplicate, or incorrect $($expected.Name)."
+              }
+              $part = $entries[0].Open()
+              try {
+                if ((Get-FileHash -InputStream $part -Algorithm SHA256).Hash -cne $expected.Hash) {
+                  throw "Candidate ZIP $($expected.Name) does not match the staged file."
+                }
+              }
+              finally { $part.Dispose() }
+            }
+          }
+          finally { $archive.Dispose() }
+          $zipHash = (Get-FileHash -LiteralPath $zipFile.FullName -Algorithm SHA256).Hash
+
+          $temp = Join-Path $env:RUNNER_TEMP ('hlmd-rehearsal-' + [guid]::NewGuid().ToString('N'))
+          try {
+            New-Item -ItemType Directory -Path $temp | Out-Null
+            $legacy = Join-Path $temp 'FACM.exe'
+            Copy-Item -LiteralPath $source.FullName -Destination $legacy
+            if ((Get-Item -LiteralPath $legacy).Length -ne $source.Length -or
+                (Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash -cne $hash) {
+              throw 'Candidate legacy asset is not byte-identical to GGman.exe.'
+            }
+            # Stage the publisher's complete asset set and a disabled manifest.
+            # Ship it only as a CI artifact, with the manifest outside online/version.json.
+            Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $temp 'GGman.exe')
+            $releaseHashes = @("$hash *GGman.exe", "$hash *FACM.exe")
+            $releaseHashes | Set-Content -LiteralPath (Join-Path $temp 'SHA256.txt') -Encoding ascii
+            [ordered]@{
+              enabled = $false
+              version = $candidateProduct
+              minimum_version = [string]$baseManifest.minimum_version
+              force_update = $false
+              download_url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$($candidateProduct)/FACM.exe"
+              sha256 = $hash
+              release_notes = 'CI rehearsal only, not an authorized update.'
+              published_at = $null
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $temp 'DISABLED-MANIFEST.json') -Encoding utf8
+            $stagedZip = Join-Path $PWD 'artifacts/HLMD-RELEASE-REHEARSAL.zip'
+            Compress-Archive -LiteralPath @(Get-ChildItem -LiteralPath $temp -File | ForEach-Object FullName) -DestinationPath $stagedZip
+            $stagedArchive = [IO.Compression.ZipFile]::OpenRead($stagedZip)
+            try {
+              $expectedNames = @('DISABLED-MANIFEST.json', 'FACM.exe', 'GGman.exe', 'SHA256.txt')
+              if ($stagedArchive.Entries.Count -ne $expectedNames.Count -or
+                  @($expectedNames | Where-Object { $null -eq $stagedArchive.GetEntry($_) }).Count -ne 0) {
+                throw 'The release rehearsal did not stage the complete update asset set.'
+              }
+              foreach ($name in @('GGman.exe', 'FACM.exe')) {
+                $entry = $stagedArchive.GetEntry($name)
+                $stream = $entry.Open()
+                try {
+                  if ($entry.Length -ne $source.Length -or (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -cne $hash) {
+                    throw "Release rehearsal $name does not match the expected signed candidate."
+                  }
+                }
+                finally { $stream.Dispose() }
+              }
+              $reader = [IO.StreamReader]::new($stagedArchive.GetEntry('DISABLED-MANIFEST.json').Open())
+              try { $dryManifest = $reader.ReadToEnd() | ConvertFrom-Json }
+              finally { $reader.Dispose() }
+              if ($dryManifest.enabled -ne $false -or $dryManifest.force_update -ne $false -or
+                  [string]$dryManifest.version -cne $candidateProduct -or [string]$dryManifest.sha256 -cne $hash -or
+                  [string]$dryManifest.download_url -cne "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$($candidateProduct)/FACM.exe") {
+                throw 'The staged disabled manifest does not identify its exact updater asset.'
+              }
+              $reader = [IO.StreamReader]::new($stagedArchive.GetEntry('SHA256.txt').Open())
+              try { $dryChecksumLines = @($reader.ReadToEnd().TrimEnd() -split '\r?\n') }
+              finally { $reader.Dispose() }
+              if ($dryChecksumLines.Count -ne 2 -or $dryChecksumLines[0] -cne $releaseHashes[0] -or
+                  $dryChecksumLines[1] -cne $releaseHashes[1]) { throw 'Incorrect release rehearsal checksum file.' }
+            }
+            finally { $stagedArchive.Dispose() }
+            [ordered]@{
+              purpose = 'offline_asset_name_rehearsal_not_a_release'
+              source_head = $env:CANDIDATE_SOURCE
+              source_base = $env:CANDIDATE_BASE
+              build_commit = $builtCommit
+              build_tree = $builtTree
+              workflow_run = $env:GITHUB_RUN_ID
+              workflow_attempt = $env:GITHUB_RUN_ATTEMPT
+              signature_status = $buildInfo.signature_status
+              signature_evidence = $signatureEvidence
+              signature_native_trust_code = $trustHex
+              signature_signer_thumbprint = $signerThumbprint
+              candidate_assembly_version = $candidateVersion.ToString()
+              candidate_file_version = $candidateFile.FileVersion
+              candidate_product_version = $candidateProduct
+              candidate_release_tag_format = 'v' + $candidateProduct
+              base_commit_manifest_version = $baseVersion.ToString()
+              candidate_version_vs_base_commit_manifest = $versionRelation
+              size_bytes = $source.Length
+              lightweight_limit_bytes = 10MB
+              sha256 = $hash
+              checksum_file_sha256 = $checksumFileHash
+              names_verified = @('GGman.exe', 'FACM.exe')
+              zip_name = $zipFile.Name
+              zip_size_bytes = $zipFile.Length
+              zip_sha256 = $zipHash
+              zip_entries_verified = @('GGman.exe', 'BUILD-INFO.json', 'SHA256.txt')
+              release_rehearsal_zip_sha256 = (Get-FileHash -LiteralPath $stagedZip -Algorithm SHA256).Hash
+              release_rehearsal_manifest_disabled = $true
+              production_manifest_changed = $false
+            } | ConvertTo-Json | Set-Content -LiteralPath 'artifacts/HLMD-UPDATER-PREFLIGHT.json' -Encoding utf8
+          }
+          finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
+          }
+
       - name: Upload GGman package
         uses: actions/upload-artifact@v4
         with:
@@ -353,3 +582,5 @@ jobs:
             artifacts/SHA256.txt
             artifacts/SIGNATURE.txt
             artifacts/BUILD-INFO.json
+            artifacts/HLMD-UPDATER-PREFLIGHT.json
+            artifacts/HLMD-RELEASE-REHEARSAL.zip

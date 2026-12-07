@@ -2,6 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -79,6 +82,73 @@ namespace FACM.League
                 ChampionDetailsPathPrefix + championId.ToString(CultureInfo.InvariantCulture) + ".json",
                 cancellationToken).ConfigureAwait(false);
             return ParseChampionSkins(bytes);
+        }
+
+        internal async Task<byte[]> LoadUnownedSplashAsync(int championId, int skinId, CancellationToken token)
+        {
+            if (championId <= 0 || championId > 10000 || skinId / 1000 != championId) return null;
+            var account = await ReadPreviewAccountAsync(token).ConfigureAwait(false);
+            if (account <= 0) return null;
+            var reads = await Task.WhenAll(ReadWithTimeoutAsync(LeagueLobbyFieldEvidence.DisabledSkinsPath, token),
+                ReadWithTimeoutAsync("/lol-champions/v1/inventories/" + account.ToString(CultureInfo.InvariantCulture) +
+                    "/champions/" + championId.ToString(CultureInfo.InvariantCulture), token)).ConfigureAwait(false);
+            if (!TryDeserialize(reads[0], out var restrictions) || !TryDeserialize(reads[1], out var inventory)) return null;
+            var path = FindUnownedSplash(restrictions, inventory, skinId);
+            if (path == null || await ReadPreviewAccountAsync(token).ConfigureAwait(false) != account) return null;
+            var bytes = await ReadWithTimeoutAsync(path, token).ConfigureAwait(false);
+            if (await ReadPreviewAccountAsync(token).ConfigureAwait(false) != account) return null;
+            token.ThrowIfCancellationRequested();
+            return NormalizeSplash(bytes);
+        }
+
+        private async Task<long> ReadPreviewAccountAsync(CancellationToken token)
+        {
+            var bytes = await ReadWithTimeoutAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false);
+            return TryDeserialize(bytes, out var root) ?
+                LeagueMatchTimelineParser.Number(root as Dictionary<string, object>, "summonerId").GetValueOrDefault() : 0;
+        }
+
+        internal static string FindUnownedSplash(object restrictions, object inventory, int skinId)
+        {
+            if (!(restrictions is object[] disabled) || disabled.Length > 20000 ||
+                disabled.Any(x => !(x is int id) || id <= 0) || disabled.Contains(skinId) ||
+                !(inventory is Dictionary<string, object> champion) ||
+                !champion.TryGetValue("skins", out var collection) || !(collection is object[] skins) || skins.Length > 500)
+                return null;
+            var matches = skins.OfType<Dictionary<string, object>>().Where(row =>
+                row.TryGetValue("id", out var id) && id is int observed && observed == skinId).Take(2).ToArray();
+            if (matches.Length != 1 || !matches[0].TryGetValue("ownership", out var raw) ||
+                !(raw is Dictionary<string, object> ownership) || !ownership.TryGetValue("owned", out var owned) ||
+                !(owned is bool knownOwned) || knownOwned) return null;
+            var path = LeagueLobbyFieldEvidence.SafeSplashReference(matches[0]);
+            if (path == null || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) return null;
+            return path;
+        }
+
+        private static byte[] NormalizeSplash(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 16 || bytes.Length > 3 * 1024 * 1024) return null;
+            var jpeg = bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+            var png = bytes.Take(8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10 });
+            if (!jpeg && !png) return null;
+            try
+            {
+                using (var input = new MemoryStream(bytes, false))
+                using (var image = Image.FromStream(input, false, true))
+                {
+                    if (image.Width <= 0 || image.Height <= 0 || image.Width > 4096 || image.Height > 4096) return null;
+                    var scale = Math.Min(1.0, 960.0 / Math.Max(image.Width, image.Height));
+                    using (var thumbnail = new Bitmap(image, Math.Max(1, (int)(image.Width * scale)),
+                        Math.Max(1, (int)(image.Height * scale))))
+                    using (var output = new MemoryStream())
+                    {
+                        thumbnail.Save(output, ImageFormat.Jpeg);
+                        return output.Length <= 512 * 1024 ? output.ToArray() : null;
+                    }
+                }
+            }
+            catch (ArgumentException) { return null; }
+            catch (System.Runtime.InteropServices.ExternalException) { return null; }
         }
 
         public async Task<int> ReadCurrentBackgroundSkinIdAsync(CancellationToken cancellationToken)

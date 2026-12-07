@@ -38,6 +38,9 @@ namespace FACM.Presentation.Glass
             ProfileCustomizationAdapter.LoadSkins(LeagueHubUiBridge.UnifiedDashboard, raw);
         }
 
+        internal void PreviewUnownedProfileSkin(string raw)
+        { ProfileCustomizationAdapter.PreviewSkin(LeagueHubUiBridge.UnifiedDashboard, raw); }
+
         internal void ApplyProfileSkin(string raw)
         {
             ProfileCustomizationAdapter.ApplySkin(LeagueHubUiBridge.UnifiedDashboard, raw);

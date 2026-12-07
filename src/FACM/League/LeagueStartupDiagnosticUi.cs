@@ -32,6 +32,9 @@ namespace FACM.League
                 var label = StageStatusLabel(result.Stages[index]);
                 if (firstIncomplete < 0 && label != UiTextKeys.LeagueStartupReady) firstIncomplete = index;
                 rows[index] = ui.Get(StageLabels[index]) + " · " + ui.Get(label);
+                if (index < result.StageElapsedMs.Count && result.StageElapsedMs[index].HasValue)
+                    rows[index] += " · " + ui.Get(UiTextKeys.LeagueStartupStageElapsed).Replace("{0}",
+                        result.StageElapsedMs[index].Value.ToString(CultureInfo.CurrentCulture));
                 if (index != 0) continue;
                 if (queue != null)
                 {
@@ -49,6 +52,8 @@ namespace FACM.League
                 Summary = ui.Get(UiTextKeys.LeagueStartupAccessRejected);
             else if (queue != null)
                 Summary = ui.Get(UiTextKeys.LeagueStartupLoginQueued);
+            else if (firstIncomplete >= 0 && result.Stages[firstIncomplete] == "not_run_deadline")
+                Summary = ui.Get(UiTextKeys.LeagueStartupBudgetExhausted);
             else if (firstIncomplete >= 0)
                 Summary = ui.Get(UiTextKeys.LeagueStartupFirstIncomplete).Replace("{0}", ui.Get(StageLabels[firstIncomplete]));
             else
@@ -100,8 +105,8 @@ namespace FACM.League
                 case "transport_error":
                 case "http_error": return UiTextKeys.LeagueStartupTransport;
                 case "timeout": return UiTextKeys.LeagueStartupTimeout;
-                case "not_run_deadline":
-                case "not_run_authorization_rejected": return UiTextKeys.LeagueStartupSkipped;
+                case "not_run_deadline": return UiTextKeys.LeagueStartupSkippedDeadline;
+                case "not_run_authorization_rejected": return UiTextKeys.LeagueStartupSkippedAfterRejection;
                 default: return UiTextKeys.LeagueStartupUnknown;
             }
         }

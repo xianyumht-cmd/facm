@@ -182,7 +182,9 @@ namespace FACM.League
         private readonly LeagueWindowAttributeChange<Rectangle> _boundsChange = new LeagueWindowAttributeChange<Rectangle>();
         private readonly LeagueWindowAttributeChange<bool> _pinChange = new LeagueWindowAttributeChange<bool>();
         private readonly LeagueWindowAttributeChange _frameChange = new LeagueWindowAttributeChange();
-        private readonly LeagueWindowAttributeChange _opacityChange = new LeagueWindowAttributeChange();
+        // TryReadOpacity returns -2 only for this verified window owner's incomplete layer.
+        private readonly LeagueWindowAttributeChange<int> _opacityChange =
+            new LeagueWindowAttributeChange<int>(value => value == -2);
         private long _windowChangeGeneration;
         private readonly AppSettings _settings;
         private readonly Func<LeagueDashboardPhaseState> _phase;
@@ -352,9 +354,25 @@ namespace FACM.League
                 area.Top + (area.Height - current.Height) / 2, current.Width, current.Height);
         }
 
+        internal static Rectangle? CenterOnNextDisplay(Rectangle current, Rectangle area)
+        {
+            var sameSize = CenterWindow(current, area);
+            if (sameSize.HasValue) return sameSize;
+            var fitted = LeagueLobbyWindowPlacement.FitForDisplaySwitch(current.Size, area);
+            return fitted.HasValue ? CenterWindow(new Rectangle(current.Location, fitted.Value), area) : null;
+        }
+
         internal static bool ConfirmWindowPosition(Rectangle observed, Rectangle requested, Rectangle workingArea)
         {
             return observed == requested && workingArea.Contains(observed);
+        }
+
+        internal static bool ConfirmWindowOnDisplay(Rectangle observed, Rectangle requested, Rectangle workingArea,
+            string observedDevice, string targetDevice)
+        {
+            // Identical work areas are not proof that Windows placed the window on the requested monitor.
+            return !string.IsNullOrEmpty(targetDevice) && string.Equals(observedDevice, targetDevice, StringComparison.Ordinal) &&
+                ConfirmWindowPosition(observed, requested, workingArea);
         }
 
         internal static bool ContentSizeMatches(Size client, Size content)
@@ -409,6 +427,8 @@ namespace FACM.League
                             case "restore-state-normal":
                             case "manual-window-change":
                                 return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreNormal), transition);
+                            case "pending-minimize-cancelled":
+                                return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreCancelledMinimize), transition);
                             case "restore-requested":
                             case "restore-pending":
                                 return Result(true, false, "requested", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestorePending), transition);
@@ -479,37 +499,73 @@ namespace FACM.League
                         screen = screens[(index + 1) % screens.Length];
                     }
                     Rectangle? bounds;
+                    Rectangle targetArea;
+                    string targetMonitor = null;
                     if (action == "window-load-placement")
                     {
                         var saved = LeagueLobbyWindowPlacement.Parse(_settings?.LeagueLobbyWindowPlacement);
                         if (saved == null) return Result(false, false, "no-placement", "没有有效的大厅位置记录", "placement-unavailable");
-                        screen = screens.FirstOrDefault(x => string.Equals(x.DeviceName, saved.Display, StringComparison.OrdinalIgnoreCase)) ?? screen;
-                        bounds = saved.Resolve(screen.WorkingArea);
+                        if (!saved.HasMonitorInterface)
+                            return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorLegacy),
+                                "saved-monitor-legacy");
+                        var matching = saved.FindDisplay(Array.ConvertAll(screens, x => LeagueWindowNative.ReadMonitorKey(x.DeviceName)));
+                        if (matching < 0)
+                            return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbySavedMonitorUnavailable),
+                                "saved-monitor-unavailable");
+                        screen = screens[matching];
+                        targetMonitor = saved.Display;
+                        targetArea = screen.WorkingArea;
+                        bounds = saved.Resolve(targetArea);
                     }
-                    else if (action == "window-smaller" || action == "window-larger")
-                        bounds = LeagueLobbyWindowPlacement.Scale(before, screen.WorkingArea, action == "window-larger");
-                    else bounds = CenterWindow(before, screen.WorkingArea);
+                    else
+                    {
+                        if (action == "window-next-monitor")
+                        {
+                            // Device numbers can be reused after a display change, even for identical work areas.
+                            targetMonitor = LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
+                            if (targetMonitor == null)
+                                return Result(false, false, "no-monitor", "无法确认目标显示器，未移动大厅", "target-monitor-unverified");
+                        }
+                        targetArea = screen.WorkingArea;
+                        bounds = action == "window-smaller" || action == "window-larger"
+                            ? LeagueLobbyWindowPlacement.Scale(before, targetArea, action == "window-larger")
+                            : action == "window-next-monitor" ? CenterOnNextDisplay(before, targetArea) : CenterWindow(before, targetArea);
+                    }
                     if (!bounds.HasValue) return Result(false, false, "no-fit", "当前窗口尺寸或目标显示器空间不支持此操作", "window-does-not-fit");
-                    if (bounds.Value == before) return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
+                    var requested = bounds.Value;
+                    bool TargetAreaIsCurrent() => IsCurrentWorkingArea(screen.DeviceName, targetArea,
+                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)),
+                        targetMonitor, LeagueWindowNative.ReadMonitorKey);
+                    bool ConfirmTarget(Rectangle observed) =>
+                        ConfirmWindowOnDisplay(observed, requested, targetArea,
+                            Screen.FromHandle(target.Handle).DeviceName, screen.DeviceName) &&
+                        target.IsCurrent() && TargetAreaIsCurrent();
+                    if (requested == before)
+                    {
+                        if (!target.TryReadNormalBounds(out var unchanged) || !ConfirmTarget(unchanged))
+                            return Result(false, false, "window-unverified", "无法确认大厅在目标显示器上的位置", "display-unverified");
+                        return Result(true, false, "healthy", "大厅已在目标位置和尺寸", "unchanged");
+                    }
                     SuppressWindowRepairLocked();
                     if (!target.IsCurrent() || !LeagueWindowNative.Responsive(target.Handle) || !target.IsCurrent() ||
                         LeagueWindowNative.IsMinimized(target.Handle) || LeagueWindowNative.IsMaximized(target.Handle) ||
                         !LeagueWindowNative.TryGetBounds(target.Handle, out var latest) || latest != before)
                         return Result(false, false, "window-unverified", "大厅窗口无响应或已变化", "window-unresponsive-or-changed");
-                    var requested = bounds.Value;
                     var moved = _boundsChange.Apply(requested, target.TryReadNormalBounds, desired =>
                     {
-                        if (!target.TryReadNormalBounds(out var actual) || actual != before) return false;
+                        if (!target.TryReadNormalBounds(out var actual) || actual != before ||
+                            !TargetAreaIsCurrent()) return false;
                         return target.SetNormalBounds(desired);
                     }, out var geometryChanged);
                     if (!target.TryReadNormalBounds(out var after))
                         return Result(false, geometryChanged, "window-unverified", "大厅位置未确认", "move-unverified");
-                    if (!moved || !ConfirmWindowPosition(after, bounds.Value, screen.WorkingArea))
-                        return Result(false, geometryChanged, "window-unverified", "大厅位置或尺寸与目标不一致", "bounds-mismatch");
+                    if (!moved || !ConfirmTarget(after))
+                        return Result(false, geometryChanged, "window-unverified", "大厅所在显示器、位置或尺寸与目标不一致", "bounds-mismatch");
                     if (after.Size != before.Size && !LeagueWindowNative.ConfirmContentLayout(target))
                         return Result(false, true, "window-content-unverified", "大厅外框尺寸已调整，内容区尚未确认，可还原窗口设置", "content-layout-unverified");
                     return Result(true, after != before, "success", action == "window-center" ? "大厅已居中" :
-                        action == "window-next-monitor" ? "大厅已移动到目标显示器" :
+                        action == "window-next-monitor" ? UiTextRuntime.Text(after.Size == before.Size
+                            ? UiTextKeys.LeagueLobbyNextMonitorMoved : UiTextKeys.LeagueLobbyNextMonitorFitted) :
                         action == "window-load-placement" ? "已恢复记忆的大厅位置和尺寸" : "大厅尺寸已调整", "bounds-confirmed");
                 }
             }, token);
@@ -518,20 +574,28 @@ namespace FACM.League
         private async Task<LeagueGameRepairResult> SavePlacementAsync(CancellationToken token)
         {
             if (_settings == null) return Result(false, false, "unavailable", "本机窗口设置不可用", "settings-unavailable");
-            var saved = await Task.Run(() =>
+            var result = await Task.Run<(string Placement, bool MonitorUnverified)>(() =>
             {
                 lock (_sync)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (_disposed) return null;
+                    if (_disposed) return (null, false);
                     var owner = LeagueWindowNative.TryFindUniqueWindow();
-                    if (owner == null || LeagueWindowNative.IsMinimized(owner.Handle) || LeagueWindowNative.IsMaximized(owner.Handle) ||
-                        !LeagueWindowNative.TryGetBounds(owner.Handle, out var bounds)) return null;
+                    if (owner == null || !owner.TryReadNormalBounds(out var bounds)) return (null, false);
                     var screen = Screen.FromHandle(owner.Handle);
-                    if (!owner.IsCurrent() || !LeagueWindowNative.TryGetBounds(owner.Handle, out var observed) || observed != bounds) return null;
-                    return LeagueLobbyWindowPlacement.Capture(screen.DeviceName, bounds, screen.WorkingArea)?.Encode();
+                    var area = screen.WorkingArea;
+                    var display = LeagueWindowNative.ReadMonitorKey(screen.DeviceName);
+                    if (!CanSaveLobbyPlacement(screen.DeviceName, area, display,
+                        Screen.AllScreens.Select(x => (x.DeviceName, x.WorkingArea)), LeagueWindowNative.ReadMonitorKey))
+                        return (null, true);
+                    if (!owner.TryReadNormalBounds(out var observed) || observed != bounds) return (null, false);
+                    return (LeagueLobbyWindowPlacement.Capture(display, bounds, area)?.Encode(), false);
                 }
             }, token);
+            if (result.MonitorUnverified)
+                return Result(false, false, "no-monitor", UiTextRuntime.Text(UiTextKeys.LeagueLobbyPlacementSaveMonitorUnverified),
+                    "placement-save-monitor-unverified");
+            var saved = result.Placement;
             if (saved == null) return Result(false, false, "no-placement", "请先将大厅恢复为完整可见的普通窗口", "capture-unavailable");
             string previous;
             lock (_sync)
@@ -737,6 +801,37 @@ namespace FACM.League
             return result;
         }
 
+        internal Task<LeagueGameRepairResult> WatchForClientUxCrashAsync(CancellationToken token) =>
+            (_uxRepairWrite as ILeagueClientUxCrashRecoveryApi)?.WatchForUxCrashAsync(token) ??
+            Task.FromResult(LeagueClientUxRecovery.Result("unavailable"));
+
+        internal async Task<LeagueGameRepairResult> InspectLocalDumpAsync(IWin32Window owner, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (owner == null || Interlocked.CompareExchange(ref _incidentScanActive, 1, 0) != 0)
+                return Result(false, false, "busy", UiTextRuntime.Text(UiTextKeys.LeagueIncidentBusy), "dump=busy");
+            try
+            {
+                string path;
+                using (var picker = new OpenFileDialog { Title = UiTextRuntime.Text(UiTextKeys.LeagueDumpOpen),
+                    Filter = UiTextRuntime.Text(UiTextKeys.LeagueDumpFilter), CheckFileExists = true,
+                    CheckPathExists = true, Multiselect = false, DereferenceLinks = false, RestoreDirectory = true })
+                {
+                    if (picker.ShowDialog(owner) != DialogResult.OK)
+                        return Result(true, false, "cancelled", UiTextRuntime.Text(UiTextKeys.LeagueDumpCancelled), "dump=cancelled");
+                    path = picker.FileName;
+                }
+                token.ThrowIfCancellationRequested();
+                var report = await Task.Run(() => LeagueClientDiagnosticEvidence.InspectSelectedDump(path, token), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return report == null
+                    ? Result(false, false, "unavailable", UiTextRuntime.Text(UiTextKeys.LeagueDumpUnavailable), "dump=unavailable")
+                    : Result(true, false, "observed", UiTextRuntime.Text(UiTextKeys.LeagueDumpSummary) + "\n" +
+                        string.Join("\n", report.Split(';')), "dump=observed");
+            }
+            finally { Volatile.Write(ref _incidentScanActive, 0); }
+        }
+
         internal async Task<LeagueGameRepairResult> ReadRecentClientIncidentsAsync(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -766,21 +861,42 @@ namespace FACM.League
         internal static LeagueGameRepairResult ProjectIncidentScan(LeagueClientIncidentScan scan,
             IReadOnlyList<LeagueProcessSnapshot> processes = null)
         {
-            var latest = scan.Incidents.Where(item => !item.Launcher && (item.Kind == "crash" || item.Kind == "hang") &&
-                    IncidentAppLabel(item.App) != null)
-                .OrderByDescending(item => item.ObservedUtc).GroupBy(item => item.App, StringComparer.Ordinal)
-                .Select(group => group.First()).ToArray();
-            var lines = new List<string> { DescribeDesktopProcesses(processes) };
+            var known = scan.Incidents.Where(item => !item.Launcher && IncidentAppLabel(item.App) != null)
+                .OrderByDescending(item => item.ObservedUtc).ToArray();
+            var direct = known.Where(item => item.Kind == "crash" || item.Kind == "hang")
+                .GroupBy(item => (item.App, item.Kind))
+                .Select(group => (Item: group.First(), Records: group.Count())).ToArray();
+            var directlyObserved = new HashSet<(string App, string Kind)>(direct.Select(x => (x.Item.App, x.Item.Kind)));
+            // A WER report only supplements a missing event of its own kind; its timestamp still describes the report.
+            var reports = known.Where(item => item.Kind == "wer_report")
+                .Select(item => (Item: item, Kind: IncidentReportKind(item.WerType)))
+                .Where(report => report.Kind != null && !directlyObserved.Contains((report.Item.App, report.Kind)))
+                .GroupBy(report => (report.Item.App, report.Kind)).Select(group => (Item: group.First().Item, Records: 1));
+            var latest = direct.Concat(reports).OrderByDescending(x => x.Item.ObservedUtc).ToArray();
+            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
+            var lines = new List<string> { DescribeDesktopProcesses(inventory) };
             if (latest.Length == 0 && scan.State.StartsWith("unavailable", StringComparison.Ordinal))
             {
                 lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentUnavailable));
                 return Result(false, false, "unavailable", string.Join(Environment.NewLine, lines), "incident=unavailable");
             }
             lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecent, LeagueClientDiagnosticEvidence.RecentIncidentMinutes));
-            foreach (var item in latest)
-                lines.Add(UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
-                    UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash : UiTextKeys.LeagueIncidentHang) +
-                    " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            foreach (var (item, records) in latest)
+            {
+                var line = UiTextRuntime.Text(IncidentAppLabel(item.App)) + " · " +
+                    UiTextRuntime.Text(item.Kind == "crash" ? UiTextKeys.LeagueIncidentCrash :
+                        item.Kind == "hang" ? UiTextKeys.LeagueIncidentHang :
+                        IncidentReportKind(item.WerType) == "hang" ? UiTextKeys.LeagueIncidentHangReport :
+                        UiTextKeys.LeagueIncidentCrashReport) +
+                    " · " + item.ObservedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+                if (records > 1)
+                    line += " · " + LeagueQueueText.Format(UiTextKeys.LeagueIncidentRecordCount, records);
+                var name = item.App.Substring(0, item.App.Length - ".exe".Length);
+                var peers = inventory?.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (item.Kind != "wer_report" && peers?.Length > 0 && peers.All(p => p.StartedUtcTicks > item.ObservedUtc.Ticks))
+                    line += " · " + UiTextRuntime.Text(UiTextKeys.LeagueIncidentProcessesNewer);
+                lines.Add(line);
+            }
             var complete = scan.State == "complete";
             if (!complete) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentLimited));
             else if (latest.Length == 0) lines.Add(UiTextRuntime.Text(UiTextKeys.LeagueIncidentNone));
@@ -788,9 +904,38 @@ namespace FACM.League
             return Result(complete || latest.Length != 0, false, state, string.Join(Environment.NewLine, lines), "incident=" + state);
         }
 
-        private static string DescribeDesktopProcesses(IReadOnlyList<LeagueProcessSnapshot> processes)
+        private static string IncidentReportKind(string type)
         {
-            var inventory = LeagueProcessSnapshot.ValidateInventory(processes, ClientIncidentProcessNames);
+            switch (type)
+            {
+                case "APPCRASH": case "BEX": case "BEX64": return "crash";
+                case "AppHangB1": case "AppHangXProcB1": return "hang";
+                default: return null;
+            }
+        }
+
+        internal static bool CanSaveLobbyPlacement(string device, Rectangle expected, string monitorKey,
+            IEnumerable<(string Device, Rectangle Area)> screens, Func<string, string> readMonitorKey)
+        {
+            // GDI device names remain readable for legacy records, but cannot identify a new saved monitor.
+            return monitorKey != null && IsCurrentWorkingArea(device, expected, screens, monitorKey, readMonitorKey);
+        }
+
+        internal static bool IsCurrentWorkingArea(string device, Rectangle expected,
+            IEnumerable<(string Device, Rectangle Area)> screens, string monitorKey = null, Func<string, string> readMonitorKey = null)
+        {
+            var attached = screens.ToArray();
+            var matching = attached.Where(x => string.Equals(x.Device, device, StringComparison.Ordinal)).Take(2).ToArray();
+            if (matching.Length != 1 || matching[0].Area != expected) return false;
+            if (monitorKey == null) return true;
+            if (readMonitorKey == null) return false;
+            var physical = attached.Where(x => string.Equals(readMonitorKey(x.Device), monitorKey, StringComparison.Ordinal))
+                .Take(2).ToArray();
+            return physical.Length == 1 && string.Equals(physical[0].Device, device, StringComparison.Ordinal);
+        }
+
+        private static string DescribeDesktopProcesses(LeagueProcessSnapshot[] inventory)
+        {
             if (inventory == null)
                 return UiTextRuntime.Text(UiTextKeys.LeagueIncidentDesktopUnknown);
             var counts = ClientIncidentProcessNames.Select(name =>
@@ -971,8 +1116,47 @@ namespace FACM.League
             LeagueWindowNative.TryFindUniqueWindow()?.RequestAttention();
         }
 
+        internal static bool ObserveRecoveredUxWindow(LeagueProcessSnapshot candidate)
+        {
+            var window = LeagueWindowNative.TryFindUniqueWindow();
+            return candidate != null && window != null && window.ProcessId == (uint)candidate.Id &&
+                window.Started == candidate.StartedUtcTicks && window.IsNonMinimized();
+        }
+
         private static class LeagueWindowNative
         {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+            private struct MonitorDevice
+            {
+                internal int Size;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] internal string Name;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string Description;
+                internal uint Flags;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string DeviceId;
+                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] internal string DeviceKey;
+            }
+
+            [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool EnumMonitorDevices(string adapter, uint index, ref MonitorDevice device, uint flags);
+
+            internal static string ReadMonitorKey(string adapter)
+            {
+                const uint activeMonitor = 1, getDeviceInterfaceName = 1;
+                if (string.IsNullOrWhiteSpace(adapter)) return null;
+                string key = null;
+                for (uint i = 0; i < 16; i++)
+                {
+                    var device = new MonitorDevice { Size = Marshal.SizeOf(typeof(MonitorDevice)) };
+                    if (!EnumMonitorDevices(adapter, i, ref device, getDeviceInterfaceName)) return key;
+                    if ((device.Flags & activeMonitor) == 0) continue;
+                    var current = LeagueLobbyWindowPlacement.MonitorKey(device.DeviceId);
+                    if (current == null || key != null) return null;
+                    key = current;
+                }
+                return null;
+            }
+
             [StructLayout(LayoutKind.Sequential)]
             private struct FlashInfo
             {
@@ -1000,6 +1184,7 @@ namespace FACM.League
                 private bool _ownsUninitializedLayer;
                 internal bool Same(WindowIdentity other) => other != null && Handle == other.Handle && ProcessId == other.ProcessId && Started == other.Started;
                 internal bool IsCurrent(bool requireVisible = true) => Same(ReadIdentity(Handle, requireVisible));
+                internal bool IsNonMinimized() => !IsIconic(Handle) && IsCurrent();
 
                 internal void RequestAttention()
                 {

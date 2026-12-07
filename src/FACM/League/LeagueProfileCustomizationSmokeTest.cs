@@ -13,6 +13,7 @@ namespace FACM.League
         {
             ValidateChampionSummaryParsing();
             ValidateSkinParsingAndQuestTierDeduplication();
+            ValidateUnownedPreviewEvidence();
             ValidateBackgroundPayload();
             ValidateBackgroundApplyUsesOneWriteAndReadback();
             ValidateInvalidBackgroundFailsClosed();
@@ -45,6 +46,24 @@ namespace FACM.League
             Require(parsed[0].Id == 1000 && parsed[1].Id == 1001 && parsed[2].Id == 1002,
                 "Profile skin parser changed source order or failed quest-tier de-duplication.");
             Require(parsed[2].SplashPath == "/tier2.jpg", "Profile skin parser lost local splash metadata.");
+        }
+
+        private static void ValidateUnownedPreviewEvidence()
+        {
+            const string local = "/lol-game-data/assets/v1/champion-splashes/22/22001.jpg";
+            var serializer = new JavaScriptSerializer();
+            Func<string, bool, object> inventory = (path, owned) => serializer.DeserializeObject(serializer.Serialize(new
+            {
+                skins = new[] { new { id = 22001, ownership = new { owned }, uncenteredSplashPath = path } }
+            }));
+            Require(LeagueProfileCustomizationService.FindUnownedSplash(Array.Empty<object>(), inventory(local, false), 22001) == local,
+                "An explicitly unowned, permitted local splash must remain previewable.");
+            Require(LeagueProfileCustomizationService.FindUnownedSplash(new object[] { 22001 }, inventory(local, false), 22001) == null &&
+                LeagueProfileCustomizationService.FindUnownedSplash(null, inventory(local, false), 22001) == null &&
+                LeagueProfileCustomizationService.FindUnownedSplash(Array.Empty<object>(), inventory(local, true), 22001) == null &&
+                LeagueProfileCustomizationService.FindUnownedSplash(Array.Empty<object>(),
+                    inventory("/lol-game-data/assets/../other.jpg", false), 22001) == null,
+                "Disabled, unverified, already-owned and nonlocal art must not be loaded by the unowned preview.");
         }
 
         private static void ValidateBackgroundPayload()

@@ -305,6 +305,12 @@ namespace FACM.AppHost.Modules
             !_disposed && InsightPhase == "EndOfGame" && context != null &&
             LeagueEncounterReplayService.SessionMatches(context.Owner, _leagueClient.CachedSession);
 
+        internal bool CanDismissPostgameStats(LeaguePostgameSocialSnapshot snapshot) =>
+            !_disposed && InsightPhase == "EndOfGame" && _postGame?.CanDismissStats(snapshot) == true;
+
+        internal Task<string> DismissPostgameStatsAsync(LeaguePostgameSocialSnapshot snapshot, CancellationToken token) =>
+            CanDismissPostgameStats(snapshot) ? _postGame.DismissStatsAsync(snapshot, token) : Task.FromResult("stale");
+
         internal Task<LeaguePostgameSocialResult> ReadPostgameSocialAsync(CancellationToken token)
         {
             ThrowIfDisposed();
@@ -332,10 +338,10 @@ namespace FACM.AppHost.Modules
         }
 
         internal Task<LeagueConversationResult> ArchiveConversationsAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,
-            int index, string query, string exportPath, CancellationToken token)
+            int index, string query, string exportPath, CancellationToken token, string deleteStamp = null)
         {
             ThrowIfDisposed();
-            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token);
+            return _conversations.ArchiveAsync(expected, action, index, query, exportPath, token, deleteStamp);
         }
 
         internal Task<LeagueSocialSnapshot> ReadSocialAsync(CancellationToken token)

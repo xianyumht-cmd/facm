@@ -93,6 +93,20 @@
       "candidate": "8MiB serialized write guard; oversized or unreadable state not silently reset"
     },
     {
+      "id": "hlmd-draft-evidence",
+      "owners": [
+        "LeagueDraftEvidenceCollector.cs",
+        "LeagueDashboardModule.cs"
+      ],
+      "root": "app",
+      "selector": "data/draft-evidence.jsonl; data/draft-evidence.jsonl.lock; data/draft-evidence.jsonl.pending",
+      "classification": "history",
+      "current": "opt-in local draft evidence; 1024 rows and 2 MiB; single fixed stage under exclusive owner lease",
+      "target": "atomic replacement; retain existing legacy files; no manual or automatic broad cleanup",
+      "measurement": "unknown",
+      "verification": "Windows host fixtures and source audit required"
+    },
+    {
       "id": "encounters",
       "owners": [
         "LeagueEncounterHistoryStore.cs",

@@ -31,10 +31,12 @@ namespace FACM.League
         public bool InQueue { get; set; }
         public bool ElapsedKnown { get; set; }
         public bool EstimateKnown { get; set; }
+        internal bool EstimateUsesCompatibilityField { get; set; }
         public double EstimatedSeconds { get; set; }
         public double SecondsInQueue { get; set; }
         public int QueueId { get; set; }
         public bool QueueIdMalformed { get; set; }
+        internal bool RoomQueueConflict { get; set; }
         public double PenaltySecondsRemaining { get; set; }
         public bool PenaltyRemainingKnown { get; set; }
         public bool ReportedLowPriority { get; set; }
@@ -48,10 +50,14 @@ namespace FACM.League
         {
             get
             {
-                if (!Available) return UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                if (!Available) return SearchState == "Error"
+                    ? AppendReadEvidence(UiTextRuntime.Text(UiTextKeys.LeagueQueueSearchReportedError))
+                    : UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusUnknown);
+                if (RoomQueueConflict) return AppendReadEvidence(UiTextRuntime.Text(UiTextKeys.LeagueQueueRoomConflict));
                 var found = SearchState == "Found";
-                var queued = (int)Math.Round(SecondsInQueue);
-                var estimate = (int)Math.Round(EstimatedSeconds);
+                // Show elapsed whole seconds without jumping ahead of the observed wait.
+                var queued = (int)Math.Floor(SecondsInQueue);
+                var estimate = (int)Math.Ceiling(EstimatedSeconds);
                 var elapsedMinutes = queued / 60;
                 var elapsedSeconds = (queued % 60).ToString("00", CultureInfo.InvariantCulture);
                 var text = found ? (ElapsedKnown ? LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusFoundElapsed,
@@ -62,7 +68,8 @@ namespace FACM.League
                     UiTextRuntime.Text(UiTextKeys.LeagueQueueStatusSearching);
                 if (!found && InQueue)
                     text += " · " + (EstimateKnown && estimate > 0 ?
-                        LeagueQueueText.Format(UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
+                        LeagueQueueText.Format(EstimateUsesCompatibilityField
+                            ? UiTextKeys.LeagueQueueCompatibilityEstimate : UiTextKeys.LeagueQueueOfficialEstimate, estimate) :
                         UiTextRuntime.Text(UiTextKeys.LeagueQueueEstimateUnknown));
                 if ((InQueue || found) && LowPriorityMalformed)
                     text += " · " + UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityMalformed);
@@ -73,13 +80,18 @@ namespace FACM.League
                             LeagueQueueText.Format(UiTextKeys.LeagueQueueLowPriorityRemaining, (long)Math.Ceiling(PenaltySecondsRemaining)) :
                             UiTextRuntime.Text(UiTextKeys.LeagueQueueLowPriorityElapsed));
                 if (!string.IsNullOrEmpty(HistorySummary)) text += " · " + HistorySummary;
-                if (LocalReadMilliseconds.HasValue)
-                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
-                if (ObservedAtUtc.HasValue)
-                    text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
-                        ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
-                return text;
+                return AppendReadEvidence(text);
             }
+        }
+
+        private string AppendReadEvidence(string text)
+        {
+            if (LocalReadMilliseconds.HasValue)
+                text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueLocalReadTime, LocalReadMilliseconds.Value);
+            if (ObservedAtUtc.HasValue)
+                text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+                    ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            return text;
         }
     }
 
@@ -129,6 +141,13 @@ namespace FACM.League
             object rawState;
             root.TryGetValue("searchState", out rawState);
             var searchState = rawState as string;
+            var readDuration = observedAtUtc.HasValue && localReadMilliseconds.HasValue && localReadMilliseconds.Value >= 0
+                ? localReadMilliseconds : null;
+            // The client skips Error search updates; retain only the response receipt, not queue fields.
+            if (searchState == "Error") return new LeagueQueueStatus
+            {
+                SearchState = searchState, ObservedAtUtc = observedAtUtc, LocalReadMilliseconds = readDuration
+            };
             if (rawState != null && string.IsNullOrWhiteSpace(searchState)) return LeagueQueueStatus.Unavailable;
             var recognizedActive = searchState == "Searching" || searchState == "Found";
             object inQueue;
@@ -140,10 +159,14 @@ namespace FACM.League
                 (hasQueueFlag && (bool)inQueue && searchState != null && !recognizedActive))
                 return LeagueQueueStatus.Unavailable;
             var active = hasQueueFlag ? (bool)inQueue : true;
-            double elapsed, estimate, alternative;
+            double elapsed, estimate, alternative = 0;
             var elapsedKnown = TryReadDuration(root, "timeInQueue", out elapsed);
             var estimateKnown = TryReadDuration(root, "estimatedQueueTime", out estimate);
-            if ((!estimateKnown || estimate == 0) && TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative))
+            // A present canonical field owns the estimate, including an explicit zero
+            // or an invalid value. Only a missing value permits the legacy fallback.
+            var compatibilityEstimate = !HasValue(root, "estimatedQueueTime") &&
+                TryReadDuration(root, "estimatedQueueTimeInSeconds", out alternative);
+            if (compatibilityEstimate)
             {
                 estimate = alternative;
                 estimateKnown = true;
@@ -156,7 +179,7 @@ namespace FACM.League
             int queueId;
             object rawQueue;
             var hasQueue = root.TryGetValue("queueId", out rawQueue) && rawQueue != null;
-            var queueValid = int.TryParse(ReadString(root, "queueId"), NumberStyles.None, CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
+            var queueValid = TryReadQueueId(rawQueue, out queueId);
             var malformedQueue = hasQueue && !queueValid;
             if (!queueValid) queueId = 0;
             double penalty, originalPenalty;
@@ -174,6 +197,7 @@ namespace FACM.League
                 InQueue = active,
                 ElapsedKnown = elapsedKnown,
                 EstimateKnown = estimateKnown,
+                EstimateUsesCompatibilityField = compatibilityEstimate,
                 EstimatedSeconds = estimate,
                 SecondsInQueue = elapsed,
                 QueueId = queueId,
@@ -185,9 +209,20 @@ namespace FACM.League
                 LowPriorityMalformed = lowMalformed,
                 SearchState = searchState,
                 ObservedAtUtc = observedAtUtc,
-                LocalReadMilliseconds = observedAtUtc.HasValue && localReadMilliseconds.HasValue &&
-                    localReadMilliseconds.Value >= 0 ? localReadMilliseconds : null
+                LocalReadMilliseconds = readDuration
             };
+        }
+
+        internal static bool TryReadQueueId(object raw, out int queueId)
+        {
+            // A floating-point token can stringify as a whole number. It is still
+            // not a queue identifier and must not feed the history bucket.
+            if (raw is int integer) { queueId = integer; return queueId >= 0; }
+            if (raw is long wide && wide >= 0 && wide <= int.MaxValue)
+            { queueId = (int)wide; return true; }
+            queueId = 0;
+            return raw is string text && int.TryParse(text, NumberStyles.None,
+                CultureInfo.InvariantCulture, out queueId) && queueId >= 0;
         }
 
         private static bool TryReadDuration(System.Collections.Generic.Dictionary<string, object> value, string key, out double result)

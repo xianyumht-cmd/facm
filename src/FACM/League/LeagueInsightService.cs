@@ -146,7 +146,7 @@ namespace FACM.League
                     await Task.WhenAll(searchTask, roomTask, serviceTask, maintenanceTask).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     var currentOwner = ReadQueueOwner(sessionSource);
-                    if (KnownReplacement(queueOwner, currentOwner)) return result;
+                    if (QueueOwnerChanged(queueOwner, currentOwner)) return result;
                     var room = roomTask.Result;
                     result.ServiceStatus = serviceTask.Result;
                     result.MaintenanceNotice = maintenanceTask.Result;
@@ -154,8 +154,11 @@ namespace FACM.League
                     result.Queue = LeagueQueueStatusService.ParseSearch(search?.Item1, search?.Item2, search?.Item3);
                     result.Leaver = room?.Restriction?.Available == true ? room.Restriction :
                         LeagueLeaverBusterService.ParseSearch(search?.Item1);
+                    if (result.Queue.Available && (result.Queue.InQueue || result.Queue.SearchState == "Found") &&
+                        result.Queue.QueueId > 0 && room?.QueueId > 0 && room.QueueId != result.Queue.QueueId)
+                        result.Queue.RoomQueueConflict = true;
                     var platform = LeagueQueueHistory.Platform(queueOwner);
-                    if (result.Queue.Available && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
+                    if (result.Queue.Available && !result.Queue.RoomQueueConflict && !result.Queue.QueueIdMalformed && !result.Queue.ReportedLowPriority &&
                         !result.Queue.LowPriorityMalformed && platform != null &&
                         LeagueEncounterReplayService.SessionMatches(queueOwner, currentOwner))
                     {
@@ -180,7 +183,7 @@ namespace FACM.League
                     await ReadPostgameAsync(result, false, cancellationToken, phase == "EndOfGame" ? account : null).ConfigureAwait(false);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                if (lobby && KnownReplacement(queueOwner, ReadQueueOwner(sessionSource)))
+                if (lobby && QueueOwnerChanged(queueOwner, ReadQueueOwner(sessionSource)))
                     return new LeagueInsightSnapshot();
                 return result;
             }
@@ -189,24 +192,38 @@ namespace FACM.League
 
         internal async Task ReadPostgameAsync(LeagueInsightSnapshot result, bool rankedOnly, CancellationToken token, string arenaAccount = null)
         {
+            var sessionSource = _reader as ILeagueClientAssetSessionSource;
+            var expectedSession = ReadQueueOwner(sessionSource);
             var before = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             var gameId = ParsePostgameScope(before, out var queue, out var mode, out var queueId);
             if (gameId <= 0) return;
             if (rankedOnly && queue == null) return;
             var stats = await ReadGroupAsync(_endOfGame.ReadAsync, token).ConfigureAwait(false);
             var arenaFallback = !rankedOnly && stats?.Available != true && mode == "CHERRY" &&
                 LeagueDynamicMessageService.SafePuuid(arenaAccount) && ParsePostgameScope(before, out _, "EndOfGame") == gameId;
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             if (arenaFallback)
                 stats = await ReadGroupAsync(t => _endOfGame.ReadArenaClientStatsAsync(gameId, arenaAccount, t, queueId), token).ConfigureAwait(false);
-            if (stats?.Available != true || stats.GameId != gameId) return;
+            if (stats?.Available != true || stats.GameId != gameId ||
+                QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource))) return;
             LeagueLpChangeNotice receipt = null;
             if (queue != null && stats.QueueType == queue)
                 receipt = await ReadGroupAsync(_ranked.ReadLpChangeAsync, token).ConfigureAwait(false);
             var after = await ReadGroupAsync(t => _reader.TryGetBytesAsync(LeagueLiveDataService.GameflowSessionPath, t),
                 token).ConfigureAwait(false);
-            if (ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
+            token.ThrowIfCancellationRequested();
+            if (QueueOwnerChanged(expectedSession, ReadQueueOwner(sessionSource)) ||
+                ParsePostgameScope(after, out var afterQueue, out var afterMode, out var afterQueueId, arenaFallback ? "EndOfGame" : null) != gameId ||
                 arenaFallback && afterMode != "CHERRY") return;
+            // A repeated match ID does not make conflicting mode or queue evidence interchangeable.
+            if (stats.GameMode == "CLASSIC" || stats.GameMode == "ARAM")
+            {
+                if (Conflicts(stats.GameMode, mode) || Conflicts(stats.GameMode, afterMode) ||
+                    Conflicts(queueId, afterQueueId) || Conflicts(stats.QueueId, queueId) ||
+                    Conflicts(stats.QueueId, afterQueueId)) return;
+            }
             stats.CanCompareArena &= mode == "CHERRY" && afterMode == "CHERRY" && queueId == afterQueueId &&
                 (queueId == 0 || stats.QueueId == 0 || stats.QueueId == queueId);
             if (stats.CanCompareArena && stats.QueueId == 0) stats.QueueId = queueId;
@@ -215,6 +232,12 @@ namespace FACM.League
                 LeagueRankedProgress.ReceiptMatches(stats, receipt))
                 result.RankedReceipt = receipt;
         }
+
+        private static bool Conflicts(string first, string second) =>
+            !string.IsNullOrEmpty(first) && !string.IsNullOrEmpty(second) &&
+                !string.Equals(first, second, StringComparison.Ordinal);
+
+        private static bool Conflicts(int first, int second) => first > 0 && second > 0 && first != second;
 
         internal bool RecordRankedProgress(LeagueInsightSnapshot snapshot, LeagueClientSession session, string account)
         {
@@ -240,10 +263,12 @@ namespace FACM.League
             snapshot.RankedEstimates = estimates;
         }
 
-        private static bool KnownReplacement(LeagueClientSession expected, LeagueClientSession current)
+        private static bool QueueOwnerChanged(LeagueClientSession expected, LeagueClientSession current)
         {
-            return expected != null && current != null &&
-                !LeagueEncounterReplayService.SessionMatches(expected, current);
+            // Two unavailable probes still allow independent search-only data. An observed
+            // boundary cannot be treated as continuous, even if discovery only fails on one side.
+            if (expected == null || current == null) return expected != current;
+            return !LeagueEncounterReplayService.SessionMatches(expected, current);
         }
 
         private static LeagueClientSession ReadQueueOwner(ILeagueClientAssetSessionSource source)

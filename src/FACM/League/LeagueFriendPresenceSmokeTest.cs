@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -11,11 +12,22 @@ namespace FACM.League
     {
         internal static async Task ValidateAsync()
         {
+            var scalar = char.ConvertFromUtf32(0x20000);
+            Require(LeagueFriendPresenceReminder.NotificationLabel(" 开\u202e黑\n好友 ", " 123 ") == "开黑 好友#123" &&
+                LeagueFriendPresenceReminder.NotificationLabel("\u202e\n", "123") == null &&
+                LeagueFriendPresenceReminder.NotificationLabel(new string('a', 47) + scalar, null) == new string('a', 47) &&
+                LeagueFriendPresenceReminder.NotificationLabel(new string('a', 46) + scalar, "123") == new string('a', 46) + scalar,
+                "Tray names must stay on one line, preserve full Unicode scalars, and never render a nameless tag.");
             const string friendFrame = "[8,\"OnJsonApiEvent\",{\"eventType\":\"Update\",\"uri\":\"/lol-chat/v1/friends\",\"data\":[]}]";
             Require(LeagueChatEventStream.TryParse(friendFrame, out var message) && message.FriendsChanged &&
                 message.ConversationId == null && !LeagueChatEventStream.TryParse(friendFrame.Replace("/friends", "/friend-counts"), out _) &&
                 !LeagueChatEventStream.TryParse(friendFrame.Replace("Update", "Unknown"), out _),
                 "Only valid collection notifications may request a friend presence read.");
+            const string accountEvent = "[8,\"OnJsonApiEvent\",{\"eventType\":\"Update\",\"uri\":\"/lol-chat/v1/me\",\"data\":{\"availability\":\"chat\"}}]";
+            Require(LeagueChatEventStream.TryParse(accountEvent, out message) && !message.SelfAccountBoundary &&
+                LeagueChatEventStream.TryParse(accountEvent.Replace("Update", "Delete"), out message) && message.SelfAccountBoundary &&
+                LeagueChatEventStream.TryParse(accountEvent.Replace("Update", "Create"), out message) && message.SelfAccountBoundary,
+                "Only an explicit account create/delete event retires the baseline.");
             var largeRoster = friendFrame.Replace("[]", "[\"" + new string('x', 70000) + "\"]");
             Require(!LeagueChatEventStream.TryParse(largeRoster, out _) &&
                 LeagueChatEventStream.TryParse(largeRoster, out message, true) && message.FriendsChanged &&
@@ -27,8 +39,9 @@ namespace FACM.League
             var session = client.Session;
             var deliveries = new List<string>();
             var guards = new List<Func<bool>>();
+            var clock = Stopwatch.Frequency;
             var reminder = new LeagueFriendPresenceReminder(client, () => client.Session, () => client.Session,
-                (text, guard) => { deliveries.Add(text); guards.Add(guard); }, path);
+                (text, guard) => { deliveries.Add(text); guards.Add(guard); }, path, () => clock);
             var social = new LeagueSocialManagementService(client, client, () => client.Session, reminder);
             var token = CancellationToken.None;
             try
@@ -49,6 +62,16 @@ namespace FACM.League
                 using (var observer = new LeagueFriendPresenceReminder.Observer(reminder, session))
                 using (var lifetime = new CancellationTokenSource())
                 {
+                    var unexpectedRoster = false;
+                    client.OnAccountRead = () => client.Session = new LeagueClientSession(
+                        "LeagueClientUx", 42, 5001, "replacement-fixture", "https", "smoke", "HN1", "TENCENT");
+                    client.OnRosterRead = () => unexpectedRoster = true;
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(!unexpectedRoster && deliveries.Count == 0,
+                        "A replacement session returned while reading the account must not receive an old roster request.");
+                    client.Session = session;
+                    client.OnAccountRead = null;
+                    client.OnRosterRead = null;
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 0, "Baseline generated a notification.");
                     client.Availability = "chat";
@@ -58,6 +81,10 @@ namespace FACM.League
                     client.Availability = "away";
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 1, "Online availability changes duplicated notifications.");
+                    clock += 5L * Stopwatch.Frequency - 1;
+                    Require(guards[0](), "A still-current, unchanged observation expired before its UI budget.");
+                    clock++;
+                    Require(!guards[0](), "A late tray callback must not deliver a stale friend transition.");
                     client.OmitWatched = true;
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 1 && !guards[0](), "Disappearance was interpreted as offline.");
@@ -67,7 +94,7 @@ namespace FACM.League
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 2 && guards[1](), "Online to offline transition was not delivered.");
                     client.Account = "other-puuid";
-                    observer.VerifyAccount();
+                    observer.VerifyAccount(resetBaseline: true);
                     Require(!guards[1](), "An account invalidation did not retire the queued notification.");
                     var other = await social.ReadAsync(token).ConfigureAwait(false);
                     Require(other.At(1).PresenceReminder == false, "Another account inherited the watch preference.");
@@ -82,6 +109,36 @@ namespace FACM.League
                 {
                     await observer.SampleAsync(token).ConfigureAwait(false);
                     Require(deliveries.Count == 2, "A reconnect reported an initial online friend as a transition.");
+                    client.Availability = "offline";
+                    client.OnRosterRead = () => observer.VerifyAccount(resetBaseline: true);
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    client.OnRosterRead = null;
+                    Require(deliveries.Count == 2, "A delayed roster read notified across an account boundary.");
+                    client.Availability = "chat";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 2, "The fresh baseline was treated as a transition.");
+                    observer.VerifyAccount();
+                    client.Availability = "offline";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 3 && guards[2](),
+                        "An ordinary self-presence update suppressed a verified friend transition.");
+                    observer.VerifyAccount(resetBaseline: true);
+                    Require(!guards[2](), "A queued delivery survived an explicit account boundary.");
+                    client.Availability = "chat";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    client.Availability = "offline";
+                    client.DelayConfirmation = true;
+                    client.ConfirmationReads = 0;
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(client.ConfirmationReads == 2 && deliveries.Count == 3,
+                        "A response returned after its deadline still reported a friend transition.");
+                    client.DelayConfirmation = false;
+                    client.Availability = "chat";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 3, "The timed-out sample became the next comparison baseline.");
+                    client.Availability = "offline";
+                    await observer.SampleAsync(token).ConfigureAwait(false);
+                    Require(deliveries.Count == 4 && guards[3](), "Fresh presence notifications failed after a timeout.");
                     var reverted = await social.ApplyAsync(saved.Snapshot, LeagueSocialAction.FriendPresenceOff, 1, -1, "", token)
                         .ConfigureAwait(false);
                     Require(reverted.State == "confirmed" && reverted.Snapshot.At(1).PresenceReminder == false &&
@@ -102,6 +159,9 @@ namespace FACM.League
             internal string Account = "self-puuid", Availability = "offline";
             internal bool OmitWatched;
             internal int Writes;
+            internal Action OnRosterRead, OnAccountRead;
+            internal bool DelayConfirmation;
+            internal int ConfirmationReads;
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
             {
@@ -111,7 +171,18 @@ namespace FACM.League
                     path == LeagueSocialManagementService.FriendsPath ?
                         (OmitWatched ? "[" : "[{\"id\":\"a-friend\",\"puuid\":\"friend-puuid\",\"gameName\":\"Watched\",\"availability\":\"" +
                             Availability + "\"},") + "{\"id\":\"b-friend\",\"gameName\":\"No identity\",\"availability\":\"chat\"}]" : "[]";
+                if (path == LeagueSocialManagementService.FriendsPath) OnRosterRead?.Invoke();
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath) OnAccountRead?.Invoke();
+                if (DelayConfirmation && path == LeaguePostGameAutomationController.CurrentSummonerPath && ++ConfirmationReads == 2)
+                    return ReturnAtDeadlineAsync(json, token);
                 return Task.FromResult(Encoding.UTF8.GetBytes(json));
+            }
+
+            private static async Task<byte[]> ReturnAtDeadlineAsync(string json, CancellationToken token)
+            {
+                try { await Task.Delay(Timeout.Infinite, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                return Encoding.UTF8.GetBytes(json);
             }
 
             public Task<LeagueClientWriteResponse> TryApplySocialAsync(LeagueSocialSnapshot expected,

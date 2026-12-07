@@ -142,10 +142,12 @@ namespace FACM.League
             return store == "MYTHIC_SHOP" ? "神话商城" : store == "JADE_SHOP" ? "玉石商城" : "进度通行证商城";
         }
 
-        private static object Json(byte[] bytes)
+        private static readonly UTF8Encoding StrictInventoryUtf8 = new UTF8Encoding(false, true);
+
+        private static object Json(byte[] bytes, bool strictUtf8 = false)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > MaxJson) return null;
-            try { return new JavaScriptSerializer { MaxJsonLength = MaxJson }.DeserializeObject(Encoding.UTF8.GetString(bytes)); }
+            try { return new JavaScriptSerializer { MaxJsonLength = MaxJson }.DeserializeObject((strictUtf8 ? StrictInventoryUtf8 : Encoding.UTF8).GetString(bytes)); }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
         }
@@ -445,7 +447,10 @@ namespace FACM.League
             return result.ToArray();
         }
 
-        internal static long? ParseWallet(byte[] bytes, string currency) { return Count(Field(Obj(Json(bytes)), currency)); }
+        internal static long? ParseWallet(byte[] bytes, string currency, bool strictUtf8 = false)
+        {
+            return Count(Field(Obj(Json(bytes, strictUtf8)), currency));
+        }
 
         internal static HashSet<string> ParseOwned(byte[] bytes)
         {
@@ -464,21 +469,45 @@ namespace FACM.League
             return result;
         }
 
-        internal static HashSet<long> ParseOwnedContent(byte[] bytes)
+        internal static HashSet<long> ParseOwnedContent(byte[] bytes, bool requireConsistentOwnership = false)
         {
-            var rows = Rows(Json(bytes), 20000);
+            // Replacement characters in ownershipType could turn a corrupted owned row into a
+            // claimed non-owned row and silently reduce the asset total.
+            var rows = Rows(Json(bytes, strictUtf8: requireConsistentOwnership), 20000);
             if (rows == null) return null;
             var result = new HashSet<long>();
+            var nonOwned = requireConsistentOwnership ? new HashSet<long>() : null;
             foreach (var row in rows)
             {
                 var ownership = Text(Field(row, "ownershipType"), 64);
                 if (ownership == null) return null;
-                if (ownership != "OWNED") continue;
+                var owned = ownership == "OWNED";
+                if (!owned && nonOwned == null) continue;
                 var id = Count(Field(row, "itemId"));
                 if (!id.HasValue || id.Value == 0) return null;
-                result.Add(id.Value);
+                if (owned)
+                {
+                    if (nonOwned?.Contains(id.Value) == true) return null;
+                    result.Add(id.Value);
+                }
+                else
+                {
+                    if (result.Contains(id.Value)) return null;
+                    nonOwned.Add(id.Value);
+                }
             }
             return result;
+        }
+
+        internal static void ValidateOwnedAssetEncodingForSmokeTest()
+        {
+            var payload = Encoding.UTF8.GetBytes("[{\"itemId\":22,\"ownershipType\":\"OWNED\",\"name\":\"测试\"}]");
+            var owned = ParseOwnedContent(payload, requireConsistentOwnership: true);
+            var empty = ParseOwnedContent(Encoding.UTF8.GetBytes("[]"), requireConsistentOwnership: true);
+            payload[Array.IndexOf(payload, (byte)'W')] = 0xff;
+            if (owned == null || !owned.SetEquals(new long[] { 22 }) || empty?.Count != 0 ||
+                ParseOwnedContent(payload, requireConsistentOwnership: true) != null)
+                throw new InvalidOperationException("Corrupt encoding must leave the owned asset count unknown.");
         }
 
         internal static Dictionary<string, object> ParseVelocity(byte[] bytes) { return Obj(Json(bytes)); }

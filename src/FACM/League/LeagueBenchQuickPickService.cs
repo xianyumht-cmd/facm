@@ -49,6 +49,37 @@ namespace FACM.League
     /// sensitive round trip on a pre-read. Success is still proven by bounded read-back and the POST
     /// is never retried automatically.
     /// </summary>
+    internal sealed class LeagueTeamBoostQuote
+    {
+        internal int Price, Balance;
+        internal bool Unlocked;
+
+        internal static LeagueTeamBoostQuote Parse(byte[] boost, byte[] wallet)
+        {
+            var team = Read(boost);
+            if (team == null || !team.TryGetValue("unlocked", out var unlocked) || !(unlocked is bool isUnlocked))
+                return null;
+            if (isUnlocked) return new LeagueTeamBoostQuote { Unlocked = true };
+            var funds = Read(wallet);
+            if (!team.TryGetValue("price", out var price) || !(price is int cost) || cost <= 0 ||
+                funds == null || !funds.TryGetValue("RP", out var rp) || !(rp is int balance) || balance < 0)
+                return null;
+            return new LeagueTeamBoostQuote { Price = cost, Balance = balance };
+        }
+
+        private static Dictionary<string, object> Read(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 16384) return null;
+            try
+            {
+                return new JavaScriptSerializer { MaxJsonLength = 16384, RecursionLimit = 12 }
+                    .DeserializeObject(new UTF8Encoding(false, true).GetString(bytes)) as Dictionary<string, object>;
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+        }
+    }
+
     internal sealed class LeagueBenchQuickPickService
     {
         private readonly LeagueLiveDataService _live;
@@ -150,6 +181,31 @@ namespace FACM.League
                 finally { Volatile.Write(ref _latest, null); }
             }
             finally { stopwatch.Stop(); _swapGate.Release(); }
+        }
+
+        internal async Task<LeagueTeamBoostQuote> ReadTeamBoostQuoteAsync(LeagueBenchQuickPickState expected,
+            CancellationToken token)
+        {
+            if (expected?.CanReadTeamBoost != true) return null;
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(3));
+                try
+                {
+                    var fresh = await _live.RefreshBenchAsync(budget.Token).ConfigureAwait(false);
+                    if (fresh?.CanReadTeamBoost != true || !expected.SameDraft(fresh)) return null;
+                    var boost = await _live.ReadTeamBoostAsync(fresh, budget.Token).ConfigureAwait(false);
+                    var result = LeagueTeamBoostQuote.Parse(boost, null);
+                    if (result?.Unlocked != true && boost != null)
+                        result = LeagueTeamBoostQuote.Parse(boost,
+                            await _live.ReadTeamBoostWalletAsync(fresh, budget.Token).ConfigureAwait(false));
+                    if (result == null) return null;
+                    var latest = await _live.RefreshBenchAsync(budget.Token).ConfigureAwait(false);
+                    return latest?.CanReadTeamBoost == true && fresh.SameDraft(latest) &&
+                        _live.IsQuickPickClientCurrent(latest) && !budget.IsCancellationRequested ? result : null;
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            }
         }
 
         internal static int SelectMasteryBenchTarget(byte[] bytes, LeagueBenchQuickPickState state)

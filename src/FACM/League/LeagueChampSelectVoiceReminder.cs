@@ -115,13 +115,26 @@ namespace FACM.League
             }
         }
 
+        internal static string ResolveVoicePhase(LeagueBenchQuickPickState state, LeagueChampSelectTimerSample sample)
+        {
+            if (state == null || sample?.Precise != true || !ReferenceEquals(state.TimerSample, sample)) return null;
+            if (state.TimerPayloadPresent)
+                return state.TimerPhase == sample.Phase ? sample.Phase : null;
+
+            // MergeObservedTimer rejects changed or unknown BAN_PICK sets before retaining the sample.
+            // The display may retain a timer with no action set, but speech needs positive current context.
+            return sample.Phase == "BAN_PICK" && state.TimerActionSetsPresent && state.TimerActionSet != null
+                ? sample.Phase : null;
+        }
+
         internal void Observe(LeagueRuntimeCompanionSnapshot snapshot, AppSettings settings, Func<bool> isChampSelect, long stamp)
         {
             if (_disposed) return;
             var mask = (settings?.LeagueChampSelectVoiceMask ?? 0) & 7;
             var state = snapshot?.QuickPickState;
             var sample = snapshot?.TimerSample;
-            var remaining = sample?.Precise == true ? sample.RemainingAt(stamp) : null;
+            var phase = ResolveVoicePhase(state, sample);
+            var remaining = phase == null ? null : sample.VoiceRemainingAt(stamp);
             if (mask == 0 || remaining.GetValueOrDefault() <= 0 || state?.ClientSession == null ||
                 !state.SessionAvailable || state.LocalPlayerCellId < 0 ||
                 (state.GameId <= 0 && string.IsNullOrEmpty(state.SelectionId)) ||
@@ -132,7 +145,7 @@ namespace FACM.League
                 return;
             }
             bool changed;
-            var digit = _thresholds.Observe(state, snapshot.TimerPhase, remaining.Value, mask, out changed);
+            var digit = _thresholds.Observe(state, phase, remaining.Value, mask, out changed);
             if (digit < 0) { Suspend(); return; }
             if (changed) CancelSpeech();
             _active = true;

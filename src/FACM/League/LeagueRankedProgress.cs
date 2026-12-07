@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using FACM.Services;
@@ -13,23 +14,33 @@ namespace FACM.League
         internal const string Flex = "RANKED_FLEX_SR";
         private const int Window = 8;
         private const int ScopeCapacity = 8;
-        private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
+        private const int ReceiptCapacity = 4 * Window;
+        private static readonly long RetentionTicks = 7L * 24 * 60 * 60 * Stopwatch.Frequency;
+        private readonly Func<long> _timestamp;
         private readonly object _sync = new object();
         private readonly Dictionary<Tuple<string, string, string>, Bucket> _samples =
             new Dictionary<Tuple<string, string, string>, Bucket>();
         private readonly List<Tuple<string, string, string>> _scopeOrder = new List<Tuple<string, string, string>>();
 
+        internal LeagueRankedProgress(Func<long> timestamp = null)
+        {
+            // The receipts are only retained for this client lifetime. Wall clock changes
+            // must not delete or resurrect its already verified observation windows.
+            _timestamp = timestamp ?? Stopwatch.GetTimestamp;
+        }
+
         private sealed class Bucket
         {
             internal string Tier;
             internal readonly List<Sample> Rows = new List<Sample>();
+            internal readonly Queue<long> VerifiedReceiptIds = new Queue<long>();
         }
 
         private sealed class Sample
         {
             internal long GameId;
             internal int Delta;
-            internal DateTime Time;
+            internal long Tick;
         }
 
         private sealed class Estimate
@@ -64,9 +75,14 @@ namespace FACM.League
                 !IsRankedTier(receipt.Tier)) return;
             var key = Tuple.Create(platform, account, receipt.QueueType);
             var valid = IsSample(game, receipt);
-            var now = DateTime.UtcNow;
+            // Only a verified win can establish a promotion, or a verified loss a demotion.
+            // The exact receipt remains displayable even if it cannot reset the model's evidence.
+            var transition = receipt.Promoted != receipt.Demoted && IsOrdinarySettlement(receipt) &&
+                game.RankedResultWon == receipt.Promoted;
+            if (!valid && !transition) return;
             lock (_sync)
             {
+                var now = _timestamp();
                 if (!_samples.TryGetValue(key, out var bucket))
                 {
                     if (!valid) return;
@@ -78,6 +94,10 @@ namespace FACM.League
                     bucket = new Bucket { Tier = receipt.Tier };
                     _samples.Add(key, bucket);
                 }
+                // An already accepted receipt cannot reset the model after a promotion or demotion.
+                if (bucket.VerifiedReceiptIds.Contains(game.GameId)) return;
+                bucket.VerifiedReceiptIds.Enqueue(game.GameId);
+                if (bucket.VerifiedReceiptIds.Count > ReceiptCapacity) bucket.VerifiedReceiptIds.Dequeue();
                 var rows = bucket.Rows;
                 if (bucket.Tier != receipt.Tier)
                 {
@@ -85,11 +105,11 @@ namespace FACM.League
                     bucket.Tier = receipt.Tier;
                 }
                 if (!valid) return;
-                rows.RemoveAll(sample => now < sample.Time || now - sample.Time >= Retention);
+                rows.RemoveAll(sample => !WithinRetention(sample, now));
                 if (rows.Any(sample => sample.GameId == game.GameId)) return;
                 _scopeOrder.Remove(key);
                 _scopeOrder.Add(key);
-                rows.Add(new Sample { GameId = game.GameId, Delta = receipt.LeaguePointsDelta, Time = now });
+                rows.Add(new Sample { GameId = game.GameId, Delta = receipt.LeaguePointsDelta, Tick = now });
                 if (rows.Count > 2 * Window) rows.RemoveAt(0);
             }
         }
@@ -97,13 +117,13 @@ namespace FACM.League
         internal string Describe(string platform, string account, string queue, string tier, bool showEmpty)
         {
             Sample[] rows;
-            var now = DateTime.UtcNow;
             lock (_sync)
             {
                 if (platform == null || string.IsNullOrEmpty(account) || tier == null ||
                     !_samples.TryGetValue(Tuple.Create(platform, account, queue), out var bucket) || bucket.Tier != tier)
                     return showEmpty ? LeagueQueueText.Format(UiTextKeys.LeagueRankedProgressInsufficient, 0, 0) : null;
-                rows = bucket.Rows.Where(sample => now >= sample.Time && now - sample.Time < Retention).ToArray();
+                var now = _timestamp();
+                rows = bucket.Rows.Where(sample => WithinRetention(sample, now)).ToArray();
             }
             if (rows.Length == 0 && !showEmpty) return null;
             var current = Summarize(rows.Skip(Math.Max(0, rows.Length - Window)));
@@ -122,21 +142,27 @@ namespace FACM.League
             return text;
         }
 
+        private static bool WithinRetention(Sample sample, long now) =>
+            now >= sample.Tick && unchecked((ulong)now - (ulong)sample.Tick) < (ulong)RetentionTicks;
+
         private static bool IsSample(LeagueEndOfGameSummary game, LeagueLpChangeNotice receipt)
         {
             var delta = receipt.LeaguePointsDelta;
             if (!game.RankedResultWon.HasValue || (delta > 0) != game.RankedResultWon.Value ||
                 delta == 0 || Math.Abs((long)delta) >= 100 || !receipt.LeaguePoints.HasValue ||
-                receipt.Promoted || receipt.Demoted || receipt.InOrUnknownMiniseries || receipt.ProvisionalGamesRemaining != 0 ||
-                receipt.AfkPenalty != 0 || receipt.Consolation != 0 ||
-                (receipt.Reason != null && (receipt.Reason.StartsWith("MINISERIES_", StringComparison.Ordinal) ||
-                    receipt.Reason.StartsWith("LEAGUE_POINTS_UPDATE_SKIPPED_", StringComparison.Ordinal)))) return false;
+                receipt.Promoted || receipt.Demoted || !IsOrdinarySettlement(receipt)) return false;
             var after = (long)receipt.LeaguePoints.Value;
             var before = after - delta;
             if (before <= 0 || after <= 0) return false;
             return IsApexTier(receipt.Tier) || before < 100 && after < 100 &&
                 (receipt.Division == "I" || receipt.Division == "II" || receipt.Division == "III" || receipt.Division == "IV");
         }
+
+        private static bool IsOrdinarySettlement(LeagueLpChangeNotice receipt) =>
+            !receipt.InOrUnknownMiniseries && receipt.ProvisionalGamesRemaining == 0 &&
+            receipt.AfkPenalty == 0 && receipt.Consolation == 0 &&
+            (receipt.Reason == null || (!receipt.Reason.StartsWith("MINISERIES_", StringComparison.Ordinal) &&
+                !receipt.Reason.StartsWith("LEAGUE_POINTS_UPDATE_SKIPPED_", StringComparison.Ordinal)));
 
         private static bool IsRankedTier(string tier)
         {

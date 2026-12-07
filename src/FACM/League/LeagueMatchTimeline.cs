@@ -40,13 +40,15 @@ namespace FACM.League
 
     internal static class LeagueMatchTimelineParser
     {
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         internal static LeagueMatchTimeline Parse(byte[] bytes, long gameId, bool sgp)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > 16 * 1024 * 1024 || gameId <= 0) return null;
             try
             {
                 var serializer = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024, RecursionLimit = 64 };
-                var root = serializer.DeserializeObject(Encoding.UTF8.GetString(bytes)) as Dictionary<string, object>;
+                var root = serializer.DeserializeObject(StrictUtf8.GetString(bytes)) as Dictionary<string, object>;
                 if (sgp) root = Object(root, "json");
                 if (root == null || (sgp && Long(root, "gameId") != gameId) ||
                     (root.ContainsKey("gameId") && Long(root, "gameId") != gameId)) return null;

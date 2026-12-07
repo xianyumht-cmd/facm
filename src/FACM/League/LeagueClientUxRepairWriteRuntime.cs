@@ -16,6 +16,11 @@ namespace FACM.League
         Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken);
     }
 
+    internal interface ILeagueClientUxCrashRecoveryApi
+    {
+        Task<LeagueGameRepairResult> WatchForUxCrashAsync(CancellationToken token);
+    }
+
     internal interface ILeagueClientUxSettingsApi
     {
         Task<LeagueGameRepairResult> ApplyUxSettingAsync(string action, CancellationToken token);
@@ -25,13 +30,16 @@ namespace FACM.League
     /// Dedicated repair writer. It shares LeagueClientModule's single session provider and exposes
     /// no arbitrary path API: writes are restricted to client UX restart and typed local UX/audio and account notification settings.
     /// </summary>
-    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
+    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxCrashRecoveryApi, ILeagueClientUxSettingsApi, IDisposable
     {
         private readonly LeagueClientSessionProvider _sessions;
         private readonly SemaphoreSlim _lobbyLifecycleGate;
         private readonly LeagueSessionHttpClientPool _clients = new LeagueSessionHttpClientPool();
-        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(new WindowsLeagueDesktopPlatform());
+        private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(
+            new WindowsLeagueDesktopPlatform(), windowObserved: LeagueGameRepairService.ObserveRecoveredUxWindow);
         private volatile bool _disposed;
+        private int _crashWatchActive;
+        private readonly CancellationTokenSource _crashWatchLifetime = new CancellationTokenSource();
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
         public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions, SemaphoreSlim lobbyLifecycleGate)
@@ -40,7 +48,52 @@ namespace FACM.League
             _lobbyLifecycleGate = lobbyLifecycleGate ?? throw new ArgumentNullException(nameof(lobbyLifecycleGate));
         }
 
-        public async Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken)
+        public Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken) =>
+            TryRestartUxCoreAsync(cancellationToken);
+
+        public async Task<LeagueGameRepairResult> WatchForUxCrashAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
+            if (Interlocked.CompareExchange(ref _crashWatchActive, 1, 0) != 0)
+                return LeagueClientUxRecovery.Result("busy");
+            try
+            {
+                using (var source = CancellationTokenSource.CreateLinkedTokenSource(token, _crashWatchLifetime.Token))
+                {
+                    source.CancelAfter(TimeSpan.FromSeconds(145));
+                    var ct = source.Token;
+                    return await Task.Run(async () =>
+                    {
+                        var original = _sessions.TryGetCachedSession();
+                        var watch = _recovery.ArmCrashWatch(original, DateTime.UtcNow);
+                        if (watch == null) return LeagueClientUxRecovery.Result("unavailable");
+                        using (var lease = _clients.Acquire(original))
+                        {
+                            var phase = await ReadUxAsync(lease.Client, original, PhasePath, ct, 256, cachedOnly: true).ConfigureAwait(false);
+                            if (!LeagueClientUxRecovery.IsIdlePhase(phase) || !SameRecoverySession(original))
+                                return LeagueClientUxRecovery.Result("protected");
+                        }
+                        var state = await _recovery.WaitForWatchedCrashAsync(watch,
+                            LeagueClientDiagnosticEvidence.ReadRecentIncidents, () => DateTime.UtcNow,
+                            wait => Task.Delay(TimeSpan.FromSeconds(2), wait), ct).ConfigureAwait(false);
+                        if (state != "crash-observed") return LeagueClientUxRecovery.Result(state);
+                        return await TryRestartUxCoreAsync(ct, watch.Backend, original).ConfigureAwait(false);
+                    }, ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            { return LeagueClientUxRecovery.Result("watch-ended"); }
+            catch (Exception error) when (!(error is OperationCanceledException))
+            {
+                AppLog.Info("League crash recovery watch unavailable: " + error.GetType().Name);
+                return LeagueClientUxRecovery.Result("unavailable");
+            }
+            finally { Volatile.Write(ref _crashWatchActive, 0); }
+        }
+
+        private async Task<LeagueGameRepairResult> TryRestartUxCoreAsync(CancellationToken cancellationToken,
+            LeagueProcessSnapshot crashBackend = null, LeagueClientSession former = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
@@ -53,6 +106,17 @@ namespace FACM.League
                 if (!ownsLifecycle) return LeagueClientUxRecovery.Result("busy");
                 if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
                 var session = _sessions.TryGetCachedSession();
+                if (crashBackend != null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_recovery.CanLaunchAfterCrash(crashBackend)) return LeagueClientUxRecovery.Result("changed");
+                    if (session != null && session.ProcessId != crashBackend.Id &&
+                        !LeagueEncounterReplayService.SessionMatches(former, session))
+                        return LeagueClientUxRecovery.Result("changed");
+                    if (session == null || session.ProcessId != crashBackend.Id)
+                        session = _sessions.GetSession(forceRefresh: true);
+                    if (session?.ProcessId != crashBackend.Id) return LeagueClientUxRecovery.Result("unavailable");
+                }
                 if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
                 using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
                 using (var preflight = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token))
@@ -64,9 +128,12 @@ namespace FACM.League
                         token => ReadUxAsync(client, session, PhasePath, token, 256, cachedOnly: true), async (path, token) =>
                         {
                             token.ThrowIfCancellationRequested();
+                            if (crashBackend != null && (path != LeagueClientUxRecovery.LaunchPath ||
+                                !_recovery.CanLaunchAfterCrash(crashBackend) || preflight.IsCancellationRequested))
+                                return LeagueClientUxRecovery.NotSubmitted;
                             submitted = true;
                             return await PostRecoveryAsync(client, session, path, token).ConfigureAwait(false);
-                        }, preflight.Token, deadline.Token), preflight.Token).ConfigureAwait(false);
+                        }, preflight.Token, deadline.Token, crashBackend), preflight.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -105,6 +172,10 @@ namespace FACM.League
         internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
         internal const string AudioSettingsPath = "/lol-settings/v1/local/lol-audio";
         internal const string NotificationsPath = "/lol-settings/v2/account/LCUPreferences/lol-notifications";
+        internal const string ChatPreferencesPath = "/lol-settings/v2/account/LCUPreferences/lol-chat";
+        private const string SocialConfigPath = "/lol-platform-config/v1/namespaces/LcuSocial";
+        private const string FriendRequestToastField = "friendRequestToastsDisabled";
+        private const string SocialToastRule = "FriendRequestToastsDisabled";
         internal const string CommunicationSettingsPath = "/lol-settings/v2/account/GamePreferences/game-settings";
         private const string GameSettingsReadyPath = "/lol-game-settings/v1/ready";
         private const string GameSettingsSchemaPath = "/lol-game-settings/v1/game-settings-schema";
@@ -140,6 +211,9 @@ namespace FACM.League
                 case "ux-collections-on": field = "disableCollectionsNotifications"; break;
                 case "ux-invites-block": field = "blockNonFriendGameInvites"; desired = true; break;
                 case "ux-invites-allow": field = "blockNonFriendGameInvites"; break;
+                case "ux-friend-toast-off": field = FriendRequestToastField; desired = true; break;
+                case "ux-friend-toast-on": field = FriendRequestToastField; break;
+                case "ux-friend-toast-status":
                 case "ux-notifications-status":
                 case "ux-audio-status":
                 case "ux-status": return true;
@@ -241,6 +315,7 @@ namespace FACM.League
 
         internal static string SettingsPathFor(string action, string field)
         {
+            if (field == FriendRequestToastField || (field == null && action == "ux-friend-toast-status")) return ChatPreferencesPath;
             if (IsNotificationField(field) || (field == null && action == "ux-notifications-status")) return NotificationsPath;
             if (IsAudioField(field) || (field == null && action == "ux-audio-status")) return AudioSettingsPath;
             if (field == "potatoModeEnabled" || field == "motionEffectsDisabled" || field == "closeLeagueClientDuringGame" ||
@@ -251,8 +326,43 @@ namespace FACM.League
         internal static bool IsAudioField(string field) =>
             field == "clientAmbienceMusicEnabled" || field == "loginMusicEnabled" || field == "championSelectionMusicEnabled";
 
+        internal static bool CanModifyFriendRequestToast(Dictionary<string, object> socialConfig) =>
+            socialConfig != null && (!socialConfig.ContainsKey(SocialToastRule) || ReadFlag(socialConfig, SocialToastRule) == false);
+
+        internal static string DescribeFriendRequestToast(Dictionary<string, object> preferences, Dictionary<string, object> socialConfig)
+        {
+            var label = socialConfig == null || socialConfig.ContainsKey(SocialToastRule) && !ReadFlag(socialConfig, SocialToastRule).HasValue
+                ? UiTextKeys.LeagueUxFriendToastRuleUnknown : ReadFlag(socialConfig, SocialToastRule) == true
+                    ? UiTextKeys.LeagueUxFriendToastForcedOff : null;
+            return UiTextRuntime.Text(UiTextKeys.LeagueUxFriendToastStored).Replace("{0}",
+                PreviewStatus(ReadFlag(preferences, FriendRequestToastField))) +
+                (label == null ? string.Empty : "；" + UiTextRuntime.Text(label));
+        }
+
         internal static bool CanModifyAudio(Dictionary<string, object> data) =>
             ReadFlag(data, "masterSoundEnabled") == true && ReadFlag(data, "musicEnabled") == true;
+
+        internal static string DescribeAudioSettings(Dictionary<string, object> data)
+        {
+            var master = ReadFlag(data, "masterSoundEnabled");
+            var music = ReadFlag(data, "musicEnabled");
+            var global = master == false || music == false ? (bool?)false :
+                master == true && music == true ? (bool?)true : null;
+            return "总声音：" + StatusText(master) + "；总音乐：" + StatusText(music) +
+                "；大厅：" + DescribeAudioChannel(data, "clientAmbienceMusicEnabled", global) +
+                "；登录：" + DescribeAudioChannel(data, "loginMusicEnabled", global) +
+                "；选人：" + DescribeAudioChannel(data, "championSelectionMusicEnabled", global) +
+                (global == false ? "；总声音或总音乐关闭，子项不生效" :
+                    global == null ? "；总开关状态未知，无法确认子项生效" : "");
+        }
+
+        private static string DescribeAudioChannel(Dictionary<string, object> data, string key, bool? global)
+        {
+            var saved = ReadFlag(data, key);
+            if (!saved.HasValue) return "设置值未知";
+            if (!saved.Value || global == true) return StatusText(saved);
+            return global == false ? "已保存开启（当前不生效）" : "已保存开启（生效未知）";
+        }
 
         internal static bool? ParseBoolean(string json)
         {
@@ -283,7 +393,7 @@ namespace FACM.League
         internal static string BuildUxPatch(string field, bool desired)
         {
             var audio = IsAudioField(field);
-            var notification = IsNotificationField(field);
+            var notification = IsNotificationField(field) || field == FriendRequestToastField;
             if (!audio && !notification && field != "potatoModeEnabled" && field != "motionEffectsDisabled" &&
                 field != "closeLeagueClientDuringGame" && field != "abilityPreviewsDisabled") return null;
             return "{\"schemaVersion\":" + (notification ? "1" : audio ? "5" : "3") + ",\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
@@ -300,6 +410,22 @@ namespace FACM.League
 
         private static string PreviewStatus(bool? disabled) => StatusText(disabled.HasValue ? (bool?)!disabled.Value : null);
         private static string StatusText(bool? value) => !value.HasValue ? "未知" : value.Value ? "开启" : "关闭";
+        internal static string DescribePerformanceSettings(Dictionary<string, object> data,
+            Dictionary<string, object> overrides, bool? previewAvailable)
+        {
+            var forced = ReadFlag(overrides, "PotatoModeForced");
+            var overrideKnown = forced.HasValue || (overrides != null && !overrides.ContainsKey("PotatoModeForced"));
+            var savedLow = StatusText(ReadFlag(data, "potatoModeEnabled"));
+            var low = forced == true ? "平台强制开启（本地设置：" + savedLow + "）" :
+                overrideKnown ? savedLow : "本地设置：" + savedLow + "（实际状态未知）";
+            return "低配：" + low +
+                "；减少动画设置：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
+                (forced == true ? "（平台配置限制修改）" : !overrideKnown ? "（修改权限未知）" : "") +
+                "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
+                "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
+                    previewAvailable == false ? "不支持" : "可用性未知");
+        }
+
         private static LeagueGameRepairResult UxResult(bool ok, bool changed, string state, string message) =>
             new LeagueGameRepairResult { Success = ok, Changed = changed, State = state, Message = message, Diagnostic = "ux-settings:" + state };
 
@@ -347,7 +473,8 @@ namespace FACM.League
                     if ((ready ?? "").Trim() != "true" || !SameSession(session))
                         return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
                     var audio = action == "ux-audio-status" || IsAudioField(field);
-                    var notification = action == "ux-notifications-status" || IsNotificationField(field);
+                    var toast = action == "ux-friend-toast-status" || field == FriendRequestToastField;
+                    var notification = toast || action == "ux-notifications-status" || IsNotificationField(field);
                     var path = SettingsPathFor(action, field);
                     if (path == null) return UxResult(false, false, "invalid", "客户端设置操作无效");
                     var schema = notification ? 1 : audio ? 5 : 3;
@@ -359,31 +486,28 @@ namespace FACM.League
                         return UxResult(false, false, "unavailable", "无法读取当前客户端设置");
                     if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
                         return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                    if (toast)
+                    {
+                        var socialConfig = ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false));
+                        if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) ||
+                            !SameSession(session)) return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                        if (field == null) return UxResult(true, false, "observed", DescribeFriendRequestToast(data, socialConfig));
+                        if (!CanModifyFriendRequestToast(socialConfig))
+                            return UxResult(false, false, "restricted", DescribeFriendRequestToast(data, socialConfig));
+                    }
                     var needsOverrides = !audio && !notification && (field == null || field == "potatoModeEnabled" || field == "motionEffectsDisabled");
                     var needsPreview = !audio && !notification && (field == null || field == "abilityPreviewsDisabled");
                     var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false)) : null;
                     var previewAvailable = needsPreview ? ParseBoolean(await ReadUxAsync(client, session, AbilityPreviewConfigPath, ct).ConfigureAwait(false)) : null;
                     if (!SameSession(session)) return UxResult(false, false, "stale", "客户端连接已变化");
-                    var forced = ReadFlag(overrides, "PotatoModeForced");
-                    var overrideKnown = overrides != null && (!overrides.ContainsKey("PotatoModeForced") || forced.HasValue);
                     if (field == null && notification)
                         return UxResult(true, false, "observed", "赛事通知：" + PreviewStatus(ReadFlag(data, "disableEsportsNotifications")) +
                             "；收藏通知：" + PreviewStatus(ReadFlag(data, "disableCollectionsNotifications")) +
                             "；陌生人邀请屏蔽：" + StatusText(ReadFlag(data, "blockNonFriendGameInvites")));
                     if (field == null && audio)
-                        return UxResult(true, false, "observed", "总声音：" + StatusText(ReadFlag(data, "masterSoundEnabled")) +
-                            "；总音乐：" + StatusText(ReadFlag(data, "musicEnabled")) +
-                            "；大厅：" + StatusText(ReadFlag(data, "clientAmbienceMusicEnabled")) +
-                            "；登录：" + StatusText(ReadFlag(data, "loginMusicEnabled")) +
-                            "；选人：" + StatusText(ReadFlag(data, "championSelectionMusicEnabled")) +
-                            (CanModifyAudio(data) ? "" : "；总声音或音乐未开启，子项受限"));
+                        return UxResult(true, false, "observed", DescribeAudioSettings(data));
                     if (field == null)
-                        return UxResult(true, false, "observed", "低配：" + StatusText(forced == true ? true : ReadFlag(data, "potatoModeEnabled")) +
-                            "；减少动画：" + StatusText(ReadFlag(data, "motionEffectsDisabled")) +
-                            "；游戏中关闭大厅：" + StatusText(ReadFlag(data, "closeLeagueClientDuringGame")) +
-                            "；技能预览：" + (previewAvailable == true ? PreviewStatus(ReadFlag(data, "abilityPreviewsDisabled")) :
-                                previewAvailable == false ? "不支持" : "可用性未知") +
-                            (!overrideKnown ? "；强制配置未知" : forced == true ? "；低配受客户端强制配置限制" : ""));
+                        return UxResult(true, false, "observed", DescribePerformanceSettings(data, overrides, previewAvailable));
                     if (!notification && (audio ? !CanModifyAudio(data) : !CanModifyUxSetting(field, overrides, previewAvailable)))
                         return UxResult(false, false, "restricted", audio ? "请先开启客户端总声音及音乐，未修改" : "客户端设置受限制，未修改");
                     var before = ReadFlag(data, field);
@@ -394,6 +518,8 @@ namespace FACM.League
                     var latestValue = ReadFlag(latest, field);
                     if (!SameSession(session) || !latestValue.HasValue)
                         return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (toast && !CanModifyFriendRequestToast(ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", UiTextRuntime.Text(UiTextKeys.LeagueUxFriendToastNoWrite));
                     if (audio && !CanModifyAudio(latest))
                         return UxResult(false, false, "restricted", "客户端总声音或音乐状态已变化，未修改");
                     if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
@@ -442,6 +568,14 @@ namespace FACM.League
                             break;
                         if (!SameSession(session)) break;
                         if (ReadFlag(observed, field) != desired) continue;
+                        if (toast)
+                        {
+                            var socialConfig = ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false));
+                            if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) ||
+                                !SameSession(session)) break;
+                            if (!CanModifyFriendRequestToast(socialConfig))
+                                return UxResult(false, true, "partial", DescribeFriendRequestToast(observed, socialConfig));
+                        }
                         // The stored value and the current eligibility are separate evidence.
                         if (audio && !CanModifyAudio(observed))
                             return UxResult(false, true, "partial", "设置已更新，但总声音或音乐已关闭");
@@ -590,6 +724,7 @@ namespace FACM.League
 
         public void Dispose()
         {
+            _crashWatchLifetime.Cancel();
             if (_disposed) return;
             _disposed = true;
             _clients.Dispose();

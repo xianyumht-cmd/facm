@@ -60,6 +60,8 @@ namespace FACM.League
         private readonly Label _title;
         private readonly Label _hint;
         private readonly Label _status;
+        private CancellationTokenSource _crashWatch;
+        private Button _cancelCrashWatch;
         private readonly Panel _statusSurface;
         private readonly RepairSection _windowSection;
         private readonly RepairSection _lobbySection;
@@ -170,6 +172,12 @@ namespace FACM.League
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-on"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOff,
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastStatus,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-off"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxNotificationsStatus,
                 LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-notifications-status"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOff,
@@ -206,8 +214,15 @@ namespace FACM.League
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,
                 LeagueGameRepairUiText.RestartUxHint, RestartUxAsync, FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatch),
+                UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchHint), WatchForCrashAsync, FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel),
+                string.Empty, CancelCrashWatchAsync, FacmButtonTone.Secondary,
+                button => { _cancelCrashWatch = button; button.Enabled = false; }));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueIncidentRead),
-                UiTextRuntime.Text(UiTextKeys.LeagueIncidentHint), ReadIncidentsAsync, FacmButtonTone.Secondary));
+                UiTextRuntime.Text(UiTextKeys.LeagueIncidentHint), () => ReadIncidentsAsync(false), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueDumpOpen),
+                UiTextRuntime.Text(UiTextKeys.LeagueDumpHint), () => ReadIncidentsAsync(true), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.ExitGame,
                 LeagueGameRepairUiText.ExitGameHint, ExitGameAsync, FacmButtonTone.Danger));
 
@@ -286,7 +301,8 @@ namespace FACM.League
                 }
                 finally
                 {
-                    if (!row.Action.IsDisposed) row.Action.Enabled = true;
+                    if (!row.Action.IsDisposed)
+                        row.Action.Enabled = !ReferenceEquals(row.Action, _cancelCrashWatch) || _crashWatch != null;
                 }
             };
             row.Container.Controls.Add(row.Title);
@@ -488,7 +504,44 @@ namespace FACM.League
             }
         }
 
-        private async Task ReadIncidentsAsync()
+        private async Task WatchForCrashAsync()
+        {
+            if (_crashWatch != null) return;
+            using (var source = new CancellationTokenSource())
+            {
+                _crashWatch = source;
+                EventHandler dismissed = delegate { if (IsDisposed || !Visible) source.Cancel(); };
+                Disposed += dismissed;
+                VisibleChanged += dismissed;
+                try
+                {
+                    _cancelCrashWatch.Enabled = true;
+                    SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatching), FacmStatusTone.Neutral);
+                    var result = await _repair.WatchForClientUxCrashAsync(source.Token).ConfigureAwait(true);
+                    if (!IsDisposed && Visible && !source.IsCancellationRequested) ShowRepairResult(result);
+                }
+                catch (OperationCanceledException) when (source.IsCancellationRequested)
+                {
+                    if (!IsDisposed && Visible)
+                        SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel), FacmStatusTone.Neutral);
+                }
+                finally
+                {
+                    _crashWatch = null;
+                    VisibleChanged -= dismissed;
+                    Disposed -= dismissed;
+                    if (!IsDisposed) _cancelCrashWatch.Enabled = false;
+                }
+            }
+        }
+
+        private Task CancelCrashWatchAsync()
+        {
+            _crashWatch?.Cancel();
+            return Task.CompletedTask;
+        }
+
+        private async Task ReadIncidentsAsync(bool selectedDump)
         {
             using (var cancellation = new CancellationTokenSource())
             {
@@ -498,7 +551,9 @@ namespace FACM.League
                 VisibleChanged += visibilityChanged;
                 try
                 {
-                    var result = await _repair.ReadRecentClientIncidentsAsync(cancellation.Token).ConfigureAwait(true);
+                    var result = selectedDump
+                        ? await _repair.InspectLocalDumpAsync(this, cancellation.Token).ConfigureAwait(true)
+                        : await _repair.ReadRecentClientIncidentsAsync(cancellation.Token).ConfigureAwait(true);
                     if (!cancellation.IsCancellationRequested && Visible) ShowRepairResult(result);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }

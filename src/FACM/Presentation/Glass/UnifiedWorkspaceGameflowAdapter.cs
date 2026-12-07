@@ -19,6 +19,7 @@ namespace FACM.Presentation.Glass
         {
             internal bool Connected, Observed, ClientProcess, GameProcess, LaunchDelayed, RankedLoading;
             internal string Phase;
+            internal LeagueGameLaunchStatus LaunchStatus;
 
             internal static StatusProjection From(LeagueDashboardPhaseState state)
             {
@@ -28,7 +29,10 @@ namespace FACM.Presentation.Glass
                     Connected = connected, Observed = state != null,
                     ClientProcess = state != null && state.ClientProcessDetected,
                     GameProcess = state != null && state.GameProcessDetected,
-                    LaunchDelayed = connected && state.LaunchStatus == LeagueGameLaunchStatus.ProcessMissing,
+                    LaunchStatus = connected && string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase)
+                        ? state.LaunchStatus : LeagueGameLaunchStatus.None,
+                    LaunchDelayed = connected && string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase) &&
+                        state.LaunchStatus == LeagueGameLaunchStatus.ProcessMissing,
                     RankedLoading = connected && string.Equals(state.Phase, "GameStart", StringComparison.OrdinalIgnoreCase) &&
                         state.IsRankedQueue == true,
                     Phase = connected ? (state.Phase ?? string.Empty) : string.Empty
@@ -39,7 +43,7 @@ namespace FACM.Presentation.Glass
             {
                 return Connected == other.Connected && Observed == other.Observed &&
                     ClientProcess == other.ClientProcess && GameProcess == other.GameProcess && LaunchDelayed == other.LaunchDelayed &&
-                    RankedLoading == other.RankedLoading &&
+                    RankedLoading == other.RankedLoading && LaunchStatus == other.LaunchStatus &&
                     string.Equals(Phase, other.Phase, StringComparison.Ordinal);
             }
 
@@ -49,7 +53,7 @@ namespace FACM.Presentation.Glass
                 {
                     type = "status", connected = Connected, phase = Phase,
                     observed = Observed, clientProcess = ClientProcess, gameProcess = GameProcess,
-                    launchDelayed = LaunchDelayed, rankedLoading = RankedLoading
+                    launchDelayed = LaunchDelayed, launchStatus = LaunchStatus.ToString(), rankedLoading = RankedLoading
                 });
             }
         }
@@ -125,6 +129,16 @@ namespace FACM.Presentation.Glass
                 !runningDisconnected.Contains("\"clientProcess\":true") ||
                 !Serialize(null).Contains("\"observed\":false"))
                 throw new InvalidOperationException("Gameflow must distinguish initial detection, idle and a running disconnected client.");
+            var launch = new LeagueDashboardPhaseState { Connected = true, Phase = "GameStart", LaunchStatus = LeagueGameLaunchStatus.Unobservable };
+            if (!Serialize(launch).Contains("\"launchStatus\":\"Unobservable\"") ||
+                !Serialize(launch).Contains("\"launchDelayed\":false"))
+                throw new InvalidOperationException("Unknown launch evidence was projected as a delay.");
+            launch.LaunchStatus = LeagueGameLaunchStatus.ProcessPresent;
+            if (!Serialize(launch).Contains("\"launchStatus\":\"ProcessPresent\""))
+                throw new InvalidOperationException("Verified process presence was not delivered to Glass.");
+            launch.Phase = "Lobby";
+            if (!Serialize(launch).Contains("\"launchStatus\":\"None\""))
+                throw new InvalidOperationException("Stale launch status crossed into the lobby.");
             var canPublish = false;
             string latest = null;
             var retained = new UnifiedWorkspaceGameflowAdapter(() => canPublish, json => latest = json);

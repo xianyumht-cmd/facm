@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,13 +24,16 @@ namespace FACM.League
         private readonly Func<LeagueClientSession> _current;
         private readonly Func<LeagueClientSession> _cached;
         private readonly Action<string, Func<bool>> _notify;
+        private readonly Func<long> _monotonicTicks;
         private HashSet<string> _preferences;
         private int _revision;
 
         internal LeagueFriendPresenceReminder(ILeagueClientApi read, Func<LeagueClientSession> current,
-            Func<LeagueClientSession> cached, Action<string, Func<bool>> notify, string path = null)
+            Func<LeagueClientSession> cached, Action<string, Func<bool>> notify, string path = null,
+            Func<long> monotonicTicks = null)
         {
             _read = read; _current = current; _cached = cached; _notify = notify;
+            _monotonicTicks = monotonicTicks ?? Stopwatch.GetTimestamp;
             var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var legacy = string.IsNullOrEmpty(local) ? null : Path.Combine(local, "GGman", "friend-presence.txt");
             _path = path ?? Path.Combine(RuntimePaths.DataDirectory, "friend-presence.txt");
@@ -104,7 +109,7 @@ namespace FACM.League
             private readonly SemaphoreSlim _signal = new SemaphoreSlim(0, 1);
             private readonly object _signalGate = new object();
             private bool _pending, _ready;
-            private int _delivery;
+            private int _delivery, _accountEpoch, _previousEpoch;
             private Reading _previous;
 
             internal Observer(LeagueFriendPresenceReminder owner, LeagueClientSession session)
@@ -121,8 +126,9 @@ namespace FACM.League
                 }
             }
 
-            internal void VerifyAccount()
+            internal void VerifyAccount(bool resetBaseline = false)
             {
+                if (resetBaseline) Interlocked.Increment(ref _accountEpoch);
                 Interlocked.Increment(ref _delivery);
                 Signal();
             }
@@ -144,17 +150,25 @@ namespace FACM.League
 
             internal async Task SampleAsync(CancellationToken token)
             {
+                var epoch = Volatile.Read(ref _accountEpoch);
                 Reading next = null;
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(3));
-                    try { next = await _owner.ReadAsync(_session, budget.Token).ConfigureAwait(false); }
+                    try
+                    {
+                        next = await _owner.ReadAsync(_session, budget.Token).ConfigureAwait(false);
+                        // A late provider can return data despite cancellation. It must not seed comparison or delivery.
+                        if (budget.IsCancellationRequested) next = null;
+                    }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                     catch (Exception error) { AppLog.Info("Friend presence observation unavailable: " + error.GetType().Name); }
                 }
                 token.ThrowIfCancellationRequested();
-                var previous = _previous;
+                if (epoch != Volatile.Read(ref _accountEpoch)) return;
+                var previous = _previousEpoch == epoch ? _previous : null;
                 _previous = next;
+                _previousEpoch = epoch;
                 if (next == null)
                 {
                     Interlocked.Increment(ref _delivery);
@@ -173,12 +187,15 @@ namespace FACM.League
                     return;
                 }
                 var delivery = Interlocked.Increment(ref _delivery);
+                var observed = _owner._monotonicTicks();
                 var lines = changed.Take(3).Select(x => LeagueQueueText.Format(x.Online ?
                     UiTextKeys.LeagueFriendPresenceOnline : UiTextKeys.LeagueFriendPresenceOffline, x.Name)).ToList();
                 if (changed.Length > 3) lines.Add(LeagueQueueText.Format(UiTextKeys.LeagueFriendPresenceMore, changed.Length - 3));
                 _owner._notify(string.Join(Environment.NewLine, lines), () =>
-                    !token.IsCancellationRequested && Volatile.Read(ref _delivery) == delivery &&
-                    LeagueEncounterReplayService.SessionMatches(_session, _owner._cached()) && _owner.CurrentRevision(next.Revision));
+                    !token.IsCancellationRequested && epoch == Volatile.Read(ref _accountEpoch) &&
+                    Volatile.Read(ref _delivery) == delivery &&
+                    LeagueEncounterReplayService.SessionMatches(_session, _owner._cached()) &&
+                    _owner.CurrentRevision(next.Revision) && _owner.DeliveryFresh(observed));
             }
 
             public void Dispose()
@@ -186,6 +203,13 @@ namespace FACM.League
                 Interlocked.Increment(ref _delivery);
                 _signal.Dispose();
             }
+        }
+
+        private bool DeliveryFresh(long observed)
+        {
+            // A blocked or resumed desktop may process an otherwise valid queued callback much later.
+            var current = _monotonicTicks();
+            return current >= observed && current - observed < 5L * Stopwatch.Frequency;
         }
 
         private sealed class Reading
@@ -204,13 +228,17 @@ namespace FACM.League
         {
             if (!LeagueEncounterReplayService.SessionMatches(session, _current())) return null;
             var account = await ReadAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!LeagueEncounterReplayService.SessionMatches(session, _current())) return null;
             var scope = Scope(session, account);
             if (scope == null) return null;
             var watched = PreferencesFor(scope, out var revision);
             if (watched.Count == 0) return null;
             var friends = LeagueSocialManagementService.ParseRows(await _read.TryGetBytesAsync(
                 LeagueSocialManagementService.FriendsPath, token).ConfigureAwait(false), "friend");
-            if (friends == null || account != await ReadAccountAsync(token).ConfigureAwait(false) ||
+            token.ThrowIfCancellationRequested();
+            if (friends == null || !LeagueEncounterReplayService.SessionMatches(session, _current()) ||
+                account != await ReadAccountAsync(token).ConfigureAwait(false) ||
                 !LeagueEncounterReplayService.SessionMatches(session, _current()) || !CurrentRevision(revision)) return null;
             var result = new Reading { Scope = scope, Revision = revision };
             foreach (var group in friends.Where(x => LeagueSocialManagementService.SafeId(x.Puuid) && x.Puuid != account)
@@ -220,10 +248,47 @@ namespace FACM.League
                 var friend = group.First();
                 var online = IsOnline(friend.Availability);
                 if (!online.HasValue || !watched.Contains(Hash(friend.Puuid)) || string.IsNullOrWhiteSpace(friend.Name)) continue;
-                var name = friend.Name + (string.IsNullOrEmpty(friend.Tag) ? "" : "#" + friend.Tag);
-                result.Friends.Add(friend.Puuid, new Presence { Name = name.Length <= 48 ? name : name.Substring(0, 48), Online = online.Value });
+                var name = NotificationLabel(friend.Name, friend.Tag);
+                if (name == null) continue;
+                result.Friends.Add(friend.Puuid, new Presence { Name = name, Online = online.Value });
             }
             return result;
+        }
+
+        internal static string NotificationLabel(string name, string tag)
+        {
+            const int limit = 48;
+            var label = new StringBuilder(limit);
+            AppendPlainLabel(label, name, limit);
+            if (label.Length == 0) return null;
+            var suffix = new StringBuilder();
+            AppendPlainLabel(suffix, tag, limit - label.Length - 1);
+            if (suffix.Length > 0) label.Append('#').Append(suffix);
+            return label.ToString();
+        }
+
+        private static void AppendPlainLabel(StringBuilder output, string text, int limit)
+        {
+            if (string.IsNullOrEmpty(text) || limit <= 0) return;
+            for (var i = 0; i < text.Length;)
+            {
+                var ch = text[i];
+                var length = char.IsHighSurrogate(ch) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+                if (length == 1 && char.IsSurrogate(ch)) { i++; continue; }
+                var category = CharUnicodeInfo.GetUnicodeCategory(text, i);
+                if (char.IsWhiteSpace(ch))
+                {
+                    if (output.Length > 0 && output.Length < limit && output[output.Length - 1] != ' ') output.Append(' ');
+                }
+                else if (category != UnicodeCategory.Control &&
+                    (category != UnicodeCategory.Format || ch == '\u200c' || ch == '\u200d'))
+                {
+                    if (output.Length + length > limit) break;
+                    output.Append(text, i, length);
+                }
+                i += length;
+            }
+            while (output.Length > 0 && output[output.Length - 1] == ' ') output.Length--;
         }
 
         private HashSet<string> PreferencesFor(string scope, out int revision)

@@ -16,17 +16,20 @@ namespace FACM.League
         private readonly ComboBox _players;
         private readonly CheckedListBox _reasons;
         private readonly TextBox _comment;
-        private readonly Button _load, _friend, _block, _unblock, _report;
+        private readonly Button _load, _friend, _block, _unblock, _report, _dismiss;
         private readonly Label _status, _reasonsLabel, _commentLabel;
         private LeaguePostgameSocialSnapshot _snapshot;
         private string[] _categoryIds = Array.Empty<string>();
         private CancellationTokenSource _request;
+        private bool _dismissing;
 
         internal LeaguePostgameSocialPanel(LeagueEfficiencyModule module)
         {
             _module = module;
             Dock = DockStyle.Top; AutoSize = true; FlowDirection = FlowDirection.TopDown; WrapContents = false;
             _load = Button(UiTextKeys.LeaguePostgameSocialTitle, null);
+            _dismiss = MakeButton(UiTextKeys.LeaguePostgameDismissStats);
+            _dismiss.Click += async delegate { await ExecuteAsync(null, true); };
             _players = new ComboBox { Width = 260, DropDownStyle = ComboBoxStyle.DropDownList,
                 AccessibleName = TextFor(UiTextKeys.LeaguePostgameSocialSelect) };
             _friend = Button(UiTextKeys.LeaguePostgameSocialRequest, LeaguePostgameSocialAction.Request);
@@ -50,7 +53,7 @@ namespace FACM.League
                 _report.Enabled = _request == null && Selected?.CanReport == true && count > 0 &&
                     LeaguePostgameSocialService.ValidComment(_comment.Text);
             };
-            Controls.AddRange(new Control[] { _load, _players, _friend, _block, _unblock,
+            Controls.AddRange(new Control[] { _load, _dismiss, _players, _friend, _block, _unblock,
                 _reasonsLabel, _reasons, _commentLabel, _comment, _report, _status });
             ObservePhase(null);
         }
@@ -59,10 +62,13 @@ namespace FACM.League
         private LeaguePostgameSocialPlayer Selected => _snapshot?.At(_players.SelectedIndex);
         private static Label MakeLabel(string key = null) => new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted,
             MaximumSize = new Size(260, 0), Text = key == null ? string.Empty : TextFor(key) };
+        private static Button MakeButton(string key) => new Button { AutoSize = true, Text = TextFor(key),
+            MinimumSize = new Size(72, 30), BackColor = FacmDesignSystem.CanvasRaised,
+            ForeColor = FacmDesignSystem.Text, FlatStyle = FlatStyle.Flat };
+
         private Button Button(string key, LeaguePostgameSocialAction? action)
         {
-            var result = new Button { AutoSize = true, Text = TextFor(key), MinimumSize = new Size(72, 30),
-                BackColor = FacmDesignSystem.CanvasRaised, ForeColor = FacmDesignSystem.Text, FlatStyle = FlatStyle.Flat };
+            var result = MakeButton(key);
             result.Click += async delegate { await ExecuteAsync(action); };
             return result;
         }
@@ -70,7 +76,11 @@ namespace FACM.League
         internal void ObservePhase(string phase)
         {
             if (IsDisposed) return;
-            if (phase != "EndOfGame") Cancel();
+            if (phase != "EndOfGame")
+            {
+                if (!_dismissing) Cancel();
+                else Render(null, string.Empty);
+            }
             Visible = phase == "EndOfGame";
         }
 
@@ -78,6 +88,7 @@ namespace FACM.League
         {
             var pending = _request;
             _request = null;
+            _dismissing = false;
             pending?.Cancel();
             Render(null, string.Empty);
         }
@@ -114,6 +125,7 @@ namespace FACM.League
             var player = Selected;
             var idle = _request == null;
             _load.Enabled = idle;
+            _dismiss.Enabled = idle && _module.CanDismissPostgameStats(_snapshot);
             _players.Visible = _players.Items.Count > 1;
             _players.Enabled = idle;
             _friend.Visible = _block.Visible = _unblock.Visible = player != null;
@@ -126,21 +138,30 @@ namespace FACM.League
                 LeaguePostgameSocialService.ValidComment(_comment.Text);
         }
 
-        private async Task ExecuteAsync(LeaguePostgameSocialAction? action)
+        private async Task ExecuteAsync(LeaguePostgameSocialAction? action, bool dismiss = false)
         {
             if (IsDisposed || !Visible || _request != null || _module.InsightPhase != "EndOfGame") return;
             var selected = _players.SelectedIndex;
             var snapshot = _snapshot;
+            if (dismiss && !_module.CanDismissPostgameStats(snapshot)) return;
             var reporting = action == LeaguePostgameSocialAction.Report;
             var categories = reporting ? _reasons.CheckedIndices.Cast<int>().Select(i => _categoryIds[i]).ToArray() : null;
             var comment = reporting ? _comment.Text : string.Empty;
             using (var source = new CancellationTokenSource())
             {
                 _request = source;
+                _dismissing = dismiss;
                 _status.Text = TextFor(UiTextKeys.LeagueSocialLoading);
                 UpdateControls();
                 try
                 {
+                    if (dismiss)
+                    {
+                        var outcome = await _module.DismissPostgameStatsAsync(snapshot, source.Token);
+                        if (ReferenceEquals(_request, source) && !source.IsCancellationRequested && !IsDisposed && Visible && _module.InsightPhase == "EndOfGame")
+                            Render(snapshot, LeaguePostgameSocialService.StatusText(outcome));
+                        return;
+                    }
                     var result = action.HasValue
                         ? await _module.ApplyPostgameSocialAsync(snapshot, selected, action.Value, categories, comment, source.Token)
                         : await _module.ReadPostgameSocialAsync(source.Token);
@@ -151,11 +172,11 @@ namespace FACM.League
                 catch (Exception)
                 {
                     if (ReferenceEquals(_request, source) && !IsDisposed)
-                        Render(null, LeaguePostgameSocialService.StatusText(action.HasValue ? "unverified" : "unavailable"));
+                        Render(null, LeaguePostgameSocialService.StatusText(action.HasValue || dismiss ? "unverified" : "unavailable"));
                 }
                 finally
                 {
-                    if (ReferenceEquals(_request, source)) { _request = null; if (!IsDisposed) UpdateControls(); }
+                    if (ReferenceEquals(_request, source)) { _request = null; _dismissing = false; if (!IsDisposed) UpdateControls(); }
                 }
             }
         }

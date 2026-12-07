@@ -13,7 +13,7 @@ namespace FACM.League
     internal enum LeagueSocialAction
     {
         Request, Accept, Reject, Cancel, CreateGroup, RenameGroup, RemoveGroup,
-        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup, FriendPresenceOn, FriendPresenceOff, OpenFriendChat
+        MoveFriend, SetNote, RemoveFriend, Block, Unblock, ToggleGroup, FriendPresenceOn, FriendPresenceOff, OpenFriendChat, PrioritizeGroup
     }
 
     internal sealed class LeagueSocialRow
@@ -25,16 +25,21 @@ namespace FACM.League
         internal bool? PresenceReminder;
         internal LeagueFriendRosterActivity Activity;
         internal int? Priority;
-        internal string Label
+        internal string Label => FormatLabel(null);
+        internal int? ObservedOnlineSpanSeconds;
+        internal string RosterLabel => FormatLabel(Kind == "friend" ? Activity?.RosterCaption(Availability) : null) +
+            (Kind == "friend" && ObservedOnlineSpanSeconds.HasValue ? " · " +
+                LeagueQueueText.Format(UiTextKeys.LeagueSocialObservedOnline, ObservedOnlineSpanSeconds.Value) : "");
+
+        internal string DisplayIdentity => (string.IsNullOrWhiteSpace(Name) ? Id : Name) +
+            (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag);
+
+        private string FormatLabel(string caption)
         {
-            get
-            {
-                var name = string.IsNullOrWhiteSpace(Name) ? Id : Name;
-                return (Kind == "request" ? (Direction == "in" ? "收到 · " : "发出 · ") :
-                    Kind == "blocked" ? "屏蔽 · " : Kind == "group" ? "分组 · " : "好友 · ") +
-                    name + (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag) +
-                    (Kind == "friend" && !string.IsNullOrEmpty(Note) ? " · " + Note : "");
-            }
+            return (Kind == "request" ? (Direction == "in" ? "收到 · " : "发出 · ") :
+                Kind == "blocked" ? "屏蔽 · " : Kind == "group" ? "分组 · " : "好友 · ") + DisplayIdentity +
+                (caption == null ? "" : " · " + caption) +
+                (Kind == "friend" && !string.IsNullOrEmpty(Note) ? " · " + Note : "");
         }
     }
 
@@ -55,7 +60,7 @@ namespace FACM.League
         internal IEnumerable<LeagueSocialRow> SelectableGroups()
         {
             return (Groups ?? new List<LeagueSocialRow>()).Where(x => x.Meta == false && x.Group.HasValue)
-                .OrderBy(x => !x.Priority.HasValue).ThenBy(x => x.Priority).ThenBy(x => x.Group);
+                .OrderBy(x => !x.Priority.HasValue).ThenByDescending(x => x.Priority).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Group);
         }
         internal bool CanEditNote(LeagueSocialRow row)
         {
@@ -113,6 +118,7 @@ namespace FACM.League
         private readonly ILeagueSocialWriteApi _write;
         private readonly Func<LeagueClientSession> _session;
         private readonly LeagueFriendPresenceReminder _presence;
+        private readonly LeagueFriendObservationSpan _rosterSpan = new LeagueFriendObservationSpan();
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueSocialSnapshot _uncertain;
  
@@ -166,6 +172,7 @@ namespace FACM.League
             if (entries == null || entries.Length > 3000) return null;
             var result = new List<LeagueSocialRow>();
             var ids = new HashSet<string>(StringComparer.Ordinal);
+            long? observedAtMs = includeActivity && kind == "friend" ? (long?)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : null;
             foreach (var entry in entries)
             {
                 var row = entry as Dictionary<string, object>;
@@ -190,7 +197,7 @@ namespace FACM.League
                 result.Add(new LeagueSocialRow { Kind = kind, Id = id, Puuid = puuid, Name = name, Tag = tag, Note = note, SummonerId = summonerId,
                     Direction = direction, Group = group, Meta = Bool(row, "isMetaGroup"), Localized = Bool(row, "isLocalized"),
                     Collapsed = Bool(row, "collapsed"), Priority = Int(row, "priority"), Availability = availability,
-                    Activity = includeActivity && kind == "friend" ? LeagueFriendRosterActivity.Parse(row, availability) : null });
+                    Activity = includeActivity && kind == "friend" ? LeagueFriendRosterActivity.Parse(row, availability, observedAtMs) : null });
             }
             return result.OrderBy(x => x.Id, StringComparer.Ordinal).ToList();
         }
@@ -203,6 +210,21 @@ namespace FACM.League
         private static bool SamePlayer(LeagueSocialRow row, string puuid)
         {
             return !string.IsNullOrEmpty(puuid) && (row.Puuid == puuid || row.Id == puuid);
+        }
+
+        internal static int? PriorityForTop(LeagueSocialSnapshot snapshot, LeagueSocialRow row)
+        {
+            if (row?.Kind != "group" || row.Group.GetValueOrDefault() <= 0 ||
+                row.Meta != false || row.Localized != false || !row.Collapsed.HasValue ||
+                !row.Priority.HasValue || !Text(row.Name, 128) || snapshot?.Groups == null)
+                return null;
+            // Only compare user-created groups; system groups retain their own placement.
+            if (snapshot.Groups.Any(x => x.Group > 0 &&
+                (x.Meta == null || x.Meta == false && x.Localized == null))) return null;
+            var peers = snapshot.Groups.Where(x => x.Group > 0 && x.Meta == false && x.Localized == false && x.Id != row.Id).ToArray();
+            if (peers.Length == 0 || peers.Any(x => !x.Priority.HasValue)) return null;
+            var highest = peers.Max(x => x.Priority.Value);
+            return highest < 0 || highest == int.MaxValue || row.Priority > highest ? (int?)null : highest + 1;
         }
 
         internal static bool TryBuild(LeagueSocialSnapshot snapshot, LeagueSocialAction action, int index, int group,
@@ -240,6 +262,12 @@ namespace FACM.League
                         snapshot.Friends == null || snapshot.Friends.Any(x => SamePlayer(x, row.Puuid))) return false;
                     method = action == LeagueSocialAction.Accept ? "PUT" : "DELETE";
                     path = RequestsPath + "/" + segment; return true;
+                case LeagueSocialAction.PrioritizeGroup:
+                    var priority = PriorityForTop(snapshot, row);
+                    if (!priority.HasValue) return false;
+                    method = "PUT"; path = GroupsPath + "/" + segment;
+                    body = json.Serialize(new { name = row.Name, collapsed = row.Collapsed.Value, priority = priority.Value });
+                    return true;
                 case LeagueSocialAction.ToggleGroup:
                     if (row.Kind != "group" || !row.Group.HasValue || row.Group < 0 || row.Meta != false ||
                         !row.Collapsed.HasValue || !row.Priority.HasValue || !Text(row.Name, 128)) return false;
@@ -315,6 +343,13 @@ namespace FACM.League
                 case LeagueSocialAction.Cancel:
                     return after.Requests != null && after.Requests.All(x => x.Id != row.Id) &&
                         after.Friends != null && after.Friends.All(x => !SamePlayer(x, row.Puuid));
+                case LeagueSocialAction.PrioritizeGroup:
+                    var priority = PriorityForTop(before, row);
+                    return priority.HasValue && after.Groups != null && after.Groups.Any(x => x.Id == row.Id &&
+                        x.Group == row.Group && x.Name == row.Name && x.Priority == priority && x.Collapsed == row.Collapsed &&
+                        x.Meta == row.Meta && x.Localized == row.Localized) &&
+                        after.Groups.All(x => x.Id == row.Id || x.Group <= 0 || x.Meta == true ||
+                            x.Meta == false && (x.Localized == true || x.Localized == false && x.Priority < priority));
                 case LeagueSocialAction.ToggleGroup:
                     return row.Collapsed.HasValue && after.Groups != null && after.Groups.Any(x => x.Id == row.Id &&
                         x.Name == row.Name && x.Priority == row.Priority && x.Collapsed == !row.Collapsed.Value);
@@ -392,8 +427,17 @@ namespace FACM.League
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(6));
-                    try { return await ReadCoreAsync(_session(), budget.Token, friendDirectory: friendDirectory).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                    try
+                    {
+                        var snapshot = await ReadCoreAsync(_session(), budget.Token, friendDirectory: friendDirectory).ConfigureAwait(false);
+                        if (!friendDirectory) _rosterSpan.Observe(snapshot, System.Diagnostics.Stopwatch.GetTimestamp());
+                        return snapshot;
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        if (!friendDirectory) _rosterSpan.Observe(null, System.Diagnostics.Stopwatch.GetTimestamp());
+                        return null;
+                    }
                 }
             }
             finally { _gate.Release(); }

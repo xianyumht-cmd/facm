@@ -13,16 +13,20 @@ namespace FACM.League
     internal sealed class LeagueClientMaintenanceNotice
     {
         internal bool Upcoming { get; }
+        internal int? RemainingSecondsAtObservation { get; }
         internal DateTime ObservedAtUtc { get; }
 
-        internal LeagueClientMaintenanceNotice(bool upcoming, DateTime observedAtUtc)
+        internal LeagueClientMaintenanceNotice(double countdown, DateTime observedAtUtc)
         {
-            Upcoming = upcoming;
+            Upcoming = countdown > 0;
+            RemainingSecondsAtObservation = Upcoming ? (int?)Math.Ceiling(countdown) : null;
             ObservedAtUtc = observedAtUtc;
         }
 
         internal string Summary => UiTextRuntime.Text(Upcoming ? UiTextKeys.LeagueServiceMaintenanceUpcoming :
-            UiTextKeys.LeagueServiceMaintenanceDue) + " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
+            UiTextKeys.LeagueServiceMaintenanceDue) + (RemainingSecondsAtObservation.HasValue
+                ? " · " + LeagueQueueText.Format(UiTextKeys.LeagueServiceMaintenanceRemainingAtRead, RemainingSecondsAtObservation.Value)
+                : string.Empty) + " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
                 ObservedAtUtc.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
     }
 
@@ -31,7 +35,7 @@ namespace FACM.League
         internal bool Available;
         internal int InfoCount, WarningCount, ErrorCount, UnknownCount;
         internal DateTime? ObservedAtUtc;
-        internal string[] Labels = Array.Empty<string>();
+        internal KeyValuePair<int, string>[] Labels = Array.Empty<KeyValuePair<int, string>>();
 
         internal string Summary
         {
@@ -43,7 +47,10 @@ namespace FACM.League
                     LeagueQueueText.Format(UiTextKeys.LeagueServiceNoticeCounts, ErrorCount, WarningCount, InfoCount);
                 if (UnknownCount > 0)
                     text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueServiceNoticePartial, UnknownCount);
-                if (Labels.Length > 0) text += " · " + string.Join(" · ", Labels);
+                if (Labels.Length > 0)
+                    text += " · " + string.Join(" · ", Labels.Select(label => LeagueQueueText.Format(
+                        label.Key == 3 ? UiTextKeys.LeagueServiceErrorLabel : label.Key == 2
+                            ? UiTextKeys.LeagueServiceWarningLabel : UiTextKeys.LeagueServiceInfoLabel, label.Value)));
                 if (ObservedAtUtc.HasValue)
                     text += " · " + LeagueQueueText.Format(UiTextKeys.LeagueQueueStatusObservedAt,
                         ObservedAtUtc.Value.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
@@ -101,8 +108,8 @@ namespace FACM.League
                     (!(reason is string name) || (name.Length != 0 &&
                         !string.Equals(name, "PlatformMaintenance", StringComparison.OrdinalIgnoreCase)))) return null;
                 var countdown = Convert.ToDouble(raw, CultureInfo.InvariantCulture);
-                if (double.IsNaN(countdown) || double.IsInfinity(countdown)) return null;
-                return new LeagueClientMaintenanceNotice(countdown > 0, observedAtUtc);
+                if (double.IsNaN(countdown) || double.IsInfinity(countdown) || countdown > int.MaxValue) return null;
+                return new LeagueClientMaintenanceNotice(countdown, observedAtUtc);
             }
             catch (ArgumentException) { return null; }
             catch (InvalidOperationException) { return null; }
@@ -134,12 +141,15 @@ namespace FACM.League
                     case "error": result.ErrorCount++; weight = 3; break;
                     default: result.UnknownCount++; continue;
                 }
-                var label = PlainLabel(ReadString(entry, "heading")) ?? PlainLabel(ReadString(entry, "message"));
+                var heading = PlainLabel(ReadString(entry, "heading"));
+                var detail = PlainLabel(ReadString(entry, "message"));
+                var label = heading == null ? detail : detail == null || detail == heading
+                    ? heading : heading + "：" + detail;
                 if (label != null) labels.Add(new KeyValuePair<int, string>(weight, label));
             }
             result.Available = rows.Length == 0 || result.InfoCount + result.WarningCount + result.ErrorCount > 0;
-            result.Labels = labels.OrderByDescending(x => x.Key).Select(x => x.Value)
-                .Distinct(StringComparer.Ordinal).Take(2).ToArray();
+            result.Labels = labels.OrderByDescending(x => x.Key).GroupBy(x => x.Value, StringComparer.Ordinal)
+                .Select(group => group.First()).Take(2).ToArray();
             return result;
         }
 

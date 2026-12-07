@@ -23,6 +23,7 @@ namespace FACM.League
                 Choice(LeagueHighlightOptions.FirstBlood, UiTextKeys.LeagueHighlightFirstBlood, true, ui),
                 Choice(LeagueHighlightOptions.Ace, UiTextKeys.LeagueHighlightAce, true, ui),
                 Choice(LeagueHighlightOptions.Objective, UiTextKeys.LeagueHighlightObjective, true, ui),
+                Choice(LeagueHighlightOptions.Multikill, UiTextKeys.LeagueHighlightMultikill, false, ui),
                 Choice(LeagueHighlightOptions.Picture, UiTextKeys.LeagueHighlightPicture, true, ui),
                 Choice(LeagueHighlightOptions.Clip, UiTextKeys.LeagueHighlightClip, false, ui)
             };
@@ -50,7 +51,11 @@ namespace FACM.League
                     case "unavailable": key = UiTextKeys.LeagueHighlightUnavailable; break;
                     default: key = UiTextKeys.LeagueHighlightOff; break;
                 }
-                status.Text = ui.Get(key) + " · " + string.Format(ui.Get(UiTextKeys.LeagueHighlightCounts), current.Saved, current.Skipped);
+                status.Text = ui.Get(key) + " · " + string.Format(ui.Get(UiTextKeys.LeagueHighlightFormatCounts),
+                    current.SavedPictures, current.SavedClips, current.Skipped);
+                if (current.LastSkipTextKey != null)
+                    status.Text += Environment.NewLine + ui.Get(current.LastSkipTextKey);
+                if (current.LastResourceSummary != null) status.Text += Environment.NewLine + current.LastResourceSummary;
                 arm.Enabled = !current.Running && LeagueHighlightEvents.Valid(Options());
                 stop.Enabled = current.Running && current.Status != "stopping";
                 foreach (var choice in choices) choice.Enabled = !current.Running;

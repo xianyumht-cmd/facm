@@ -87,6 +87,7 @@ namespace FACM.League
         internal const string CherryAugmentsPath = "/lol-game-data/assets/v1/cherry-augments.json";
         internal const string DefaultOpggTier = "all";
         internal static readonly TimeSpan BuildCacheDuration = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan LoadingGuideAdmissionLimit = TimeSpan.FromSeconds(1);
         private const int AlternativeRowLimit = 3;
         private static readonly TimeSpan CatalogCacheDuration = TimeSpan.FromMinutes(30);
         private static readonly TimeSpan VersionCacheDuration = TimeSpan.FromMinutes(30);
@@ -294,9 +295,12 @@ namespace FACM.League
 
         internal async Task PrefetchLoadingMatchupAsync(LeagueClientSession session, Func<bool> isCurrent, CancellationToken token)
         {
-            if (!await _requestGate.WaitAsync(0, token).ConfigureAwait(false)) return;
+            if (!isCurrent() || !IsSameLoadingSession(session)) return;
+            // Give a short in-flight refresh a chance to finish without consuming the loading window.
+            if (!await _requestGate.WaitAsync(LoadingGuideAdmissionLimit, token).ConfigureAwait(false)) return;
             try
             {
+                token.ThrowIfCancellationRequested();
                 ThrowIfDisposed();
                 if (!isCurrent() || !IsSameLoadingSession(session)) return;
                 _loadingMatchup = null;
@@ -308,10 +312,11 @@ namespace FACM.League
                 const string mode = "ranked";
                 var position = ResolveOpggPosition(local.Position, mode);
                 var version = await ResolveVersionAsync(mode, false, token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(version)) return;
+                token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(version) || !isCurrent() || !IsSameLoadingSession(session)) return;
                 var catalog = await EnsureCatalogAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                if (!isCurrent()) return;
+                if (!isCurrent() || !IsSameLoadingSession(session)) return;
                 var cached = FindFreshBuild(local.ChampionId, mode, position, version);
                 LeagueBuildRecommendation recommendation;
                 if (cached != null && string.Equals(cached.SourceVersion, version, StringComparison.OrdinalIgnoreCase))
@@ -325,7 +330,7 @@ namespace FACM.League
                     if (!string.Equals(sourceVersion, version, StringComparison.OrdinalIgnoreCase)) return;
                 }
                 token.ThrowIfCancellationRequested();
-                if (recommendation == null) return;
+                if (recommendation == null || !isCurrent() || !IsSameLoadingSession(session)) return;
                 var samples = recommendation.Rows.SelectMany(row => row.CounterStats)
                     .Where(stat => stat.ChampionId == opponent.ChampionId && stat.Games > 0)
                     .Take(2).ToArray();

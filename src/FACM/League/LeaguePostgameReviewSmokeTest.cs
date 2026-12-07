@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using FACM.Services;
 
@@ -11,10 +13,11 @@ namespace FACM.League
     {
         internal static void Validate()
         {
+            ValidateScopedScoreboard();
             const long gameId = 4000000008L;
             var owner = new LeagueClientSession("LeagueClientUx", 10, 29010, "fixture", "https", "test", "HN1");
             var game = new LeagueEndOfGameSummary { Available = true, GameId = gameId, GameMode = "CLASSIC",
-                GameLengthSeconds = 1800, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41 } } };
+                GameLengthSeconds = 1800, QueueId = 430, Players = new[] { new LeagueEndOfGamePlayerLine { IsLocalPlayer = true, TeamId = 100, SummonerId = 41, ChampionId = 22 } } };
             var context = LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "EndOfGame");
             Require(context != null && context.GameId == gameId && context.SelfId == 41 &&
                 LeaguePostgameReviewContext.Create(owner, "owner-fixture", game, "Lobby") == null &&
@@ -87,10 +90,10 @@ namespace FACM.League
             var breakdown = new LeaguePlayerMatchBreakdown
             {
                 Match = new LeaguePlayerMatchSummary { DataSource = LeaguePlayerHistorySource.Lcu, GameId = context.GameId,
-                    GameMode = context.Mode, GameType = "MATCHED_GAME", GameDurationSeconds = 1200, ParticipantId = 1,
+                    GameMode = context.Mode, GameType = "MATCHED_GAME", GameDurationSeconds = context.DurationSeconds, ParticipantId = 1,
                     ParticipantRoster = members, RosterIdentitiesComplete = true },
                 Participants = members.Select(x => new LeaguePlayerMatchParticipant { ParticipantId = x.ParticipantId,
-                    PuuId = x.PuuId, TeamId = x.TeamId, PlayerName = "Fixture " + x.ParticipantId, HasScoreInputs = true,
+                    PuuId = x.PuuId, TeamId = x.TeamId, ChampionId = x.ParticipantId == 1 ? 22 : 0, PlayerName = "Fixture " + x.ParticipantId, HasScoreInputs = true,
                     CreepScoreAvailable = true, RawBooleanStats = new Dictionary<string, bool> { ["firstBloodKill"] = x.ParticipantId == 1 }
                 }).ToList(),
                 Teams = new List<LeagueMatchTeamScore> { new LeagueMatchTeamScore { TeamId = 100, Win = true },
@@ -99,17 +102,136 @@ namespace FACM.League
             var timeline = new LeagueMatchTimeline { GameId = context.GameId };
             timeline.Frames.Add(new LeagueMatchTimelineFrame { Timestamp = 0 });
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "CHAMPION_KILL", Timestamp = 80000, KillerId = 1, VictimId = 6 });
+            var goldFrame = new LeagueMatchTimelineFrame { Timestamp = 603000 };
+            foreach (var member in breakdown.Participants)
+                goldFrame.Participants.Add(member.ParticipantId, new Dictionary<string, object> {
+                    ["totalGold"] = member.TeamId == 100 ? 2000 : 1800,
+                    ["minionsKilled"] = 72, ["jungleMinionsKilled"] = 8 });
+            timeline.Frames.Add(goldFrame);
+            var economy = LeaguePostgameReview.Project(context, timeline, breakdown).Economy;
+            Require(economy.SequenceEqual(new[] {
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCheckpoint, "10:03", 10000, 9000, "+1000") +
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCs, 80) }),
+                "The exact observed checkpoint must show both team totals and verified personal farm.");
+            goldFrame.Participants[1].Remove("jungleMinionsKilled");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Economy.Single() ==
+                LeagueQueueText.Format(UiTextKeys.LeaguePostgameEconomyCheckpoint, "10:03", 10000, 9000, "+1000"),
+                "Missing farm must not discard independently confirmed economy or become zero.");
+            goldFrame.Participants[6].Remove("totalGold");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).Economy.Length == 0 &&
+                LeaguePostgameReview.Project(context, timeline).Economy.Length == 0,
+                "Incomplete opponent data or unmatched roster must not yield an economy lead.");
+            timeline.Frames.Remove(goldFrame);
             var review = LeaguePostgameReview.Project(context, timeline, breakdown);
             Require(review.Rating.Length == 2 && review.Rating[0].Contains("Fixture 1") && review.EventsAtPage(1).Length == 1 &&
                 review.EventsAtPage(1)[0].Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)) &&
-                review.EventsAtPage(1)[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied), StringComparison.Ordinal),
+                review.EventsAtPage(1)[0].EndsWith(UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) + " · " +
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal), StringComparison.Ordinal),
                 "A complete match did not identify its top reference score or the corroborated legacy first blood.");
             timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 90000, KillerId = 6,
                 Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100 } });
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
                 "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
                 "Conflicting event and matched history ownership must leave the event's side blank.");
-            timeline.Events.RemoveAt(1);
+            var legacyKill = timeline.Events[0];
+            legacyKill.Data = new Dictionary<string, object> { ["killerTeamId"] = 200 };
+            var conflictingFirstBlood = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(conflictingFirstBlood.Rating.SequenceEqual(review.Rating) &&
+                conflictingFirstBlood.EventsAtPage(1).Single() == "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                "A conflicting killer side must suppress inferred first blood without removing independent objective or rating.");
+            legacyKill.Data["killerTeamId"] = 100;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[0]
+                .Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)),
+                "An explicit killer side that agrees with the roster must preserve inferred first blood.");
+            foreach (var malformed in new object[] { -100, 100.5m, false, "not-a-team" })
+            {
+                legacyKill.Data["killerTeamId"] = malformed;
+                var invalidSide = LeaguePostgameReview.Project(context, timeline, breakdown);
+                Require(invalidSide.Rating.SequenceEqual(review.Rating) && !invalidSide.CanFilterPersonal &&
+                    invalidSide.EventsAtPage(1).Single() == "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                    "A malformed explicit side must not silently fall back to the roster for legacy first blood.");
+            }
+            legacyKill.Data = null;
+            var malformedTower = new LeagueMatchTimelineEvent { Type = "BUILDING_KILL", Timestamp = 95000, KillerId = 1,
+                Data = new Dictionary<string, object> { ["buildingType"] = "TOWER_BUILDING", ["teamId"] = "?" } };
+            timeline.Events.Add(malformedTower);
+            var towerReview = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(towerReview.EventsAtPage(1).Last() == "1:35 · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTower) &&
+                towerReview.EventsAtPage(1, true).Length == 1,
+                "A malformed defender side keeps the tower event visible but not as a personal action.");
+            malformedTower.Data.Remove("teamId");
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                "An omitted side still permits the independently verified roster fallback.");
+            timeline.Events.Remove(malformedTower);
+            timeline.Events[1].KillerId = 1;
+            timeline.Events[1].Data["killerTeamId"] = 200;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
+                "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                "Conflicting ownership must not claim a personal objective.");
+            timeline.Events[1].Data["killerTeamId"] = 100;
+            var self = breakdown.Participants.Single(x => x.PuuId == context.Account);
+            self.ChampionId = 51;
+            var mismatched = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(!mismatched.CanFilterPersonal && mismatched.Rating.SequenceEqual(new[] {
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                mismatched.EventsAtPage(1).Single().Contains(UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons)),
+                "A conflicting local champion must suppress history-derived claims without hiding independently verified events.");
+            self.ChampionId = 0;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).CanFilterPersonal,
+                "An omitted historical champion is not evidence of a different match.");
+            self.ChampionId = 22;
+            breakdown.Match.GameDurationSeconds = context.DurationSeconds - 61;
+            var durationMismatch = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(!durationMismatch.CanFilterPersonal && durationMismatch.Rating.SequenceEqual(new[] {
+                    UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingUnavailable) }) &&
+                durationMismatch.EventsAtPage(1).Single().Contains(UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons)),
+                "A materially different match duration must not suppress the independent timeline or join its historical roster.");
+            breakdown.Match.GameDurationSeconds = 0;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).CanFilterPersonal,
+                "An omitted match duration must not be treated as conflicting evidence.");
+            breakdown.Match.GameDurationSeconds = context.DurationSeconds;
+            var personal = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonal);
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1].EndsWith(personal, StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).EventsAtPage(1)[0].Contains(personal),
+                "Only a matching participant in same-game history can mark a personal objective.");
+            timeline.Events.Add(new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 100000, KillerId = 6,
+                Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 200 } });
+            review = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(review.CanFilterPersonal && review.EventsAtPage(1).Length == 3 &&
+                review.EventsAtPage(1, true).Length == 2 && review.EventsAtPage(1, true).All(x => x.EndsWith(personal, StringComparison.Ordinal)) &&
+                !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
+                "Filtering must preserve only positively attributed personal events, never guess from team ownership.");
+            var assisted = new LeagueMatchTimelineEvent { Type = "ELITE_MONSTER_KILL", Timestamp = 105000, KillerId = 2,
+                Data = new Dictionary<string, object> { ["monsterType"] = "DRAGON", ["killerTeamId"] = 100,
+                    ["assistingParticipantIds"] = new object[] { 1, 3 } } };
+            timeline.Events.Add(assisted);
+            var assistLabel = UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewPersonalAssist);
+            review = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(review.EventsAtPage(1, true).Length == 3 && review.EventsAtPage(1, true).Last().EndsWith(assistLabel, StringComparison.Ordinal) &&
+                !LeaguePostgameReview.Project(context, timeline).CanFilterPersonal,
+                "An explicit verified allied objective assist belongs in the personal view, distinct from a finishing blow.");
+            foreach (var unverified in new[] { new object[] { 1, 1 }, new object[] { "1" }, new object[] { 1, 6 },
+                new object[] { 1, 2 }, new object[] { 1, 99 }, new object[] { 3 } })
+            {
+                assisted.Data["assistingParticipantIds"] = unverified;
+                Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                    "Malformed, conflicting or other-player assists must not count as personal.");
+            }
+            assisted.Data["assistingParticipantIds"] = new object[] { 1 };
+            assisted.Data["killerTeamId"] = 200;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Length == 2,
+                "Conflicting objective ownership must not mark an assist.");
+            timeline.Events.Remove(assisted);
+            var plate = new LeagueMatchTimelineEvent { Type = "TURRET_PLATE_DESTROYED", Timestamp = 110000, KillerId = 1,
+                Data = new Dictionary<string, object> { ["laneType"] = "BOT_LANE", ["teamId"] = 200 } };
+            timeline.Events.Add(plate);
+            var plateLabel = "1:50 · " + UiTextRuntime.Text(UiTextKeys.LeagueTimelineTurretPlate) + " · BOT";
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1, true).Last() ==
+                plateLabel + " · " + UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewAllied) + " · " + personal &&
+                LeaguePostgameReview.Project(context, timeline).EventsAtPage(1).Last() == plateLabel,
+                "Show turret plates and source lane in the timeline, but only attribute them with verified player evidence.");
+            timeline.Events.Remove(plate);
+            timeline.Events.RemoveRange(1, 2);
             Require(LeaguePostgameReview.Project(context, null, breakdown).PageStatus(1) == UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewTimelineUnavailable),
                 "An available rating did not survive missing timeline data.");
             members[9].VisionScore = null;
@@ -125,6 +247,10 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).Rating[1] ==
                 UiTextRuntime.Text(UiTextKeys.LeaguePostgameReviewRatingTied),
                 "Players with equal scores at displayed precision must be presented as tied.");
+            breakdown.Match.QueueId = 440;
+            Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
+                "A known conflicting standard queue cannot verify the historical roster.");
+            breakdown.Match.QueueId = context.QueueId;
             breakdown.Match.GameId++;
             Require(LeaguePostgameReview.Project(context, null, breakdown) == null,
                 "Cross-game history data produced a rating.");
@@ -178,6 +304,45 @@ namespace FACM.League
             members.Last().VisionScore = 0;
             breakdown.Match.QueueId++;
             Require(LeaguePostgameReview.Project(context, null, breakdown) == null, "A conflicting Arena queue produced a rating.");
+        }
+
+        private static void ValidateScopedScoreboard()
+        {
+            const string flow = "{\"phase\":\"PreEndOfGame\",\"gameData\":{\"gameId\":8000000341,\"queue\":{\"id\":430,\"gameMode\":\"CLASSIC\"}}}";
+            var matching = flow.Replace("PreEndOfGame", "EndOfGame");
+            LeagueEndOfGameSummary Read(string after)
+            {
+                var service = new LeagueInsightService(new ScoreboardFixture(flow, after));
+                return service.ReadAsync("EndOfGame", CancellationToken.None).GetAwaiter().GetResult().EndOfGame;
+            }
+            Require(Read(matching)?.GameId == 8000000341L,
+                "A legitimate postgame phase transition lost its matching scoreboard.");
+            Require(Read(matching.Replace("CLASSIC", "ARAM")) == null && Read(matching.Replace("430", "440")) == null,
+                "A repeated match ID hid a conflicting postgame mode or queue.");
+            Require(Read(matching.Replace(",\"queue\":{\"id\":430,\"gameMode\":\"CLASSIC\"}", "")) != null,
+                "An absent queue field was incorrectly treated as a contradiction.");
+        }
+
+        private sealed class ScoreboardFixture : ILeagueClientApi
+        {
+            private readonly string _before, _after;
+            private int _reads;
+
+            internal ScoreboardFixture(string before, string after) { _before = before; _after = after; }
+
+            public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (path == LeagueLiveDataService.GameflowSessionPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes(++_reads == 1 ? _before : _after));
+                if (path == LeagueEndOfGameStatsService.StatsPath)
+                    return Task.FromResult(Encoding.UTF8.GetBytes(
+                        "{\"gameId\":8000000341,\"gameMode\":\"CLASSIC\",\"queueId\":430,\"invalid\":false," +
+                        "\"gameLength\":1800,\"localPlayer\":{\"summonerId\":41}," +
+                        "\"teams\":[{\"teamId\":100,\"isPlayerTeam\":true,\"players\":[{\"summonerId\":41,\"championId\":22}]}," +
+                        "{\"teamId\":200,\"isPlayerTeam\":false,\"players\":[{\"summonerId\":42,\"championId\":23}]}]}"));
+                return Task.FromResult<byte[]>(null);
+            }
         }
 
         private static void Require(bool condition, string message)
