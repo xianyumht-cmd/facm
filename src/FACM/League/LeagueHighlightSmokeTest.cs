@@ -55,6 +55,10 @@ namespace FACM.League
             Require(feed.Observe(Bytes(start, blood, baron), LeagueHighlightOptions.Ace | LeagueHighlightOptions.Clip, out result) == LeagueHighlightObservation.Live && result == null,
                 "An unselected objective must never be captured.");
             ValidateStoreAndAvi();
+            Require(LeagueHighlightCapture.CaptureStartTimely(TimeSpan.FromSeconds(4)) &&
+                !LeagueHighlightCapture.CaptureStartTimely(TimeSpan.FromMilliseconds(4001)) &&
+                !LeagueHighlightCapture.CaptureStartTimely(TimeSpan.FromTicks(-1)),
+                "Worker startup and first-frame readback must share the event's original capture window.");
             Require(LeagueHighlightCapture.ClipFrameTimely(6, TimeSpan.FromMilliseconds(1200)) &&
                 LeagueHighlightCapture.ClipFrameTimely(6, TimeSpan.FromMilliseconds(1350)) &&
                 !LeagueHighlightCapture.ClipFrameTimely(6, TimeSpan.FromMilliseconds(1351)) &&

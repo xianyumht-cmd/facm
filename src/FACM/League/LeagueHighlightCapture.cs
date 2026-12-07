@@ -119,8 +119,8 @@ namespace FACM.League
                     if (trigger != null && window.Current())
                     {
                         if (!match.Matches(await _readMatch(token).ConfigureAwait(false))) { ending = "unavailable"; break; }
-                        if (since.Elapsed <= TimeSpan.FromSeconds(4))
-                            await CaptureAsync(window, match, trigger.Id, options, token).ConfigureAwait(false);
+                        if (CaptureStartTimely(since.Elapsed))
+                            await CaptureAsync(window, match, trigger.Id, options, since, token).ConfigureAwait(false);
                         else SkipCapture(UiTextKeys.LeagueHighlightSkipLate);
                         // Do not take late shots for events that happened while frames were being encoded.
                         events.SkipBacklog();
@@ -152,7 +152,7 @@ namespace FACM.League
         }
 
         private async Task CaptureAsync(LeagueHighlightWindow window, LeagueHighlightMatch match, int eventId,
-            LeagueHighlightOptions options, CancellationToken token)
+            LeagueHighlightOptions options, Stopwatch eventAge, CancellationToken token)
         {
             var picture = (options & LeagueHighlightOptions.Picture) != 0;
             var clip = (options & LeagueHighlightOptions.Clip) != 0;
@@ -163,7 +163,9 @@ namespace FACM.League
                 using (var worker = await LeagueHighlightWorker.StartAsync(window, token).ConfigureAwait(false))
                 {
                     var request = !clip ? LeagueHighlightFrameRequest.Picture : picture ? LeagueHighlightFrameRequest.Both : LeagueHighlightFrameRequest.Clip;
+                    if (!CaptureStartTimely(eventAge.Elapsed)) { SkipCapture(UiTextKeys.LeagueHighlightSkipLate); return; }
                     var frame = worker == null ? null : await worker.ReadFrameAsync(request, token).ConfigureAwait(false);
+                    if (!CaptureStartTimely(eventAge.Elapsed)) { SkipCapture(UiTextKeys.LeagueHighlightSkipLate); return; }
                     if (!_inGame()) { SkipCapture(UiTextKeys.LeagueHighlightSkipWindow); return; }
                     if (frame == null) { SkipCapture(UiTextKeys.LeagueHighlightSkipFrame); return; }
                     var elapsed = Stopwatch.StartNew();
@@ -285,6 +287,9 @@ namespace FACM.League
 
         // AVI playback has a fixed cadence. Do not turn a blocked capture into a burst
         // of later frames that will play as if they were collected at regular intervals.
+        internal static bool CaptureStartTimely(TimeSpan elapsed) =>
+            elapsed >= TimeSpan.Zero && elapsed <= TimeSpan.FromSeconds(4);
+
         internal static bool ClipFrameTimely(int index, TimeSpan elapsed) =>
             index > 0 && index < ClipFrameCount && elapsed >= TimeSpan.Zero &&
             elapsed <= ClipFrameDue(index) + ClipFrameTolerance;
