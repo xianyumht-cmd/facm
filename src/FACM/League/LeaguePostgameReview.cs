@@ -161,7 +161,9 @@ namespace FACM.League
             if (winners.Length != 1) return null;
             var first = events.FirstOrDefault(x => x.Type == "CHAMPION_KILL" && x.KillerId > 0 && x.VictimId > 0);
             var victim = first == null ? null : players.FirstOrDefault(p => p.ParticipantId == first.VictimId);
-            return first != null && first.KillerId == winners[0].ParticipantId && victim != null && victim.TeamId != winners[0].TeamId ? first : null;
+            var winner = winners[0];
+            return first != null && first.KillerId == winner.ParticipantId && victim != null && victim.TeamId != winner.TeamId &&
+                TeamLabel(first, context, winner) != null ? first : null;
         }
 
         private static bool HasHistoryRoster(LeaguePostgameReviewContext context, LeaguePlayerMatchBreakdown breakdown)

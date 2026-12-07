@@ -113,6 +113,17 @@ namespace FACM.League
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
                 "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
                 "Conflicting event and matched history ownership must leave the event's side blank.");
+            var legacyKill = timeline.Events[0];
+            legacyKill.Data = new Dictionary<string, object> { ["killerTeamId"] = 200 };
+            var conflictingFirstBlood = LeaguePostgameReview.Project(context, timeline, breakdown);
+            Require(conflictingFirstBlood.Rating.SequenceEqual(review.Rating) &&
+                conflictingFirstBlood.EventsAtPage(1).Single() == "1:30 · " + UiTextRuntime.Text(UiTextKeys.LeagueJungleDragons),
+                "A conflicting killer side must suppress inferred first blood without removing independent objective or rating.");
+            legacyKill.Data["killerTeamId"] = 100;
+            Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[0]
+                .Contains(UiTextRuntime.Text(UiTextKeys.LeagueTimelineSpecialFirstBlood)),
+                "An explicit killer side that agrees with the roster must preserve inferred first blood.");
+            legacyKill.Data = null;
             timeline.Events[1].KillerId = 1;
             timeline.Events[1].Data["killerTeamId"] = 200;
             Require(LeaguePostgameReview.Project(context, timeline, breakdown).EventsAtPage(1)[1] ==
