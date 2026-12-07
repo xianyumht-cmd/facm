@@ -1190,6 +1190,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueReconnectClientRepairing, "客户端正在修复游戏，请等待修复结束。"),
             Pair(UiTextKeys.LeagueQueueRestoreNormal, "大厅已恢复或已手动调整"),
             Pair(UiTextKeys.LeagueQueueRestorePending, "已请求恢复大厅，等待窗口状态确认"),
+            Pair(UiTextKeys.LeagueQueueRestoreCancelledMinimize, "已取消本次排队的自动最小化"),
             Pair(UiTextKeys.LeagueQueueRestoreUnavailable, "没有可恢复的排队大厅"),
             Pair(UiTextKeys.LeagueQueueRestoreUnverified, "大厅恢复尚未确认"),
             Pair(UiTextKeys.LeagueReadyReminderTitle, "匹配成功提醒"),

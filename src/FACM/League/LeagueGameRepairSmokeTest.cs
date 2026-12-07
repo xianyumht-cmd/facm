@@ -826,6 +826,21 @@ namespace FACM.League
             policy.Observe(true, () => { lookups++; return null; });
             Require(lookups == 2, "Confirmed exit must reopen lookup budget.");
 
+            policy = new LeagueQueueWindowPolicy(); window = new QueueFixture(); lookups = 0;
+            Require(policy.RequestRestore() == "no-owned-window", "A restore before any queue does not suppress later automation.");
+            policy.Observe(true, () => { lookups++; return null; });
+            Require(policy.NeedsObservation && policy.RequestRestore() == "pending-minimize-cancelled" &&
+                !policy.NeedsObservation && policy.RequestRestore() == "no-owned-window",
+                "Restore must cancel a pending minimize search without pretending to restore an untouched window.");
+            policy.Observe(true, () => { lookups++; return window; });
+            policy.Observe(false, null, true, false);
+            policy.Observe(true, () => { lookups++; return window; });
+            Require(lookups == 1 && window.MinimizeCalls == 0 && window.RestoreCalls == 0,
+                "Neither a late window nor brief phase loss may override the explicit cancel.");
+            policy.Observe(false, null);
+            policy.Observe(true, () => window);
+            Require(window.MinimizeCalls == 1, "A confirmed new queue can still honor the enabled minimize setting.");
+
             Require(!LeagueGameRepairService.CanRearmQueueWindow(null) &&
                 !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = true, Phase = "Unknown" }) &&
                 !LeagueGameRepairService.CanRearmQueueWindow(new LeagueDashboardPhaseState { Connected = false, Phase = "Lobby" }) &&

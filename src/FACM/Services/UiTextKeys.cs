@@ -1184,6 +1184,7 @@ namespace FACM.Services
         public const string LeagueReconnectClientRepairing = "LeagueReconnectClientRepairing";
         public const string LeagueQueueRestoreNormal = "LeagueQueueRestoreNormal";
         public const string LeagueQueueRestorePending = "LeagueQueueRestorePending";
+        public const string LeagueQueueRestoreCancelledMinimize = "LeagueQueueRestoreCancelledMinimize";
         public const string LeagueQueueRestoreUnavailable = "LeagueQueueRestoreUnavailable";
         public const string LeagueQueueRestoreUnverified = "LeagueQueueRestoreUnverified";
         public const string LeagueReadyReminderTitle = "LeagueReadyReminderTitle";

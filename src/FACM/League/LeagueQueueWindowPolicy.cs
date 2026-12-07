@@ -107,7 +107,15 @@ namespace FACM.League
 
         internal string RequestRestore()
         {
-            if (_owned == null) return "no-owned-window";
+            if (_owned == null)
+            {
+                if (_attempted || _resolveAttempts == 0) return "no-owned-window";
+                // An explicit restore also cancels an unfinished search for a window
+                // to minimize. Do not claim a restore or rearm the same queue.
+                _resolveAttempts = 0;
+                _attempted = true;
+                return "pending-minimize-cancelled";
+            }
             _attempted = true;
             // A deliberate user retry may reopen an exhausted bounded restore, never a new minimize.
             if (_restoreExhausted)

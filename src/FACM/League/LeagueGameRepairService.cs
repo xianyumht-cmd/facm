@@ -419,6 +419,8 @@ namespace FACM.League
                             case "restore-state-normal":
                             case "manual-window-change":
                                 return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreNormal), transition);
+                            case "pending-minimize-cancelled":
+                                return Result(true, false, "success", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestoreCancelledMinimize), transition);
                             case "restore-requested":
                             case "restore-pending":
                                 return Result(true, false, "requested", UiTextRuntime.Text(UiTextKeys.LeagueQueueRestorePending), transition);
