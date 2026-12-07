@@ -17,6 +17,7 @@ namespace FACM.League
             ValidateModeAndPositionMapping();
             ValidateCancellation();
             ValidateLoadingMatchup();
+            ValidateLoadingOwnerBetweenReads();
             ValidateLoadingAdmissionAsync().GetAwaiter().GetResult();
             ValidateRecommendationPageLayout();
             Require(LeagueBuildAdvisorUiBridge.HasTrayAccessForSmokeTest(), "Build Advisor lost tray access contract.");
@@ -316,6 +317,27 @@ namespace FACM.League
             }
         }
 
+        private static void ValidateLoadingOwnerBetweenReads()
+        {
+            foreach (var replaceDuringVersion in new[] { true, false })
+            {
+                var lcu = new LoadingLeagueApi();
+                var opgg = new FakeOpggApi();
+                var old = lcu.AssetSession;
+                Action replace = () => lcu.AssetSession = new LeagueClientSession(
+                    "LeagueClientUx", 12, 3122, "fixture-next", "https", "test");
+                if (replaceDuringVersion) opgg.OnVersion = replace;
+                else opgg.OnBuild = replace;
+                using (var service = new LeagueBuildAdvisorDataService(lcu, new PerformanceBudgetProvider(), opgg))
+                {
+                    service.PrefetchLoadingMatchupAsync(old, () => true, CancellationToken.None).GetAwaiter().GetResult();
+                    Require(opgg.Paths.Count == (replaceDuringVersion ? 1 : 2) &&
+                        lcu.FlowReads == 1 && (!replaceDuringVersion || lcu.CatalogReads == 0),
+                        "A replaced client during a public read must not trigger catalog, build, or owner readback on the new session.");
+                }
+            }
+        }
+
         private static async Task ValidateLoadingAdmissionAsync()
         {
             var lcu = new LoadingLeagueApi();
@@ -367,8 +389,9 @@ namespace FACM.League
         private sealed class LoadingLeagueApi : ILeagueClientApi, ILeagueClientAssetSessionSource
         {
             private readonly FakeLeagueApi _catalog = new FakeLeagueApi();
-            public LeagueClientSession AssetSession { get; } =
+            public LeagueClientSession AssetSession { get; set; } =
                 new LeagueClientSession("LeagueClientUx", 11, 2999, "fixture", "https", "test");
+            public int FlowReads, CatalogReads;
             public string Phase = "GameStart";
             public long GameId = 9000000001;
             public bool Ambiguous;
@@ -390,13 +413,18 @@ namespace FACM.League
                     json = "{\"puuid\":\"" + LocalPuuid + "\"}";
                 else if (path == LeagueLiveDataService.GameflowSessionPath)
                 {
+                    FlowReads++;
                     var duplicate = Ambiguous ? ",{\"championId\":145,\"selectedPosition\":\"JUNGLE\"}" : "";
                     json = "{\"phase\":\"" + Phase + "\",\"gameData\":{\"gameId\":" + GameId +
                         ",\"queue\":{\"id\":420,\"gameMode\":\"CLASSIC\"}," +
                         "\"teamOne\":[{\"puuid\":\"local-puuid\",\"championId\":53,\"selectedPosition\":\"JUNGLE\"}]," +
                         "\"teamTwo\":[{\"championId\":64,\"selectedPosition\":\"JUNGLE\"}" + duplicate + "]}}";
                 }
-                else return _catalog.TryGetBytesAsync(path, token);
+                else
+                {
+                    CatalogReads++;
+                    return _catalog.TryGetBytesAsync(path, token);
+                }
                 return Task.FromResult(Encoding.UTF8.GetBytes(json));
             }
         }
@@ -446,7 +474,7 @@ namespace FACM.League
         private sealed class FakeOpggApi : IOpggBuildApi
         {
             public List<string> Paths { get; } = new List<string>();
-            public Action OnBuild;
+            public Action OnBuild, OnVersion;
             public string BuildVersion = "16.16";
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken cancellationToken)
@@ -454,7 +482,10 @@ namespace FACM.League
                 cancellationToken.ThrowIfCancellationRequested();
                 Paths.Add(path);
                 if (path.EndsWith("/versions", StringComparison.Ordinal))
+                {
+                    OnVersion?.Invoke();
                     return Bytes("{\"data\":[\"16.16\",\"16.15\"]}");
+                }
 
                 if (path.StartsWith("/api/global/champions/ranked?tier=", StringComparison.Ordinal))
                 {

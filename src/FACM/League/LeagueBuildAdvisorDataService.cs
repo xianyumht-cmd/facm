@@ -312,10 +312,11 @@ namespace FACM.League
                 const string mode = "ranked";
                 var position = ResolveOpggPosition(local.Position, mode);
                 var version = await ResolveVersionAsync(mode, false, token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(version)) return;
+                token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(version) || !isCurrent() || !IsSameLoadingSession(session)) return;
                 var catalog = await EnsureCatalogAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                if (!isCurrent()) return;
+                if (!isCurrent() || !IsSameLoadingSession(session)) return;
                 var cached = FindFreshBuild(local.ChampionId, mode, position, version);
                 LeagueBuildRecommendation recommendation;
                 if (cached != null && string.Equals(cached.SourceVersion, version, StringComparison.OrdinalIgnoreCase))
@@ -329,7 +330,7 @@ namespace FACM.League
                     if (!string.Equals(sourceVersion, version, StringComparison.OrdinalIgnoreCase)) return;
                 }
                 token.ThrowIfCancellationRequested();
-                if (recommendation == null) return;
+                if (recommendation == null || !isCurrent() || !IsSameLoadingSession(session)) return;
                 var samples = recommendation.Rows.SelectMany(row => row.CounterStats)
                     .Where(stat => stat.ChampionId == opponent.ChampionId && stat.Games > 0)
                     .Take(2).ToArray();
