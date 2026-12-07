@@ -170,6 +170,12 @@ namespace FACM.League
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-on"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxSelectionMusicOff,
                 LeagueGameRepairUiText.UxSettingsHint, () => ManageWindowAsync("ux-selection-music-off"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastStatus,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-status"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastOn,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-on"), FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxFriendToastOff,
+                LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-friend-toast-off"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxNotificationsStatus,
                 LeagueGameRepairUiText.UxNotificationHint, () => ManageWindowAsync("ux-notifications-status"), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.UxEsportsOff,

@@ -497,6 +497,10 @@ namespace FACM.Services
         public const string LeagueIncidentCrashReport = "LeagueIncidentCrashReport";
         public const string LeagueIncidentHangReport = "LeagueIncidentHangReport";
         public const string LeagueIncidentHang = "LeagueIncidentHang";
+        public const string LeagueUxFriendToastStored = "LeagueUxFriendToastStored";
+        public const string LeagueUxFriendToastRuleUnknown = "LeagueUxFriendToastRuleUnknown";
+        public const string LeagueUxFriendToastForcedOff = "LeagueUxFriendToastForcedOff";
+        public const string LeagueUxFriendToastNoWrite = "LeagueUxFriendToastNoWrite";
         public const string LeagueStartupReading = "LeagueStartupReading";
         public const string LeagueStartupLogin = "LeagueStartupLogin";
         public const string LeagueStartupPlatformConfig = "LeagueStartupPlatformConfig";

@@ -139,6 +139,23 @@ namespace FACM.League
                 LeagueClientUxRepairWriteApiClient.BuildUxPatch("masterSoundEnabled", true) == null &&
                 !LeagueClientUxRepairWriteApiClient.TryUxAction("ux-lobby-music-toggle", out _, out _),
                 "Never send preview to audio or allow arbitrary audio settings writes.");
+            var socialRule = new System.Collections.Generic.Dictionary<string, object> { { "FriendRequestToastsDisabled", true } };
+            Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-friend-toast-off", out var toastField, out var toastDisabled) &&
+                toastDisabled && toastField == "friendRequestToastsDisabled" &&
+                LeagueClientUxRepairWriteApiClient.SettingsPathFor("ux-friend-toast-off", toastField) ==
+                    LeagueClientUxRepairWriteApiClient.ChatPreferencesPath &&
+                LeagueClientUxRepairWriteApiClient.BuildUxPatch(toastField, true) ==
+                    "{\"schemaVersion\":1,\"data\":{\"friendRequestToastsDisabled\":true}}" &&
+                LeagueClientUxRepairWriteApiClient.IsReadAction("ux-friend-toast-status") &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyFriendRequestToast(socialRule) &&
+                !LeagueClientUxRepairWriteApiClient.CanModifyFriendRequestToast(null),
+                "Friend-request toast control follows the account chat schema and respects platform restrictions.");
+            socialRule["FriendRequestToastsDisabled"] = "false";
+            Require(!LeagueClientUxRepairWriteApiClient.CanModifyFriendRequestToast(socialRule),
+                "A malformed platform rule cannot authorize a change.");
+            socialRule["FriendRequestToastsDisabled"] = false;
+            Require(LeagueClientUxRepairWriteApiClient.CanModifyFriendRequestToast(socialRule),
+                "A known nonrestricting rule permits an explicit preference change.");
             Require(LeagueClientUxRepairWriteApiClient.IsReadAction("ux-notifications-status") &&
                 !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-invites-block") &&
                 !LeagueClientUxRepairWriteApiClient.IsReadAction("ux-unknown"),

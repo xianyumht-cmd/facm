@@ -24,6 +24,9 @@ namespace FACM.League
         public const string UxSelectionMusicOn = "开启选人音乐";
         public const string UxSelectionMusicOff = "关闭选人音乐";
         public const string UxNotificationHint = "修改当前登录账号的原生通知偏好，仅在空闲大厅执行。";
+        public const string UxFriendToastStatus = "查看好友申请弹窗设置";
+        public const string UxFriendToastOn = "开启好友申请弹窗";
+        public const string UxFriendToastOff = "关闭好友申请弹窗";
         public const string UxNotificationsStatus = "查询客户端通知设置";
         public const string UxEsportsOff = "关闭赛事通知";
         public const string UxEsportsOn = "开启赛事通知";

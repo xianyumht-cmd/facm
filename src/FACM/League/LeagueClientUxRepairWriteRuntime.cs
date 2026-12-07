@@ -106,6 +106,10 @@ namespace FACM.League
         internal const string UxSettingsPath = "/lol-settings/v1/local/lol-user-experience";
         internal const string AudioSettingsPath = "/lol-settings/v1/local/lol-audio";
         internal const string NotificationsPath = "/lol-settings/v2/account/LCUPreferences/lol-notifications";
+        internal const string ChatPreferencesPath = "/lol-settings/v2/account/LCUPreferences/lol-chat";
+        private const string SocialConfigPath = "/lol-platform-config/v1/namespaces/LcuSocial";
+        private const string FriendRequestToastField = "friendRequestToastsDisabled";
+        private const string SocialToastRule = "FriendRequestToastsDisabled";
         internal const string CommunicationSettingsPath = "/lol-settings/v2/account/GamePreferences/game-settings";
         private const string GameSettingsReadyPath = "/lol-game-settings/v1/ready";
         private const string GameSettingsSchemaPath = "/lol-game-settings/v1/game-settings-schema";
@@ -141,6 +145,9 @@ namespace FACM.League
                 case "ux-collections-on": field = "disableCollectionsNotifications"; break;
                 case "ux-invites-block": field = "blockNonFriendGameInvites"; desired = true; break;
                 case "ux-invites-allow": field = "blockNonFriendGameInvites"; break;
+                case "ux-friend-toast-off": field = FriendRequestToastField; desired = true; break;
+                case "ux-friend-toast-on": field = FriendRequestToastField; break;
+                case "ux-friend-toast-status":
                 case "ux-notifications-status":
                 case "ux-audio-status":
                 case "ux-status": return true;
@@ -242,6 +249,7 @@ namespace FACM.League
 
         internal static string SettingsPathFor(string action, string field)
         {
+            if (field == FriendRequestToastField || (field == null && action == "ux-friend-toast-status")) return ChatPreferencesPath;
             if (IsNotificationField(field) || (field == null && action == "ux-notifications-status")) return NotificationsPath;
             if (IsAudioField(field) || (field == null && action == "ux-audio-status")) return AudioSettingsPath;
             if (field == "potatoModeEnabled" || field == "motionEffectsDisabled" || field == "closeLeagueClientDuringGame" ||
@@ -251,6 +259,19 @@ namespace FACM.League
 
         internal static bool IsAudioField(string field) =>
             field == "clientAmbienceMusicEnabled" || field == "loginMusicEnabled" || field == "championSelectionMusicEnabled";
+
+        internal static bool CanModifyFriendRequestToast(Dictionary<string, object> socialConfig) =>
+            socialConfig != null && (!socialConfig.ContainsKey(SocialToastRule) || ReadFlag(socialConfig, SocialToastRule) == false);
+
+        internal static string DescribeFriendRequestToast(Dictionary<string, object> preferences, Dictionary<string, object> socialConfig)
+        {
+            var label = socialConfig == null || socialConfig.ContainsKey(SocialToastRule) && !ReadFlag(socialConfig, SocialToastRule).HasValue
+                ? UiTextKeys.LeagueUxFriendToastRuleUnknown : ReadFlag(socialConfig, SocialToastRule) == true
+                    ? UiTextKeys.LeagueUxFriendToastForcedOff : null;
+            return UiTextRuntime.Text(UiTextKeys.LeagueUxFriendToastStored).Replace("{0}",
+                PreviewStatus(ReadFlag(preferences, FriendRequestToastField))) +
+                (label == null ? string.Empty : "；" + UiTextRuntime.Text(label));
+        }
 
         internal static bool CanModifyAudio(Dictionary<string, object> data) =>
             ReadFlag(data, "masterSoundEnabled") == true && ReadFlag(data, "musicEnabled") == true;
@@ -306,7 +327,7 @@ namespace FACM.League
         internal static string BuildUxPatch(string field, bool desired)
         {
             var audio = IsAudioField(field);
-            var notification = IsNotificationField(field);
+            var notification = IsNotificationField(field) || field == FriendRequestToastField;
             if (!audio && !notification && field != "potatoModeEnabled" && field != "motionEffectsDisabled" &&
                 field != "closeLeagueClientDuringGame" && field != "abilityPreviewsDisabled") return null;
             return "{\"schemaVersion\":" + (notification ? "1" : audio ? "5" : "3") + ",\"data\":{\"" + field + "\":" + (desired ? "true" : "false") + "}}";
@@ -386,7 +407,8 @@ namespace FACM.League
                     if ((ready ?? "").Trim() != "true" || !SameSession(session))
                         return UxResult(false, false, "unavailable", "客户端设置尚未就绪");
                     var audio = action == "ux-audio-status" || IsAudioField(field);
-                    var notification = action == "ux-notifications-status" || IsNotificationField(field);
+                    var toast = action == "ux-friend-toast-status" || field == FriendRequestToastField;
+                    var notification = toast || action == "ux-notifications-status" || IsNotificationField(field);
                     var path = SettingsPathFor(action, field);
                     if (path == null) return UxResult(false, false, "invalid", "客户端设置操作无效");
                     var schema = notification ? 1 : audio ? 5 : 3;
@@ -398,6 +420,15 @@ namespace FACM.League
                         return UxResult(false, false, "unavailable", "无法读取当前客户端设置");
                     if (notification && !SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))))
                         return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                    if (toast)
+                    {
+                        var socialConfig = ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false));
+                        if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) ||
+                            !SameSession(session)) return UxResult(false, false, "stale", "当前账号已变化，请重新查询");
+                        if (field == null) return UxResult(true, false, "observed", DescribeFriendRequestToast(data, socialConfig));
+                        if (!CanModifyFriendRequestToast(socialConfig))
+                            return UxResult(false, false, "restricted", DescribeFriendRequestToast(data, socialConfig));
+                    }
                     var needsOverrides = !audio && !notification && (field == null || field == "potatoModeEnabled" || field == "motionEffectsDisabled");
                     var needsPreview = !audio && !notification && (field == null || field == "abilityPreviewsDisabled");
                     var overrides = needsOverrides ? ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false)) : null;
@@ -421,6 +452,8 @@ namespace FACM.League
                     var latestValue = ReadFlag(latest, field);
                     if (!SameSession(session) || !latestValue.HasValue)
                         return UxResult(false, false, "stale", "客户端设置已变化，请重新查询");
+                    if (toast && !CanModifyFriendRequestToast(ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false))))
+                        return UxResult(false, false, "restricted", UiTextRuntime.Text(UiTextKeys.LeagueUxFriendToastNoWrite));
                     if (audio && !CanModifyAudio(latest))
                         return UxResult(false, false, "restricted", "客户端总声音或音乐状态已变化，未修改");
                     if (needsOverrides && !CanModifyUxSetting(field, ParseObject(await ReadUxAsync(client, session, OverridesPath, ct).ConfigureAwait(false))))
@@ -469,6 +502,14 @@ namespace FACM.League
                             break;
                         if (!SameSession(session)) break;
                         if (ReadFlag(observed, field) != desired) continue;
+                        if (toast)
+                        {
+                            var socialConfig = ParseObject(await ReadUxAsync(client, session, SocialConfigPath, ct).ConfigureAwait(false));
+                            if (!SameAccount(account, ParseAccountPuuid(await ReadUxAsync(client, session, CurrentSummonerPath, ct).ConfigureAwait(false))) ||
+                                !SameSession(session)) break;
+                            if (!CanModifyFriendRequestToast(socialConfig))
+                                return UxResult(false, true, "partial", DescribeFriendRequestToast(observed, socialConfig));
+                        }
                         // The stored value and the current eligibility are separate evidence.
                         if (audio && !CanModifyAudio(observed))
                             return UxResult(false, true, "partial", "设置已更新，但总声音或音乐已关闭");
