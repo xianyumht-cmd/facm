@@ -548,10 +548,17 @@ namespace FACM.League
             };
             var separateFriend = new Dictionary<string, object> { { "lol", distinctQueues } };
             var separateDetails = LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat");
-            Require(separateDetails.Contains(queueLabel + "FUTURE_QUEUE") && separateDetails.Contains(
+            Require(separateDetails.Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialModeClassic)) &&
+                !separateDetails.Contains("CLASSIC") && separateDetails.Contains(queueLabel + "FUTURE_QUEUE") && separateDetails.Contains(
                     UiTextRuntime.Text(UiTextKeys.LeagueSocialReportedRank) + " " + flexLabel) &&
                 !LeagueFriendRosterActivity.Parse(separateFriend, "offline").Describe("offline").Contains("FUTURE_QUEUE"),
                 "Unknown live queues remain literal, and displayed rank is not a substitute for current activity.");
+            distinctQueues["gameMode"] = "ARAM";
+            Require(LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat")
+                .Contains(UiTextRuntime.Text(UiTextKeys.LeagueSocialModeAram)), "ARAM is a mode, not evidence of an ordinary queue.");
+            distinctQueues["gameMode"] = "FUTURE_MODE";
+            Require(LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat")
+                .Contains("FUTURE_MODE"), "Unmapped modes must not be assigned a known mode label.");
             distinctQueues.Remove("gameQueueType");
             Require(!LeagueFriendRosterActivity.Parse(separateFriend, "chat").Describe("chat").Contains(queueLabel + flexLabel),
                 "Missing current activity queue must not be filled with the friend's displayed rank queue.");

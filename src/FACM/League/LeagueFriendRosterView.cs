@@ -292,7 +292,7 @@ namespace FACM.League
                 labels.Add(LeagueQueueText.Format(UiTextKeys.LeagueSocialGameElapsedAtRead,
                     GameElapsedSecondsAtRead.Value / 60,
                     (GameElapsedSecondsAtRead.Value % 60).ToString("00", CultureInfo.InvariantCulture)));
-            if (Mode != null) labels.Add(Mode);
+            if (Mode != null) labels.Add(ModeDescription(Mode));
             if (Queue != null && Queue != Mode)
                 labels.Add(Text(UiTextKeys.LeagueLiveQueue) + " " + QueueDescription(Queue));
             if (Champion.HasValue) labels.Add(Text(UiTextKeys.LeagueLiveChampion) + " #" + Champion.Value);
@@ -307,6 +307,17 @@ namespace FACM.League
                     LeagueLobbyRoomText.QueueLabel(_openPartyQueue.Value) : string.Empty));
             if (Party == "closed") labels.Add(Text(UiTextKeys.LeagueSocialPartyClosed));
             return string.Join(" · ", labels);
+        }
+
+        private static string ModeDescription(string mode)
+        {
+            switch (mode)
+            {
+                case "CLASSIC": return Text(UiTextKeys.LeagueSocialModeClassic);
+                case "ARAM": return Text(UiTextKeys.LeagueSocialModeAram);
+                case "CHERRY": return Text(UiTextKeys.LeagueSocialModeArena);
+                default: return mode;
+            }
         }
 
         private static string QueueDescription(string code)
