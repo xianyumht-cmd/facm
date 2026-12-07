@@ -3003,13 +3003,15 @@ document.addEventListener("keydown",function(event){
     else if(matches.length>1)matches[0].focus();
     return;
   }
-  if(sidebarOpen&&(event.key==="ArrowDown"||event.key==="ArrowUp")&&
+  if(sidebarOpen&&(event.key==="ArrowDown"||event.key==="ArrowUp"||event.key==="Home"||event.key==="End")&&
       !event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
     var search=get("toolSearch");
     var tiles=Array.from(document.querySelectorAll("#other .tile:not([hidden]):not([disabled])"));
     var index=tiles.indexOf(target);
-    if(target!==search&&index<0)return;
-    var next=event.key==="ArrowDown"?tiles[index+1]:index===0?search:tiles[index-1];
+    var edge=event.key==="Home"||event.key==="End";
+    if(index<0&&(target!==search||edge))return;
+    var next=edge?tiles[event.key==="Home"?0:tiles.length-1]:
+      event.key==="ArrowDown"?tiles[index+1]:index===0?search:tiles[index-1];
     if(next){event.preventDefault();next.focus();}
   }
 });

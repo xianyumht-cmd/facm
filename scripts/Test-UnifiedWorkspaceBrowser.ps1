@@ -1415,6 +1415,19 @@ firstSearchMatch.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubb
 indexPass=indexPass&&firstSearchMatch.dataset.route==='player'&&document.activeElement.dataset.route==='player-advanced';
 document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));
 indexPass=indexPass&&document.activeElement===firstSearchMatch&&window.__sceneCommands.length===toolKeysStart+1;
+var enabledSearchTiles=Array.from(document.querySelectorAll('#other .tile:not([hidden]):not([disabled])'));
+var endResult=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true});
+firstSearchMatch.dispatchEvent(endResult);
+indexPass=indexPass&&endResult.defaultPrevented&&document.activeElement===enabledSearchTiles.at(-1);
+var homeResult=new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(homeResult);
+indexPass=indexPass&&homeResult.defaultPrevented&&document.activeElement===firstSearchMatch;
+search.focus();
+var searchCaretHome=new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true});
+var searchCaretEnd=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true});
+search.dispatchEvent(searchCaretHome);search.dispatchEvent(searchCaretEnd);
+indexPass=indexPass&&!searchCaretHome.defaultPrevented&&!searchCaretEnd.defaultPrevented&&
+ document.activeElement===search&&window.__sceneCommands.length===toolKeysStart+1;
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
 indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+1;
 search.focus();
