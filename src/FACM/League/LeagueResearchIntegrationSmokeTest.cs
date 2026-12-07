@@ -5070,6 +5070,28 @@ namespace FACM.League
             snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
             Require(snapshot == null && api.ListedGameReads == 2 && api.Writes == 0,
                 "A catalog observed across an account change must not be published.");
+            var openRow = row.Replace("true", "false").Insert(1, "\"partyId\":\"fixture-party\",");
+            api = new RoomFixture { ListedGames = "[" + openRow + "]" };
+            service = new LeagueLobbyRoomService(api, api, () => api.Owner);
+            snapshot = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            string method, path, body;
+            Require(LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.JoinListedRoom, 1, null,
+                 out method, out path, out body) && method == "POST" && path == "/lol-lobby/v2/party/fixture-party/join" &&
+                 body == "{\"asSpectator\":false}", "Selected public room must join as a player through its catalog party ID.");
+            api.ListedGames = api.ListedGames.Replace("fixture-party", "replacement");
+            var result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.JoinListedRoom, 1, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "stale" && api.Writes == 0, "Replacement at the same catalog position must not be joined.");
+            api.ListedGames = "[" + openRow + "," + openRow + "]";
+            var duplicate = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(!duplicate.CanJoinListedRoom(1), "Duplicate party IDs do not authorize a join.");
+            api.ListedGames = "[" + openRow.Replace(":false", ":true") + "]";
+            var locked = service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult();
+            Require(!locked.CanJoinListedRoom(1), "Protected rooms remain browseable but cannot be joined by this flow.");
+            api.ListedGames = "[" + openRow + "]";
+            result = service.ApplyAsync(snapshot, LeagueLobbyRoomAction.JoinListedRoom, 1, CancellationToken.None).GetAwaiter().GetResult();
+            Require(result.State == "confirmed" && result.Snapshot.PartyId == "fixture-party" && api.Writes == 1,
+                "Join confirmation requires the exact observed custom party and player slot.");
+
         }
 
         private static void ValidateLobbyRoom()
@@ -5458,7 +5480,7 @@ namespace FACM.League
                 availability + "\",\"isVisible\":" + (visible ? "true" : "false") + "}";
         }
 
-        private sealed class RoomFixture : ILeagueClientApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyCustomWriteApi
+        private sealed class RoomFixture : ILeagueClientApi, ILeagueLobbyRoomWriteApi, ILeagueLobbyCustomWriteApi, ILeagueLobbyRoomChoiceWriteApi
         {
             internal LeagueClientSession Owner = new LeagueClientSession("LeagueClientUx", 42, 5001, "fixture",
                 "https", "smoke", "HN1", "TENCENT");
@@ -5520,6 +5542,13 @@ namespace FACM.League
                         "},{\"summonerId\":3000000002,\"isLeader\":" + (Leader ? "false" : "true") + "}]}"));
                 return Task.FromResult<byte[]>(null);
             }
+            public Task<LeagueClientWriteResponse> TryApplyRoomChoiceAsync(LeagueLobbyRoomSnapshot snapshot,
+                LeagueLobbyRoomAction action, long value, string uuid, CancellationToken token)
+            {
+                Require(action == LeagueLobbyRoomAction.JoinListedRoom && snapshot.CanJoinListedRoom(value),
+                    "Only the observed, selected public room is permitted by this fixture.");
+                return TryApplyRoomAsync(action, value, snapshot.Owner, token);
+            }
             public Task<LeagueClientWriteResponse> TryCreateCustomAsync(LeagueLobbyRoomAction action, long value,
                 LeagueLobbyCustomOptions options, LeagueClientSession expected, CancellationToken token)
             {
@@ -5541,6 +5570,7 @@ namespace FACM.League
                         CustomSize = (int)(value % 100 / 10); Policy = LeagueLobbyRoomService.CustomPolicy(value % 10);
                     }
                     if (action == LeagueLobbyRoomAction.CustomStart) Phase = "ChampSelect";
+                    if (action == LeagueLobbyRoomAction.JoinListedRoom) { Phase = "Lobby"; Extended = Custom = true; }
                     if (action == LeagueLobbyRoomAction.Promote) Leader = false;
                     if (action == LeagueLobbyRoomAction.Leave) Phase = "None";
                     if (action == LeagueLobbyRoomAction.Positions) { FirstRole = (int)(value / 10); SecondRole = (int)(value % 10); }

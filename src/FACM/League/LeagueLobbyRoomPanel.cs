@@ -26,6 +26,7 @@ namespace FACM.League
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly TextBox _customName, _customPassword;
         private readonly ComboBox _listedRooms;
+        private readonly Button _joinListed;
         private readonly Label _listedStatus;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
         private readonly Button _changeBotRole;
@@ -113,7 +114,10 @@ namespace FACM.League
             _listedRooms.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomListedLabel);
             _listedStatus = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted };
             _controls.Controls.Add(_listedStatus);
-            _controls.Controls.Add(_listedRooms);
+            _joinListed = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomListedJoin));
+            _joinListed.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.JoinListedRoom, Selected(_listedRooms)); };
+            _listedRooms.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _controls.Controls.Add(MakeRow(_listedRooms, _joinListed));
             _controls.Controls.Add(MakeRow(_members, _kick, _promote));
             _controls.Controls.Add(MakeRow(_grant, _revoke));
             _controls.Controls.Add(MakeRow(_firstRole, _secondRole, _positions));
@@ -197,6 +201,7 @@ namespace FACM.League
             var idle = _request == null;
             _refresh.Enabled = idle;
             _listedRooms.Enabled = idle && _listedRooms.Items.Count > 0;
+            _joinListed.Enabled = idle && _snapshot?.CanJoinListedRoom(Selected(_listedRooms)) == true;
             _queues.Enabled = _queue.Enabled = idle && _snapshot != null && _snapshot.CanQueue;
             _leave.Enabled = idle && _snapshot != null && _snapshot.CanLeave;
             var canCreate = idle && _snapshot != null && (_snapshot.CanCreateCustom || _snapshot.CanCreateCustomQueue);
@@ -234,11 +239,10 @@ namespace FACM.League
             _listedRooms.Items.Clear();
             _listedStatus.Text = LeagueLobbyRoomText.ListedRoomsStatus(snapshot);
             _listedStatus.Visible = _listedStatus.Text.Length > 0;
-            _listedRooms.Visible = snapshot?.ListedRooms?.Count > 0;
+            _listedRooms.Visible = _joinListed.Visible = snapshot?.ListedRooms?.Count > 0;
             if (snapshot?.ListedRooms?.Count > 0)
             {
-                _listedRooms.Items.AddRange(snapshot.ListedRooms.Select(x => new Option { Label = x.Label }).ToArray());
-                _listedRooms.SelectedIndex = 0;
+                _listedRooms.Items.AddRange(snapshot.ListedRooms.Select((x, i) => new Option { Id = i + 1, Label = x.Label }).ToArray());
             }
             if (snapshot == null || snapshot.Phase != "None") _customPassword.Clear();
             _controls.Visible = true;

@@ -1265,6 +1265,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueRoomListedEmpty, "当前没有自定义房间"),
             Pair(UiTextKeys.LeagueRoomListedCount, "自定义房间 · {count} 间"),
             Pair(UiTextKeys.LeagueRoomListedRow, "{name} · {players}/{capacity} 人"),
+            Pair(UiTextKeys.LeagueRoomListedJoin, "加入所选公开房间"),
             Pair(UiTextKeys.LeagueRoomListedLocked, " · 需密码"),
             Pair(UiTextKeys.LeagueRoomBotRole, "人机位置"),
             Pair(UiTextKeys.LeagueRoomChangeBotRole, "修改人机位置"),

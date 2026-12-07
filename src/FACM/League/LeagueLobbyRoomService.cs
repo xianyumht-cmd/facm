@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace FACM.League
 {
-    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition }
+    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom }
 
     internal sealed class LeagueLobbyRoomMember
     {
@@ -58,7 +58,7 @@ namespace FACM.League
 
     internal sealed class LeagueLobbyListedRoom
     {
-        internal string Name;
+        internal string Name, Party;
         internal int Players, Capacity;
         internal bool Locked;
 
@@ -100,6 +100,16 @@ namespace FACM.League
         internal int CustomMap, CustomTeamSize;
         internal string CustomName, CustomMode;
         internal bool? StartActivity;
+
+        internal LeagueLobbyListedRoom ListedRoom(long id) =>
+            ListedRooms != null && id >= 1 && id <= ListedRooms.Count ? ListedRooms[(int)id - 1] : null;
+
+        internal bool CanJoinListedRoom(long id)
+        {
+            var room = ListedRoom(id);
+            return Phase == "None" && room != null && !room.Locked && room.Players < room.Capacity &&
+                LeagueLobbyRoomService.SafeSegment(room.Party) && ListedRooms.Count(x => x.Party == room.Party) == 1;
+        }
 
         internal bool CanJoinFriend(long id)
         {
@@ -192,6 +202,7 @@ namespace FACM.League
         {
             switch (action)
             {
+                case LeagueLobbyRoomAction.JoinListedRoom: return CanJoinListedRoom(value);
                 case LeagueLobbyRoomAction.JoinFriend: return CanJoinFriend(value);
                 case LeagueLobbyRoomAction.InviteFriend: return CanInviteFriend(value);
                 case LeagueLobbyRoomAction.BotAdd:
@@ -277,11 +288,12 @@ namespace FACM.League
         {
             return action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
                 action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit || action == LeagueLobbyRoomAction.BotRemove ||
-                action == LeagueLobbyRoomAction.BotPosition;
+                action == LeagueLobbyRoomAction.BotPosition || action == LeagueLobbyRoomAction.JoinListedRoom;
         }
         internal static bool IsChoiceValue(LeagueLobbyRoomAction action, long value)
         {
             if (action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend) return value > 0;
+            if (action == LeagueLobbyRoomAction.JoinListedRoom) return value >= 1 && value <= 512;
             if (action == LeagueLobbyRoomAction.BotRemove) return value > 0 && value <= 25;
             if (action == LeagueLobbyRoomAction.BotPosition)
                 return value / 10 >= 1 && value / 10 <= 25 && value % 10 >= 1 && value % 10 <= 5;
@@ -408,7 +420,8 @@ namespace FACM.League
                     !lockStatus.HasValue ||
                     !(Value(row, "filledPlayerSlots") is int || Value(row, "filledPlayerSlots") is long) ||
                     capacity < 1 || capacity > 20 || players < 0 || players > capacity) return null;
-                rooms.Add(new LeagueLobbyListedRoom { Name = name, Players = (int)players,
+                var party = Value(row, "partyId") as string;
+                rooms.Add(new LeagueLobbyListedRoom { Name = name, Party = SafeSegment(party) ? party : null, Players = (int)players,
                     Capacity = (int)capacity, Locked = lockStatus.Value });
             }
             return rooms;
@@ -481,7 +494,8 @@ namespace FACM.League
                         var needsCatalog = action == LeagueLobbyRoomAction.Queue || action == LeagueLobbyRoomAction.CustomCreate ||
                             action == LeagueLobbyRoomAction.CustomQueue;
                         var fresh = await ReadCoreAsync(expected.Owner, ct, needsCatalog, expected.IncludesChoices || choiceAction,
-                            includeBotPositions: action == LeagueLobbyRoomAction.BotAdd).ConfigureAwait(false);
+                            includeBotPositions: action == LeagueLobbyRoomAction.BotAdd,
+                            includeRoomBrowser: action == LeagueLobbyRoomAction.JoinListedRoom).ConfigureAwait(false);
                         if (fresh != null && !needsCatalog && fresh.SelfId == expected.SelfId)
                             fresh.CopyCatalog(expected);
                         if (!expected.SameRoom(fresh) || !fresh.Allows(action, value) ||
@@ -561,6 +575,13 @@ namespace FACM.League
         private static bool SameChoice(LeagueLobbyRoomSnapshot expected, LeagueLobbyRoomSnapshot fresh,
             LeagueLobbyRoomAction action, long value)
         {
+            if (action == LeagueLobbyRoomAction.JoinListedRoom)
+            {
+                var selected = expected.ListedRoom(value);
+                var current = fresh.ListedRoom(value);
+                return selected != null && current != null && selected.Party == current.Party &&
+                    selected.Name == current.Name && selected.Capacity == current.Capacity;
+            }
             if (action != LeagueLobbyRoomAction.JoinFriend && action != LeagueLobbyRoomAction.InviteFriend) return true;
             var old = expected.Friends.FirstOrDefault(x => x.Id == value);
             var next = fresh.Friends.FirstOrDefault(x => x.Id == value);
@@ -826,6 +847,9 @@ namespace FACM.League
                 return before.CanStartCustom && after.Phase == "ChampSelect";
             if (action == LeagueLobbyRoomAction.Queue) return after.Phase == "Lobby" && after.QueueId == value && !after.IsCustom;
             if (action == LeagueLobbyRoomAction.Leave) return after.Phase == "None";
+            if (action == LeagueLobbyRoomAction.JoinListedRoom)
+                return before.CanJoinListedRoom(value) && after.Phase == "Lobby" && after.IsCustom &&
+                    after.IsSpectator == false && before.ListedRoom(value).Party == after.PartyId;
             if (action == LeagueLobbyRoomAction.JoinFriend)
                 return after.Phase == "Lobby" && before.Friends != null &&
                     before.Friends.Any(x => x.Id == value && x.CanJoin && x.Party == after.PartyId);

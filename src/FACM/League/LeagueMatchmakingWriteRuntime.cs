@@ -445,6 +445,12 @@ namespace FACM.League
             method = path = body = null;
             if (snapshot == null || snapshot.Owner == null || !LeagueLobbyRoomService.IsChoiceAction(action) ||
                 !snapshot.Allows(action, value)) return false;
+            if (action == LeagueLobbyRoomAction.JoinListedRoom)
+            {
+                var party = snapshot.ListedRoom(value).Party;
+                method = "POST"; path = "/lol-lobby/v2/party/" + party + "/join";
+                body = "{\"asSpectator\":false}"; return true;
+            }
             if (action == LeagueLobbyRoomAction.JoinFriend)
             {
                 var party = snapshot.Friends.Single(x => x.Id == value).Party;

@@ -1046,7 +1046,7 @@ namespace FACM.Presentation.Glass
                 customQueues = snapshot == null || snapshot.CustomQueues == null ? new object[0] : snapshot.CustomQueues
                     .OrderBy(x => x.Key).Select(x => new { id = x.Key, label = x.Value.Name, maxSize = x.Value.TeamSize }).ToArray(),
                 listedRoomStatus = LeagueLobbyRoomText.ListedRoomsStatus(snapshot),
-                listedRooms = snapshot?.ListedRooms?.Select(x => x.Label).ToArray() ?? new string[0],
+                listedRooms = snapshot?.ListedRooms?.Select((x, i) => new { id = i + 1, label = x.Label, canJoin = snapshot.CanJoinListedRoom(i + 1) }).ToArray(),
                 canStartCustom = snapshot != null && snapshot.CanStartCustom,
                 canManage = snapshot != null && snapshot.CanManageMembers && members.Length > 0,
                 canSetPositions = snapshot != null && snapshot.CanSetPositions,
