@@ -326,8 +326,21 @@ namespace FACM.League
                     Directory.GetFiles(directory, "*.avi").Length == 0,
                     "Invalid provenance must not publish unretained media or remove old files.");
                 Require(!store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None, _ => false) &&
-                    File.Exists(temporary) && Directory.GetFiles(directory, "*.avi").Length == 0,
-                    "An inactive capture must block atomic publication even after retention is prepared.");
+                    File.Exists(temporary) && File.Exists(expired) && Directory.GetFiles(directory, "*.avi").Length == 0,
+                    "An inactive capture must not publish or evict previously saved media.");
+                Require(!LeagueHighlightCapture.TryCommitMedia(store, temporary, 9007199254740993L, 3, ".avi",
+                        CancellationToken.None, _ => throw new IOException("Fixture denied the final move.")) &&
+                    File.Exists(temporary) && File.Exists(expired),
+                    "A failed final move must leave previously saved media intact.");
+                Require(!store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None, move =>
+                    {
+                        File.AppendAllText(expired, "changed during publication");
+                        move();
+                        return true;
+                    }) && File.Exists(expired) && File.Exists(unrelated) && Directory.GetFiles(directory, "*.avi").Length == 0,
+                    "A changed retention plan must leave old media intact and withdraw only the just-published capture.");
+                temporary = store.Begin();
+                File.WriteAllBytes(temporary, file);
                 Require(store.Commit(temporary, 9007199254740993L, 3, ".avi", CancellationToken.None) && !File.Exists(temporary) &&
                     !File.Exists(expired) && File.Exists(unrelated) && Directory.GetFiles(directory, "*.avi").Single().Contains("9007199254740993"),
                     "Capture retention must commit the exact match's file and exclude unrelated user files from cleanup.");

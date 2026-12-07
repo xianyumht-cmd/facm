@@ -81,19 +81,34 @@ namespace FACM.League
                 var length = new FileInfo(temporary).Length;
                 if (length <= 0 || length > MaxBytes) return false;
                 var now = DateTime.UtcNow;
-                var admission = SweepMedia(_directory, now, MaxFiles - 1, MaxBytes - length, token);
+                // Stage admission without deleting history until this capture has actually
+                // passed the final foreground gate and its atomic move has succeeded.
+                var admission = SweepMedia(_directory, now, MaxFiles - 1, MaxBytes - length, token, preview: true);
                 if (admission.State != "complete") return false;
                 var name = string.Format(CultureInfo.InvariantCulture, "capture-{0}-{1}-{2}-{3}{4}",
                     now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture), game, eventId, Guid.NewGuid().ToString("N"), extension);
+                var target = Path.Combine(_directory, name);
+                var moved = false;
                 void Move()
                 {
                     token.ThrowIfCancellationRequested();
-                    File.Move(temporary, Path.Combine(_directory, name));
+                    File.Move(temporary, target);
                     Pending.Remove(temporary);
+                    moved = true;
                 }
-                if (publish != null) return publish(Move);
-                Move();
-                return true;
+                if (publish != null)
+                {
+                    if (!publish(Move) || !moved) return false;
+                }
+                else Move();
+
+                // The move is now committed; finish enforcing the existing capacity even
+                // if the capture is stopped. A changed plan does not authorize new deletions.
+                if (SweepMedia(_directory, now, MaxFiles - 1, MaxBytes - length, CancellationToken.None,
+                    excludedName: name, expectedPlan: admission.PlanHash).State == "complete") return true;
+                if (ExistingDirectory != null && File.Exists(target) &&
+                    (File.GetAttributes(target) & FileAttributes.ReparsePoint) == 0) File.Delete(target);
+                return false;
             }
         }
 
@@ -104,12 +119,14 @@ namespace FACM.League
                 CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out time);
         }
 
-        private static StorageSweepResult SweepMedia(string directory, DateTime now, int count, long bytes, CancellationToken token)
+        private static StorageSweepResult SweepMedia(string directory, DateTime now, int count, long bytes, CancellationToken token,
+            bool preview = false, string excludedName = null, string expectedPlan = null)
         {
-            return OwnedFileRetention.Sweep(directory, name => TryMediaTime(name, out _),
+            return OwnedFileRetention.Sweep(directory, name =>
+                !string.Equals(name, excludedName, StringComparison.OrdinalIgnoreCase) && TryMediaTime(name, out _),
                 file => TryMediaTime(file.Name, out var stamp) && stamp < now.AddDays(-7),
                 file => TryMediaTime(file.Name, out var stamp) && stamp > now,
-                count, bytes, false, token);
+                count, bytes, preview, token, expectedPlan);
         }
 
         private static StorageSweepResult SweepPending(string directory, DateTime now, CancellationToken token)
