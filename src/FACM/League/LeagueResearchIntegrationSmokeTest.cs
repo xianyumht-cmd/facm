@@ -3573,6 +3573,11 @@ namespace FACM.League
                 "Different inventory keys with the same currency identity must not present two verified balances; inventory totals stay intact.");
 
             var api = new LootFixture { CurrencyConfig = @"{""currenciesUsingCapWallets"":[""CURRENCY_champion""]}", BlueWallet = 1234 };
+            var notCurrent = new LeagueRewardsOverview();
+            var denied = new LeagueRewardsOverviewService(api).ReadAssetOverviewAsync(notCurrent, CancellationToken.None,
+                includeCollection: true, confirmAccount: _ => Task.FromResult(false)).GetAwaiter().GetResult();
+            Require(!denied && api.AssetOverviewReadPaths.IsEmpty && !notCurrent.AssetOverviewLoaded,
+                "A stale account must stop before the first asset inventory or wallet request.");
             var champions = LeagueStoreCatalogSource.InventoryPath("CHAMPION");
             var skins = LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN");
             api.StoreBodies[champions] = @"[{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":1,""ownershipType"":""OWNED""},{""itemId"":2,""ownershipType"":""RENTED""}]";

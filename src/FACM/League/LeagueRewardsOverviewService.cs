@@ -2847,7 +2847,9 @@ namespace FACM.League
         internal async Task<bool> ReadAssetOverviewAsync(LeagueRewardsOverview snapshot, CancellationToken token,
             bool includeCollection = false, Func<CancellationToken, Task<bool>> confirmAccount = null)
         {
-            if (snapshot == null) return false;
+            if (snapshot == null || (confirmAccount != null && !await confirmAccount(token).ConfigureAwait(false)))
+                return false;
+            token.ThrowIfCancellationRequested();
             var paths = new[] { LeagueStoreCatalogSource.InventoryPath("CHAMPION"),
                 LeagueStoreCatalogSource.InventoryPath("CHAMPION_SKIN"), LeagueStoreCatalogSource.WalletPath("RP"),
                 CurrencyConfigurationPath };
