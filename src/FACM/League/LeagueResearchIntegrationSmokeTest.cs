@@ -611,6 +611,11 @@ namespace FACM.League
                 Friends = new List<LeagueSocialRow> { friends[1], friends[0] } };
             Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 2,
                 "The same verified friend must stay selected after roster order changes.");
+            var ambiguousPrior = new LeagueSocialSnapshot { Owner = snapshot.Owner, Self = snapshot.Self,
+                Friends = new List<LeagueSocialRow> { friends[0], friends[1],
+                    new LeagueSocialRow { Id = friends[0].Id, Puuid = "different-puuid" } } };
+            Require(LeagueFriendRosterView.ResolveSelection(ambiguousPrior, reordered, friends[0]) == 0,
+                "A clean refresh must not turn an ambiguous original friend selection into a ready-to-use target.");
             reordered.Self = "other-account";
             Require(LeagueFriendRosterView.ResolveSelection(snapshot, reordered, friends[0]) == 0,
                 "A shared friend must not carry selection across accounts.");

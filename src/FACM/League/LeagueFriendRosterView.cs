@@ -38,14 +38,20 @@ namespace FACM.League
         {
             if (intended?.Kind != "friend" || string.IsNullOrWhiteSpace(intended.Id) ||
                 string.IsNullOrWhiteSpace(intended.Puuid) || string.IsNullOrWhiteSpace(prior?.Self) ||
-                prior.SameOwner(current) != true || current.Friends == null)
+                prior.SameOwner(current) != true || UniqueFriendIndex(prior.Friends, intended) == 0)
                 return 0;
 
+            return UniqueFriendIndex(current.Friends, intended);
+        }
+
+        private static int UniqueFriendIndex(IReadOnlyList<LeagueSocialRow> friends, LeagueSocialRow intended)
+        {
+            if (friends == null) return 0;
             var selected = 0;
-            for (var i = 0; i < current.Friends.Count; i++)
+            for (var i = 0; i < friends.Count; i++)
             {
-                var row = current.Friends[i];
-                if (row.Id != intended.Id && row.Puuid != intended.Puuid) continue;
+                var row = friends[i];
+                if (row == null || (row.Id != intended.Id && row.Puuid != intended.Puuid)) continue;
                 if (row.Id != intended.Id || row.Puuid != intended.Puuid || selected != 0) return 0;
                 selected = i + 1;
             }
