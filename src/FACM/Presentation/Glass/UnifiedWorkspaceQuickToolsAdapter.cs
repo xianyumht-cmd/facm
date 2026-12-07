@@ -1059,6 +1059,8 @@ namespace FACM.Presentation.Glass
                     .Where(x => snapshot.CanJoinFriend(x.Id) || snapshot.CanInviteFriend(x.Id))
                     .Select(x => new { id = x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), label = x.Name,
                         canJoin = snapshot.CanJoinFriend(x.Id), canInvite = snapshot.CanInviteFriend(x.Id) }).ToArray(),
+                recentInvitees = snapshot?.RecentInvitees?.Where(x => snapshot.CanInviteRecent(x.Id))
+                    .Select(x => new { id = x.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), label = x.Name }).ToArray(),
                 botChoices = snapshot == null || snapshot.BotChoices == null ? new object[0] : snapshot.BotChoices
                     .Select(x => new { id = x.Value, label = x.Name + " · " + LeagueLobbyRoomService.DifficultyLabel(x.Difficulty) }).ToArray(),
                 bots = snapshot == null || snapshot.Bots == null ? new object[0] : snapshot.Bots

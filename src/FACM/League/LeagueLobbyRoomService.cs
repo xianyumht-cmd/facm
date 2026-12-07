@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace FACM.League
 {
-    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom }
+    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition, JoinListedRoom, InviteRecent }
 
     internal sealed class LeagueLobbyRoomMember
     {
@@ -24,6 +24,7 @@ namespace FACM.League
         internal long Id;
         internal string Puuid, Name, Party;
         internal bool CanJoin, CanInvite;
+        internal long GameId;
     }
 
     internal sealed class LeagueLobbyBotChoice
@@ -90,6 +91,8 @@ namespace FACM.League
         internal string SpectatorPolicy { get; set; }
         internal bool CanToggleInvite { get; set; }
         internal bool CanInviteFriends { get; set; }
+        internal int LobbyCapacity;
+        internal List<LeagueLobbyFriendChoice> RecentInvitees;
         internal List<long> PendingInvites { get; set; }
         internal List<LeagueLobbyFriendChoice> Friends { get; set; }
         internal List<LeagueLobbyBotChoice> BotChoices { get; set; }
@@ -114,6 +117,13 @@ namespace FACM.League
         internal bool CanJoinFriend(long id)
         {
             return Phase == "None" && Friends != null && Friends.Any(x => x.Id == id && x.CanJoin);
+        }
+
+        internal bool CanInviteRecent(long id)
+        {
+            return Phase == "Lobby" && CanInviteFriends && IsSpectator == false && LobbyCapacity > Members.Count &&
+                PendingInvites != null && id > 0 && id != SelfId && !PendingInvites.Contains(id) &&
+                !Members.Any(x => x.Id == id) && RecentInvitees?.Count(x => x.Id == id) == 1;
         }
 
         internal bool CanInviteFriend(long id)
@@ -205,6 +215,7 @@ namespace FACM.League
                 case LeagueLobbyRoomAction.JoinListedRoom: return CanJoinListedRoom(value);
                 case LeagueLobbyRoomAction.JoinFriend: return CanJoinFriend(value);
                 case LeagueLobbyRoomAction.InviteFriend: return CanInviteFriend(value);
+                case LeagueLobbyRoomAction.InviteRecent: return CanInviteRecent(value);
                 case LeagueLobbyRoomAction.BotAdd:
                 case LeagueLobbyRoomAction.BotEdit:
                 case LeagueLobbyRoomAction.BotRemove:
@@ -238,7 +249,7 @@ namespace FACM.League
                 SpectatorPolicy == other.SpectatorPolicy && CanToggleInvite == other.CanToggleInvite &&
                 CustomMap == other.CustomMap && CustomTeamSize == other.CustomTeamSize && CustomMode == other.CustomMode &&
                 CustomName == other.CustomName && StartActivity == other.StartActivity &&
-                CanInviteFriends == other.CanInviteFriends &&
+                CanInviteFriends == other.CanInviteFriends && LobbyCapacity == other.LobbyCapacity &&
                 (PendingInvites == null) == (other.PendingInvites == null) &&
                 (PendingInvites ?? new List<long>()).SequenceEqual(other.PendingInvites ?? new List<long>()) &&
                 BlueCount == other.BlueCount && RedCount == other.RedCount && MaxTeamSize == other.MaxTeamSize &&
@@ -259,6 +270,7 @@ namespace FACM.League
     internal sealed class LeagueLobbyRoomService
     {
         internal const string CustomGamesPath = "/lol-lobby/v1/custom-games";
+        internal const string RecentSummonersPath = "/lol-match-history/v1/recently-played-summoners";
         internal const string QueueCatalogPath = "/lol-game-queues/v1/queues";
         internal const string CustomStartPath = "/lol-lobby/v1/lobby/custom/start-champ-select";
         internal const string CustomRoomName = "GGman 自定义";
@@ -288,11 +300,13 @@ namespace FACM.League
         {
             return action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
                 action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit || action == LeagueLobbyRoomAction.BotRemove ||
-                action == LeagueLobbyRoomAction.BotPosition || action == LeagueLobbyRoomAction.JoinListedRoom;
+                action == LeagueLobbyRoomAction.BotPosition || action == LeagueLobbyRoomAction.JoinListedRoom ||
+                action == LeagueLobbyRoomAction.InviteRecent;
         }
         internal static bool IsChoiceValue(LeagueLobbyRoomAction action, long value)
         {
-            if (action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend) return value > 0;
+            if (action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
+                action == LeagueLobbyRoomAction.InviteRecent) return value > 0;
             if (action == LeagueLobbyRoomAction.JoinListedRoom) return value >= 1 && value <= 512;
             if (action == LeagueLobbyRoomAction.BotRemove) return value > 0 && value <= 25;
             if (action == LeagueLobbyRoomAction.BotPosition)
@@ -468,7 +482,7 @@ namespace FACM.League
                 using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     deadline.CancelAfter(TimeSpan.FromSeconds(5));
-                    try { return await ReadCoreAsync(_session(), deadline.Token, includeQueues, includeQueues, includeRoomBrowser: includeQueues).ConfigureAwait(false); }
+                    try { return await ReadCoreAsync(_session(), deadline.Token, includeQueues, includeQueues, includeRoomBrowser: includeQueues, includeRecentInvites: includeQueues).ConfigureAwait(false); }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
                 }
             }
@@ -495,7 +509,8 @@ namespace FACM.League
                             action == LeagueLobbyRoomAction.CustomQueue;
                         var fresh = await ReadCoreAsync(expected.Owner, ct, needsCatalog, expected.IncludesChoices || choiceAction,
                             includeBotPositions: action == LeagueLobbyRoomAction.BotAdd,
-                            includeRoomBrowser: action == LeagueLobbyRoomAction.JoinListedRoom).ConfigureAwait(false);
+                            includeRoomBrowser: action == LeagueLobbyRoomAction.JoinListedRoom,
+                            includeRecentInvites: action == LeagueLobbyRoomAction.InviteRecent).ConfigureAwait(false);
                         if (fresh != null && !needsCatalog && fresh.SelfId == expected.SelfId)
                             fresh.CopyCatalog(expected);
                         if (!expected.SameRoom(fresh) || !fresh.Allows(action, value) ||
@@ -542,7 +557,8 @@ namespace FACM.League
                                 {
                                     try
                                     {
-                                        var refreshed = await ReadCoreAsync(fresh.Owner, ct, includeChoices: true).ConfigureAwait(false);
+                                        var refreshed = await ReadCoreAsync(fresh.Owner, ct, includeChoices: true,
+                                            includeRecentInvites: action == LeagueLobbyRoomAction.InviteRecent).ConfigureAwait(false);
                                         if (refreshed == null || refreshed.SelfId != fresh.SelfId)
                                             return Result(confirmedState, null);
                                         refreshed.CopyCatalog(fresh);
@@ -582,6 +598,12 @@ namespace FACM.League
                 return selected != null && current != null && selected.Party == current.Party &&
                     selected.Name == current.Name && selected.Capacity == current.Capacity;
             }
+            if (action == LeagueLobbyRoomAction.InviteRecent)
+            {
+                var selected = expected.RecentInvitees?.SingleOrDefault(x => x.Id == value);
+                var current = fresh.RecentInvitees?.SingleOrDefault(x => x.Id == value);
+                return selected != null && current != null && selected.Puuid == current.Puuid && selected.GameId == current.GameId;
+            }
             if (action != LeagueLobbyRoomAction.JoinFriend && action != LeagueLobbyRoomAction.InviteFriend) return true;
             var old = expected.Friends.FirstOrDefault(x => x.Id == value);
             var next = fresh.Friends.FirstOrDefault(x => x.Id == value);
@@ -594,7 +616,7 @@ namespace FACM.League
             return LeagueEncounterReplayService.SessionMatches(owner, _session());
         }
 
-        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false, bool includeBotPositions = false, bool includeRoomBrowser = false)
+        private async Task<LeagueLobbyRoomSnapshot> ReadCoreAsync(LeagueClientSession owner, CancellationToken token, bool includeQueues = false, bool includeChoices = false, bool allowDraft = false, bool includeBotPositions = false, bool includeRoomBrowser = false, bool includeRecentInvites = false)
         {
             if (owner == null || !Current(owner)) return null;
             var phase = await ReadPhaseAsync(token).ConfigureAwait(false);
@@ -639,6 +661,9 @@ namespace FACM.League
             }
             if (includeRoomBrowser && phase == "None" && Current(owner))
                 await ReadListedRoomsAsync(result, token).ConfigureAwait(false);
+            if (includeRecentInvites && phase == "Lobby" && result.CanInviteFriends && result.IsSpectator == false &&
+                result.LobbyCapacity > result.Members.Count && Current(owner))
+                await ReadRecentInviteesAsync(result, token).ConfigureAwait(false);
             var finalAccount = Object(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath, token).ConfigureAwait(false));
             var finalPhase = await ReadPhaseAsync(token).ConfigureAwait(false);
             return finalPhase == phase && Long(finalAccount, "summonerId") == self && Current(owner) ? result : null;
@@ -681,6 +706,7 @@ namespace FACM.League
                 SpectatorPolicy = Value(game, "customSpectatorPolicy") as string,
                 CanToggleInvite = Bool(local, "allowedToggleInvite") == true,
                 CanInviteFriends = Bool(local, "allowedInviteOthers") == true,
+                LobbyCapacity = Long(game, "maxLobbySize") > 0 && Long(game, "maxLobbySize") <= 25 ? (int)Long(game, "maxLobbySize") : 0,
                 PendingInvites = ParsePendingInvites(Value(root, "invitations")) };
             if (result.IsCustom) ReadCustomRoster(result, game);
             var seen = new HashSet<long>();
@@ -715,6 +741,49 @@ namespace FACM.League
                     ids.Add(id);
             }
             return ids.OrderBy(x => x).ToList();
+        }
+
+        internal static List<LeagueLobbyFriendChoice> ParseRecentInvitees(byte[] bytes, long self, IEnumerable<string> blocked)
+        {
+            var rows = Array(bytes);
+            if (rows == null || rows.Length > 512 || blocked == null) return null;
+            var excluded = new HashSet<string>(blocked, StringComparer.OrdinalIgnoreCase);
+            var choices = new List<LeagueLobbyFriendChoice>();
+            foreach (var item in rows)
+            {
+                var row = item as Dictionary<string, object>;
+                var id = Long(row, "summonerId");
+                var gameId = Long(row, "gameId");
+                var puuid = Value(row, "puuid") as string;
+                var name = Value(row, "gameName") as string ?? Value(row, "summonerName") as string;
+                if (id <= 0 || id == self || gameId <= 0 || !LeagueFriendInvitationController.IsSafePuuid(puuid) ||
+                    excluded.Contains(puuid) || string.IsNullOrWhiteSpace(name) || name.Length > 96 ||
+                    name.Any(ch => char.IsControl(ch) || char.GetUnicodeCategory(ch) == UnicodeCategory.Format)) continue;
+                choices.Add(new LeagueLobbyFriendChoice { Id = id, GameId = gameId, Puuid = puuid, Name = name });
+            }
+            var aliases = new HashSet<string>(choices.GroupBy(x => x.Puuid, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Select(x => x.Id).Distinct().Count() != 1).Select(group => group.Key), StringComparer.OrdinalIgnoreCase);
+            return choices.GroupBy(x => x.Id).Where(group => group.Select(x => x.Puuid).Distinct(StringComparer.Ordinal).Count() == 1 &&
+                !aliases.Contains(group.First().Puuid)).Select(group => group.OrderByDescending(x => x.GameId).First())
+                .OrderByDescending(x => x.GameId).ThenBy(x => x.Id).Take(25).ToList();
+        }
+
+        private async Task ReadRecentInviteesAsync(LeagueLobbyRoomSnapshot result, CancellationToken token)
+        {
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                budget.CancelAfter(TimeSpan.FromMilliseconds(1100));
+                try
+                {
+                    var resources = await Task.WhenAll(_read.TryGetBytesAsync(RecentSummonersPath, budget.Token),
+                        _read.TryGetBytesAsync(LeagueSocialManagementService.BlockedPath, budget.Token)).ConfigureAwait(false);
+                    var blocked = LeagueSocialManagementService.ParseRows(resources[1], "blocked");
+                    if (!budget.IsCancellationRequested && blocked != null)
+                        result.RecentInvitees = ParseRecentInvitees(resources[0], result.SelfId, blocked.SelectMany(x => new[] { x.Id, x.Puuid }));
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+                catch (Exception) when (!token.IsCancellationRequested) { }
+            }
         }
 
         internal static List<LeagueLobbyFriendChoice> ParseFriends(byte[] bytes, long self, string ownParty)
@@ -854,7 +923,7 @@ namespace FACM.League
                 return after.Phase == "Lobby" && before.Friends != null &&
                     before.Friends.Any(x => x.Id == value && x.CanJoin && x.Party == after.PartyId);
             if (after.Phase != "Lobby" || before.PartyId != after.PartyId) return false;
-            if (action == LeagueLobbyRoomAction.InviteFriend)
+            if (action == LeagueLobbyRoomAction.InviteFriend || action == LeagueLobbyRoomAction.InviteRecent)
                 return after.Members.Any(x => x.Id == value) || after.PendingInvites != null && after.PendingInvites.Contains(value);
             if (action == LeagueLobbyRoomAction.BotPosition)
             {

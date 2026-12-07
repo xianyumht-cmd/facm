@@ -1065,6 +1065,11 @@ sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,c
 roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&listedRoom.options.length===0;
 startCustom.click();
 roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
+sendFixture({type:'room-state',revision:4,available:true,recentInvitees:[{id:'3000000002',label:'Recent player'}]});
+var recentInvitee=document.querySelector('#roomRecentInvitee'),recentInvite=document.querySelector('[data-room-action="InviteRecent"]');
+roomPass=roomPass&&!recentInvitee.disabled&&recentInvite.disabled;
+recentInvitee.value='3000000002';recentInvitee.dispatchEvent(new Event('change'));recentInvite.click();
+roomPass=roomPass&&window.__sceneCommands.at(-1)==='room:apply:4:InviteRecent:3000000002'&&recentInvite.disabled;
 sendFixture({type:'room-state',revision:4,available:false});
 roomPass=roomPass&&createCustom.disabled&&startCustom.disabled;
 sendFixture({type:'room-state',revision:5,available:true,canCreateCustomQueue:true,customQueues:[{id:1235,label:'ARAM',maxSize:3}]});

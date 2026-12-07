@@ -5103,6 +5103,7 @@ namespace FACM.League
             ValidateCustomQueueCatalog();
             ValidateCustomRoomOptions();
             ValidateRoomChoices();
+            ValidateRecentRoomInvites();
             var api = new RoomFixture();
             var service = new LeagueLobbyRoomService(api, api, () => api.Owner);
             string method, path, body;
@@ -5160,6 +5161,29 @@ namespace FACM.League
             api.Phase = "Matchmaking";
             Require(service.ReadAsync(CancellationToken.None).GetAwaiter().GetResult() == null,
                 "Room management must not act during matchmaking.");
+        }
+
+        private static void ValidateRecentRoomInvites()
+        {
+            var owner = new RoomFixture().Owner;
+            var rows = LeagueLobbyRoomService.ParseRecentInvitees(Bytes(
+                "[{\"summonerId\":3000000002,\"gameId\":701,\"puuid\":\"peer-alpha\",\"gameName\":\"Recent\"}," +
+                "{\"summonerId\":3000000003,\"gameId\":702,\"puuid\":\"peer-blocked\",\"gameName\":\"Blocked\"}," +
+                "{\"summonerId\":3000000004,\"gameId\":703,\"puuid\":\"peer-conflict\",\"gameName\":\"Conflict\"}," +
+                "{\"summonerId\":3000000005,\"gameId\":704,\"puuid\":\"peer-conflict\",\"gameName\":\"Alias\"}]"),
+                3000000001, new[] { "peer-blocked" });
+            var room = new LeagueLobbyRoomSnapshot { Owner = owner, Phase = "Lobby", SelfId = 3000000001, PartyId = "room1",
+                IsSpectator = false, CanInviteFriends = true, LobbyCapacity = 5, PendingInvites = new List<long>(), RecentInvitees = rows };
+            room.Members.Add(new LeagueLobbyRoomMember { Id = room.SelfId });
+            string method, path, body;
+            Require(rows?.Count == 1 && room.CanInviteRecent(3000000002) &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(room, LeagueLobbyRoomAction.InviteRecent, 3000000002, null,
+                    out method, out path, out body) && method == "POST" && path.EndsWith("/invitations", StringComparison.Ordinal) &&
+                body == "[{\"toSummonerId\":3000000002}]", "Invite must use one verified recent player, not an alias or blocked ID.");
+            room.PendingInvites.Add(3000000002);
+            Require(!room.CanInviteRecent(3000000002), "An existing invite must not be resent.");
+            room.PendingInvites.Clear(); room.LobbyCapacity = 1;
+            Require(!room.CanInviteRecent(3000000002), "A full lobby cannot invite a recent player.");
         }
 
         private static void ValidateRoomChoices()

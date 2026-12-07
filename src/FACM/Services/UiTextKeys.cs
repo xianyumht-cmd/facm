@@ -1267,6 +1267,8 @@ namespace FACM.Services
         public const string LeagueRoomListedEmpty = "LeagueRoomListedEmpty";
         public const string LeagueRoomListedCount = "LeagueRoomListedCount";
         public const string LeagueRoomListedRow = "LeagueRoomListedRow";
+        public const string LeagueRoomRecentPlayers = "LeagueRoomRecentPlayers";
+        public const string LeagueRoomInviteRecent = "LeagueRoomInviteRecent";
         public const string LeagueRoomListedJoin = "LeagueRoomListedJoin";
         public const string LeagueRoomListedLocked = "LeagueRoomListedLocked";
         public const string LeagueRoomBotRole = "LeagueRoomBotRole";

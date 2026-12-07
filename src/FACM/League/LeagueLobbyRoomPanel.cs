@@ -29,7 +29,8 @@ namespace FACM.League
         private readonly Button _joinListed;
         private readonly Label _listedStatus;
         private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
-        private readonly Button _changeBotRole;
+        private readonly Button _changeBotRole, _inviteRecent;
+        private readonly ComboBox _recentInvitees;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
         private readonly FlowLayoutPanel _controls;
@@ -151,6 +152,12 @@ namespace FACM.League
             _editBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotEdit, BotValue(true)); };
             _removeBot.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotRemove, Selected(_bots)); };
             _controls.Controls.Add(MakeRow(_friends, _joinFriend, _inviteFriend));
+            _recentInvitees = MakeCombo();
+            _recentInvitees.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomRecentPlayers);
+            _recentInvitees.SelectedIndexChanged += delegate { UpdateEnabled(); };
+            _inviteRecent = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomInviteRecent));
+            _inviteRecent.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.InviteRecent, Selected(_recentInvitees)); };
+            _controls.Controls.Add(MakeRow(_recentInvitees, _inviteRecent));
             _controls.Controls.Add(MakeRow(_botChoice, _botTeam, _addBot));
             _controls.Controls.Add(MakeRow(_bots, _editBot, _removeBot));
             _controls.Controls.Add(MakeRow(_botRole, _changeBotRole));
@@ -220,6 +227,8 @@ namespace FACM.League
             _grant.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.GrantInvite, Selected(_members));
             _revoke.Enabled = idle && _snapshot != null && _snapshot.Allows(LeagueLobbyRoomAction.RevokeInvite, Selected(_members));
             _friends.Enabled = idle && _friends.Items.Count > 0;
+            _recentInvitees.Enabled = idle && _recentInvitees.Items.Count > 0;
+            _inviteRecent.Enabled = idle && _snapshot?.CanInviteRecent(Selected(_recentInvitees)) == true;
             _joinFriend.Enabled = idle && _snapshot != null && _snapshot.CanJoinFriend(Selected(_friends));
             _inviteFriend.Enabled = idle && _snapshot != null && _snapshot.CanInviteFriend(Selected(_friends));
             var bots = idle && _snapshot != null && _snapshot.CanManageBots;
@@ -255,6 +264,10 @@ namespace FACM.League
             _queues.Items.Clear();
             _customQueues.Items.Clear();
             _friends.Items.Clear();
+            _recentInvitees.Items.Clear();
+            if (snapshot?.RecentInvitees != null)
+                _recentInvitees.Items.AddRange(snapshot.RecentInvitees.Where(x => snapshot.CanInviteRecent(x.Id))
+                    .Select(x => new Option { Id = x.Id, Label = x.Name }).ToArray());
             _bots.Items.Clear();
             _botChoice.Items.Clear();
             _firstRole.SelectedIndex = snapshot == null ? 0 : snapshot.FirstRole;

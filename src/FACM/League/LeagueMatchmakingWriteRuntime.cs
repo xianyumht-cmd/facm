@@ -457,7 +457,7 @@ namespace FACM.League
                 if (!LeagueLobbyRoomService.SafeSegment(party)) return false;
                 method = "POST"; path = "/lol-lobby/v2/party/" + party + "/join"; return true;
             }
-            if (action == LeagueLobbyRoomAction.InviteFriend)
+            if (action == LeagueLobbyRoomAction.InviteFriend || action == LeagueLobbyRoomAction.InviteRecent)
             {
                 method = "POST"; path = OutgoingInvitationsPath; body = BuildOutgoingInvitationJson(value); return true;
             }
