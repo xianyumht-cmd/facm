@@ -51,11 +51,11 @@ namespace FACM.Services
             output.AppendLine("LeagueEventScope=windows_application_log_unattributed");
             AppendProcesses(output, desktop);
             LeagueClientCpuSample.Append(output, ProcessNames, ProcessLimit, desktop);
-            AppendEvents(output, utcNow);
+            var incidents = AppendEvents(output, utcNow);
             try
             {
                 var sources = ResolveDumpSources(output, out var incompleteConfig);
-                AppendDumps(output, sources, utcNow, incompleteConfig);
+                AppendDumps(output, sources, utcNow, incompleteConfig, incidents);
             }
             catch (Exception error) { output.AppendLine("DumpScan=unavailable_" + error.GetType().Name); }
             return output.ToString();
@@ -157,12 +157,13 @@ namespace FACM.Services
             return total;
         }
 
-        private static void AppendEvents(StringBuilder output, DateTime utcNow)
+        private static LeagueClientIncidentScan AppendEvents(StringBuilder output, DateTime utcNow)
         {
             var scan = ScanEvents(utcNow, 7 * 24 * 60, true, CancellationToken.None);
             foreach (var item in scan.Incidents) output.AppendLine(item.ExportLine());
             output.AppendLine("EventScan=" + scan.State);
             output.AppendLine("EventScanned=" + scan.Scanned.ToString(Invariant) + ";EventIncluded=" + scan.Incidents.Count.ToString(Invariant));
+            return scan;
         }
 
         internal static LeagueClientIncidentScan ReadRecentIncidents(DateTime utcNow, CancellationToken token) =>
@@ -418,7 +419,7 @@ namespace FACM.Services
         }
 
         private static void AppendDumps(StringBuilder output, IEnumerable<DumpSource> sources, DateTime utcNow,
-            bool incompleteConfig = false)
+            bool incompleteConfig = false, LeagueClientIncidentScan incidents = null)
         {
             var scanned = 0; var included = 0;
             var observedRoot = false;
@@ -448,7 +449,7 @@ namespace FACM.Services
                             if (DumpBudgetReached(scanned, included, watch)) break;
                             scanned++;
                             if (DumpApp(Path.GetFileName(path)) != app) continue;
-                            if (AppendDump(output, path, app, source.Kind, utcNow, out var unreadable)) included++;
+                            if (AppendDump(output, path, app, source.Kind, utcNow, out var unreadable, incidents)) included++;
                             folderIncomplete |= unreadable;
                             incomplete |= unreadable;
                         }
@@ -483,7 +484,7 @@ namespace FACM.Services
         }
 
         private static bool AppendDump(StringBuilder output, string path, string app, string source, DateTime utcNow,
-            out bool unreadable)
+            out bool unreadable, LeagueClientIncidentScan incidents)
         {
             unreadable = false;
             try
@@ -520,7 +521,8 @@ namespace FACM.Services
                     unreadable = !coreMetadataVerified;
                     output.AppendLine("Dump=" + app + ";Source=" + source + ";Utc=" + initialWrite.ToString("O", Invariant) +
                         ";Bytes=" + initialLength.ToString(Invariant) + ";" + evidence +
-                        (coreMetadataVerified ? string.Empty : ";Metadata=partial"));
+                        (coreMetadataVerified ? string.Empty : ";Metadata=partial") +
+                        NearbyCrashEvidence(incidents, app, initialWrite, evidence));
                     return true;
                 }
             }
@@ -530,6 +532,25 @@ namespace FACM.Services
                 output.AppendLine("Dump=" + app + ";State=unavailable");
             }
             return false;
+        }
+
+        private static string NearbyCrashEvidence(LeagueClientIncidentScan scan, string app, DateTime dumpWrittenUtc, string evidence)
+        {
+            if (scan == null) return string.Empty;
+            var code = evidence.Split(';').FirstOrDefault(field => field.StartsWith("Exception=0x", StringComparison.Ordinal));
+            if (code == null) return ";NearbyCrash=not_comparable";
+            code = code.Substring("Exception=".Length);
+            // A matching time, application and exception are only corroboration, never process identity.
+            var matches = scan.Incidents.Where(x => x.Kind == "crash" && !x.Launcher &&
+                string.Equals(x.App, app, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(x.ExceptionCode, code, StringComparison.OrdinalIgnoreCase) &&
+                (x.ObservedUtc - dumpWrittenUtc).Duration() <= TimeSpan.FromMinutes(2)).Take(2).ToArray();
+            if (matches.Length > 1) return ";NearbyCrash=ambiguous";
+            if (matches.Length == 0) return scan.State == "complete"
+                ? ";NearbyCrash=not_observed" : ";NearbyCrash=log_coverage_incomplete";
+            return ";NearbyCrash=possible_time_and_code_match;NearbyCrashUtc=" +
+                matches[0].ObservedUtc.ToString("O", Invariant) +
+                (scan.State == "complete" ? string.Empty : ";NearbyCrashLogCoverage=partial");
         }
 
         private enum DumpStreamType : uint { ThreadList = 3, ModuleList = 4, Exception = 6, SystemInfo = 7 }
@@ -796,6 +817,25 @@ namespace FACM.Services
                 AddDumpSource(sources, configured.ToUpperInvariant(), "LeagueClientUx.exe", false);
                 AddDumpSource(sources, fallback, "LeagueClientUxRender.exe", true);
                 var output = new StringBuilder();
+                const string exception = "Format=minidump;Exception=0xC0000005";
+                var incidents = new LeagueClientIncidentScan { State = "complete" };
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "hang", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception) == ";NearbyCrash=not_observed");
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "crash", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now.AddSeconds(-15) });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception)
+                    .Contains("possible_time_and_code_match") &&
+                    NearbyCrashEvidence(incidents, "LeagueClient.exe", now, exception) == ";NearbyCrash=not_observed" &&
+                    NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now.AddMinutes(3), exception) == ";NearbyCrash=not_observed");
+                incidents.State = "limited";
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception).Contains("LogCoverage=partial") &&
+                    NearbyCrashEvidence(incidents, "LeagueClient.exe", now, exception) == ";NearbyCrash=log_coverage_incomplete");
+                incidents.Incidents.Add(new LeagueClientIncident { Kind = "crash", App = "LeagueClientUx.exe",
+                    ExceptionCode = "0xC0000005", ObservedUtc = now.AddSeconds(-4) });
+                Require(NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, exception) == ";NearbyCrash=ambiguous" &&
+                    NearbyCrashEvidence(incidents, "LeagueClientUx.exe", now, "Format=minidump;Exception=not_present") ==
+                    ";NearbyCrash=not_comparable");
                 AppendDumps(output, sources.Values, now);
                 var summary = output.ToString();
                 Require(sources.Count == 2 && summary.Contains("DumpIncluded=2") &&
