@@ -2623,15 +2623,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.98
-- GitHub Release：v3.5.98
+- 版本：GGman 3.5.99
+- GitHub Release：v3.5.99
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：3ca081d27b02b0824a08efc4b1e9f46234b479a5
-- 发布元数据提交：0e05c37bba733f7e5ebc3f14017eb91a36b8513f
-- Release GGman.exe SHA-256：9C3C7091688AA46F5D8046E0251B1D3D68D7DBD8D91E5FC506DB63943A1A592D
-- release_notes：GGman 3.5.98 非强制更新。新增本地存储容量治理和软件存储预览确认，限制日志、诊断、缓存与下载增长，维护到期聊天及精彩捕获，保护主要配置、历史数据、活跃任务及唯一回滚；完善便携数据迁移、桌宠资源容量限制和更新器事务保护。
+- 发布基础 main：47f7fe499d41f975b0548508382e986c540bc3a3
+- 发布元数据提交：89f248ae2a6deae7d0b5d65f5e66ccc118449f42
+- Release GGman.exe SHA-256：2179AF5864FC8C058ABD9000B59A0427F63EB88357667C4148877421518AAA37
+- release_notes：GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录：https://github.com/xianyumht-cmd/facm/blob/9cc858fdf25d68b26f581e836cae8c4c54b6c83b/docs/lcu/DELIVERY-QUEUE.md
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
