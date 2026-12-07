@@ -312,7 +312,10 @@ namespace FACM.League
             long gameId;
             if (!TryReadNonnegativeLong(root, "gameId", out gameId) || gameId == 0 || players.Count == 0)
                 return LeagueEndOfGameSummary.Unavailable;
-            var verifiedResult = playerTeams == 1 && players.Count(player => player.IsLocalPlayer) == 1 &&
+            // Older scoreboards can omit the opponent's result. When both standard
+            // sides make an explicit claim, conflicting claims cannot label any model.
+            var contradictoryResult = twoTeamOutcome && blueWon.HasValue && redWon.HasValue && blueWon == redWon;
+            var verifiedResult = !contradictoryResult && playerTeams == 1 && players.Count(player => player.IsLocalPlayer) == 1 &&
                 ReadBool(root, "invalid") == false && ReadBool(root, "gameEndedInEarlySurrender") == false
                 ? rankedResultWon : null;
             var summary = new LeagueEndOfGameSummary

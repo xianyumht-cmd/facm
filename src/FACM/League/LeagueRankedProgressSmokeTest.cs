@@ -53,6 +53,21 @@ namespace FACM.League
                 "An invalid match may show its verified LP receipt but must not supply an estimate outcome.");
 
             client.Reset();
+            client.Eog = "{\"gameId\":5000000001,\"queueId\":420,\"queueType\":\"RANKED_SOLO_5x5\",\"gameMode\":\"CLASSIC\",\"ranked\":true," +
+                "\"invalid\":false,\"gameEndedInEarlySurrender\":false,\"localPlayer\":{\"summonerId\":1}," +
+                "\"teams\":[{\"teamId\":100,\"isPlayerTeam\":true,\"isWinningTeam\":true,\"players\":[{\"summonerId\":1,\"stats\":{}}]}," +
+                "{\"teamId\":200,\"isPlayerTeam\":false,\"isWinningTeam\":true,\"players\":[{\"summonerId\":2,\"stats\":{}}]}]}";
+            state = Read(service);
+            Require(state.RankedReceipt?.LeaguePointsDelta == 24 && state.EndOfGame?.Players.Count == 2 &&
+                state.EndOfGame.RankedResultWon == null && state.EndOfGame.VerifiedTeamResultWon == null,
+                "Contradictory team outcomes must not train the model or hide the scoreboard and exact LP receipt.");
+            client.Eog = client.Eog.Replace("\"teamId\":200,\"isPlayerTeam\":false,\"isWinningTeam\":true",
+                "\"teamId\":200,\"isPlayerTeam\":false,\"isWinningTeam\":false");
+            state = Read(service);
+            Require(state.RankedReceipt?.LeaguePointsDelta == 24 && state.EndOfGame?.RankedResultWon == true &&
+                state.EndOfGame.VerifiedTeamResultWon == true, "Complementary sides should preserve the verified ranked result and receipt.");
+
+            client.Reset();
             client.Receipt = client.Receipt.Replace("\"leaguePointsDelta\":24", "\"leaguePointsDelta\":2.4e1");
             Require(Read(service).RankedReceipt == null, "An exponent-form receipt delta is not an exact settlement integer.");
             client.Reset();
