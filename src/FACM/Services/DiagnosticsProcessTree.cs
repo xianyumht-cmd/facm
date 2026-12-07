@@ -98,6 +98,9 @@ namespace FACM.Services
                     children.Add(entry.Parent, list = new List<Entry>());
                 list.Add(entry);
             }
+            // An enumerated tree that does not contain our still-running host
+            // cannot establish a verified empty WebView process group.
+            if (!unique.Contains(root)) throw new InvalidOperationException("Host missing from process snapshot.");
             var visited = new HashSet<int> { root };
             var pending = new Queue<int>();
             var result = new List<int>();
@@ -168,10 +171,30 @@ namespace FACM.Services
                 new Entry { Id = 3, Parent = 2, Name = "msedgewebview2.exe" },
                 new Entry { Id = 2, Parent = 1, Name = "msedgewebview2.exe" },
                 new Entry { Id = 5, Parent = 4, Name = "msedgewebview2.exe" },
-                new Entry { Id = 6, Parent = 1, Name = "other.exe" }
+                new Entry { Id = 6, Parent = 1, Name = "other.exe" },
+                new Entry { Id = 1, Parent = 0, Name = "host.exe" }
             });
             if (ids.Count != 2 || !ids.Contains(2) || !ids.Contains(3))
                 throw new InvalidOperationException("Diagnostic browser scope included unrelated processes.");
+            var empty = SelectWebViewDescendants(1, new List<Entry>
+            {
+                new Entry { Id = 1, Parent = 0, Name = "host.exe" },
+                new Entry { Id = 3, Parent = 2, Name = "msedgewebview2.exe" }
+            });
+            if (empty.Count != 0)
+                throw new InvalidOperationException("A verified empty host scope must stay empty.");
+            try
+            {
+                SelectWebViewDescendants(1, new List<Entry>
+                {
+                    new Entry { Id = 2, Parent = 1, Name = "msedgewebview2.exe" }
+                });
+                throw new InvalidOperationException("A snapshot with no host accepted stale parent links.");
+            }
+            catch (InvalidOperationException error)
+            {
+                if (error.Message != "Host missing from process snapshot.") throw;
+            }
             var chain = new List<Entry>();
             for (var id = 2048; id >= 2; id--)
                 chain.Add(new Entry { Id = id, Parent = id - 1, Name = id == 2048 ? "msedgewebview2.exe" : "other.exe" });
