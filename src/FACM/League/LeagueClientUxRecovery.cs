@@ -32,7 +32,7 @@ namespace FACM.League
         internal async Task<LeagueGameRepairResult> RunAsync(LeagueClientSession session,
             Func<bool> current, Func<CancellationToken, Task<string>> readPhase,
             Func<string, CancellationToken, Task<int?>> send, CancellationToken beforeDispatch,
-            CancellationToken operation)
+            CancellationToken operation, LeagueProcessSnapshot crashBackend = null)
         {
             beforeDispatch.ThrowIfCancellationRequested();
             var before = Observe();
@@ -41,6 +41,8 @@ namespace FACM.League
                 (session.ProcessId != before.Backend.Id && session.ProcessId != before.Ux?.Id) || !current())
                 return Result("unavailable");
 
+            if (crashBackend != null && (!crashBackend.Matches(before.Backend) || before.Ux != null ||
+                session.ProcessId != before.Backend.Id)) return Result("changed");
             var phase = (await readPhase(beforeDispatch).ConfigureAwait(false))?.Trim();
             if (phase == null) return Result("unavailable");
             if (!IsIdle(phase)) return Result("protected");
@@ -125,6 +127,62 @@ namespace FACM.League
             return stable ? "new" : "unconfirmed";
         }
 
+        internal sealed class CrashWatch
+        {
+            internal LeagueProcessSnapshot Backend, Ux;
+            internal DateTime ArmedUtc;
+        }
+
+        internal CrashWatch ArmCrashWatch(LeagueClientSession session, DateTime now)
+        {
+            var snapshot = Observe();
+            if (snapshot == null || snapshot.GameActive || snapshot.Backend == null || snapshot.Ux == null ||
+                session == null || (session.ProcessId != snapshot.Backend.Id && session.ProcessId != snapshot.Ux.Id))
+                return null;
+            return new CrashWatch { Backend = snapshot.Backend, Ux = snapshot.Ux, ArmedUtc = now };
+        }
+
+        internal bool CanLaunchAfterCrash(LeagueProcessSnapshot expected)
+        {
+            var actual = Observe();
+            return actual != null && !actual.GameActive && actual.Ux == null && expected?.Matches(actual.Backend) == true;
+        }
+
+        internal static bool IsMatchingCrash(LeagueClientIncident item, CrashWatch watch, DateTime now) =>
+            item != null && watch?.Ux != null && item.Kind == "crash" && !item.Launcher &&
+            string.Equals(item.App, "LeagueClientUx.exe", StringComparison.OrdinalIgnoreCase) &&
+            item.FaultingProcessId == watch.Ux.Id && item.FaultingProcessStartedUtcTicks == watch.Ux.StartedUtcTicks &&
+            item.ObservedUtc >= watch.ArmedUtc && item.ObservedUtc <= now && now - item.ObservedUtc <= TimeSpan.FromSeconds(20);
+
+        internal async Task<string> WaitForWatchedCrashAsync(CrashWatch watch,
+            Func<DateTime, CancellationToken, LeagueClientIncidentScan> scan, Func<DateTime> clock,
+            Func<CancellationToken, Task> delay, CancellationToken token)
+        {
+            // The window is deliberately short and opt-in. Read the event log only
+            // when the exact process that was present at arm time has disappeared.
+            var missing = 0;
+            for (var count = 0; count < 60; count++)
+            {
+                await delay(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var now = clock();
+                var snapshot = Observe();
+                if (now < watch.ArmedUtc || snapshot == null || snapshot.GameActive || !watch.Backend.Matches(snapshot.Backend))
+                    return "changed";
+                if (snapshot.Ux != null)
+                {
+                    if (missing > 0 || !watch.Ux.Matches(snapshot.Ux)) return "changed";
+                    continue;
+                }
+                if (++missing > 8) return "watch-ended";
+                if (scan(now, token)?.Incidents.Any(item => IsMatchingCrash(item, watch, now)) == true)
+                    return "crash-observed";
+            }
+            return "watch-ended";
+        }
+
+        internal static bool IsIdlePhase(string phase) => IsIdle(phase);
+
         private static bool DefinitivelyRejected(int? code) => code >= 400 && code < 500 && code != 408;
         private static bool IsReplacement(string transition) => transition == "new" || transition == "window";
         private static bool IsIdle(string phase) => phase?.Trim() == "\"None\"" || phase?.Trim() == "\"Lobby\"";
@@ -165,6 +223,7 @@ namespace FACM.League
                 case "unconfirmed": key = UiTextKeys.LeagueUxRecoveryUnconfirmed; break;
                 case "incomplete": key = UiTextKeys.LeagueUxRecoveryIncomplete; break;
                 case "busy": key = UiTextKeys.LeagueUxRecoveryBusy; break;
+                case "watch-ended": key = UiTextKeys.LeagueUxCrashWatchEnded; break;
                 default: key = UiTextKeys.LeagueUxRecoveryUnavailable; break;
             }
             return new LeagueGameRepairResult

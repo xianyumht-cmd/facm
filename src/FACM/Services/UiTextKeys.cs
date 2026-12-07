@@ -488,6 +488,11 @@ namespace FACM.Services
         public const string LeagueUxRecoveryIncomplete = "LeagueUxRecoveryIncomplete";
         public const string LeagueUxRecoveryUnavailable = "LeagueUxRecoveryUnavailable";
         public const string LeagueUxRecoveryBusy = "LeagueUxRecoveryBusy";
+        public const string LeagueUxCrashWatch = "LeagueUxCrashWatch";
+        public const string LeagueUxCrashWatchHint = "LeagueUxCrashWatchHint";
+        public const string LeagueUxCrashWatchCancel = "LeagueUxCrashWatchCancel";
+        public const string LeagueUxCrashWatching = "LeagueUxCrashWatching";
+        public const string LeagueUxCrashWatchEnded = "LeagueUxCrashWatchEnded";
         public const string LeagueIncidentRead = "LeagueIncidentRead";
         public const string LeagueIncidentHint = "LeagueIncidentHint";
         public const string LeagueIncidentRecent = "LeagueIncidentRecent";

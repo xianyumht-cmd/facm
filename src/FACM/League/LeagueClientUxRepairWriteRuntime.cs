@@ -16,6 +16,11 @@ namespace FACM.League
         Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken);
     }
 
+    internal interface ILeagueClientUxCrashRecoveryApi
+    {
+        Task<LeagueGameRepairResult> WatchForUxCrashAsync(CancellationToken token);
+    }
+
     internal interface ILeagueClientUxSettingsApi
     {
         Task<LeagueGameRepairResult> ApplyUxSettingAsync(string action, CancellationToken token);
@@ -25,7 +30,7 @@ namespace FACM.League
     /// Dedicated repair writer. It shares LeagueClientModule's single session provider and exposes
     /// no arbitrary path API: writes are restricted to client UX restart and typed local UX/audio and account notification settings.
     /// </summary>
-    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxSettingsApi, IDisposable
+    internal sealed class LeagueClientUxRepairWriteApiClient : ILeagueClientUxRepairWriteApi, ILeagueClientUxCrashRecoveryApi, ILeagueClientUxSettingsApi, IDisposable
     {
         private readonly LeagueClientSessionProvider _sessions;
         private readonly SemaphoreSlim _lobbyLifecycleGate;
@@ -33,6 +38,8 @@ namespace FACM.League
         private readonly LeagueClientUxRecovery _recovery = new LeagueClientUxRecovery(
             new WindowsLeagueDesktopPlatform(), windowObserved: LeagueGameRepairService.ObserveRecoveredUxWindow);
         private volatile bool _disposed;
+        private int _crashWatchActive;
+        private readonly CancellationTokenSource _crashWatchLifetime = new CancellationTokenSource();
         private readonly SemaphoreSlim _settingsGate = new SemaphoreSlim(1, 1);
 
         public LeagueClientUxRepairWriteApiClient(LeagueClientSessionProvider sessions, SemaphoreSlim lobbyLifecycleGate)
@@ -41,7 +48,52 @@ namespace FACM.League
             _lobbyLifecycleGate = lobbyLifecycleGate ?? throw new ArgumentNullException(nameof(lobbyLifecycleGate));
         }
 
-        public async Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken)
+        public Task<LeagueGameRepairResult> TryRestartUxAsync(CancellationToken cancellationToken) =>
+            TryRestartUxCoreAsync(cancellationToken);
+
+        public async Task<LeagueGameRepairResult> WatchForUxCrashAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
+            if (Interlocked.CompareExchange(ref _crashWatchActive, 1, 0) != 0)
+                return LeagueClientUxRecovery.Result("busy");
+            try
+            {
+                using (var source = CancellationTokenSource.CreateLinkedTokenSource(token, _crashWatchLifetime.Token))
+                {
+                    source.CancelAfter(TimeSpan.FromSeconds(145));
+                    var ct = source.Token;
+                    return await Task.Run(async () =>
+                    {
+                        var original = _sessions.TryGetCachedSession();
+                        var watch = _recovery.ArmCrashWatch(original, DateTime.UtcNow);
+                        if (watch == null) return LeagueClientUxRecovery.Result("unavailable");
+                        using (var lease = _clients.Acquire(original))
+                        {
+                            var phase = await ReadUxAsync(lease.Client, original, PhasePath, ct, 256, cachedOnly: true).ConfigureAwait(false);
+                            if (!LeagueClientUxRecovery.IsIdlePhase(phase) || !SameRecoverySession(original))
+                                return LeagueClientUxRecovery.Result("protected");
+                        }
+                        var state = await _recovery.WaitForWatchedCrashAsync(watch,
+                            LeagueClientDiagnosticEvidence.ReadRecentIncidents, () => DateTime.UtcNow,
+                            wait => Task.Delay(TimeSpan.FromSeconds(2), wait), ct).ConfigureAwait(false);
+                        if (state != "crash-observed") return LeagueClientUxRecovery.Result(state);
+                        return await TryRestartUxCoreAsync(ct, watch.Backend, original).ConfigureAwait(false);
+                    }, ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            { return LeagueClientUxRecovery.Result("watch-ended"); }
+            catch (Exception error) when (!(error is OperationCanceledException))
+            {
+                AppLog.Info("League crash recovery watch unavailable: " + error.GetType().Name);
+                return LeagueClientUxRecovery.Result("unavailable");
+            }
+            finally { Volatile.Write(ref _crashWatchActive, 0); }
+        }
+
+        private async Task<LeagueGameRepairResult> TryRestartUxCoreAsync(CancellationToken cancellationToken,
+            LeagueProcessSnapshot crashBackend = null, LeagueClientSession former = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!await _settingsGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
@@ -54,6 +106,17 @@ namespace FACM.League
                 if (!ownsLifecycle) return LeagueClientUxRecovery.Result("busy");
                 if (_disposed) return LeagueClientUxRecovery.Result("unavailable");
                 var session = _sessions.TryGetCachedSession();
+                if (crashBackend != null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!_recovery.CanLaunchAfterCrash(crashBackend)) return LeagueClientUxRecovery.Result("changed");
+                    if (session != null && session.ProcessId != crashBackend.Id &&
+                        !LeagueEncounterReplayService.SessionMatches(former, session))
+                        return LeagueClientUxRecovery.Result("changed");
+                    if (session == null || session.ProcessId != crashBackend.Id)
+                        session = _sessions.GetSession(forceRefresh: true);
+                    if (session?.ProcessId != crashBackend.Id) return LeagueClientUxRecovery.Result("unavailable");
+                }
                 if (session == null || _disposed) return LeagueClientUxRecovery.Result("unavailable");
                 using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
                 using (var preflight = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token))
@@ -65,9 +128,12 @@ namespace FACM.League
                         token => ReadUxAsync(client, session, PhasePath, token, 256, cachedOnly: true), async (path, token) =>
                         {
                             token.ThrowIfCancellationRequested();
+                            if (crashBackend != null && (path != LeagueClientUxRecovery.LaunchPath ||
+                                !_recovery.CanLaunchAfterCrash(crashBackend) || preflight.IsCancellationRequested))
+                                return LeagueClientUxRecovery.NotSubmitted;
                             submitted = true;
                             return await PostRecoveryAsync(client, session, path, token).ConfigureAwait(false);
-                        }, preflight.Token, deadline.Token), preflight.Token).ConfigureAwait(false);
+                        }, preflight.Token, deadline.Token, crashBackend), preflight.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -658,6 +724,7 @@ namespace FACM.League
 
         public void Dispose()
         {
+            _crashWatchLifetime.Cancel();
             if (_disposed) return;
             _disposed = true;
             _clients.Dispose();

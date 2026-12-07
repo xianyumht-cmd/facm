@@ -19,6 +19,7 @@ namespace FACM.League
             ValidateWindowAttributeChanges();
             ValidateWindowGeometryOwnership();
             ValidateUxRecovery();
+            ValidateUxCrashWatch();
             ValidateIncidentProjection();
             Require(LeagueClientUxRepairWriteApiClient.TryUxAction("ux-low-on", out var field, out var desired) &&
                 field == "potatoModeEnabled" && desired &&
@@ -360,6 +361,55 @@ namespace FACM.League
                 throw new InvalidOperationException("Canceled incident scan returned an observation.");
             }
             catch (OperationCanceledException) { }
+        }
+
+        private static void ValidateUxCrashWatch()
+        {
+            var now = new DateTime(2026, 12, 7, 9, 30, 0, DateTimeKind.Utc);
+            var backend = new LeagueProcessSnapshot { Id = 11, Name = "LeagueClient", StartedUtcTicks = now.AddMinutes(-3).Ticks };
+            var ux = new LeagueProcessSnapshot { Id = 16, Name = "LeagueClientUx", StartedUtcTicks = now.AddMinutes(-2).Ticks };
+            var session = new LeagueClientSession(backend.Name, backend.Id, 45000, "fixture", "https", "test");
+            var desktop = new UxDesktop { Processes = new[] { backend, ux } };
+            var recovery = new LeagueClientUxRecovery(desktop, _ => Task.CompletedTask);
+            var watch = recovery.ArmCrashWatch(session, now);
+            var xml = "<Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\"><EventData>" +
+                "<Data Name=\"AppName\">LeagueClientUx.exe</Data><Data Name=\"ProcessId\">0x10</Data>" +
+                "<Data Name=\"ProcessCreationTime\">0x" + new DateTime(ux.StartedUtcTicks, DateTimeKind.Utc).ToFileTimeUtc().ToString("x") +
+                "</Data></EventData></Event>";
+            var crash = LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000, xml, now.AddSeconds(1));
+            Require(LeagueClientUxRecovery.IsMatchingCrash(crash, watch, now.AddSeconds(2)) && !crash.ExportLine().Contains("0x10") &&
+                !LeagueClientUxRecovery.IsMatchingCrash(crash, watch, now.AddSeconds(22)) &&
+                !LeagueClientUxRecovery.IsMatchingCrash(LeagueClientDiagnosticEvidence.ParseEvent("Application Error", 1000,
+                    xml.Replace("0x10", "0x11"), now.AddSeconds(1)), watch, now.AddSeconds(2)),
+                "Only a fresh crash of the exact armed UX process qualifies; process IDs remain private.");
+            var scan = new LeagueClientIncidentScan();
+            desktop.Processes = new[] { backend };
+            Func<DateTime, CancellationToken, LeagueClientIncidentScan> read = (_, __) => scan;
+            string Wait() => recovery.WaitForWatchedCrashAsync(watch, read, () => now.AddSeconds(2),
+                _ => Task.CompletedTask, CancellationToken.None).GetAwaiter().GetResult();
+            Require(Wait() == "watch-ended", "A regular UX exit with no matching crash never launches.");
+            scan.Incidents.Add(crash);
+            Require(Wait() == "crash-observed" && recovery.CanLaunchAfterCrash(backend),
+                "A fresh matching event and stable backend authorize a guarded launch.");
+            desktop.Processes = new[] { backend, new LeagueProcessSnapshot { Id = 19, Name = ux.Name, StartedUtcTicks = now.Ticks } };
+            Require(Wait() == "changed" && !recovery.CanLaunchAfterCrash(backend),
+                "If the client already relaunched, the watcher must not stop or restart the replacement.");
+            var calls = 0;
+            var declined = recovery.RunAsync(session, () => true, _ => Task.FromResult("\"Lobby\""), (_, __) =>
+            {
+                calls++;
+                return Task.FromResult<int?>(200);
+            }, CancellationToken.None, CancellationToken.None, backend).GetAwaiter().GetResult();
+            Require(declined.State == "changed" && calls == 0, "Automatic recovery never uses the manual restart route.");
+            desktop.Processes = new[] { backend };
+            var launched = recovery.RunAsync(session, () => true, _ => Task.FromResult("\"Lobby\""), (route, _) =>
+            {
+                Require(route == LeagueClientUxRecovery.LaunchPath, "Only launch after verified crash.");
+                calls++;
+                desktop.Processes = new[] { backend, new LeagueProcessSnapshot { Id = 19, Name = ux.Name, StartedUtcTicks = now.Ticks } };
+                return Task.FromResult<int?>(204);
+            }, CancellationToken.None, CancellationToken.None, backend).GetAwaiter().GetResult();
+            Require(calls == 1 && launched.State == "started", "One supported launch must observe a replacement without retrying.");
         }
 
         private static void ValidateUxRecovery()

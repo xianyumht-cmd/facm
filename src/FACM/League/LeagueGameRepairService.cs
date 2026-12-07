@@ -801,6 +801,10 @@ namespace FACM.League
             return result;
         }
 
+        internal Task<LeagueGameRepairResult> WatchForClientUxCrashAsync(CancellationToken token) =>
+            (_uxRepairWrite as ILeagueClientUxCrashRecoveryApi)?.WatchForUxCrashAsync(token) ??
+            Task.FromResult(LeagueClientUxRecovery.Result("unavailable"));
+
         internal async Task<LeagueGameRepairResult> InspectLocalDumpAsync(IWin32Window owner, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

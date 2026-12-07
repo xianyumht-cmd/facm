@@ -18,7 +18,7 @@ namespace FACM.Presentation.Glass
         private readonly IWin32Window _dialogOwner;
         private CancellationTokenSource _repairCancellation;
         private LeagueGameRepairService _repairServiceOwner;
-        private bool _repairBusy;
+        private bool _repairBusy, _crashWatching;
 
         internal UnifiedWorkspaceRepairAdapter(Func<bool> canPublish, Action<string> publish,
             Func<LeagueGameRepairService> service, Func<LeagueEfficiencyModule> efficiency, IWin32Window dialogOwner = null)
@@ -41,13 +41,27 @@ namespace FACM.Presentation.Glass
                 busy = _repairBusy,
                 auto = service != null && service.AutoRepairEnabled,
                 queueMinimize = service != null && service.QueueMinimizeEnabled,
-                queueTray = service != null && service.QueueTrayEnabled
+                queueTray = service != null && service.QueueTrayEnabled,
+                crashWatching = _crashWatching,
+                watchLabel = UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatch),
+                cancelWatchLabel = UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel)
             }));
         }
 
         internal void Apply(string action)
         {
-            if (!_canPublish() || _repairBusy) return;
+            if (!_canPublish()) return;
+            if (action == "crash-unwatch")
+            {
+                if (_crashWatching)
+                {
+                    Cancel();
+                    PostRepairResult("success", UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel));
+                    Sync();
+                }
+                return;
+            }
+            if (_repairBusy) return;
             var service = _service();
             if (service == null) { PostRepairResult("unavailable", null); return; }
             if (action == "auto" || action == "queue-minimize" || action == "queue-tray")
@@ -69,12 +83,14 @@ namespace FACM.Presentation.Glass
                 return;
             }
             if (action != "window" && action != "settlement" && action != "restart" && action != "exit" &&
-                action != "launch-recovery" && action != "client-incidents" && action != "inspect-local-dump" && !LeagueGameRepairService.IsWindowAction(action))
+                action != "launch-recovery" && action != "crash-watch" && action != "client-incidents" && action != "inspect-local-dump" && !LeagueGameRepairService.IsWindowAction(action))
                 return;
             var cancellation = new CancellationTokenSource();
             _repairCancellation = cancellation;
             _repairServiceOwner = service;
             _repairBusy = true;
+            _crashWatching = action == "crash-watch";
+            if (_crashWatching) PostRepairResult("success", UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatching));
             PublishBusyState();
             RunRepairActionAsync(action, service, cancellation);
         }
@@ -98,6 +114,7 @@ namespace FACM.Presentation.Glass
                     if (action == "window") result = await service.RepairWindowAsync(cancellation.Token);
                     else if (LeagueGameRepairService.IsWindowAction(action)) result = await service.ManageWindowAsync(action, cancellation.Token);
                     else if (action == "settlement") result = await service.SkipSettlementAsync(cancellation.Token);
+                    else if (action == "crash-watch") result = await service.WatchForClientUxCrashAsync(cancellation.Token);
                     else if (action == "client-incidents") result = await service.ReadRecentClientIncidentsAsync(cancellation.Token);
                     else if (action == "inspect-local-dump")
                     {
@@ -130,6 +147,7 @@ namespace FACM.Presentation.Glass
                     _repairCancellation = null;
                     _repairServiceOwner = null;
                     _repairBusy = false;
+                    _crashWatching = false;
                     PublishBusyState();
                 }
                 cancellation.Dispose();
@@ -153,6 +171,7 @@ namespace FACM.Presentation.Glass
         internal void Cancel()
         {
             _repairBusy = false;
+            _crashWatching = false;
             _repairServiceOwner = null;
             var cancellation = _repairCancellation;
             _repairCancellation = null;

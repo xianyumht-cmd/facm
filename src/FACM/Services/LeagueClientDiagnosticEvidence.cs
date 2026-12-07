@@ -17,6 +17,9 @@ namespace FACM.Services
         internal string Kind, App, Version, ExceptionCode, Module, WerType;
         internal DateTime ObservedUtc;
         internal bool Launcher;
+        // Identity for local recovery only; deliberately absent from ExportLine.
+        internal int FaultingProcessId;
+        internal long FaultingProcessStartedUtcTicks;
 
         internal string ExportLine() => "Event=" + Kind + ";Utc=" + ObservedUtc.ToString("O", CultureInfo.InvariantCulture) +
             ";App=" + App + (Launcher ? ";Scope=riot_launcher" : "") + ";Version=" + Version +
@@ -247,12 +250,33 @@ namespace FACM.Services
             var version = Get(fields, wer ? "P2" : "AppVersion");
             var exception = crash ? SafeCode(Get(fields, "ExceptionCode")) : null;
             var module = crash ? KnownFaultModule(Get(fields, "ModuleName")) : "unknown";
+            long faultPid = 0, faultStarted = 0;
+            if (crash)
+            {
+                faultPid = ReadEventHex(Get(fields, "ProcessId"));
+                var fileTime = ReadEventHex(Get(fields, "ProcessCreationTime"));
+                if (fileTime > 0)
+                {
+                    try { faultStarted = DateTime.FromFileTimeUtc(fileTime).Ticks; }
+                    catch (ArgumentOutOfRangeException) { }
+                }
+            }
             return new LeagueClientIncident
             {
                 Kind = crash ? "crash" : hang ? "hang" : "wer_report", App = app, ObservedUtc = utc,
                 Launcher = launcher, Version = SafeVersion(version), ExceptionCode = exception,
-                Module = module, WerType = wer ? eventName : null
+                Module = module, WerType = wer ? eventName : null,
+                FaultingProcessId = faultPid > 0 && faultPid <= int.MaxValue ? (int)faultPid : 0,
+                FaultingProcessStartedUtcTicks = faultStarted
             };
+        }
+
+        private static long ReadEventHex(string value)
+        {
+            if (value == null || value.Length < 3 || value.Length > 18 ||
+                !value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return 0;
+            return long.TryParse(value.Substring(2), NumberStyles.AllowHexSpecifier, Invariant, out var number) &&
+                number > 0 ? number : 0;
         }
 
         private static string Get(Dictionary<string, string> fields, string key) =>

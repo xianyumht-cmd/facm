@@ -1394,6 +1394,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <h3 class="repair-group">游戏修复</h3>
       <div class="tool-row"><button data-repair-action="settlement">跳过结算</button></div>
       <div class="tool-row"><button data-repair-action="restart">恢复客户端界面</button></div>
+      <div class="tool-row"><button id="crashWatch" data-repair-action="crash-watch" disabled></button><button id="crashUnwatch" data-repair-action="crash-unwatch" disabled hidden></button></div>
       <div class="tool-row"><button data-repair-action="client-incidents">查看崩溃与未响应记录</button></div>
       <div class="tool-row"><button data-repair-action="inspect-local-dump">检查本地崩溃转储</button></div>
       <div class="tool-row"><button data-repair-action="exit">退出当前游戏</button></div>
@@ -3280,6 +3281,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("queueMinimize").textContent=e.data.queueMinimize?"关闭排队自动最小化":"排队自动最小化";
     get("queueTray").textContent=e.data.queueTray?"关闭排队托盘收纳":"排队收纳到托盘";
     document.querySelectorAll("[data-repair-action]").forEach(function(b){b.disabled=!e.data.available||e.data.busy===true;});
+    get("crashWatch").textContent=e.data.watchLabel||"";
+    get("crashUnwatch").textContent=e.data.cancelWatchLabel||"";
+    get("crashUnwatch").hidden=get("crashUnwatch").disabled=e.data.crashWatching!==true;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-result"){

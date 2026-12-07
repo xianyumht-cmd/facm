@@ -60,6 +60,8 @@ namespace FACM.League
         private readonly Label _title;
         private readonly Label _hint;
         private readonly Label _status;
+        private CancellationTokenSource _crashWatch;
+        private Button _cancelCrashWatch;
         private readonly Panel _statusSurface;
         private readonly RepairSection _windowSection;
         private readonly RepairSection _lobbySection;
@@ -212,6 +214,11 @@ namespace FACM.League
                 LeagueGameRepairUiText.SkipSettlementHint, SkipSettlementAsync, FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, LeagueGameRepairUiText.RestartUx,
                 LeagueGameRepairUiText.RestartUxHint, RestartUxAsync, FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatch),
+                UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchHint), WatchForCrashAsync, FacmButtonTone.Secondary));
+            _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel),
+                string.Empty, CancelCrashWatchAsync, FacmButtonTone.Secondary,
+                button => { _cancelCrashWatch = button; button.Enabled = false; }));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueIncidentRead),
                 UiTextRuntime.Text(UiTextKeys.LeagueIncidentHint), () => ReadIncidentsAsync(false), FacmButtonTone.Secondary));
             _lobbySection.Rows.Add(CreateRow(_lobbySection, UiTextRuntime.Text(UiTextKeys.LeagueDumpOpen),
@@ -294,7 +301,8 @@ namespace FACM.League
                 }
                 finally
                 {
-                    if (!row.Action.IsDisposed) row.Action.Enabled = true;
+                    if (!row.Action.IsDisposed)
+                        row.Action.Enabled = !ReferenceEquals(row.Action, _cancelCrashWatch) || _crashWatch != null;
                 }
             };
             row.Container.Controls.Add(row.Title);
@@ -494,6 +502,43 @@ namespace FACM.League
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
                 finally { Disposed -= closed; }
             }
+        }
+
+        private async Task WatchForCrashAsync()
+        {
+            if (_crashWatch != null) return;
+            using (var source = new CancellationTokenSource())
+            {
+                _crashWatch = source;
+                EventHandler dismissed = delegate { if (IsDisposed || !Visible) source.Cancel(); };
+                Disposed += dismissed;
+                VisibleChanged += dismissed;
+                try
+                {
+                    _cancelCrashWatch.Enabled = true;
+                    SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatching), FacmStatusTone.Neutral);
+                    var result = await _repair.WatchForClientUxCrashAsync(source.Token).ConfigureAwait(true);
+                    if (!IsDisposed && Visible && !source.IsCancellationRequested) ShowRepairResult(result);
+                }
+                catch (OperationCanceledException) when (source.IsCancellationRequested)
+                {
+                    if (!IsDisposed && Visible)
+                        SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUxCrashWatchCancel), FacmStatusTone.Neutral);
+                }
+                finally
+                {
+                    _crashWatch = null;
+                    VisibleChanged -= dismissed;
+                    Disposed -= dismissed;
+                    if (!IsDisposed) _cancelCrashWatch.Enabled = false;
+                }
+            }
+        }
+
+        private Task CancelCrashWatchAsync()
+        {
+            _crashWatch?.Cancel();
+            return Task.CompletedTask;
         }
 
         private async Task ReadIncidentsAsync(bool selectedDump)
