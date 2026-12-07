@@ -276,6 +276,7 @@ namespace FACM.League
             var now = state?.UpdatedAtUtc ?? _utcNow();
             TransitionOwner(owner, now);
             LeagueQueueStatus status = null;
+            var verifyFoundMode = false;
             if (state != null && state.Connected && state.Phase == "Matchmaking" &&
                 LeagueQueueHistory.Platform(owner) != null && !_suppressResumedSearch)
             {
@@ -307,8 +308,10 @@ namespace FACM.League
                         {
                             // Refresh cached lobby identity across a break before deciding whether this is a separate wait.
                             if (Discontinuous(status, now)) ResetIdentity();
+                            verifyFoundMode = status.SearchState == "Found" && status.QueueId == 0;
                             if (status.QueueId > 0) _resolvedQueue = status.QueueId;
-                            else if (_resolvedQueue == 0 && _lobbyReadAttempts < 2 && !deadline.IsCancellationRequested)
+                            else if (!deadline.IsCancellationRequested &&
+                                (verifyFoundMode || (_resolvedQueue == 0 && _lobbyReadAttempts < 2)))
                             {
                                 _lobbyReadAttempts++;
                                 var lobby = await _client.TryGetBytesAsync(LeagueMatchmakingAutomationController.LobbyPath, deadline.Token).ConfigureAwait(false);
@@ -332,6 +335,15 @@ namespace FACM.League
             if (!LeagueEncounterReplayService.SessionMatches(owner, Owner))
             {
                 Observe(null, null, null);
+                return;
+            }
+            if (verifyFoundMode && (status == null || status.QueueId <= 0 || (_queue > 0 && status.QueueId != _queue)))
+            {
+                // Found proves completion, not the queue identity. ReadyCheck must not turn the old
+                // cached lobby into a verified match when the fresh queue is unavailable or disagrees.
+                Finish(now, false);
+                ResetIdentity();
+                _suppressResumedSearch = true;
                 return;
             }
             Observe(state, owner, status);
@@ -901,7 +913,7 @@ namespace FACM.League
             api.Search = "{\"isCurrentlyInQueue\":false,\"searchState\":\"Found\",\"timeInQueue\":16}";
             await observer.ObserveAsync(phase("Matchmaking", 9), second, CancellationToken.None).ConfigureAwait(false);
             await observer.ObserveAsync(phase("ReadyCheck", 10), second, CancellationToken.None).ConfigureAwait(false);
-            if (api.LobbyReads != 2 || history.Summarize("HN1", 450, now, null).Interrupted != 1 ||
+            if (api.LobbyReads != 3 || history.Summarize("HN1", 450, now, null).Interrupted != 1 ||
                 history.Summarize("HN2", 420, now, null).Completed != 1 ||
                 history.Summarize("HN2", 450, now, null).Completed != 0)
                 throw new InvalidOperationException("Queue history reused mode across sessions or duplicated Found/ReadyCheck.");
@@ -930,6 +942,22 @@ namespace FACM.League
             if (changedModeApi.LobbyReads != 2 || previousMode.Completed != 0 || previousMode.Interrupted != 1 ||
                 nextMode.Completed != 1 || nextMode.Interrupted != 0)
                 throw new InvalidOperationException("Queue fallback identity survived an unverified observation.");
+
+            foreach (var modeAtFound in new[] { 0, 420 })
+            {
+                var unknownTerminalHistory = new LeagueQueueHistory(null);
+                var terminalApi = new QueueFixture { Session = first };
+                var terminalObserver = new LeagueQueueHistoryObserver(terminalApi, unknownTerminalHistory, () => sampleTime);
+                await terminalObserver.ObserveAsync(phase("Matchmaking", 0), first, CancellationToken.None).ConfigureAwait(false);
+                terminalApi.Mode = modeAtFound;
+                terminalApi.Search = "{\"searchState\":\"Found\",\"timeInQueue\":13}";
+                await terminalObserver.ObserveAsync(phase("Matchmaking", 3), first, CancellationToken.None).ConfigureAwait(false);
+                await terminalObserver.ObserveAsync(phase("ReadyCheck", 4), first, CancellationToken.None).ConfigureAwait(false);
+                var priorQueue = unknownTerminalHistory.Summarize("HN1", 450, now, null);
+                if (terminalApi.LobbyReads != 2 || priorQueue.Completed != 0 || priorQueue.Interrupted != 1 ||
+                    unknownTerminalHistory.Summarize("HN1", 420, now, null).Completed != 0)
+                    throw new InvalidOperationException("Found without its own mode must not finalize an unverified or conflicting lobby queue.");
+            }
         }
 
     }
