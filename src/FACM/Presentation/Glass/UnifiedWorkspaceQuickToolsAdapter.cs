@@ -996,12 +996,15 @@ namespace FACM.Presentation.Glass
                 maxRemoval = LeagueSocialManagementService.MaximumBatchRemoval,
                 friendOrders = new[] { roster.Order(LeagueFriendRosterSort.Name).Take(friendCount).ToArray(),
                     roster.Order(LeagueFriendRosterSort.Presence).Take(friendCount).ToArray(),
-                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray() },
+                    roster.Order(LeagueFriendRosterSort.Rank).Take(friendCount).ToArray(),
+                    roster.Order(LeagueFriendRosterSort.ObservationSpan).Take(friendCount).ToArray() },
+                observedSort = UiTextRuntime.Text(UiTextKeys.LeagueSocialSortObservedOnline),
                 status = status ?? (snapshot == null ? "社交状态不可用" : ""),
                 canRequest = snapshot != null && snapshot.Friends != null && snapshot.Requests != null,
                 canCreate = snapshot != null && snapshot.Groups != null,
                 rows = snapshot == null ? new object[0] : snapshot.Rows.Select((x, i) => new {
-                    index = i + 1, label = x.Label, rosterLabel = x.Activity == null ? null : x.RosterLabel,
+                    index = i + 1, label = x.Label, rosterLabel =
+                        x.Activity == null && !x.ObservedOnlineSpanSeconds.HasValue ? null : x.RosterLabel,
                     friendIdentity = x.Kind == "friend" ? x.DisplayIdentity : null,
                     online = x.Kind == "friend" && LeagueFriendPresenceReminder.IsOnline(x.Availability) == true,
                     kind = x.Kind, direction = x.Direction,

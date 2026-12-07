@@ -7,7 +7,56 @@ using FACM.Services;
 
 namespace FACM.League
 {
-    internal enum LeagueFriendRosterSort { Default, Name, Presence, Rank }
+    internal enum LeagueFriendRosterSort { Default, Name, Presence, Rank, ObservationSpan }
+
+    // Two online observations are not proof of uninterrupted online time. Only compare
+    // consecutive complete roster reads by this account, within the same observed lobby scope.
+    internal sealed class LeagueFriendObservationSpan
+    {
+        private LeagueClientSession _client;
+        private string _account, _phase;
+        private long _seenAt;
+        private Dictionary<string, (string Id, long First)> _online =
+            new Dictionary<string, (string Id, long First)>(StringComparer.Ordinal);
+
+        internal void Observe(LeagueSocialSnapshot snapshot, long now)
+        {
+            var frequency = System.Diagnostics.Stopwatch.Frequency;
+            var rows = snapshot?.Friends;
+            if (rows != null)
+                foreach (var row in rows) row.ObservedOnlineSpanSeconds = null;
+            var previous = _online;
+            _online = new Dictionary<string, (string Id, long First)>(StringComparer.Ordinal);
+            var same = rows != null && snapshot.Owner != null && !string.IsNullOrEmpty(snapshot.Self) &&
+                LeagueEncounterReplayService.SessionMatches(_client, snapshot.Owner) &&
+                _account == snapshot.Self && _phase == snapshot.Phase && now > _seenAt && now - _seenAt <= 300L * frequency;
+            _client = rows == null ? null : snapshot.Owner;
+            _account = rows == null ? null : snapshot.Self;
+            _phase = rows == null ? null : snapshot.Phase;
+            _seenAt = now;
+            if (rows == null || snapshot.Owner == null || string.IsNullOrEmpty(snapshot.Self)) return;
+
+            var eligible = rows.Where(row => row.Kind == "friend" && LeagueSocialManagementService.SafeId(row.Id) &&
+                LeagueSocialManagementService.SafeId(row.Puuid) && row.Id != snapshot.Self && row.Puuid != snapshot.Self).ToArray();
+            var duplicateIds = new HashSet<string>(eligible.GroupBy(row => row.Id, StringComparer.Ordinal)
+                .Where(group => group.Count() > 1).Select(group => group.Key), StringComparer.Ordinal);
+            foreach (var group in eligible.GroupBy(row => row.Puuid, StringComparer.Ordinal))
+            {
+                if (group.Count() != 1) continue;
+                var row = group.First();
+                if (duplicateIds.Contains(row.Id) || LeagueFriendPresenceReminder.IsOnline(row.Availability) != true) continue;
+                var first = now;
+                if (same && previous.TryGetValue(row.Puuid, out var prior) && prior.Id == row.Id)
+                {
+                    first = prior.First;
+                    var seconds = (now - first) / frequency;
+                    if (seconds > 0 && seconds <= 86400) row.ObservedOnlineSpanSeconds = (int)seconds;
+                    if (seconds > 86400) first = now;
+                }
+                _online.Add(row.Puuid, (row.Id, first));
+            }
+        }
+    }
 
     internal sealed class LeagueFriendRosterView
     {
@@ -27,7 +76,8 @@ namespace FACM.League
             {
                 all, names.Concat(others).ToArray(),
                 names.OrderBy(i => LeagueFriendRosterActivity.PresenceOrder(_rows[i - 1].Availability)).Concat(others).ToArray(),
-                names.OrderByDescending(i => _rows[i - 1].Activity?.Rank ?? 0).Concat(others).ToArray()
+                names.OrderByDescending(i => _rows[i - 1].Activity?.Rank ?? 0).Concat(others).ToArray(),
+                names.OrderByDescending(i => _rows[i - 1].ObservedOnlineSpanSeconds ?? 0).Concat(others).ToArray()
             };
         }
 

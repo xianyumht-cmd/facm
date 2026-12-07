@@ -43,6 +43,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueSocialSortName, "按名称"),
             Pair(UiTextKeys.LeagueSocialSortPresence, "按在线状态"),
             Pair(UiTextKeys.LeagueSocialSortRank, "按好友段位"),
+            Pair(UiTextKeys.LeagueSocialSortObservedOnline, "按在线观察跨度"),
+            Pair(UiTextKeys.LeagueSocialObservedOnline, "首末在线观察相隔 {0} 秒"),
             Pair(UiTextKeys.LeagueSocialNoMatches, "没有符合条件的好友"),
             Pair(UiTextKeys.LeagueSocialOnline, "在线"),
             Pair(UiTextKeys.LeagueSocialBusy, "忙碌"),

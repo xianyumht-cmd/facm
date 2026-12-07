@@ -827,7 +827,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div id="socialPanel" hidden>
         <div class="tool-row"><strong>社交管理</strong><button data-social-action="read">刷新社交</button></div>
         <input id="socialSearch" type="search" maxlength="128" placeholder="搜索好友名称、Riot ID 或备注" aria-label="搜索好友名称、Riot ID 或备注" disabled>
-        <label>好友排序<select id="socialSort" disabled><option value="0">默认顺序</option><option value="1">按名称</option><option value="2">按在线状态</option><option value="3">按好友段位</option></select></label>
+        <label>好友排序<select id="socialSort" disabled><option value="0">默认顺序</option><option value="1">按名称</option><option value="2">按在线状态</option><option value="3">按好友段位</option><option value="4" hidden></option></select></label>
         <label>按分组筛选好友<select id="socialFilter" disabled></select></label>
         <label><input type="checkbox" id="socialOnlineOnly" disabled> 仅看在线好友</label>
         <label>好友 / 请求 / 分组 / 黑名单<select id="socialTarget" disabled></select></label>
@@ -1727,6 +1727,8 @@ function renderSocial(state){
   get("socialPanel").hidden=false;
   var target=get("socialTarget"),group=get("socialGroup"),filter=get("socialFilter"),text=get("socialText");
   var search=get("socialSearch"),sort=get("socialSort"),online=get("socialOnlineOnly"),activity=get("socialActivity");
+  var observedOption=sort.querySelector('option[value="4"]');
+  observedOption.textContent=String(state.observedSort||"");observedOption.hidden=!state.observedSort;
   var batchAdd=get("socialBatchAdd"),batchUnmark=get("socialBatchUnmark"),batchDelete=get("socialBatchDelete");
   var batchList=get("socialBatchList"),batchPanel=get("socialBatchPanel"),batch=[];
   var maxRemoval=Number.isInteger(state.maxRemoval)&&state.maxRemoval>0?state.maxRemoval:0;

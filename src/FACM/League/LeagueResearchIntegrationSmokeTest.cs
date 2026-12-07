@@ -25,6 +25,7 @@ namespace FACM.League
             ValidateTeamBoostQuote();
             ValidateSocialManagement();
             ValidateFriendRosterPresentation();
+            ValidateFriendObservationSpan();
             ValidateFriendBatchRemoval();
             LeagueFriendPresenceSmokeTest.ValidateAsync().GetAwaiter().GetResult();
             ValidateSocialTransactions();
@@ -487,6 +488,43 @@ namespace FACM.League
                 return Task.FromResult(path == LeagueQueueStatusService.SearchPath ?
                     Bytes("{\"isCurrentlyInQueue\":false,\"errors\":[]}") : null);
             }
+        }
+
+        private static void ValidateFriendObservationSpan()
+        {
+            var owner = new RoomFixture().Owner;
+            var span = new LeagueFriendObservationSpan();
+            var tick = System.Diagnostics.Stopwatch.Frequency;
+            LeagueSocialRow Row(string id, string puuid, string name, string state) =>
+                new LeagueSocialRow { Kind = "friend", Id = id, Puuid = puuid, Name = name, Availability = state };
+            var longer = Row("friend-a", "player-a", "Z", "chat");
+            var newer = Row("friend-b", "player-b", "A", "chat");
+            var snapshot = new LeagueSocialSnapshot { Owner = owner, Self = "owner", Phase = "Lobby",
+                Friends = new List<LeagueSocialRow> { longer } };
+            span.Observe(snapshot, tick);
+            Require(!longer.ObservedOnlineSpanSeconds.HasValue, "First observation is not online duration.");
+            snapshot.Friends.Add(newer);
+            span.Observe(snapshot, 31L * tick);
+            Require(longer.ObservedOnlineSpanSeconds == 30 && !newer.ObservedOnlineSpanSeconds.HasValue &&
+                new LeagueFriendRosterView(snapshot).Order(LeagueFriendRosterSort.ObservationSpan).SequenceEqual(new[] { 1, 2 }),
+                "Known spans sort before newer unknown observations.");
+            longer.Availability = "offline";
+            span.Observe(snapshot, 61L * tick);
+            Require(!longer.ObservedOnlineSpanSeconds.HasValue && newer.ObservedOnlineSpanSeconds == 30,
+                "An offline update breaks the observed span.");
+            longer.Availability = "chat";
+            span.Observe(snapshot, 361L * tick + 1);
+            Require(!longer.ObservedOnlineSpanSeconds.HasValue && !newer.ObservedOnlineSpanSeconds.HasValue,
+                "Long gaps cannot connect two online samples.");
+            snapshot.Friends.Add(Row("conflict", "player-b", "Other", "chat"));
+            span.Observe(snapshot, 370L * tick);
+            Require(!newer.ObservedOnlineSpanSeconds.HasValue, "A PUUID alias collision cannot retain an observed span.");
+            snapshot.Self = "second-owner";
+            span.Observe(snapshot, 380L * tick);
+            Require(!longer.ObservedOnlineSpanSeconds.HasValue, "Accounts do not share passive observations.");
+            span.Observe(null, 382L * tick);
+            span.Observe(snapshot, 385L * tick);
+            Require(!longer.ObservedOnlineSpanSeconds.HasValue, "Missing evidence clears the next roster baseline.");
         }
 
         private static void ValidateFriendRosterPresentation()

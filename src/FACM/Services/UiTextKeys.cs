@@ -37,6 +37,8 @@ namespace FACM.Services
         public const string LeagueSocialSortName = "LeagueSocialSortName";
         public const string LeagueSocialSortPresence = "LeagueSocialSortPresence";
         public const string LeagueSocialSortRank = "LeagueSocialSortRank";
+        public const string LeagueSocialSortObservedOnline = "LeagueSocialSortObservedOnline";
+        public const string LeagueSocialObservedOnline = "LeagueSocialObservedOnline";
         public const string LeagueSocialNoMatches = "LeagueSocialNoMatches";
         public const string LeagueSocialOnline = "LeagueSocialOnline";
         public const string LeagueSocialBusy = "LeagueSocialBusy";

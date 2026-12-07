@@ -54,7 +54,8 @@ namespace FACM.League
                 AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialSort) };
             _sort.Items.AddRange(new object[] { UiTextRuntime.Text(UiTextKeys.LeagueSocialSortDefault),
                 UiTextRuntime.Text(UiTextKeys.LeagueSocialSortName), UiTextRuntime.Text(UiTextKeys.LeagueSocialSortPresence),
-                UiTextRuntime.Text(UiTextKeys.LeagueSocialSortRank) });
+                UiTextRuntime.Text(UiTextKeys.LeagueSocialSortRank),
+                UiTextRuntime.Text(UiTextKeys.LeagueSocialSortObservedOnline) });
             _sort.SelectedIndex = 0;
             _onlineOnly = new CheckBox { AutoSize = true, ForeColor = FacmDesignSystem.Text, Text = UiTextRuntime.Text(UiTextKeys.LeagueSocialOnlineOnly) };
             _group = new ComboBox { Width = 160, DisplayMember = "Label", DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueSocialGroup) };

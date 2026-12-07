@@ -26,7 +26,10 @@ namespace FACM.League
         internal LeagueFriendRosterActivity Activity;
         internal int? Priority;
         internal string Label => FormatLabel(null);
-        internal string RosterLabel => FormatLabel(Kind == "friend" ? Activity?.RosterCaption(Availability) : null);
+        internal int? ObservedOnlineSpanSeconds;
+        internal string RosterLabel => FormatLabel(Kind == "friend" ? Activity?.RosterCaption(Availability) : null) +
+            (Kind == "friend" && ObservedOnlineSpanSeconds.HasValue ? " · " +
+                LeagueQueueText.Format(UiTextKeys.LeagueSocialObservedOnline, ObservedOnlineSpanSeconds.Value) : "");
 
         internal string DisplayIdentity => (string.IsNullOrWhiteSpace(Name) ? Id : Name) +
             (string.IsNullOrEmpty(Tag) ? "" : "#" + Tag);
@@ -115,6 +118,7 @@ namespace FACM.League
         private readonly ILeagueSocialWriteApi _write;
         private readonly Func<LeagueClientSession> _session;
         private readonly LeagueFriendPresenceReminder _presence;
+        private readonly LeagueFriendObservationSpan _rosterSpan = new LeagueFriendObservationSpan();
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
         private LeagueSocialSnapshot _uncertain;
  
@@ -423,8 +427,17 @@ namespace FACM.League
                 using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     budget.CancelAfter(TimeSpan.FromSeconds(6));
-                    try { return await ReadCoreAsync(_session(), budget.Token, friendDirectory: friendDirectory).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+                    try
+                    {
+                        var snapshot = await ReadCoreAsync(_session(), budget.Token, friendDirectory: friendDirectory).ConfigureAwait(false);
+                        if (!friendDirectory) _rosterSpan.Observe(snapshot, System.Diagnostics.Stopwatch.GetTimestamp());
+                        return snapshot;
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        if (!friendDirectory) _rosterSpan.Observe(null, System.Diagnostics.Stopwatch.GetTimestamp());
+                        return null;
+                    }
                 }
             }
             finally { _gate.Release(); }
