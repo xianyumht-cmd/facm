@@ -136,6 +136,7 @@ namespace FACM.Services
         public const string LeagueSocialCreateGroup = "LeagueSocialCreateGroup";
         public const string LeagueSocialRenameGroup = "LeagueSocialRenameGroup";
         public const string LeagueSocialRemoveGroup = "LeagueSocialRemoveGroup";
+        public const string LeagueSocialPrioritizeGroup = "LeagueSocialPrioritizeGroup";
         public const string LeagueSocialToggleGroup = "LeagueSocialToggleGroup";
         public const string LeagueSocialMove = "LeagueSocialMove";
         public const string LeagueSocialNote = "LeagueSocialNote";

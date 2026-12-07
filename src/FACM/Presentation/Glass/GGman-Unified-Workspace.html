@@ -833,7 +833,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <label>目标分组<select id="socialGroup" disabled></select></label>
         <input id="socialText" type="text" maxlength="128" placeholder="Riot ID、备注或分组名称" aria-label="好友名称、备注或分组名称" disabled>
         <div class="actions"><button data-social-action="Request" disabled>添加好友</button><button data-social-action="Accept" disabled>接受请求</button><button data-social-action="Reject" disabled>拒绝请求</button><button data-social-action="Cancel" disabled>取消请求</button></div>
-        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button></div>
+        <div class="actions"><button data-social-action="CreateGroup" disabled>新建分组</button><button data-social-action="RenameGroup" disabled>重命名分组</button><button data-social-action="RemoveGroup" disabled>删除空分组</button><button data-social-action="ToggleGroup" disabled>展开/折叠</button><button data-social-action="PrioritizeGroup" disabled>置顶自建分组</button></div>
         <div class="actions"><button data-social-action="MoveFriend" disabled>移动好友</button><button data-social-action="SetNote" disabled>保存备注</button><button data-social-action="RemoveFriend" disabled>删除好友</button></div>
         <div class="actions"><button id="socialBatchAdd" disabled>加入待删除</button></div>
         <div id="socialBatchPanel" hidden>
@@ -1730,6 +1730,7 @@ function renderSocial(state){
         action==="RenameGroup"&&row&&row.canGroupEdit&&value.length>0&&value.length<=40||
         action==="RemoveGroup"&&row&&row.canGroupRemove||
         action==="ToggleGroup"&&row&&row.canToggle||
+        action==="PrioritizeGroup"&&row&&row.canPrioritizeGroup||
         action==="MoveFriend"&&kind==="friend"&&row.canMove&&group.value!==""&&Number(group.value)!==Number(row.group)||
         action==="SetNote"&&kind==="friend"&&row.canNote&&text.value.length<=128&&text.value!==(row.note||"")||
         action==="RemoveFriend"&&kind==="friend"||action==="Block"&&row&&row.canBlock||

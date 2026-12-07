@@ -707,6 +707,29 @@ namespace FACM.League
             observed.Groups[0].Priority = 1;
             Require(LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.RenameGroup, 5, -1, "New name"),
                 "Rename must confirm the exact name and preserved fields.");
+            var otherGroup = new LeagueSocialRow { Kind = "group", Id = "3", Group = 3, Name = "Friends",
+                Meta = false, Localized = false, Collapsed = true, Priority = 5 };
+            snapshot.Groups.Add(otherGroup);
+            Require(snapshot.SelectableGroups().First().Id == "3" && snapshot.At(5).Id == "2" &&
+                LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.PrioritizeGroup, 5, -1, "", out method, out path, out body) &&
+                method == "PUT" && path == LeagueSocialManagementService.GroupsPath + "/2" &&
+                body.Contains("\"name\":\"Team\"") && body.Contains("\"collapsed\":false") && body.Contains("\"priority\":6") &&
+                !LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.PrioritizeGroup, 4, -1, "", out method, out path, out body) &&
+                !LeagueSocialManagementService.TryBuild(snapshot, LeagueSocialAction.PrioritizeGroup, 6, -1, "", out method, out path, out body),
+                "Group priority uses one observed custom ID, preserves its other fields, and skips default or already-first groups.");
+            observed.Groups = new List<LeagueSocialRow> {
+                new LeagueSocialRow { Kind = "group", Id = "2", Group = 2, Name = "Team",
+                    Meta = false, Localized = false, Collapsed = false, Priority = 6 },
+                new LeagueSocialRow { Kind = "group", Id = "3", Group = 3, Name = "Friends",
+                    Meta = false, Localized = false, Collapsed = true, Priority = 5 } };
+            Require(LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.PrioritizeGroup, 5, -1, "") &&
+                observed.SelectableGroups().First().Id == "2", "Priority receipt must confirm and display the new order.");
+            observed.Groups[1].Priority = 6;
+            Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.PrioritizeGroup, 5, -1, ""),
+                "A competing move must not falsely confirm sole first rank.");
+            snapshot.Groups.Remove(otherGroup);
+            observed.Groups = new List<LeagueSocialRow> { new LeagueSocialRow { Id = "2", Name = "New name",
+                Meta = false, Localized = false, Collapsed = false, Priority = 1 } };
             observed.Phase = "Lobby";
             Require(!LeagueSocialManagementService.Confirms(snapshot, observed, LeagueSocialAction.RenameGroup, 5, -1, "New name"),
                 "Changed phase must not confirm social mutation.");

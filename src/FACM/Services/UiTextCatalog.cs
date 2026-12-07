@@ -143,6 +143,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueSocialRenameGroup, "重命名分组"),
             Pair(UiTextKeys.LeagueSocialRemoveGroup, "删除空分组"),
             Pair(UiTextKeys.LeagueSocialToggleGroup, "展开/折叠分组"),
+            Pair(UiTextKeys.LeagueSocialPrioritizeGroup, "置顶自建分组"),
             Pair(UiTextKeys.LeagueSocialMove, "移动好友"),
             Pair(UiTextKeys.LeagueSocialNote, "保存备注"),
             Pair(UiTextKeys.LeagueSocialRemove, "删除好友"),

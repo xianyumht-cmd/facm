@@ -1004,6 +1004,7 @@ namespace FACM.Presentation.Glass
                         LeagueChatEventStream.SafeId(x.Id) && LeagueSocialManagementService.SafeId(x.Puuid) &&
                         friendKeys.Contains(x.Puuid) && !string.IsNullOrWhiteSpace(x.Name) && snapshot.Blocked != null &&
                         !blockedChatKeys.Contains(x.Id) && !blockedChatKeys.Contains(x.Puuid),
+                    canPrioritizeGroup = LeagueSocialManagementService.PriorityForTop(snapshot, x).HasValue,
                     canToggle = x.Kind == "group" && x.Group >= 0 && x.Meta == false && x.Collapsed.HasValue && x.Priority.HasValue,
                     canRequestAction = x.Kind == "request" && snapshot.Friends != null &&
                         !snapshot.Friends.Any(f => f.Id == x.Puuid || f.Puuid == x.Puuid),

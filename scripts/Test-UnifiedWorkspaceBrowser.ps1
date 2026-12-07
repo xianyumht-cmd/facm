@@ -1146,6 +1146,17 @@ if(socialCommand.startsWith('room:social:apply:')){
  var parsedSocial=JSON.parse(socialCommand.substring('room:social:apply:'.length));
  socialPass=socialPass&&parsedSocial.Revision===5&&parsedSocial.Index===2&&parsedSocial.Action==='ToggleGroup';
 }
+sendFixture({type:'social-state',revision:5,available:true,selected:2,rows:[
+ {index:1,label:'Default',kind:'group'}, {index:2,label:'Group',kind:'group',canPrioritizeGroup:true}]});
+var prioritizeGroup=document.querySelector('[data-social-action="PrioritizeGroup"]');
+socialPass=socialPass&&!prioritizeGroup.disabled;
+prioritizeGroup.click();
+var prioritizeCommand=window.__sceneCommands.at(-1);
+socialPass=socialPass&&prioritizeCommand.startsWith('room:social:apply:');
+if(prioritizeCommand.startsWith('room:social:apply:')){
+ var parsedPriority=JSON.parse(prioritizeCommand.substring('room:social:apply:'.length));
+ socialPass=socialPass&&parsedPriority.Revision===5&&parsedPriority.Index===2&&parsedPriority.Action==='PrioritizeGroup';
+}
 sendFixture({type:'social-state',revision:6,available:true,selected:2,rows:[
  {index:1,label:'Group',kind:'group'}, {index:2,label:'Watched',kind:'friend',note:'private note',presenceReminder:false}]});
 var presenceOn=document.querySelector('[data-social-action="FriendPresenceOn"]');

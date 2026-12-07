@@ -66,7 +66,7 @@ namespace FACM.League
             _body.Controls.Add(_target); _body.Controls.Add(_activity); _body.Controls.Add(_group); _body.Controls.Add(_text);
             AddRow(new[] { LeagueSocialAction.Request, LeagueSocialAction.Accept, LeagueSocialAction.Reject, LeagueSocialAction.Cancel });
             AddRow(new[] { LeagueSocialAction.CreateGroup, LeagueSocialAction.RenameGroup, LeagueSocialAction.RemoveGroup });
-            AddRow(new[] { LeagueSocialAction.ToggleGroup });
+            AddRow(new[] { LeagueSocialAction.ToggleGroup, LeagueSocialAction.PrioritizeGroup });
             AddRow(new[] { LeagueSocialAction.MoveFriend, LeagueSocialAction.SetNote, LeagueSocialAction.RemoveFriend });
             _batchAdd = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchAdd));
             _batchUnmark = ButtonFor(UiTextRuntime.Text(UiTextKeys.LeagueSocialBatchRemoveChoice));
@@ -130,6 +130,7 @@ namespace FACM.League
                 case LeagueSocialAction.CreateGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialCreateGroup);
                 case LeagueSocialAction.RenameGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRenameGroup);
                 case LeagueSocialAction.RemoveGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialRemoveGroup);
+                case LeagueSocialAction.PrioritizeGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialPrioritizeGroup);
                 case LeagueSocialAction.ToggleGroup: return UiTextRuntime.Text(UiTextKeys.LeagueSocialToggleGroup);
                 case LeagueSocialAction.MoveFriend: return UiTextRuntime.Text(UiTextKeys.LeagueSocialMove);
                 case LeagueSocialAction.SetNote: return UiTextRuntime.Text(UiTextKeys.LeagueSocialNote);
