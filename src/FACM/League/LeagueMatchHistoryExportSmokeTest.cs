@@ -54,6 +54,16 @@ namespace FACM.League
                 Equals(target["cs"], 0) && Equals(target["deaths"], 0) && opponent["kills"] == null,
                 "Preserve verified values and missing statistics.");
 
+            var csv = LeagueMatchHistoryExport.SerializeCsv(detail);
+            Require(csv.StartsWith("game_id,source,") && csv.Contains("9007199254740993,") &&
+                csv.Contains("\"Ashe\",\"true\",\"win\",3,0,4,,,0\r\n") &&
+                !csv.Contains(alias) && !csv.Contains("fixture-private-puuid") && !csv.Contains("fixture-other-name"),
+                "CSV must retain exact IDs, verified zeros, missing values and participant privacy.");
+            detail.ChampionNames[22] = " =1+2, \"fixture\"";
+            Require(LeagueMatchHistoryExport.SerializeCsv(detail).Contains("\"' =1+2, \"\"fixture\"\"\""),
+                "Spreadsheet formula-like labels and quotes must be escaped.");
+            detail.ChampionNames[22] = "Ashe";
+
             using (var image = new MemoryStream())
             {
                 LeagueMatchHistoryExport.RenderPng(image, detail, _ => "Match");
@@ -89,6 +99,15 @@ namespace FACM.League
                 status = await LeagueMatchHistoryExport.WriteAsync(path, detail, false, () => true, key => key);
                 Require(status == "saved" && File.ReadAllText(path) == json &&
                     Directory.GetFiles(directory).Length == 1, "Publish a complete replacement.");
+                var csvPath = Path.Combine(directory, "match.csv");
+                status = await LeagueMatchHistoryExport.WriteAsync(csvPath, detail, false, () => true, key => key);
+                Require(status == "saved" && File.ReadAllText(csvPath) == LeagueMatchHistoryExport.SerializeCsv(detail),
+                    "Publish the CSV chosen by extension without changing JSON export.");
+                checks = 0;
+                File.WriteAllText(csvPath, "prior CSV");
+                status = await LeagueMatchHistoryExport.WriteAsync(csvPath, detail, false, () => ++checks == 1, key => key);
+                Require(status == "unavailable" && File.ReadAllText(csvPath) == "prior CSV" &&
+                    Directory.GetFiles(directory).Length == 2, "Retire CSV publication when the selected match changes.");
             }
             finally { Directory.Delete(directory, true); }
         }

@@ -97,6 +97,47 @@ namespace FACM.League
             });
         }
 
+        internal static string SerializeCsv(LeagueEncounterMatchDetailResult detail)
+        {
+            if (!CanExport(detail)) throw new ArgumentException("Match detail is unavailable.", nameof(detail));
+            var match = detail.Match;
+            var target = SharePlayer(detail);
+            var arena = LeagueCherryTeams.IsCherry(match.GameMode);
+            var csv = new StringBuilder("game_id,source,played_at_unix_ms,duration_seconds,mode,queue_id,map_id,participant_id,team_id,subteam_id,placement,champion_id,champion,selected,selected_outcome,kills,deaths,assists,damage,gold,cs\r\n");
+            foreach (var p in detail.Participants)
+            {
+                var selected = ReferenceEquals(p, target);
+                var columns = new object[]
+                {
+                    match.GameId, match.DataSource,
+                    match.GameCreationEpochMs > 0 && match.GameCreationEpochMs <= 253402300799999L ? (long?)match.GameCreationEpochMs : null,
+                    Known(match.GameDurationSeconds, match.GameDurationSeconds > 0), Mode(match.GameMode),
+                    Known(match.QueueId, match.QueueId > 0), Known(match.MapId, match.MapId > 0), p.ParticipantId,
+                    Known(p.TeamId, p.TeamId > 0), arena && p.PlayerSubteamId > 0 ? p.PlayerSubteamId : null,
+                    arena ? LeagueCherryTeams.ValidPlacement(p.SubteamPlacement) : null,
+                    Known(p.ChampionId, p.ChampionId > 0), ChampionName(detail, p.ChampionId),
+                    target == null ? null : selected ? "true" : "false",
+                    selected ? LeaguePlayerHistoryAnalysis.Outcome(match).ToString().ToLowerInvariant() : null,
+                    Known(p.Kills, p.HasScoreInputs), Known(p.Deaths, p.HasScoreInputs), Known(p.Assists, p.HasScoreInputs),
+                    Known(p.DamageToChampions, p.DamageAvailable), Known(p.GoldEarned, p.GoldAvailable),
+                    Known(p.CreepScore, p.CreepScoreAvailable)
+                };
+                csv.Append(string.Join(",", columns.Select(CsvCell))).Append("\r\n");
+            }
+            return csv.ToString();
+        }
+
+        private static string CsvCell(object value)
+        {
+            if (value == null) return string.Empty;
+            var text = Convert.ToString(value, CultureInfo.InvariantCulture);
+            if (!(value is string)) return text;
+            var leading = text.TrimStart();
+            // A champion label may contain punctuation; quote it and neutralize spreadsheet formulas.
+            if (leading.Length != 0 && "=+-@".IndexOf(leading[0]) >= 0) text = "'" + text;
+            return "\"" + text.Replace("\"", "\"\"") + "\"";
+        }
+
         internal static void RenderPng(Stream stream, LeagueEncounterMatchDetailResult detail, Func<string, string> text)
         {
             var player = SharePlayer(detail);
@@ -169,18 +210,17 @@ namespace FACM.League
         internal static async Task<string> SaveAsync(IWin32Window owner, LeagueEncounterMatchDetailResult detail,
             bool png, Func<bool> isCurrent, Func<string, string> text)
         {
-            var extension = png ? ".png" : ".json";
             try
             {
                 if (!isCurrent() || (png ? !CanShare(detail) : !CanExport(detail))) return "unavailable";
                 string path;
                 using (var dialog = new SaveFileDialog
                 {
-                    Filter = png ? "PNG|*.png" : "JSON|*.json",
-                    DefaultExt = extension.Substring(1), AddExtension = true, OverwritePrompt = true,
+                    Filter = png ? "PNG|*.png" : "JSON|*.json|CSV|*.csv",
+                    DefaultExt = png ? "png" : string.Empty, AddExtension = true, OverwritePrompt = true,
                     RestoreDirectory = true, Title = text(png ? UiTextKeys.LeagueMatchShareImage : UiTextKeys.LeagueMatchExport),
                     FileName = png ? "GGman-match-card.png" :
-                        "GGman-match-" + detail.Match.GameId.ToString(CultureInfo.InvariantCulture) + ".json"
+                        "GGman-match-" + detail.Match.GameId.ToString(CultureInfo.InvariantCulture)
                 })
                 {
                     if (dialog.ShowDialog(owner) != DialogResult.OK) return "canceled";
@@ -203,7 +243,9 @@ namespace FACM.League
             try
             {
                 if (!isCurrent()) return "unavailable";
-                if (!string.Equals(Path.GetExtension(path), png ? ".png" : ".json", StringComparison.OrdinalIgnoreCase))
+                var extension = Path.GetExtension(path);
+                var csv = !png && string.Equals(extension, ".csv", StringComparison.OrdinalIgnoreCase);
+                if (!csv && !string.Equals(extension, png ? ".png" : ".json", StringComparison.OrdinalIgnoreCase))
                     return "failed";
                 var replace = File.Exists(path);
                 stage = Path.Combine(Path.GetDirectoryName(path), ".ggman-" + Guid.NewGuid().ToString("N") + ".tmp");
@@ -223,6 +265,11 @@ namespace FACM.League
                     {
                         staged = true;
                         if (png) RenderPng(stream, detail, key => labels[key]);
+                        else if (csv)
+                        {
+                            using (var writer = new StreamWriter(stream, new UTF8Encoding(true), 4096, leaveOpen: true))
+                                writer.Write(SerializeCsv(detail));
+                        }
                         else
                         {
                             var data = Encoding.UTF8.GetBytes(Serialize(detail));
