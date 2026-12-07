@@ -72,3 +72,13 @@ python scripts/Test-HlmdDraftCalibration.py --input draft.jsonl --outcomes-dir m
 ```
 
 Choose both cutoff timestamps before evaluating. Training outcomes must be available before the calibration boundary. Calibration outcomes must be available before the evaluation boundary. Boundary-crossing records are excluded. Group by patch, queue and phase. The candidate uses shrunken training-only champion rates and uses a champion/role adjustment where that combination has enough evidence. It calibrates score bins on the middle cohort and reports Brier, log loss, coverage and calibration-sample uncertainty on the held-out cohort. Compare the baseline and both candidates on their shared evaluation rows. Paired loss differences on the identical held-out games are candidate minus reference (negative favors the candidate). For at least 30 matched games, report an exploratory 95% interval using 500 chronological circular-block resamples with block length floor(sqrt(n)). See the [original circular block method](https://statistics.stanford.edu/technical-reports/circular-block-resampling-procedure-stationary-data). Intervals are conditional on the fitted training/calibration sets and the observed cohort; correlation beyond the block length, drift and multiple comparisons can invalidate them. They are not a release or confidence guarantee. Sparse or unavailable inputs yield abstention. The default minimum is 30 samples per required cohort, feature and calibration bin. It is a study control and establishes no release-quality threshold. Synthetic fixtures test machinery. Live paired samples and the official page gate are still required.
+
+
+### Compare two startup diagnostic exports offline
+
+Run `python scripts/Test-HlmdStartupTrace.py before.zip after.zip` in the repository.
+With one export, it replays the recorded startup stages. An elapsed-time delta is
+only shown for matching stage state, HTTP status and response shape; a single
+pair is not a performance benchmark. The tool reads only the sanitized evidence
+entry, does not extract files or contact the client, and rejects mismatched
+or older incomplete exports.
