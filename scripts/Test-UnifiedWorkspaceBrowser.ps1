@@ -1428,8 +1428,18 @@ var searchCaretEnd=new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelabl
 search.dispatchEvent(searchCaretHome);search.dispatchEvent(searchCaretEnd);
 indexPass=indexPass&&!searchCaretHome.defaultPrevented&&!searchCaretEnd.defaultPrevented&&
  document.activeElement===search&&window.__sceneCommands.length===toolKeysStart+1;
-search.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
-indexPass=indexPass&&window.__sceneCommands.length===toolKeysStart+1;
+search.setSelectionRange(1,1);
+var composingSearchShortcut=new KeyboardEvent('keydown',{key:'k',ctrlKey:true,isComposing:true,bubbles:true,cancelable:true});
+search.dispatchEvent(composingSearchShortcut);
+indexPass=indexPass&&!composingSearchShortcut.defaultPrevented&&search.selectionStart===1&&search.selectionEnd===1;
+var searchAgain=new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true});
+search.dispatchEvent(searchAgain);
+indexPass=indexPass&&searchAgain.defaultPrevented&&search.value==='战绩'&&search.selectionStart===0&&
+ search.selectionEnd===search.value.length&&window.__sceneCommands.length===toolKeysStart+1;
+firstSearchMatch.focus();
+firstSearchMatch.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
+indexPass=indexPass&&document.activeElement===search&&search.selectionStart===0&&
+ search.selectionEnd===search.value.length&&window.__sceneCommands.length===toolKeysStart+1;
 firstSearchMatch.focus();
 var escapeFromResult=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
 firstSearchMatch.dispatchEvent(escapeFromResult);

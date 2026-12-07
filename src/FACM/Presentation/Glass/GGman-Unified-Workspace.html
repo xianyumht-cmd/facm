@@ -2443,6 +2443,11 @@ function renderStartupDiagnostic(data){
   });
   rows.hidden=rows.childElementCount===0;
 }
+function focusToolSearchForShortcut(){
+  var search=get("toolSearch");
+  search.focus();
+  search.select();
+}
 function setSidebar(open){
   var restoreToggle=sidebarOpen&&!open&&!updateForced&&get("other").contains(document.activeElement);
   sidebarOpen=!!open;document.body.dataset.sidebar=sidebarOpen?"open":"closed";
@@ -2451,7 +2456,7 @@ function setSidebar(open){
   get("sidebarToggle").title=sidebarOpen?"收起侧栏":"展开侧栏";
   var focusSearch=sidebarOpen&&toolSearchFocusPending&&!updateForced;
   toolSearchFocusPending=false;
-  if(focusSearch)get("toolSearch").focus();
+  if(focusSearch)focusToolSearchForShortcut();
   else if(restoreToggle)get("sidebarToggle").focus();
 }
 function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
@@ -2983,10 +2988,12 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();post("home");return;
   }
   if(updateForced)return;
-  if(!editing&&!event.repeat&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
-      (event.ctrlKey?String(event.key).toLowerCase()==="k":event.key==="/")){
+  var toolSearchShortcut=event.ctrlKey&&String(event.key).toLowerCase()==="k";
+  if((!editing||(toolSearchShortcut&&sidebarOpen&&target===get("toolSearch")))&&
+      !event.repeat&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
+      (event.ctrlKey?toolSearchShortcut:event.key==="/")){
     event.preventDefault();
-    if(sidebarOpen)get("toolSearch").focus();
+    if(sidebarOpen)focusToolSearchForShortcut();
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
   }
