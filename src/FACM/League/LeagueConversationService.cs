@@ -538,10 +538,13 @@ namespace FACM.League
             if (!Current(expected.Owner)) return false;
             var self = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.CurrentSummonerPath,
                 token).ConfigureAwait(false)) as Dictionary<string, object>;
+            token.ThrowIfCancellationRequested();
+            if (Str(self, "puuid") != expected.Self || Long(self, "summonerId") != expected.SelfId ||
+                !Current(expected.Owner)) return false;
             var phase = Parse(await _read.TryGetBytesAsync(LeaguePostGameAutomationController.GameflowPhasePath,
                 token).ConfigureAwait(false)) as string;
-            return Str(self, "puuid") == expected.Self && Long(self, "summonerId") == expected.SelfId &&
-                phase == expected.Phase && IsAvailablePhase(phase) && Current(expected.Owner);
+            token.ThrowIfCancellationRequested();
+            return phase == expected.Phase && IsAvailablePhase(phase) && Current(expected.Owner);
         }
 
         internal async Task<LeagueConversationResult> ArchiveAsync(LeagueConversationSnapshot expected, LeagueConversationArchiveAction action,

@@ -1279,11 +1279,21 @@ namespace FACM.League
                     "An omitted message must not be treated as an observed deletion.");
                 api.SuppressHistory = false;
                 api.Self = "other-puuid";
+                var phaseReads = api.PhaseReads;
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
-                Require(result.State == "stale" && System.IO.File.Exists(encrypted[0]) &&
+                Require(result.State == "stale" && api.PhaseReads == phaseReads && System.IO.File.Exists(encrypted[0]) &&
                     archive.Apply(platform, api.Self, null, "", false, null, token).Count == 0,
-                    "An account replacement accessed or cleared the earlier account's history.");
+                    "An account replacement reached a phase read or cleared the earlier account's history.");
                 api.Self = "self-puuid";
+                var originalOwner = api.Owner;
+                api.ReplaceOnIdentity = true;
+                var staleExport = System.IO.Path.Combine(root, "stale-export.json");
+                result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Export, 0, "", staleExport, token).GetAwaiter().GetResult();
+                Require(result.State == "stale" && api.PhaseReads == phaseReads &&
+                    !System.IO.File.Exists(staleExport) && System.IO.File.Exists(encrypted[0]),
+                    "A connection replaced during identity verification must not read phase or export history.");
+                api.Owner = originalOwner;
+                api.ReplaceOnIdentity = false;
                 result = service.ArchiveAsync(viewed, LeagueConversationArchiveAction.Clear, 0, "", null, token).GetAwaiter().GetResult();
                 Require(result.State == "archive-cleared" && !System.IO.File.Exists(encrypted[0]) && System.IO.File.Exists(export),
                     "Deleting one account's local history changed the export or left the archive.");
@@ -1303,8 +1313,8 @@ namespace FACM.League
             internal LeagueClientSession Owner = new RoomFixture().Owner;
             internal string Self = "self-puuid", Phase = "Lobby", Active = "friend@chat";
             internal bool Apply = true;
-            internal bool SuppressHistory, ReplaceOnParticipants;
-            internal int Writes, DetailReads, MetadataReads;
+            internal bool SuppressHistory, ReplaceOnParticipants, ReplaceOnIdentity;
+            internal int Writes, DetailReads, MetadataReads, PhaseReads;
             private readonly List<object> _messages = new List<object>
             {
                 new { id = "old-message", body = "previous", type = "chat", fromSummonerId = 3000000002L,
@@ -1314,9 +1324,17 @@ namespace FACM.League
             {
                 token.ThrowIfCancellationRequested();
                 var json = new System.Web.Script.Serialization.JavaScriptSerializer();
-                if (path == LeaguePostGameAutomationController.GameflowPhasePath) return Task.FromResult(Bytes(json.Serialize(Phase)));
+                if (path == LeaguePostGameAutomationController.GameflowPhasePath)
+                {
+                    PhaseReads++;
+                    return Task.FromResult(Bytes(json.Serialize(Phase)));
+                }
                 if (path == LeaguePostGameAutomationController.CurrentSummonerPath)
+                {
+                    if (ReplaceOnIdentity)
+                        Owner = new LeagueClientSession("LeagueClientUx", Owner.ProcessId, 45099, "replacement", "https", "fixture", "HN1");
                     return Task.FromResult(Bytes(json.Serialize(new { puuid = Self, summonerId = 3000000001L })));
+                }
                 if (path == LeagueConversationService.Path)
                     return Task.FromResult(Bytes("[{\"id\":\"friend@chat\",\"type\":\"chat\",\"gameName\":\"Ally\"},{\"id\":\"room-chat\",\"type\":\"customGame\",\"name\":\"Room\"}]"));
                 if (path == LeagueConversationService.ActivePath) return Task.FromResult(Bytes(json.Serialize(new { id = Active })));
