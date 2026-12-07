@@ -5135,6 +5135,21 @@ namespace FACM.League
             Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotEdit, 1002212, uuid) &&
                 LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotRemove, 1),
                 "Bot mutation must confirm exact UUID and old identity removal.");
+            snapshot.ShowPositions = true; snapshot.IsSpectator = false; snapshot.Bots[0].Position = "TOP";
+            Require(!snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, 11) &&
+                !snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, 16) &&
+                LeagueMatchmakingWriteApiClient.TryBuildRoomChoiceRequest(snapshot, LeagueLobbyRoomAction.BotPosition, 13,
+                    null, out method, out path, out body) && method == "POST" && path.EndsWith("/bot-1/old-uuid") &&
+                    body.Contains("\"position\":\"MIDDLE\"") && body.Contains("\"botUuid\":\"old-uuid\""),
+                "Position selection must preserve the current bot UUID and reject unchanged or unsupported roles.");
+            observed.IsCustom = true;
+            observed.Bots = new List<LeagueLobbyBot> { new LeagueLobbyBot { Id = "bot-1", Uuid = "old-uuid",
+                Team = 100, Champion = 22, Difficulty = 2, Position = "MIDDLE" } };
+            Require(LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotPosition, 13),
+                "The exact existing bot and requested position must be confirmed.");
+            observed.Bots[0].Uuid = uuid;
+            Require(!LeagueLobbyRoomService.Confirms(snapshot, observed, LeagueLobbyRoomAction.BotPosition, 13),
+                "A different bot occupying the requested role is not a confirmation.");
             Require(!LeagueLobbyRoomService.Confirms(snapshot, snapshot, LeagueLobbyRoomAction.BotAdd, 2212, uuid),
                 "Unchanged room cannot confirm an add.");
         }

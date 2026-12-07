@@ -1249,6 +1249,8 @@ namespace FACM.Services
         public const string LeagueHighlightClip = "LeagueHighlightClip";
         public const string LeagueHighlightArm = "LeagueHighlightArm";
         public const string LeagueHighlightStop = "LeagueHighlightStop";
+        public const string LeagueRoomBotRole = "LeagueRoomBotRole";
+        public const string LeagueRoomChangeBotRole = "LeagueRoomChangeBotRole";
         public const string LeagueHighlightFolder = "LeagueHighlightFolder";
         public const string LeagueHighlightStarting = "LeagueHighlightStarting";
         public const string LeagueHighlightArmed = "LeagueHighlightArmed";

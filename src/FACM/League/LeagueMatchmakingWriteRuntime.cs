@@ -456,6 +456,20 @@ namespace FACM.League
                 method = "POST"; path = OutgoingInvitationsPath; body = BuildOutgoingInvitationJson(value); return true;
             }
             const string bots = "/lol-lobby/v1/lobby/custom/bots";
+            if (action == LeagueLobbyRoomAction.BotPosition)
+            {
+                var selected = snapshot.BotForPosition(value);
+                if (selected == null || !LeagueLobbyRoomService.SafeSegment(selected.Id) ||
+                    !LeagueLobbyRoomService.SafeSegment(selected.Uuid)) return false;
+                method = "POST"; path = bots + "/" + selected.Id + "/" + selected.Uuid;
+                body = new JavaScriptSerializer().Serialize(new
+                {
+                    championId = selected.Champion, botDifficulty = LeagueLobbyRoomService.DifficultyName(selected.Difficulty),
+                    teamId = selected.Team.ToString(CultureInfo.InvariantCulture),
+                    position = LeagueLobbyRoomService.RoleName(value % 10), botUuid = selected.Uuid
+                });
+                return true;
+            }
             LeagueLobbyBot target = null;
             if (action != LeagueLobbyRoomAction.BotAdd)
             {

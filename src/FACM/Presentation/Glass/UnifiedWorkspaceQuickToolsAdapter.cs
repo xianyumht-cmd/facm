@@ -1059,7 +1059,9 @@ namespace FACM.Presentation.Glass
                 botChoices = snapshot == null || snapshot.BotChoices == null ? new object[0] : snapshot.BotChoices
                     .Select(x => new { id = x.Value, label = x.Name + " · " + LeagueLobbyRoomService.DifficultyLabel(x.Difficulty) }).ToArray(),
                 bots = snapshot == null || snapshot.Bots == null ? new object[0] : snapshot.Bots
-                    .Select((x, i) => new { id = i + 1, team = x.Team / 100, label = (x.Team == 100 ? "蓝队" : "红队") +
+                    .Select((x, i) => new { id = i + 1, team = x.Team / 100, role = LeagueLobbyRoomService.BotRoleId(x.Position),
+                        canChangeRole = Enumerable.Range(1, 5).Any(role => snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, (i + 1) * 10L + role)),
+                        label = (x.Team == 100 ? "蓝队" : "红队") +
                         " · " + (string.IsNullOrWhiteSpace(x.Name) ? "#" + x.Champion : x.Name) }).ToArray(),
                 firstRole = snapshot == null ? 0 : snapshot.FirstRole,
                 secondRole = snapshot == null ? 0 : snapshot.SecondRole,

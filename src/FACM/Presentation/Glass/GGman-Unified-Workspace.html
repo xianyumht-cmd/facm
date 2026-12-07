@@ -816,6 +816,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><select id="roomFriend" aria-label="好友" disabled></select><button data-room-action="JoinFriend" disabled>加入队伍</button><button data-room-action="InviteFriend" disabled>邀请好友</button></div>
         <div class="actions"><select id="roomBotChoice" aria-label="人机英雄与难度" disabled></select><select id="roomBotTeam" aria-label="人机队伍" disabled><option value="1">蓝队</option><option value="2">红队</option></select><button data-room-action="BotAdd" disabled>添加人机</button></div>
         <div class="actions"><select id="roomBot" aria-label="现有人机" disabled></select><button data-room-action="BotEdit" disabled>修改人机</button><button data-room-action="BotRemove" disabled>移除人机</button></div>
+        <div class="actions"><select id="roomBotRole" aria-label="人机位置" disabled><option value="">选择位置</option></select><button data-room-action="BotPosition" disabled>修改人机位置</button></div>
         <div class="actions"><button data-room-action="GrantInvite" disabled>授予邀请权限</button><button data-room-action="RevokeInvite" disabled>撤销邀请权限</button></div>
         <div class="actions"><select id="roomFirstRole" aria-label="首选位置" disabled></select><select id="roomSecondRole" aria-label="次选位置" disabled></select><button data-room-action="Positions" disabled>设置位置</button></div>
         <div class="actions"><button data-room-action="Spectator" disabled>进入观战位</button></div>
@@ -1629,6 +1630,11 @@ function renderRoom(state){
       pair[0].appendChild(option);
     });
   });
+  var botRole=get("roomBotRole");
+  botRole.replaceChildren(new Option("选择位置",""));
+  (state.roles||[]).filter(function(row){return row.id>=1&&row.id<=5;}).forEach(function(row){
+    botRole.appendChild(new Option(String(row.label),String(row.id)));
+  });
   friends.disabled=!friends.options.length;
   botChoice.disabled=botTeam.disabled=!state.canBots||!botChoice.options.length;
   bots.disabled=!state.canBots||!bots.options.length;
@@ -1654,6 +1660,7 @@ function renderRoom(state){
     var member=(state.members||[]).find(function(row){return String(row.id)===members.value;});
     var friend=(state.friends||[]).find(function(row){return String(row.id)===friends.value;});
     var bot=(state.bots||[]).find(function(row){return String(row.id)===bots.value;});
+    botRole.disabled=!(state.canBots&&bot&&bot.canChangeRole);
     var team=Number(botTeam.value);
     var custom=(state.customQueues||[]).find(function(row){return String(row.id)===customQueue.value;});
     var validOptions=customName.value.length>0&&customName.value.length<=64&&customName.value===customName.value.trim()&&!/[\x00-\x1f\x7f-\x9f]/.test(customName.value)&&customPassword.value.length<=32&&!/[\x00-\x1f\x7f-\x9f]/.test(customPassword.value);
@@ -1668,10 +1675,11 @@ function renderRoom(state){
         action==="RevokeInvite"?!(member&&member.canRevoke):action==="JoinFriend"?!(friend&&friend.canJoin):
         action==="InviteFriend"?!(friend&&friend.canInvite):action==="BotAdd"?(!state.canBots||!botChoice.value||!roomAvailable):
         action==="BotEdit"?(!state.canBots||!bot||!botChoice.value||!(roomAvailable||Number(bot.team)===team)):
+        action==="BotPosition"?(botRole.disabled||!botRole.value||Number(botRole.value)===Number(bot.role)):
         action==="BotRemove"?(!state.canBots||!bot):!state.canManage;
     });
   }
-  members.onchange=first.onchange=second.onchange=friends.onchange=botChoice.onchange=botTeam.onchange=bots.onchange=customQueue.onchange=customSize.onchange=customPolicy.onchange=updateActions;
+  members.onchange=first.onchange=second.onchange=friends.onchange=botChoice.onchange=botTeam.onchange=bots.onchange=botRole.onchange=customQueue.onchange=customSize.onchange=customPolicy.onchange=updateActions;
   customName.oninput=customPassword.oninput=updateActions;
   updateActions();
 }
@@ -2891,6 +2899,7 @@ document.addEventListener("click",function(event){
       String(Number(get("roomFirstRole").value)*10+Number(get("roomSecondRole").value)):
       roomAction==="JoinFriend"||roomAction==="InviteFriend"?get("roomFriend").value:
       roomAction==="BotRemove"?get("roomBot").value:
+      roomAction==="BotPosition"?String(Number(get("roomBot").value)*10+Number(get("roomBotRole").value)):
       roomAction==="BotAdd"||roomAction==="BotEdit"?String((roomAction==="BotEdit"?Number(get("roomBot").value)*1000000:0)+
         Number(get("roomBotChoice").value)+Number(get("roomBotTeam").value)*10):get("roomMember").value;
     if(roomRevision>0&&/^\d+$/.test(roomValue)){

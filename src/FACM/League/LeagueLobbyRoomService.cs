@@ -9,7 +9,7 @@ using System.Web.Script.Serialization;
 
 namespace FACM.League
 {
-    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue }
+    internal enum LeagueLobbyRoomAction { Queue, Leave, Kick, Promote, Positions, Spectator, GrantInvite, RevokeInvite, JoinFriend, InviteFriend, BotAdd, BotEdit, BotRemove, CustomCreate, CustomStart, CustomQueue, BotPosition }
 
     internal sealed class LeagueLobbyRoomMember
     {
@@ -106,6 +106,14 @@ namespace FACM.League
         internal bool AllowsBot(LeagueLobbyRoomAction action, long value)
         {
             if (!CanManageBots || !LeagueLobbyRoomService.IsChoiceValue(action, value)) return false;
+            if (action == LeagueLobbyRoomAction.BotPosition)
+            {
+                var bot = BotForPosition(value);
+                return IsSpectator == false && bot != null &&
+                    LeagueLobbyRoomService.BotRoleId(bot.Position) > 0 &&
+                    bot.Position != LeagueLobbyRoomService.RoleName(value % 10) &&
+                    BotChoices?.Any(x => x.Champion == bot.Champion && x.Difficulty == bot.Difficulty) == true;
+            }
             var index = action == LeagueLobbyRoomAction.BotRemove ? value : value / 1000000;
             if (action == LeagueLobbyRoomAction.BotRemove) return index <= Bots.Count;
             if (BotChoices == null || action == LeagueLobbyRoomAction.BotEdit && index > Bots.Count) return false;
@@ -116,6 +124,13 @@ namespace FACM.League
             if (action == LeagueLobbyRoomAction.BotEdit && Bots[(int)index - 1].Team == team) return true;
             return MaxTeamSize > 0 && (team == 100 ? BlueCount : RedCount) < MaxTeamSize;
         }
+        internal LeagueLobbyBot BotForPosition(long value)
+        {
+            if (!LeagueLobbyRoomService.IsChoiceValue(LeagueLobbyRoomAction.BotPosition, value)) return null;
+            var index = (int)(value / 10) - 1;
+            return Bots != null && index < Bots.Count ? Bots[index] : null;
+        }
+
         internal bool CanSetPositions { get { return Phase == "Lobby" && ShowPositions && IsSpectator == false; } }
         internal bool CanSpectate { get { return Phase == "Lobby" && IsCustom && IsSpectator == false &&
             (SpectatorPolicy == "LobbyAllowed" || SpectatorPolicy == "FriendsAllowed" || SpectatorPolicy == "AllAllowed"); } }
@@ -156,7 +171,8 @@ namespace FACM.League
                 case LeagueLobbyRoomAction.InviteFriend: return CanInviteFriend(value);
                 case LeagueLobbyRoomAction.BotAdd:
                 case LeagueLobbyRoomAction.BotEdit:
-                case LeagueLobbyRoomAction.BotRemove: return AllowsBot(action, value);
+                case LeagueLobbyRoomAction.BotRemove:
+                case LeagueLobbyRoomAction.BotPosition: return AllowsBot(action, value);
                 case LeagueLobbyRoomAction.CustomCreate: return CanCreateCustom && value == 5;
                 case LeagueLobbyRoomAction.CustomQueue: return AllowsCustomQueue(value);
                 case LeagueLobbyRoomAction.CustomStart: return CanStartCustom && value == 0;
@@ -233,12 +249,15 @@ namespace FACM.League
         internal static bool IsChoiceAction(LeagueLobbyRoomAction action)
         {
             return action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend ||
-                action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit || action == LeagueLobbyRoomAction.BotRemove;
+                action == LeagueLobbyRoomAction.BotAdd || action == LeagueLobbyRoomAction.BotEdit || action == LeagueLobbyRoomAction.BotRemove ||
+                action == LeagueLobbyRoomAction.BotPosition;
         }
         internal static bool IsChoiceValue(LeagueLobbyRoomAction action, long value)
         {
             if (action == LeagueLobbyRoomAction.JoinFriend || action == LeagueLobbyRoomAction.InviteFriend) return value > 0;
             if (action == LeagueLobbyRoomAction.BotRemove) return value > 0 && value <= 25;
+            if (action == LeagueLobbyRoomAction.BotPosition)
+                return value / 10 >= 1 && value / 10 <= 25 && value % 10 >= 1 && value % 10 <= 5;
             if (action != LeagueLobbyRoomAction.BotAdd && action != LeagueLobbyRoomAction.BotEdit || value <= 0 || value >= 26000000) return false;
             var index = value / 1000000;
             var champion = value % 1000000 / 100;
@@ -272,6 +291,11 @@ namespace FACM.League
         {
             return value >= 11 && value <= 66 && RoleName(value / 10) != null &&
                 RoleName(value % 10) != null && value / 10 != value % 10;
+        }
+        internal static int BotRoleId(string role)
+        {
+            var id = RoleId(role);
+            return id <= 5 ? id : 0;
         }
         private static int RoleId(object value) { return Math.Max(0, System.Array.IndexOf(RoleNames, value as string)); }
 
@@ -665,6 +689,12 @@ namespace FACM.League
                     var champion = Long(row, "botChampionId");
                     var difficulty = System.Array.IndexOf(BotDifficulties, Value(row, "botDifficulty") as string);
                     var position = Value(row, "position") as string;
+                    if (row.TryGetValue("botPosition", out var declaredPosition))
+                    {
+                        var officialPosition = declaredPosition as string;
+                        if (officialPosition == null || !string.IsNullOrEmpty(position) && position != officialPosition) return;
+                        position = officialPosition;
+                    }
                     if (!SafeSegment(id) || !SafeSegment(uuid) || !seen.Add(uuid) || champion <= 0 || champion > 9999 ||
                         difficulty <= 0 || position == null || position.Length > 32 || position.Any(char.IsControl)) return;
                     bots.Add(new LeagueLobbyBot { Id = id, Uuid = uuid, Team = team, Champion = (int)champion,
@@ -702,6 +732,13 @@ namespace FACM.League
             if (after.Phase != "Lobby" || before.PartyId != after.PartyId) return false;
             if (action == LeagueLobbyRoomAction.InviteFriend)
                 return after.Members.Any(x => x.Id == value) || after.PendingInvites != null && after.PendingInvites.Contains(value);
+            if (action == LeagueLobbyRoomAction.BotPosition)
+            {
+                var prior = before.BotForPosition(value);
+                return before.IsCustom && after.IsCustom && before.QueueId == after.QueueId && prior != null &&
+                    after.Bots?.Any(x => x.Id == prior.Id && x.Uuid == prior.Uuid && x.Champion == prior.Champion &&
+                        x.Team == prior.Team && x.Difficulty == prior.Difficulty && x.Position == RoleName(value % 10)) == true;
+            }
             if (action == LeagueLobbyRoomAction.BotRemove)
                 return before.Bots != null && after.Bots != null && value > 0 && value <= before.Bots.Count &&
                     !after.Bots.Any(x => x.Uuid == before.Bots[(int)value - 1].Uuid);

@@ -1255,6 +1255,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueHighlightClip, "3 秒静音短片（AVI）"),
             Pair(UiTextKeys.LeagueHighlightArm, "本局开启"),
             Pair(UiTextKeys.LeagueHighlightStop, "停止捕获"),
+            Pair(UiTextKeys.LeagueRoomBotRole, "人机位置"),
+            Pair(UiTextKeys.LeagueRoomChangeBotRole, "修改人机位置"),
             Pair(UiTextKeys.LeagueHighlightFolder, "打开保存目录"),
             Pair(UiTextKeys.LeagueHighlightStarting, "正在核对本局"),
             Pair(UiTextKeys.LeagueHighlightArmed, "本局捕获已开启"),

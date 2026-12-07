@@ -25,7 +25,8 @@ namespace FACM.League
         private readonly Button _positions, _spectator, _grant, _revoke, _customCreate, _customStart, _customQueueCreate;
         private readonly ComboBox _customQueues, _customSize, _customPolicy;
         private readonly TextBox _customName, _customPassword;
-        private readonly ComboBox _friends, _bots, _botChoice, _botTeam;
+        private readonly ComboBox _friends, _bots, _botChoice, _botTeam, _botRole;
+        private readonly Button _changeBotRole;
         private readonly Button _joinFriend, _inviteFriend, _addBot, _editBot, _removeBot;
         private readonly Label _status, _description;
         private readonly FlowLayoutPanel _controls;
@@ -115,6 +116,13 @@ namespace FACM.League
             _bots = MakeCombo();
             _botChoice = MakeCombo();
             _botTeam = MakeCombo();
+            _botRole = MakeCombo();
+            _botRole.Width = 100;
+            _botRole.AccessibleName = UiTextRuntime.Text(UiTextKeys.LeagueRoomBotRole);
+            for (var role = 1; role <= 5; role++)
+                _botRole.Items.Add(new Option { Id = role, Label = LeagueLobbyRoomText.RoleLabel(role) });
+            _changeBotRole = MakeButton(UiTextRuntime.Text(UiTextKeys.LeagueRoomChangeBotRole));
+            _changeBotRole.Click += async delegate { await ExecuteAsync(LeagueLobbyRoomAction.BotPosition, Selected(_bots) * 10 + Selected(_botRole)); };
             _botTeam.Width = 78;
             _botTeam.Items.Add(new Option { Id = 1, Label = "蓝队" });
             _botTeam.Items.Add(new Option { Id = 2, Label = "红队" });
@@ -132,7 +140,8 @@ namespace FACM.League
             _controls.Controls.Add(MakeRow(_friends, _joinFriend, _inviteFriend));
             _controls.Controls.Add(MakeRow(_botChoice, _botTeam, _addBot));
             _controls.Controls.Add(MakeRow(_bots, _editBot, _removeBot));
-            foreach (var combo in new[] { _friends, _bots, _botChoice, _botTeam })
+            _controls.Controls.Add(MakeRow(_botRole, _changeBotRole));
+            foreach (var combo in new[] { _friends, _bots, _botChoice, _botTeam, _botRole })
                 combo.SelectedIndexChanged += delegate { UpdateEnabled(); };
             _controls.Controls.Add(_status);
             Controls.Add(_controls);
@@ -204,6 +213,9 @@ namespace FACM.League
             _addBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotAdd, BotValue(false));
             _editBot.Enabled = bots && Selected(_bots) > 0 && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotEdit, BotValue(true));
             _removeBot.Enabled = bots && _snapshot.AllowsBot(LeagueLobbyRoomAction.BotRemove, Selected(_bots));
+            _botRole.Enabled = bots && _snapshot.IsSpectator == false && Selected(_bots) > 0;
+            _changeBotRole.Enabled = _botRole.Enabled &&
+                _snapshot.AllowsBot(LeagueLobbyRoomAction.BotPosition, Selected(_bots) * 10 + Selected(_botRole));
         }
 
         private void Render(LeagueLobbyRoomSnapshot snapshot, string status)
