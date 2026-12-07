@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.98",
+  "enabled": false,
+  "version": "3.5.99",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.98/FACM.exe",
-  "sha256": "9C3C7091688AA46F5D8046E0251B1D3D68D7DBD8D91E5FC506DB63943A1A592D",
-  "release_notes": "GGman 3.5.98 非强制更新。新增本地存储容量治理和软件存储预览确认，限制日志、诊断、缓存与下载增长，维护到期聊天及精彩捕获，保护主要配置、历史数据、活跃任务及唯一回滚；完善便携数据迁移、桌宠资源容量限制和更新器事务保护。",
-  "published_at": "2026-12-04T09:04:56.1379782+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.99/FACM.exe",
+  "sha256": "2179AF5864FC8C058ABD9000B59A0427F63EB88357667C4148877421518AAA37",
+  "release_notes": "GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录：https://github.com/xianyumht-cmd/facm/blob/9cc858fdf25d68b26f581e836cae8c4c54b6c83b/docs/lcu/DELIVERY-QUEUE.md",
+  "published_at": "2026-12-07T10:25:13.7352453+00:00"
 }
