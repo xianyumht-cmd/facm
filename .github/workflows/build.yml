@@ -420,6 +420,36 @@ jobs:
           $versionComparison = (Normalize-ProductVersion $candidateVersion).CompareTo((Normalize-ProductVersion $baseVersion))
           $versionRelation = if ($versionComparison -gt 0) { 'newer' } elseif ($versionComparison -lt 0) { 'older' } else { 'same' }
 
+          # WinVerifyTrust is the updater's cache-only native verifier. PowerShell's
+          # SignatureStatus alone can report UnknownError for a healthy self-signed package.
+          # Reuse the published package audit's signer pin, without making any network request.
+          $routeAudit = Get-Content -LiteralPath 'scripts/Test-PackageRoutes.ps1' -Raw
+          $pinAssignment = [regex]::Matches($routeAudit, '(?m)^\$expectedSigner = ''([0-9A-F]{40})''\s*$')
+          if ($pinAssignment.Count -ne 1) { throw 'Cannot resolve the published-package audit signer pin.' }
+          $expectedSigner = $pinAssignment[0].Groups[1].Value
+          Add-Type -Path (Join-Path $PWD 'src/FACM/Services/SignatureInspector.cs') -IgnoreWarnings
+          $inspector = [AppDomain]::CurrentDomain.GetAssemblies() |
+            ForEach-Object { $_.GetType('FACM.Services.SignatureInspector', $false) } |
+            Where-Object { $null -ne $_ } | Select-Object -First 1
+          if (-not $inspector) { throw 'Cannot load updater signature verifier.' }
+          $verify = $inspector.GetMethod('VerifyAuthenticode', [Reflection.BindingFlags]'NonPublic,Static')
+          if (-not $verify) { throw 'Cannot resolve the updater Authenticode check.' }
+          $trustCode = [int]$verify.Invoke($null, [object[]]@($source.FullName))
+          $trustHex = '0x' + $trustCode.ToString('X8')
+          $candidateSigner = Get-AuthenticodeSignature -LiteralPath $source.FullName
+          $signerThumbprint = ''
+          $isSelfSigned = $false
+          if ($candidateSigner.SignerCertificate) {
+            $signerThumbprint = [string]$candidateSigner.SignerCertificate.Thumbprint
+            $isSelfSigned = $candidateSigner.SignerCertificate.Subject -ieq $candidateSigner.SignerCertificate.Issuer
+          }
+          $signatureEvidence = if ($candidateSigner.Status -eq 'NotSigned') { 'unsigned' }
+            elseif ($signerThumbprint -ine $expectedSigner) { 'published-signer-not-confirmed' }
+            elseif ($candidateSigner.Status -in @('HashMismatch','NotSupportedFileFormat')) { 'native-signature-not-accepted' }
+            elseif ($trustCode -eq 0) { 'native-trust-valid' }
+            elseif ($isSelfSigned -and $trustHex -in @('0x800B0109','0x800B010A')) { 'published-self-signed-chain-warning' }
+            else { 'native-signature-not-accepted' }
+
           # Read back the actual downloadable ZIP without extracting or executing it.
           $zipFile = Get-Item -LiteralPath (Join-Path $PWD ($env:PACKAGE_NAME + '.zip'))
           $metadata = Get-Item -LiteralPath 'artifacts/BUILD-INFO.json'
@@ -466,6 +496,9 @@ jobs:
               workflow_run = $env:GITHUB_RUN_ID
               workflow_attempt = $env:GITHUB_RUN_ATTEMPT
               signature_status = $buildInfo.signature_status
+              signature_evidence = $signatureEvidence
+              signature_native_trust_code = $trustHex
+              signature_signer_thumbprint = $signerThumbprint
               candidate_assembly_version = $candidateVersion.ToString()
               candidate_file_version = $candidateFile.FileVersion
               candidate_product_version = $candidateProduct
