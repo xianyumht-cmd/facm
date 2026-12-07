@@ -68,6 +68,18 @@ namespace FACM.League
             finally { worker?.Dispose(); StopProcess(process); }
         }
 
+        internal (long? CpuMs, long? PeakWorkingSetBytes) ReadResourceSample()
+        {
+            var process = _process;
+            if (process == null) return (null, null);
+            long? cpu = null, peak = null;
+            try { cpu = Math.Max(0L, (long)process.TotalProcessorTime.TotalMilliseconds); }
+            catch (Exception error) when (error is InvalidOperationException || error is Win32Exception) { }
+            try { process.Refresh(); if (process.PeakWorkingSet64 > 0) peak = process.PeakWorkingSet64; }
+            catch (Exception error) when (error is InvalidOperationException || error is Win32Exception) { }
+            return (cpu, peak);
+        }
+
         internal async Task<LeagueHighlightFrame> ReadFrameAsync(LeagueHighlightFrameRequest request, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();

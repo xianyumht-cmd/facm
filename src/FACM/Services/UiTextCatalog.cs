@@ -1261,6 +1261,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueHighlightUnavailable, "无法确认当前对局或游戏窗口"),
             Pair(UiTextKeys.LeagueHighlightOff, "捕获已关闭"),
             Pair(UiTextKeys.LeagueHighlightCounts, "已保存 {0} · 已跳过 {1}"),
+            Pair(UiTextKeys.LeagueHighlightResourceSample, "最近捕获尝试：总耗时 {0} ms · 辅助进程 CPU 时间 {1} · 峰值工作集 {2}"),
             Pair(UiTextKeys.LeagueHighlightFormatCounts, "已保存截图 {0} · 已保存短片 {1} · 已跳过 {2}"),
             Pair(UiTextKeys.LeagueHighlightSkipLate, "最近一次跳过：已错过捕获时机。"),
             Pair(UiTextKeys.LeagueHighlightSkipWindow, "最近一次跳过：无法确认当前对局或前台游戏窗口。"),

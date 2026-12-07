@@ -94,7 +94,7 @@ namespace FACM.Presentation.Glass
             var current = _observedHighlights.Current;
             _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new {
                 type = "highlight-status", current.Status, current.Running, current.Saved,
-                current.SavedPictures, current.SavedClips, current.Skipped,
+                current.SavedPictures, current.SavedClips, current.Skipped, current.LastResourceSummary,
                 LastSkip = current.LastSkipTextKey == null ? null : UiTextRuntime.Text(current.LastSkipTextKey) }));
         }
 

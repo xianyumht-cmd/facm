@@ -14,6 +14,11 @@ namespace FACM.League
 
         internal static void Validate()
         {
+            var sampled = LeagueHighlightCapture.DescribeResourceSample(3100, 0, 2 * 1048576L);
+            var unavailable = LeagueHighlightCapture.DescribeResourceSample(50, null, null);
+            Require(sampled.Contains("3100 ms") && sampled.Contains("CPU 时间 0 ms") &&
+                sampled.Contains("MiB") && unavailable.Contains("CPU 时间 未知") && unavailable.Contains("峰值工作集 未知"),
+                "Capture telemetry must distinguish real zero CPU time from unavailable helper measurements.");
             Require(LeagueHighlightEvents.Valid(Enabled) && !LeagueHighlightEvents.Valid((LeagueHighlightOptions)32) &&
                 !LeagueHighlightEvents.Valid(LeagueHighlightOptions.Clip) && !LeagueHighlightEvents.Valid(LeagueHighlightOptions.FirstBlood),
                 "Highlight consent requires a supported event and media format.");

@@ -54,6 +54,7 @@ namespace FACM.League
                     current.SavedPictures, current.SavedClips, current.Skipped);
                 if (current.LastSkipTextKey != null)
                     status.Text += Environment.NewLine + ui.Get(current.LastSkipTextKey);
+                if (current.LastResourceSummary != null) status.Text += Environment.NewLine + current.LastResourceSummary;
                 arm.Enabled = !current.Running && LeagueHighlightEvents.Valid(Options());
                 stop.Enabled = current.Running && current.Status != "stopping";
                 foreach (var choice in choices) choice.Enabled = !current.Running;
