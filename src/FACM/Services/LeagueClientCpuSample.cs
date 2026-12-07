@@ -37,13 +37,38 @@ namespace FACM.Services
             internal bool Complete;
         }
 
+        private struct MeasurementWindow
+        {
+            private bool _sampled;
+            private long _firstStart, _lastStart, _firstEnd, _lastEnd;
+
+            internal void Include(long start, long end)
+            {
+                if (!_sampled)
+                {
+                    _firstStart = _lastStart = start;
+                    _firstEnd = _lastEnd = end;
+                    _sampled = true;
+                    return;
+                }
+                _firstStart = Math.Min(_firstStart, start);
+                _lastStart = Math.Max(_lastStart, start);
+                _firstEnd = Math.Min(_firstEnd, end);
+                _lastEnd = Math.Max(_lastEnd, end);
+            }
+
+            internal bool Aligned => _sampled && _firstEnd > _lastStart &&
+                (_lastStart - _firstStart) * 1000.0 / Stopwatch.Frequency <= 100 &&
+                (_lastEnd - _firstEnd) * 1000.0 / Stopwatch.Frequency <= 100;
+        }
+
         private sealed class LobbyCpu
         {
             internal int VerifiedGroups;
             private readonly HashSet<int> _processes = new HashSet<int>();
             private bool _duplicate;
             private double _total, _shortest = double.MaxValue, _longest;
-            private long _firstStart = long.MaxValue, _lastStart, _firstEnd = long.MaxValue, _lastEnd;
+            private MeasurementWindow _window;
 
             internal void Observe(Sample before, Sample after, double elapsed, double percent)
             {
@@ -51,18 +76,13 @@ namespace FACM.Services
                 _total += percent;
                 _shortest = Math.Min(_shortest, elapsed);
                 _longest = Math.Max(_longest, elapsed);
-                _firstStart = Math.Min(_firstStart, before.Tick);
-                _lastStart = Math.Max(_lastStart, before.Tick);
-                _firstEnd = Math.Min(_firstEnd, after.Tick);
-                _lastEnd = Math.Max(_lastEnd, after.Tick);
+                _window.Include(before.Tick, after.Tick);
             }
 
             internal void AppendTo(StringBuilder output, int expectedGroups)
             {
                 var complete = expectedGroups > 0 && VerifiedGroups == expectedGroups;
-                var measured = complete && _processes.Count != 0 && !_duplicate && _firstEnd > _lastStart &&
-                    (_lastStart - _firstStart) * 1000.0 / Stopwatch.Frequency <= 100 &&
-                    (_lastEnd - _firstEnd) * 1000.0 / Stopwatch.Frequency <= 100
+                var measured = complete && !_duplicate && _window.Aligned
                     ? AggregatePercent(_total, _shortest, _longest) : null;
                 output.Append("LeagueLobbyCpuApproxMachinePercent=")
                     .Append(measured?.ToString("F2", CultureInfo.InvariantCulture) ?? "unknown")
@@ -97,6 +117,7 @@ namespace FACM.Services
                     var a = first[i]; var b = second[i];
                     var matched = 0; double total = 0;
                     double shortest = double.MaxValue, longest = 0;
+                    var window = new MeasurementWindow();
                     foreach (var pair in a.Samples)
                     {
                         var prior = pair.Value;
@@ -105,6 +126,7 @@ namespace FACM.Services
                         var percent = Calculate(prior.CpuMs, later.CpuMs, elapsed, capacity);
                         if (!percent.HasValue) continue;
                         total += percent.Value;
+                        window.Include(prior.Tick, later.Tick);
                         if (i < names.Length) lobby.Observe(prior, later, elapsed, percent.Value);
                         shortest = Math.Min(shortest, elapsed);
                         longest = Math.Max(longest, elapsed);
@@ -113,7 +135,7 @@ namespace FACM.Services
                     var complete = a.Complete && b.Complete && matched == a.Detected && matched == b.Detected;
                     // Per-process samples can have slightly different intervals. Do not publish a physically
                     // inconsistent group total as if it were a machine-wide measurement.
-                    var groupPercent = matched == 0 ? (double?)null : AggregatePercent(total, shortest, longest);
+                    var groupPercent = window.Aligned ? AggregatePercent(total, shortest, longest) : null;
                     var consistent = matched == 0 || groupPercent.HasValue;
                     output.Append("CpuGroup=").Append(a.Name).Append(";Before=").Append(a.Detected.ToString(CultureInfo.InvariantCulture))
                         .Append(";After=").Append(b.Detected.ToString(CultureInfo.InvariantCulture))
@@ -284,6 +306,14 @@ namespace FACM.Services
             var staggered = new LobbyCpu { VerifiedGroups = 3 };
             staggered.Observe(new Sample { Id = 1, Tick = start }, new Sample { Id = 1, Tick = end }, 500, 12.5);
             var shift = Stopwatch.Frequency / 4;
+            var groupWindow = new MeasurementWindow();
+            groupWindow.Include(start, end);
+            groupWindow.Include(start + Stopwatch.Frequency / 20, end + Stopwatch.Frequency / 20);
+            if (!groupWindow.Aligned)
+                throw new InvalidOperationException("Near-aligned process measurements must retain their CPU group estimate.");
+            groupWindow.Include(start + shift, end + shift);
+            if (groupWindow.Aligned)
+                throw new InvalidOperationException("Equal durations alone must not certify a staggered process group.");
             staggered.Observe(new Sample { Id = 2, Tick = start + shift }, new Sample { Id = 2, Tick = end + shift }, 500, 5);
             if (!RenderLobby(staggered).Contains("unknown;State=inconsistent"))
                 throw new InvalidOperationException("Staggered measurements must not look like one lobby CPU observation.");
