@@ -566,10 +566,10 @@ namespace FACM.Services
 
                     var exception = UniqueStream(entries, DumpStreamType.Exception, 168, size, directory, count, out var exceptionPresent);
                     if (exceptionPresent && exception == null) return "Format=minidump;Exception=invalid";
-                    var system = ProjectSystemArchitecture(reader, entries, directory, count);
+                    var system = ProjectSystemArchitecture(reader, entries, directory, count, out var systemMetadataReadable);
                     if (!exceptionPresent)
                     {
-                        coreMetadataVerified = true;
+                        coreMetadataVerified = systemMetadataReadable;
                         return "Format=minidump;Exception=not_present" + system;
                     }
                     if (OverlapsOtherEntry(entries, exception))
@@ -578,7 +578,7 @@ namespace FACM.Services
                     var code = reader.ReadUInt32();
                     stream.Position = (long)exception.Rva + 24;
                     var address = reader.ReadUInt64();
-                    coreMetadataVerified = true;
+                    coreMetadataVerified = systemMetadataReadable;
                     var result = "Format=minidump;Exception=0x" + code.ToString("X8", Invariant) + system;
                     result += ProjectFaultAccess(reader, exception, code);
                     result += ProjectFaultThread(reader, entries, exception, directory, count);
@@ -610,11 +610,14 @@ namespace FACM.Services
                 !entries.Any(entry => entry.Bytes > 0 && RangesOverlap(entry.Rva, entry.Bytes, rva, bytes));
 
         private static string ProjectSystemArchitecture(BinaryReader reader, List<DumpEntry> entries,
-            uint directory, uint streams)
+            uint directory, uint streams, out bool metadataReadable)
         {
             var info = UniqueStream(entries, DumpStreamType.SystemInfo, 56, reader.BaseStream.Length, directory, streams, out var present);
+            // An optional stream may be absent. If declared but unreadable, preserve other
+            // verified evidence while marking the dump metadata partial.
+            metadataReadable = !present || (info != null && !OverlapsOtherEntry(entries, info));
             if (!present) return string.Empty;
-            if (info == null || OverlapsOtherEntry(entries, info)) return ";SystemArch=unverified";
+            if (!metadataReadable) return ";SystemArch=unverified";
             reader.BaseStream.Position = info.Rva;
             switch (reader.ReadUInt16())
             {
@@ -828,6 +831,24 @@ namespace FACM.Services
                 AppendDumps(output, validSources.Values, now);
                 Require(output.ToString().Contains("Exception=not_present") &&
                     output.ToString().Contains("DumpScan=complete") && !output.ToString().Contains("Metadata=partial"));
+                var second = Path.Combine(valid, "LeagueClientUx.exe.3.dmp");
+                using (var stream = File.Create(second))
+                using (var writer = new BinaryWriter(stream))
+                {
+                    stream.SetLength(256);
+                    writer.Write(0x504d444du); writer.Write(0xa793u);
+                    writer.Write(2u); writer.Write(32u); stream.Position = 32;
+                    writer.Write(6u); writer.Write(168u); writer.Write(64u);
+                    writer.Write(7u); writer.Write(56u); writer.Write(240u); // truncated architecture stream
+                    stream.Position = 72; writer.Write(0xc0000005u);
+                }
+                output.Clear();
+                AppendDumps(output, validSources.Values, now);
+                var partialSystem = output.ToString();
+                Require(partialSystem.Contains("Exception=0xC0000005;SystemArch=unverified;") &&
+                    partialSystem.Contains("Metadata=partial") && partialSystem.Contains("DumpScan=partial") &&
+                    partialSystem.Contains("DumpIncluded=2") && !partialSystem.Contains(".3.dmp"));
+                File.Delete(second);
                 output.Clear();
                 var absent = new Dictionary<string, DumpSource>(StringComparer.OrdinalIgnoreCase);
                 AddDumpSource(absent, Path.Combine(root, "not-created"), "LeagueClientUx.exe", true);
