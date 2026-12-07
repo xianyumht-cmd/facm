@@ -228,13 +228,17 @@ namespace FACM.League
         {
             if (!LeagueEncounterReplayService.SessionMatches(session, _current())) return null;
             var account = await ReadAccountAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (!LeagueEncounterReplayService.SessionMatches(session, _current())) return null;
             var scope = Scope(session, account);
             if (scope == null) return null;
             var watched = PreferencesFor(scope, out var revision);
             if (watched.Count == 0) return null;
             var friends = LeagueSocialManagementService.ParseRows(await _read.TryGetBytesAsync(
                 LeagueSocialManagementService.FriendsPath, token).ConfigureAwait(false), "friend");
-            if (friends == null || account != await ReadAccountAsync(token).ConfigureAwait(false) ||
+            token.ThrowIfCancellationRequested();
+            if (friends == null || !LeagueEncounterReplayService.SessionMatches(session, _current()) ||
+                account != await ReadAccountAsync(token).ConfigureAwait(false) ||
                 !LeagueEncounterReplayService.SessionMatches(session, _current()) || !CurrentRevision(revision)) return null;
             var result = new Reading { Scope = scope, Revision = revision };
             foreach (var group in friends.Where(x => LeagueSocialManagementService.SafeId(x.Puuid) && x.Puuid != account)

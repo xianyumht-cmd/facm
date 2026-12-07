@@ -62,6 +62,16 @@ namespace FACM.League
                 using (var observer = new LeagueFriendPresenceReminder.Observer(reminder, session))
                 using (var lifetime = new CancellationTokenSource())
                 {
+                    var unexpectedRoster = false;
+                    client.OnAccountRead = () => client.Session = new LeagueClientSession(
+                        "LeagueClientUx", 42, 5001, "replacement-fixture", "https", "smoke", "HN1", "TENCENT");
+                    client.OnRosterRead = () => unexpectedRoster = true;
+                    await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
+                    Require(!unexpectedRoster && deliveries.Count == 0,
+                        "A replacement session returned while reading the account must not receive an old roster request.");
+                    client.Session = session;
+                    client.OnAccountRead = null;
+                    client.OnRosterRead = null;
                     await observer.SampleAsync(lifetime.Token).ConfigureAwait(false);
                     Require(deliveries.Count == 0, "Baseline generated a notification.");
                     client.Availability = "chat";
@@ -149,7 +159,7 @@ namespace FACM.League
             internal string Account = "self-puuid", Availability = "offline";
             internal bool OmitWatched;
             internal int Writes;
-            internal Action OnRosterRead;
+            internal Action OnRosterRead, OnAccountRead;
             internal bool DelayConfirmation;
             internal int ConfirmationReads;
 
@@ -162,6 +172,7 @@ namespace FACM.League
                         (OmitWatched ? "[" : "[{\"id\":\"a-friend\",\"puuid\":\"friend-puuid\",\"gameName\":\"Watched\",\"availability\":\"" +
                             Availability + "\"},") + "{\"id\":\"b-friend\",\"gameName\":\"No identity\",\"availability\":\"chat\"}]" : "[]";
                 if (path == LeagueSocialManagementService.FriendsPath) OnRosterRead?.Invoke();
+                if (path == LeaguePostGameAutomationController.CurrentSummonerPath) OnAccountRead?.Invoke();
                 if (DelayConfirmation && path == LeaguePostGameAutomationController.CurrentSummonerPath && ++ConfirmationReads == 2)
                     return ReturnAtDeadlineAsync(json, token);
                 return Task.FromResult(Encoding.UTF8.GetBytes(json));
