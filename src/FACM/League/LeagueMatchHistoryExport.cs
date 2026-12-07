@@ -134,7 +134,7 @@ namespace FACM.League
             if (!(value is string)) return text;
             var leading = text.TrimStart();
             // A champion label may contain punctuation; quote it and neutralize spreadsheet formulas.
-            if (leading.Length != 0 && "=+-@".IndexOf(leading[0]) >= 0) text = "'" + text;
+            if (leading.Length != 0 && "=+-@".IndexOf(leading[0]) >= 0) text = "'" + text; // ui-text-contract: allow (CSV protocol escaping, not display copy)
             return "\"" + text.Replace("\"", "\"\"") + "\"";
         }
 
