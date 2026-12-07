@@ -52,6 +52,24 @@ namespace FACM.League
             Require(state.RankedReceipt != null && !state.EndOfGame.RankedResultWon.HasValue,
                 "An invalid match may show its verified LP receipt but must not supply an estimate outcome.");
 
+            client.Reset();
+            client.Receipt = client.Receipt.Replace("\"leaguePointsDelta\":24", "\"leaguePointsDelta\":2.4e1");
+            Require(Read(service).RankedReceipt == null, "An exponent-form receipt delta is not an exact settlement integer.");
+            client.Reset();
+            client.Receipt = client.Receipt.Replace("\"leaguePointsDelta\":24", "\"leaguePointsDelta\":\"24\"");
+            Require(Read(service).RankedReceipt?.LeaguePointsDelta == 24, "Retain older receipts with integer strings.");
+            client.Reset();
+            client.Receipt = client.Receipt.Replace("GOLD", "@OLD");
+            var broken = Encoding.UTF8.GetBytes(client.Receipt);
+            broken[Array.IndexOf(broken, (byte)'@')] = 0xff;
+            client.ReceiptBytes = broken;
+            state = Read(service);
+            Require(state.EndOfGame != null && state.RankedReceipt == null,
+                "Invalid UTF-8 in a receipt must not corrupt its independent end-of-game result.");
+            client.Reset();
+            client.Receipt += new string(' ', 16 * 1024);
+            Require(Read(service).RankedReceipt == null, "Oversized settlements must be unavailable.");
+
             ValidateEstimates();
             ValidateRetention();
         }
@@ -195,6 +213,7 @@ namespace FACM.League
             private const string Lp = "{\"gameId\":5000000001,\"queueType\":\"RANKED_SOLO_5x5\",\"leaguePointsDelta\":24,\"leaguePoints\":50," +
                 "\"tier\":\"GOLD\",\"division\":\"II\",\"provisionalGamesRemaining\":0,\"afkLpPenaltyAmount\":0,\"consolationLpUsed\":0}";
             internal string Before = Flow, After = Flow, Eog = Stats, Receipt = Lp;
+            internal byte[] ReceiptBytes;
             internal readonly List<string> Paths = new List<string>();
 
             internal void Reset()
@@ -203,6 +222,7 @@ namespace FACM.League
                 Before = After = Flow;
                 Eog = Stats;
                 Receipt = Lp;
+                ReceiptBytes = null;
             }
 
             public Task<byte[]> TryGetBytesAsync(string path, CancellationToken token)
@@ -212,7 +232,8 @@ namespace FACM.League
                 string body;
                 if (path == LeagueLiveDataService.GameflowSessionPath) body = Paths.Count == 1 ? Before : After;
                 else if (path == LeagueEndOfGameStatsService.StatsPath) body = Eog;
-                else if (path == LeagueRankedStatusService.LpChangePath) body = Receipt;
+                else if (path == LeagueRankedStatusService.LpChangePath)
+                    return Task.FromResult(ReceiptBytes ?? Encoding.UTF8.GetBytes(Receipt));
                 else throw new InvalidOperationException("Unexpected ranked progress read");
                 return Task.FromResult(Encoding.UTF8.GetBytes(body));
             }

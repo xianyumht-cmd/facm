@@ -106,6 +106,9 @@ namespace FACM.League
         internal const string StatsPath = "/lol-ranked/v1/current-ranked-stats";
         internal const string LpChangePath = "/lol-ranked/v1/current-lp-change-notification";
 
+        private const int StandingsLimit = 256 * 1024;
+        private const int ReceiptLimit = 16 * 1024;
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private readonly ILeagueClientApi _reader;
 
         public LeagueRankedStatusService(ILeagueClientApi reader)
@@ -116,12 +119,13 @@ namespace FACM.League
         public async Task<LeagueRankedSnapshot> ReadRankedAsync(CancellationToken cancellationToken)
         {
             var bytes = await _reader.TryGetBytesAsync(StatsPath, cancellationToken).ConfigureAwait(false);
-            if (bytes == null || bytes.Length == 0) return LeagueRankedSnapshot.Unavailable;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > StandingsLimit) return LeagueRankedSnapshot.Unavailable;
 
             Dictionary<string, object> root;
             try
             {
-                root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes))
+                root = new JavaScriptSerializer { MaxJsonLength = StandingsLimit, RecursionLimit = 32 }
+                    .DeserializeObject(StrictUtf8.GetString(bytes))
                     as Dictionary<string, object>;
             }
             catch (ArgumentException) { return LeagueRankedSnapshot.Unavailable; }
@@ -162,12 +166,13 @@ namespace FACM.League
         public async Task<LeagueLpChangeNotice> ReadLpChangeAsync(CancellationToken cancellationToken)
         {
             var bytes = await _reader.TryGetBytesAsync(LpChangePath, cancellationToken).ConfigureAwait(false);
-            if (bytes == null || bytes.Length == 0) return LeagueLpChangeNotice.None;
+            if (bytes == null || bytes.Length == 0 || bytes.Length > ReceiptLimit) return LeagueLpChangeNotice.None;
 
             Dictionary<string, object> root;
             try
             {
-                root = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(bytes))
+                root = new JavaScriptSerializer { MaxJsonLength = ReceiptLimit, RecursionLimit = 32 }
+                    .DeserializeObject(StrictUtf8.GetString(bytes))
                     as Dictionary<string, object>;
             }
             catch (ArgumentException) { return LeagueLpChangeNotice.None; }
@@ -176,8 +181,8 @@ namespace FACM.League
             long gameId;
             var queue = ReadString(root, "queueType");
             if (root == null || string.IsNullOrWhiteSpace(queue) ||
-                !long.TryParse(ReadString(root, "gameId"), NumberStyles.None, CultureInfo.InvariantCulture, out gameId) || gameId <= 0 ||
-                !int.TryParse(ReadString(root, "leaguePointsDelta"), NumberStyles.Integer, CultureInfo.InvariantCulture, out delta) ||
+                !long.TryParse(ReadIntegerText(root, "gameId"), NumberStyles.None, CultureInfo.InvariantCulture, out gameId) || gameId <= 0 ||
+                !int.TryParse(ReadIntegerText(root, "leaguePointsDelta"), NumberStyles.Integer, CultureInfo.InvariantCulture, out delta) ||
                 delta < -1000 || delta > 1000)
                 return LeagueLpChangeNotice.None;
 
@@ -206,7 +211,7 @@ namespace FACM.League
 
         private static bool TryReadNonnegativeInt(Dictionary<string, object> value, string key, out int result)
         {
-            return int.TryParse(ReadString(value, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out result) && result >= 0;
+            return int.TryParse(ReadIntegerText(value, key), NumberStyles.Integer, CultureInfo.InvariantCulture, out result) && result >= 0;
         }
 
         private static bool ReadBool(Dictionary<string, object> value, string key)
@@ -218,14 +223,19 @@ namespace FACM.League
         private static string ReadString(Dictionary<string, object> value, string key)
         {
             object entry;
-            return value != null && value.TryGetValue(key, out entry) && entry != null
-                ? Convert.ToString(entry, CultureInfo.InvariantCulture) : null;
+            return value != null && value.TryGetValue(key, out entry) ? entry as string : null;
+        }
+
+        private static string ReadIntegerText(Dictionary<string, object> value, string key)
+        {
+            if (value == null || !value.TryGetValue(key, out var entry)) return null;
+            return entry is int || entry is long ? Convert.ToString(entry, CultureInfo.InvariantCulture) : entry as string;
         }
 
         private static int? ReadInt(Dictionary<string, object> value, string key)
         {
             int parsed;
-            return int.TryParse(ReadString(value, key), NumberStyles.Integer, CultureInfo.InvariantCulture,
+            return int.TryParse(ReadIntegerText(value, key), NumberStyles.Integer, CultureInfo.InvariantCulture,
                 out parsed) ? (int?)parsed : null;
         }
     }
