@@ -99,7 +99,13 @@ namespace FACM.Presentation.Glass
                     else if (LeagueGameRepairService.IsWindowAction(action)) result = await service.ManageWindowAsync(action, cancellation.Token);
                     else if (action == "settlement") result = await service.SkipSettlementAsync(cancellation.Token);
                     else if (action == "client-incidents") result = await service.ReadRecentClientIncidentsAsync(cancellation.Token);
-                    else if (action == "inspect-local-dump") result = await service.InspectLocalDumpAsync(_dialogOwner, cancellation.Token);
+                    else if (action == "inspect-local-dump")
+                    {
+                        // WebView2 cannot enter a modal loop inside its message callback.
+                        await System.Threading.Tasks.Task.Yield();
+                        if (!IsCurrentRepairOperation(cancellation)) return;
+                        result = await service.InspectLocalDumpAsync(_dialogOwner, cancellation.Token);
+                    }
                     else if (action == "launch-recovery")
                     {
                         var efficiency = _efficiency();
