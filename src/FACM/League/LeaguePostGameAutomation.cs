@@ -134,7 +134,9 @@ namespace FACM.League
         private bool _cycleStarted;
         private bool _ballotRefreshAttempted;
         private bool _returnPending;
-        private bool _dismissingStats;
+        private bool _dismissingStats, _manualDismissInFlight;
+        private LeagueClientSession _manualDismissOwner;
+        private long _manualDismissGame;
         private string _lastReturnOutcome;
 
         internal string LastReturnOutcome { get { lock (_sync) return _lastReturnOutcome; } }
@@ -397,7 +399,7 @@ namespace FACM.League
                 }
 
                 _insidePostGame = true;
-                if (_cycleStarted || (!_autoHonor && !_autoReturn)) return false;
+                if (_cycleStarted || _manualDismissInFlight || (!_autoHonor && !_autoReturn)) return false;
                 _cycleStarted = true;
                 _returnPending = false;
                 _dismissingStats = false;
@@ -439,6 +441,69 @@ namespace FACM.League
             await ReturnToLobbyAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        internal bool CanDismissStats(LeaguePostgameSocialSnapshot expected)
+        {
+            lock (_sync)
+                return expected?.Owner != null && expected.GameId > 0 && expected.SelfId > 0 &&
+                    LeagueSocialManagementService.SafeId(expected.Account) && _sessionProvider != null &&
+                    SameOwner(expected.Owner, _sessionProvider()) && !_disposed && !_autoReturn && !_returnPending &&
+                    !_manualDismissInFlight && CanSkipSequence() &&
+                    (!_autoHonor || _lastHonorStatus?.GameId == expected.GameId) &&
+                    (!SameOwner(_manualDismissOwner, expected.Owner) || _manualDismissGame != expected.GameId);
+        }
+
+        internal async Task<string> DismissStatsAsync(LeaguePostgameSocialSnapshot expected, CancellationToken token)
+        {
+            var writer = _write as ILeagueScopedPostGameWriteApi;
+            lock (_sync)
+            {
+                if (writer == null || !CanDismissStats(expected)) return "stale";
+                _manualDismissInFlight = true;
+            }
+            var sent = false;
+            try
+            {
+                using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    budget.CancelAfter(TimeSpan.FromSeconds(6));
+                    var ct = budget.Token;
+                    var flow = ParseObject(await _read.TryGetBytesAsync(GameflowSessionPath, ct).ConfigureAwait(false));
+                    var account = ParseObject(await _read.TryGetBytesAsync(CurrentSummonerPath, ct).ConfigureAwait(false));
+                    if (ReadLong(ReadDictionary(flow, "gameData"), "gameId") != expected.GameId ||
+                        ReadString(flow, "phase") != "EndOfGame" ||
+                        ReadLong(account, "summonerId") != expected.SelfId || ReadString(account, "puuid") != expected.Account ||
+                        await ReadPhaseAsync(ct).ConfigureAwait(false) != "EndOfGame") return "stale";
+                    ct.ThrowIfCancellationRequested();
+                    lock (_sync)
+                    {
+                        if (_disposed || _autoReturn || !CanSkipSequence() ||
+                            (_autoHonor && _lastHonorStatus?.GameId != expected.GameId) ||
+                            !SameOwner(expected.Owner, _sessionProvider())) return "stale";
+                        // Reserve the exact match before the single write, including an ambiguous response.
+                        _manualDismissOwner = expected.Owner;
+                        _manualDismissGame = expected.GameId;
+                        sent = true;
+                    }
+                    var response = await writer.TrySendAsync("POST", LeaguePostGameWriteApiClient.DismissStatsPath,
+                        null, expected.Owner, ct).ConfigureAwait(false);
+                    if (!IsSuccess(response)) return StatusCode(response) == 403 || StatusCode(response) == 409
+                        ? "rejected" : "unverified";
+                    for (var i = 0; i < 5; i++)
+                    {
+                        if (!SameOwner(expected.Owner, _sessionProvider())) return "unverified";
+                        var phase = await ReadPhaseAsync(ct).ConfigureAwait(false);
+                        if (!SameOwner(expected.Owner, _sessionProvider())) return "unverified";
+                        if (phase == "None" || phase == "Lobby") return "confirmed";
+                        if (phase != "EndOfGame") return "unverified";
+                        await _clock.Delay(TimeSpan.FromMilliseconds(450), ct).ConfigureAwait(false);
+                    }
+                    return "unverified";
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return sent ? "unverified" : "stale"; }
+            finally { lock (_sync) _manualDismissInFlight = false; }
+        }
+
         private async Task ReturnToLobbyAsync(CancellationToken token)
         {
             var skipAttempted = false;
@@ -462,7 +527,8 @@ namespace FACM.League
                         continue;
                     lock (_sync)
                     {
-                        if (!IsStillEnabledForReturn()) return;
+                        if (!IsStillEnabledForReturn() || _manualDismissInFlight ||
+                            (gameId > 0 && _manualDismissGame == gameId && SameOwner(_manualDismissOwner, _episodeOwner))) return;
                         _returnPending = true;
                     }
                     var response = await SendScopedAsync("POST", LeaguePostGameWriteApiClient.PlayAgainPath,

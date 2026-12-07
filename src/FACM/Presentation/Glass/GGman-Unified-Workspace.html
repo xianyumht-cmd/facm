@@ -872,7 +872,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         </details>
       </div>
       <div id="postgameSocialPanel" hidden>
-        <div class="actions"><button data-postgame-social="read">赛后玩家操作</button></div>
+        <div class="actions"><button data-postgame-social="read">赛后玩家操作</button><button data-postgame-social="dismiss" disabled hidden></button></div>
         <label id="postgameSocialPlayerLabel" hidden>选择本局玩家<select id="postgameSocialPlayer" disabled></select></label>
         <div id="postgameSocialActions" class="actions" hidden><button data-postgame-social="Request" disabled>添加好友</button><button data-postgame-social="Block" disabled>屏蔽玩家</button><button data-postgame-social="Unblock" disabled>解除屏蔽</button></div>
         <div id="postgameSocialReport" hidden>
@@ -1957,6 +1957,9 @@ function renderPostgameSocial(state){
   var players=state&&Array.isArray(state.players)?state.players:[];
   var report=panel.querySelector('[data-postgame-social="Report"]');
   panel.querySelector('[data-postgame-social="read"]').disabled=false;
+  var dismiss=panel.querySelector('[data-postgame-social="dismiss"]');
+  dismiss.textContent=state?String(state.dismissLabel||""):"";
+  dismiss.hidden=dismiss.disabled=!(state&&state.dismiss);
   target.replaceChildren();reasons.replaceChildren();comment.value="";comment.disabled=false;
   get("postgameSocialStatus").textContent=state?String(state.message||""):"";
   var placeholder=document.createElement("option");placeholder.value="";placeholder.textContent="选择本局玩家";target.appendChild(placeholder);
@@ -2887,6 +2890,12 @@ document.addEventListener("click",function(event){
   }
   if(mode==="quicktools"&&target.dataset.postgameSocial&&get("quickInsights").style.display!=="none"&&!get("postgameSocialPanel").hidden){
     var action=target.dataset.postgameSocial;
+    if(action==="dismiss"){
+      if(postgameSocialState&&postgameSocialState.dismiss&&postgameSocialState.revision){
+        startPostgameSocial();post("room:postgame:dismiss:"+postgameSocialState.revision);
+      }
+      return;
+    }
     if(action==="read"){startPostgameSocial();post("room:postgame:read");return;}
     var index=Number(get("postgameSocialPlayer").value);
     if(!postgameSocialState||!postgameSocialState.revision||!index)return;

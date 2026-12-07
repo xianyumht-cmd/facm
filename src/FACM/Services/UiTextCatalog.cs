@@ -67,6 +67,7 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueSocialInput, "好友名称、备注或分组名称"),
             Pair(UiTextKeys.LeagueSocialLoading, "读取中…"),
             Pair(UiTextKeys.LeaguePostgameSocialTitle, "赛后玩家操作"),
+            Pair(UiTextKeys.LeaguePostgameDismissStats, "关闭本局结算"),
             Pair(UiTextKeys.LeaguePostgameSocialSelect, "选择本局玩家"),
             Pair(UiTextKeys.LeaguePostgameSocialRequest, "添加好友"),
             Pair(UiTextKeys.LeaguePostgameSocialBlock, "屏蔽玩家"),

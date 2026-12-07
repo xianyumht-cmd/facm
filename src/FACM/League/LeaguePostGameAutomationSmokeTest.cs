@@ -36,6 +36,7 @@ namespace FACM.League
             ValidateReturnOnly();
             ValidateReturnPhaseSafety();
             ValidateStatsDismissalAfterUnsupportedReturn();
+            ValidateManualStatsDismissal();
             ValidateObservationLossDoesNotRearm();
             ValidateMissionCelebration();
             ValidateMissionRetryBudget();
@@ -732,6 +733,35 @@ namespace FACM.League
             using (var controller = new LeaguePostGameAutomationController(replacement, changed, new FakeClock(), count => 0))
                 controller.RunCycleForSmokeTestAsync("EndOfGame", false, true, CancellationToken.None).GetAwaiter().GetResult();
             Require(changed.Calls.Count == 1, "A replacement match must not receive the fallback dismissal.");
+        }
+
+        private static void ValidateManualStatsDismissal()
+        {
+            var owner = new LeagueClientSession("LeagueClientUx", 11, 2999, "fixture", "https", "test");
+            var expected = new LeaguePostgameSocialSnapshot { Owner = owner, GameId = 9000000001L,
+                Account = "local-self", SelfId = 110 };
+            var read = new FakeReadApi();
+            read.Set(LeaguePostGameAutomationController.GameflowSessionPath,
+                "{\"phase\":\"EndOfGame\",\"gameData\":{\"gameId\":9000000001}}");
+            read.Set(LeaguePostGameAutomationController.CurrentSummonerPath, "{\"puuid\":\"other\",\"summonerId\":110}");
+            var write = new FakePostGameWriteApi();
+            write.OnWrite = _ => read.Set(LeaguePostGameAutomationController.GameflowPhasePath, "\"None\"");
+            using (var controller = new LeaguePostGameAutomationController(read, write, new FakeClock(), _ => 0, () => owner))
+            {
+                controller.Configure(false, true);
+                Require(!controller.CanDismissStats(expected), "Manual dismissal cannot race automatic return.");
+                controller.Configure(false, false);
+                Require(controller.DismissStatsAsync(expected, CancellationToken.None).GetAwaiter().GetResult() == "stale" &&
+                    write.Calls.Count == 0, "A changed account cannot dismiss a different scoreboard.");
+                read.Set(LeaguePostGameAutomationController.CurrentSummonerPath,
+                    "{\"puuid\":\"local-self\",\"summonerId\":110}");
+                Require(controller.DismissStatsAsync(expected, CancellationToken.None).GetAwaiter().GetResult() == "confirmed" &&
+                    write.Calls.Count == 1 && write.Calls[0].Path == LeaguePostGameWriteApiClient.DismissStatsPath &&
+                    write.Calls[0].Json == null && write.ExpectedOwners[0] == owner,
+                    "Explicit dismissal uses the exact original route, no play-again, and observes exit.");
+                read.Set(LeaguePostGameAutomationController.GameflowPhasePath, "\"EndOfGame\"");
+                Require(!controller.CanDismissStats(expected), "Same match must not re-arm an already dispatched dismissal.");
+            }
         }
 
         private static void ValidateObservationLossDoesNotRearm()

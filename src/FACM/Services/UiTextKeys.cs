@@ -61,6 +61,7 @@ namespace FACM.Services
         public const string LeagueSocialInput = "LeagueSocialInput";
         public const string LeagueSocialLoading = "LeagueSocialLoading";
         public const string LeaguePostgameSocialTitle = "LeaguePostgameSocialTitle";
+        public const string LeaguePostgameDismissStats = "LeaguePostgameDismissStats";
         public const string LeaguePostgameSocialSelect = "LeaguePostgameSocialSelect";
         public const string LeaguePostgameSocialRequest = "LeaguePostgameSocialRequest";
         public const string LeaguePostgameSocialBlock = "LeaguePostgameSocialBlock";
