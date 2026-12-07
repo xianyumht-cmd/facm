@@ -5176,21 +5176,33 @@ namespace FACM.League
             const long self = 3000000001;
             const string local = "{\"isBot\":false,\"summonerId\":3000000001}";
             const string guest = "{\"isBot\":false,\"summonerId\":3000000002}";
-            Func<string, string, LeagueLobbyRoomSnapshot> room = (blue, red) => LeagueLobbyRoomService.ParseLobby(Bytes(
+            Func<string, string, string, bool, LeagueLobbyRoomSnapshot> room = (blue, red, spectators, observing) => LeagueLobbyRoomService.ParseLobby(Bytes(
                 "{\"partyId\":\"fixture-party\",\"gameConfig\":{\"queueId\":0,\"isCustom\":true,\"mapId\":11,\"gameMode\":\"CLASSIC\",\"maxTeamSize\":1," +
-                "\"customTeam100\":[" + blue + "],\"customTeam200\":[" + red + "]}," +
-                "\"localMember\":{\"summonerId\":3000000001,\"isLeader\":true,\"isSpectator\":false}," +
+                "\"customTeam100\":[" + blue + "],\"customTeam200\":[" + red + "],\"customSpectators\":[" + spectators + "]}," +
+                "\"localMember\":{\"summonerId\":3000000001,\"isLeader\":true,\"isSpectator\":" + (observing ? "true" : "false") + "}," +
                 "\"members\":[{\"summonerId\":3000000001,\"isLeader\":true}]}"), owner, self);
-            var prior = room(local, "");
-            var after = room("", local);
+            var prior = room(local, "", "", false);
+            var after = room("", local, "", false);
             string method, path, body;
             Require(prior?.LocalCustomTeam == 100 && prior.CanSwitchCustomTeam(200) && !prior.CanSwitchCustomTeam(100) &&
                 LeagueMatchmakingWriteApiClient.TryBuildRoomRequest(LeagueLobbyRoomAction.SwitchCustomTeam, 200,
                     out method, out path, out body) && method == "POST" && path == "/lol-lobby/v2/lobby/team/TEAM2" && body == null,
                 "Only a different supported team may generate the original switch request.");
-            Require(!room(local, guest).CanSwitchCustomTeam(200) && !room(local, local).CanSwitchCustomTeam(200) &&
+            Require(!room(local, guest, "", false).CanSwitchCustomTeam(200) && !room(local, local, "", false).CanSwitchCustomTeam(200) &&
                 LeagueLobbyRoomService.Confirms(prior, after, LeagueLobbyRoomAction.SwitchCustomTeam, 200),
                 "Full teams, contradictory local membership and exact same-lobby readback must be distinct.");
+            var spectator = room("", "", local, true);
+            Require(spectator.CanSwitchCustomTeam(100) && spectator.CanSwitchCustomTeam(200) &&
+                LeagueLobbyRoomService.Confirms(spectator, after, LeagueLobbyRoomAction.SwitchCustomTeam, 200) &&
+                !LeagueLobbyRoomService.Confirms(spectator, after, LeagueLobbyRoomAction.SwitchCustomTeam, 100),
+                "An exact spectator can choose a free playing seat, confirmed only for the requested team.");
+            Require(!room("", guest, local, true).CanSwitchCustomTeam(200) &&
+                !room("", "", "", true).CanSwitchCustomTeam(200) &&
+                !room(local, "", local, true).CanSwitchCustomTeam(200) &&
+                !room("", "", local + "," + local, true).CanSwitchCustomTeam(200) &&
+                !room("", "", local, false).CanSwitchCustomTeam(200) &&
+                !LeagueLobbyRoomService.Confirms(spectator, room("", local, local, false), LeagueLobbyRoomAction.SwitchCustomTeam, 200),
+                "Full seats, stale flags and missing or contradictory roster evidence cannot authorize or confirm return.");
             after.PartyId = "replacement";
             Require(!LeagueLobbyRoomService.Confirms(prior, after, LeagueLobbyRoomAction.SwitchCustomTeam, 200),
                 "Changing to another room must not confirm the requested move.");

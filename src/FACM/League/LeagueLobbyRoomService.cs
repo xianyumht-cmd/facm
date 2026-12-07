@@ -99,7 +99,7 @@ namespace FACM.League
         internal Dictionary<int, string[]> BotRoleRecommendations { get; set; }
         internal List<LeagueLobbyBot> Bots { get; set; }
         internal int BlueCount, RedCount, MaxTeamSize, LocalCustomTeam;
-        internal bool BotsEnabled, IncludesChoices;
+        internal bool BotsEnabled, IncludesChoices, LocalCustomSpectator;
         internal int CustomMap, CustomTeamSize;
         internal string CustomName, CustomMode;
         internal bool? StartActivity;
@@ -135,9 +135,11 @@ namespace FACM.League
 
         internal bool CanSwitchCustomTeam(long target)
         {
-            return Phase == "Lobby" && IsCustom && IsSpectator == false &&
+            return Phase == "Lobby" && IsCustom &&
                 ((CustomMap == 11 && CustomMode == "CLASSIC") || (CustomMap == 12 && CustomMode == "ARAM")) &&
-                (LocalCustomTeam == 100 || LocalCustomTeam == 200) && (target == 100 || target == 200) &&
+                ((IsSpectator == false && !LocalCustomSpectator && (LocalCustomTeam == 100 || LocalCustomTeam == 200)) ||
+                 (IsSpectator == true && LocalCustomSpectator && LocalCustomTeam == 0)) &&
+                (target == 100 || target == 200) &&
                 LocalCustomTeam != target && MaxTeamSize > 0 && (target == 100 ? BlueCount : RedCount) < MaxTeamSize;
         }
 
@@ -263,7 +265,7 @@ namespace FACM.League
                 (PendingInvites == null) == (other.PendingInvites == null) &&
                 (PendingInvites ?? new List<long>()).SequenceEqual(other.PendingInvites ?? new List<long>()) &&
                 BlueCount == other.BlueCount && RedCount == other.RedCount && MaxTeamSize == other.MaxTeamSize &&
-                LocalCustomTeam == other.LocalCustomTeam &&
+                LocalCustomTeam == other.LocalCustomTeam && LocalCustomSpectator == other.LocalCustomSpectator &&
                 (Bots == null) == (other.Bots == null) &&
                 (Bots ?? new List<LeagueLobbyBot>()).Select(x => new { x.Id, x.Uuid, x.Team, x.Champion, x.Difficulty, x.Position })
                     .SequenceEqual((other.Bots ?? new List<LeagueLobbyBot>()).Select(x => new { x.Id, x.Uuid, x.Team, x.Champion, x.Difficulty, x.Position })) &&
@@ -919,7 +921,11 @@ namespace FACM.League
                 }
             }
             result.BlueCount = blue.Length; result.RedCount = red.Length; result.MaxTeamSize = (int)max;
-            result.LocalCustomTeam = selfEntries == 1 ? localTeam : 0;
+            var spectators = Value(game, "customSpectators") as object[];
+            var spectatorEntries = spectators?.Count(x => Long(x as Dictionary<string, object>, "summonerId") == result.SelfId) ?? 0;
+            result.LocalCustomSpectator = spectatorEntries == 1 && selfEntries == 0 &&
+                spectators.Length <= 12 && spectators.All(x => Long(x as Dictionary<string, object>, "summonerId") > 0);
+            result.LocalCustomTeam = selfEntries == 1 && spectatorEntries == 0 ? localTeam : 0;
             result.Bots = bots.OrderBy(x => x.Uuid, StringComparer.Ordinal).ToList();
         }
 
