@@ -18,7 +18,7 @@ namespace FACM.League
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private readonly ComboBox _champions;
         private readonly ComboBox _skins;
-        private readonly Button _apply;
+        private readonly Button _apply, _preview;
         private readonly Button _refresh;
         private readonly Button _removePrestigeCrest;
         private readonly Button _clearChallengeTokens;
@@ -109,6 +109,8 @@ namespace FACM.League
             _skins.SelectedIndexChanged += delegate { UpdateButtons(); };
             _apply = CreateButton(T(LeagueProfileCustomizationUiTextKeys.Apply), new Rectangle(387, 206, 109, 34));
             _apply.Click += async delegate { await ApplySelectedSkinAsync(); };
+            _preview = CreateButton(UiTextRuntime.Text(UiTextKeys.LeagueUnownedArtPreview), new Rectangle(235, 180, 143, 25));
+            _preview.Click += async delegate { await PreviewSelectedSkinAsync(); };
 
             var regaliaTitle = CreateCaption(T(LeagueProfileCustomizationUiTextKeys.RegaliaTitle), new Rectangle(24, 260, 280, 22));
             var regaliaHint = new Label
@@ -181,6 +183,7 @@ namespace FACM.League
             Controls.Add(_refresh);
             Controls.Add(_skins);
             Controls.Add(_apply);
+            Controls.Add(_preview);
             Controls.Add(regaliaTitle);
             Controls.Add(regaliaHint);
             Controls.Add(_removePrestigeCrest);
@@ -194,7 +197,7 @@ namespace FACM.League
             Controls.Add(footer);
 
             AddTaskSurface(new Rectangle(16, 110, 488, 137),
-                championTitle, _champions, _refresh, skinTitle, _skins, _apply);
+                championTitle, _champions, _refresh, skinTitle, _skins, _apply, _preview);
             AddTaskSurface(new Rectangle(16, 252, 488, 95),
                 regaliaTitle, regaliaHint, _removePrestigeCrest);
             AddTaskSurface(new Rectangle(16, 348, 488, 86),
@@ -529,10 +532,37 @@ namespace FACM.League
             UpdateButtons();
         }
 
+        private async Task PreviewSelectedSkinAsync()
+        {
+            var champion = _champions.SelectedItem as ChampionItem;
+            var skin = _skins.SelectedItem as SkinItem;
+            if (_busy || champion == null || skin == null) return;
+            SetBusy(true);
+            try
+            {
+                var bytes = await _service.LoadUnownedSplashAsync(champion.Id, skin.Id, _lifetime.Token);
+                if (IsDisposed || _lifetime.IsCancellationRequested) return;
+                if (bytes == null) { SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUnownedArtUnavailable), FacmDesignSystem.Warning); return; }
+                using (var stream = new System.IO.MemoryStream(bytes))
+                using (var picture = Image.FromStream(stream))
+                using (var dialog = new Form { Text = UiTextRuntime.Text(UiTextKeys.LeagueUnownedArtPreview),
+                    StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(530, 300), ShowInTaskbar = false })
+                using (var box = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, Image = picture })
+                {
+                    dialog.Controls.Add(box);
+                    dialog.ShowDialog(this);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { if (!IsDisposed) SetStatus(UiTextRuntime.Text(UiTextKeys.LeagueUnownedArtUnavailable), FacmDesignSystem.Warning); }
+            finally { if (!IsDisposed) SetBusy(false); }
+        }
+
         private void UpdateButtons()
         {
             if (_apply != null && !_apply.IsDisposed)
                 _apply.Enabled = !_busy && _skins.SelectedItem is SkinItem;
+            if (_preview != null && !_preview.IsDisposed) _preview.Enabled = !_busy && _skins.SelectedItem is SkinItem;
             if (_removePrestigeCrest != null && !_removePrestigeCrest.IsDisposed)
                 _removePrestigeCrest.Enabled = !_busy;
             if (_clearChallengeTokens != null && !_clearChallengeTokens.IsDisposed)

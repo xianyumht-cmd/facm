@@ -79,6 +79,7 @@ namespace FACM.Presentation.Glass
                 (message != null && (
                     message.StartsWith("profile-customization-champion:", StringComparison.Ordinal) ||
                     message.StartsWith("profile-customization-skin:", StringComparison.Ordinal) ||
+                    message.StartsWith("profile-unowned-preview:", StringComparison.Ordinal) ||
                     message.StartsWith("profile-customization-action:", StringComparison.Ordinal)));
         }
         public void Open(UnifiedWorkspaceForm workspace, bool pushHistory)
@@ -92,6 +93,8 @@ namespace FACM.Presentation.Glass
                 workspace.LoadProfileSkins(message.Substring("profile-customization-champion:".Length));
             else if (message.StartsWith("profile-customization-skin:", StringComparison.Ordinal))
                 workspace.ApplyProfileSkin(message.Substring("profile-customization-skin:".Length));
+            else if (message.StartsWith("profile-unowned-preview:", StringComparison.Ordinal))
+                workspace.PreviewUnownedProfileSkin(message.Substring("profile-unowned-preview:".Length));
             else if (message.StartsWith("profile-customization-action:", StringComparison.Ordinal))
                 workspace.ApplyProfileCustomizationAction(message.Substring("profile-customization-action:".Length));
         }

@@ -1277,6 +1277,8 @@ namespace FACM.Services
             Pair(UiTextKeys.LeagueRoomListedEmpty, "当前没有自定义房间"),
             Pair(UiTextKeys.LeagueRoomListedCount, "自定义房间 · {count} 间"),
             Pair(UiTextKeys.LeagueRoomListedRow, "{name} · {players}/{capacity} 人"),
+            Pair(UiTextKeys.LeagueUnownedArtPreview, "预览未拥有皮肤原画"),
+            Pair(UiTextKeys.LeagueUnownedArtUnavailable, "所选皮肤没有可验证的未拥有原画预览。"),
             Pair(UiTextKeys.LeagueRoomSwitchBlue, "转入蓝队"),
             Pair(UiTextKeys.LeagueRoomSwitchRed, "转入红队"),
             Pair(UiTextKeys.LeagueRoomRecentPlayers, "近期同局玩家"),

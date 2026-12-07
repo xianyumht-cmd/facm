@@ -167,20 +167,22 @@ namespace FACM.League
         private static object Get(object value, string key) =>
             value is IDictionary<string, object> obj && obj.TryGetValue(key, out var result) ? result : null;
 
-        private static bool HasSplashReference(object skin)
+        private static bool HasSplashReference(object skin) => SafeSplashReference(skin) != null;
+
+        internal static string SafeSplashReference(object skin)
         {
             const string prefix = "/lol-game-data/assets/";
             var path = Get(skin, "uncenteredSplashPath") as string;
-            if (string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            if (string.IsNullOrEmpty(path) || path.Length > 256 || !path.StartsWith(prefix, StringComparison.Ordinal)) return null;
             var segments = path.Substring(prefix.Length).Split('/');
             var leaf = segments[segments.Length - 1];
             var dot = leaf.LastIndexOf('.');
             if (dot <= 0 || !LeagueLobbyRoomService.SafeSegment(leaf.Substring(0, dot)) ||
-                segments.Take(segments.Length - 1).Any(segment => !LeagueLobbyRoomService.SafeSegment(segment))) return false;
+                segments.Take(segments.Length - 1).Any(segment => !LeagueLobbyRoomService.SafeSegment(segment))) return null;
             switch (leaf.Substring(dot + 1).ToLowerInvariant())
             {
-                case "jpg": case "jpeg": case "png": case "webp": return true;
-                default: return false;
+                case "jpg": case "jpeg": case "png": case "webp": return path;
+                default: return null;
             }
         }
 

@@ -166,6 +166,8 @@ namespace FACM.Presentation.Glass
                 !Routes["dashboard-advanced"].Recognizes("dashboard-respawn-refresh") ||
                 Routes[LeagueHubNavigation.Dashboard].Recognizes("dashboard-respawn-refresh") ||
                 !Routes["presence-advanced"].Recognizes("profile-customization-skin:1") ||
+                !Routes["presence-advanced"].Recognizes("profile-unowned-preview:1001") ||
+                Routes[LeagueHubNavigation.Presence].Recognizes("profile-unowned-preview:1001") ||
                 Routes[LeagueHubNavigation.Presence].Recognizes("profile-customization-skin:1") ||
                 !Routes["appearance"].Recognizes("theme:default") ||
                 Routes["updates"].Recognizes("cleanup-confirm:token") ||
