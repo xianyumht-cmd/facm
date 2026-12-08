@@ -264,16 +264,21 @@ var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[9].getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 var ratingPass=document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='S+' &&
  document.querySelector('[data-champion-id="81"] .bench-rating').textContent==='#42' &&
- document.querySelector('[data-champion-id="51"] .bench-rating').textContent==='—' &&
+ document.querySelector('[data-champion-id="51"] .bench-rating')===null &&
  document.querySelector('[data-champion-id="99"]').title.includes('16.23');
 window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
 var ratedButton=document.querySelector('[data-champion-id="99"]');
-ratingPass=ratingPass&&ratedButton.querySelector('img')&&ratedButton.querySelector('.bench-rating').textContent==='S+'&&
- ratedButton.querySelector('.bench-rating').getBoundingClientRect().bottom<=ratedButton.querySelector('img').getBoundingClientRect().top;
+var ratedAvatar=ratedButton.querySelector('.bench-avatar'),ratedBadge=ratedButton.querySelector('.bench-rating'),
+ ratedImage=ratedAvatar.querySelector('img');
+var badgeRect=ratedBadge.getBoundingClientRect(),imageRect=ratedImage.getBoundingClientRect(),
+ avatarRect=ratedAvatar.getBoundingClientRect();
+ratingPass=ratingPass&&ratedImage&&ratedBadge&&ratedAvatar.contains(ratedBadge)&&
+ badgeRect.top<imageRect.top&&badgeRect.left<imageRect.right&&badgeRect.right>imageRect.right&&
+ badgeRect.bottom<=imageRect.bottom&&badgeRect.left>=avatarRect.left;
 window.__companionReceive({data:Object.assign({},sample,{benchRatings:[{id:99,label:'A'}]})});
 ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='A';
 window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchRatings:[],benchRankingSource:null,benchRankingPatch:null})});
-ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='—';
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating')===null;
 window.__companionReceive({data:Object.assign({},sample,{choices:[]})});
 var emptyPass=document.querySelectorAll('#bench button').length===10 &&
  Array.from(document.querySelectorAll('#bench button')).every(x=>x.disabled);
