@@ -2627,15 +2627,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.99
-- GitHub Release：v3.5.99
+- 版本：GGman 3.5.100
+- GitHub Release：v3.5.100
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：47f7fe499d41f975b0548508382e986c540bc3a3
-- 发布元数据提交：89f248ae2a6deae7d0b5d65f5e66ccc118449f42
-- Release GGman.exe SHA-256：2179AF5864FC8C058ABD9000B59A0427F63EB88357667C4148877421518AAA37
-- release_notes：GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录。
+- 发布基础 main：8fe7f7d373eae192a0fda5613d547756a6c96bdb
+- 发布元数据提交：8a5d7df0842d865545f13874bf4f367ed1909bd7
+- Release GGman.exe SHA-256：972A70DE39263C302977E6643DD705969E4A4911A3FAE827E0D4A908AE4546B5
+- release_notes：GGman 3.5.100 非强制更新：选人助手新增模式专属英雄强度标识，在候选及替补英雄头像上方显示来源评级或实际排行；保留原有选人交换操作，缺少可信数据时显示未知。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair

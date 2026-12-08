@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.100",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.100/FACM.exe",
   "sha256": "972A70DE39263C302977E6643DD705969E4A4911A3FAE827E0D4A908AE4546B5",
   "release_notes": "GGman 3.5.100 非强制更新：选人助手新增模式专属英雄强度标识，在候选及替补英雄头像上方显示来源评级或实际排行；保留原有选人交换操作，缺少可信数据时显示未知。",
-  "published_at": "2026-12-08T17:21:29.3774412+00:00"
+  "published_at": "2026-12-08T17:21:39.6407896+00:00"
 }
