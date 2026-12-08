@@ -269,12 +269,14 @@ var ratingPass=document.querySelector('[data-champion-id="99"] .bench-rating').t
 window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
 var ratedButton=document.querySelector('[data-champion-id="99"]');
 var ratedAvatar=ratedButton.querySelector('.bench-avatar'),ratedBadge=ratedButton.querySelector('.bench-rating'),
- ratedImage=ratedAvatar.querySelector('img');
-var badgeRect=ratedBadge.getBoundingClientRect(),imageRect=ratedImage.getBoundingClientRect(),
- avatarRect=ratedAvatar.getBoundingClientRect();
-ratingPass=ratingPass&&ratedImage&&ratedBadge&&ratedAvatar.contains(ratedBadge)&&
- badgeRect.top<imageRect.top&&badgeRect.left<imageRect.right&&badgeRect.right>imageRect.right&&
- badgeRect.bottom<=imageRect.bottom&&badgeRect.left>=avatarRect.left;
+ ratedImage=ratedAvatar&&ratedAvatar.querySelector('img');
+if(ratedAvatar&&ratedBadge&&ratedImage){
+ var badgeRect=ratedBadge.getBoundingClientRect(),imageRect=ratedImage.getBoundingClientRect(),
+  avatarRect=ratedAvatar.getBoundingClientRect();
+ ratingPass=ratingPass&&ratedAvatar.contains(ratedBadge)&&badgeRect.top<imageRect.top&&
+  badgeRect.left<imageRect.right&&badgeRect.right>imageRect.right&&
+  badgeRect.bottom<=imageRect.bottom&&badgeRect.left>=avatarRect.left;
+}else ratingPass=false;
 window.__companionReceive({data:Object.assign({},sample,{benchRatings:[{id:99,label:'A'}]})});
 ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='A';
 window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchRatings:[],benchRankingSource:null,benchRankingPatch:null})});
