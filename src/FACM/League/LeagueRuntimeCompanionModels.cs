@@ -182,6 +182,11 @@ namespace FACM.League
         public int LocalChampionId { get; set; }
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public IReadOnlyList<int> BenchChampionIds { get; set; } = Array.Empty<int>();
+        internal LeagueRuntimeCompanionBenchRanking.Result BenchRanking { get; set; }
+        internal string BenchRankLabel(int id)
+        {
+            return BenchRanking != null && BenchRanking.Labels.TryGetValue(id, out var label) ? label : null;
+        }
         // Internal observation is immutable after publication; no identity is sent to HTML.
         internal LeagueBenchQuickPickState QuickPickState { get; set; }
         public int ChoiceRevision { get; set; }
@@ -319,6 +324,7 @@ namespace FACM.League
                 BenchChampionIds = BenchChampionIds == null
                     ? Array.Empty<int>()
                     : new List<int>(BenchChampionIds).AsReadOnly(),
+                BenchRanking = BenchRanking,
                 QuickPickState = QuickPickState,
                 ChoiceRevision = ChoiceRevision,
                 BuildRevision = BuildRevision,

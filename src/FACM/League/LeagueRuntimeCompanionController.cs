@@ -58,6 +58,10 @@ namespace FACM.League
         private LeagueDraftRangeCatalog _compositionRanges;
         private DateTime _rangeAttemptUtc = DateTime.MinValue;
         private CancellationTokenSource _compositionRequest;
+        private CancellationTokenSource _benchRankingRequest;
+        private LeagueBenchQuickPickState _benchRankingOwner;
+        private string _benchRankingMode;
+        private DateTime _benchRankingAttemptUtc = DateTime.MinValue;
         private readonly LeagueChampSelectQuitService _quitService;
         private readonly LeagueChampSelectMuteService _muteService;
         private readonly MayhemAutomaticGuideService _guide;
@@ -212,6 +216,8 @@ namespace FACM.League
 
                 CancellationTokenSource obsoleteBuild = null;
                 CancellationTokenSource obsoleteComposition, compositionRequest;
+                CancellationTokenSource obsoleteRanking, rankingRequest;
+                string rankingMode;
                 LeagueBenchQuickPickState compositionOwner;
                 int[] compositionIds;
                 bool readRanges;
@@ -257,9 +263,12 @@ namespace FACM.League
                     _snapshot.Players = CopyPlayers(state == null ? null : state.Players);
                     PrepareCompositionLocked(state, out compositionOwner, out obsoleteComposition, out compositionRequest,
                         out compositionIds, out readRanges);
+                    PrepareBenchRankingLocked(state, guideKind, out obsoleteRanking, out rankingRequest, out rankingMode);
                     _snapshot.UpdatedAtUtc = DateTime.UtcNow;
                 }
 
+                CancelAndDispose(obsoleteRanking);
+                if (rankingRequest != null) _ = LoadBenchRankingAsync(state, rankingMode, rankingRequest);
                 CancelAndDispose(obsoleteBuild);
                 CancelAndDispose(obsoleteComposition);
                 if (compositionRequest != null)
@@ -567,6 +576,63 @@ namespace FACM.League
                             foreach (var pair in found) _compositionTraits[pair.Key] = pair.Value;
                             if (ranges != null) _compositionRanges = ranges;
                             _snapshot.Composition = LeagueDraftComposition.Project(_compositionOwner, _compositionTraits, _compositionRanges);
+                            publish = true;
+                        }
+                    }
+                }
+                request.Dispose();
+                if (publish) PublishSnapshot();
+            }
+        }
+
+        private void PrepareBenchRankingLocked(LeagueBenchQuickPickState state, LeagueRuntimeCompanionGuideKind kind,
+            out CancellationTokenSource obsolete, out CancellationTokenSource request, out string mode)
+        {
+            obsolete = null; request = null;
+            mode = state?.ClientSession != null && state.SameDraft(state)
+                ? LeagueRuntimeCompanionBenchRanking.Mode(state, kind) : null;
+            if (_benchRankingOwner != null && (!_benchRankingOwner.SameDraft(state) || _benchRankingMode != mode))
+            {
+                obsolete = _benchRankingRequest;
+                _benchRankingRequest = null;
+                _snapshot.BenchRanking = null;
+                _benchRankingAttemptUtc = DateTime.MinValue;
+            }
+            _benchRankingOwner = mode == null ? null : state;
+            _benchRankingMode = mode;
+            if (mode == null || _benchRankingRequest != null || _snapshot.BenchChampionIds.Count == 0) return;
+            var now = DateTime.UtcNow;
+            var interval = _snapshot.BenchRanking == null ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(15);
+            if (now >= _benchRankingAttemptUtc && now - _benchRankingAttemptUtc < interval) return;
+            _snapshot.BenchRanking = null;
+            _benchRankingAttemptUtc = now;
+            _benchRankingRequest = request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            request.CancelAfter(TimeSpan.FromSeconds(10));
+        }
+
+        private async Task LoadBenchRankingAsync(LeagueBenchQuickPickState owner, string mode, CancellationTokenSource request)
+        {
+            LeagueRuntimeCompanionBenchRanking.Result result = null;
+            try
+            {
+                if (CompositionOwnerCurrent(owner))
+                    result = await LeagueRuntimeCompanionBenchRanking.ReadAsync(_leagueClient, mode, request.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { AppLog.Info("Runtime Companion bench ranking unavailable: " + error.GetType().Name); }
+            finally
+            {
+                var publish = false;
+                var current = CompositionOwnerCurrent(owner);
+                lock (_stateGate)
+                {
+                    if (ReferenceEquals(_benchRankingRequest, request))
+                    {
+                        _benchRankingRequest = null;
+                        if (!_disposed && current && !request.IsCancellationRequested && _benchRankingMode == mode &&
+                            owner.SameDraft(_benchRankingOwner) && owner.SameDraft(_snapshot.QuickPickState))
+                        {
+                            _snapshot.BenchRanking = result;
                             publish = true;
                         }
                     }
@@ -964,12 +1030,16 @@ namespace FACM.League
             CancellationTokenSource buildRequest;
             CancellationTokenSource recentRequest;
             CancellationTokenSource compositionRequest;
+            CancellationTokenSource rankingRequest;
             lock (_stateGate)
             {
                 guideRequest = _guideRequest;
                 buildRequest = _buildRequest;
                 recentRequest = _recentRequest;
                 compositionRequest = _compositionRequest;
+                rankingRequest = _benchRankingRequest;
+                _benchRankingRequest = null;
+                _benchRankingOwner = null;
                 _compositionRequest = null;
                 _compositionOwner = null;
                 _guideRequest = null;
@@ -983,6 +1053,7 @@ namespace FACM.League
             CancelAndDispose(buildRequest);
             CancelAndDispose(recentRequest);
             CancelAndDispose(compositionRequest);
+            CancelAndDispose(rankingRequest);
 
             // Do not dispose _refreshGate here. A canceled in-flight RefreshAsync still executes its
             // finally block and must be able to Release() safely. It becomes collectible with this
@@ -992,6 +1063,7 @@ namespace FACM.League
 
         internal static void ValidateForSmokeTest()
         {
+            LeagueRuntimeCompanionBenchRanking.ValidateForSmokeTest();
             LeagueChampSelectQuitSmokeTest.Validate();
             if (!LeagueLiveDataService.ParseBenchPayload(System.Text.Encoding.UTF8.GetBytes("{\"showQuitButton\":true}")).ShowQuitButton ||
                 LeagueLiveDataService.ParseBenchPayload(System.Text.Encoding.UTF8.GetBytes("{\"showQuitButton\":false}")).ShowQuitButton ||
