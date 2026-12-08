@@ -104,16 +104,16 @@ html,body{font-size:12.6px;line-height:1.5}
 #champ{gap:5px;margin-bottom:4px;min-height:30px}
 #champTitle{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #champName{min-width:0}
-#tabs{display:flex;gap:4px;position:sticky;top:0;background:var(--bg);z-index:2;padding:3px 0 5px}
+#tabs{display:flex;gap:4px;position:sticky;top:0;background:var(--bg);z-index:2;padding:2px 0 3px}
 #tabs button{flex:1;min-width:0;font-size:11px;min-height:30px;padding:3px 2px}
 #tabs button.active{border-color:var(--cyan);color:var(--cyan);background:color-mix(in srgb,var(--cyan) 14%,var(--tile))}
 .section{margin-top:4px;padding:6px 7px!important}
 .section[hidden]{display:none!important}
-#benchSection{margin-bottom:4px}
-#bench{display:grid;grid-template-columns:repeat(5,minmax(0,48px));grid-auto-rows:48px;gap:6px;
- max-height:102px;overflow-y:auto;scrollbar-width:thin}
+#benchSection{margin:4px 0 3px;padding:0 3px!important;border:0;background:transparent}
+#bench{display:grid;grid-template-columns:repeat(5,minmax(0,44px));grid-auto-rows:44px;gap:6px;
+ max-height:94px;overflow-y:auto;scrollbar-width:thin}
 #bench:empty{display:none}
-#bench .bench-choice{display:block;position:relative;min-width:0;width:100%;height:48px;min-height:0;
+#bench .bench-choice{display:block;position:relative;min-width:0;width:100%;height:44px;min-height:0;
  padding:0;border:0;border-radius:6px;background:var(--tile);overflow:visible;color:var(--text)}
 #bench .bench-choice:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
 #bench .bench-choice:disabled{opacity:.55}
@@ -125,7 +125,8 @@ html,body{font-size:12.6px;line-height:1.5}
 .actions.mayhem{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 #benchEmpty:empty{display:none}
-#augmentFilters{margin:0 0 4px}
+#augmentFilters{margin:0 0 2px}
+#augmentSection{padding-top:4px!important}
 .augment{padding:5px 0;align-items:center;gap:5px}
 .augment details summary,.rec details summary{cursor:pointer;color:var(--soft);font-size:10px}
 .rec{padding:5px 6px}
@@ -164,7 +165,7 @@ html,body{font-size:12.6px;line-height:1.5}
 </section>
 <section class="section" id="augmentSection" hidden>
 <div id="augmentFilters"><button data-filter="all" class="active">全部</button><button data-filter="prism">棱彩</button><button data-filter="gold">黄金</button><button data-filter="silver">白银</button></div>
-<input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:3px 0 5px;padding:5px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
+<input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:2px 0 3px;padding:4px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
 </section>
 <section class="section" id="teamSection" hidden><button id="draftSwaps" disabled></button><button id="teamBoostQuote" hidden disabled></button><div id="swapRequests" class="sub"></div><div id="teams" class="sub muted">等待队友数据…</div><div id="composition" class="rec" hidden></div></section>
 <section class="section" id="detailSection" hidden>

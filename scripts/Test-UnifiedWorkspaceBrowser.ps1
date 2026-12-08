@@ -425,7 +425,7 @@ Set-Content -LiteralPath $companionPath -Value $companionPage -Encoding utf8 -No
 $companionUri=([System.Uri]::new($companionPath)).AbsoluteUri
 $companionProfile=Join-Path $env:RUNNER_TEMP 'ggman-companion-browser-fixture'
 Clear-VisualPng $companionPng
-& $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$companionProfile" "--screenshot=$companionPng" '--window-size=380,480' $companionUri
+& $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' "--user-data-dir=$companionProfile" "--screenshot=$companionPng" '--force-device-scale-factor=1' '--window-size=380,480' $companionUri
 Wait-VisualPng $companionPng 'Champion Select overlay'
 $picture=[System.Drawing.Bitmap]::FromFile($companionPng)
 try {
