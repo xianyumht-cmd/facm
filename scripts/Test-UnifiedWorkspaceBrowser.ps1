@@ -185,11 +185,32 @@ var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:140
   choices:[99,81,51,12,15,1,2,3,4,5],selectable:[99,81,51,12,15,1,2,3,4,5],
   benchRatings:[{id:99,label:'S+'},{id:81,label:'#42'}],benchRankingSource:'fixture',benchRankingPatch:'16.23',
   initialPick:false,choiceRevision:2,teams:[],build:{
-    status:'ready',source:'local-test',version:'16.23',position:'none',mode:'ARAM',tier:'S',rows:[
+    status:'ready',source:'local-test',version:'16.23',position:'none',mode:'ARAM',tier:'B',rank:42,rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
       {category:'core',title:'Build fixture',evidence:'local',iconCount:2}]},
   guide:{champion:'Ashe',tier:'S',winRate:0.52,core:['A','B'],augments:[
     {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5,description:'Fixture detail'}]}};
+window.__companionReceive({data:sample});
+var imageValue='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
+var avatarPass=document.querySelector('#champAvatar').hidden &&
+ document.querySelector('#tier').textContent==='B' &&
+ document.querySelector('#champAvatar #tier')===document.querySelector('#tier') &&
+ !document.querySelector('#champ > #tier');
+window.__companionReceive({data:{type:'icon',id:22,value:imageValue}});
+var championAvatar=document.querySelector('#champAvatar'),championBadge=document.querySelector('#tier'),
+ championIcon=document.querySelector('#champIcon');
+if(championAvatar&&!championAvatar.hidden&&championBadge&&championIcon&&championAvatar.contains(championBadge)){
+ var championBadgeRect=championBadge.getBoundingClientRect(),championIconRect=championIcon.getBoundingClientRect(),
+  championAvatarRect=championAvatar.getBoundingClientRect();
+ avatarPass=avatarPass&&championBadge.textContent==='B'&&championBadge.title.includes('#42')&&
+  championBadgeRect.top<championIconRect.top&&championBadgeRect.left<championIconRect.right&&
+  championBadgeRect.right>championIconRect.right&&championBadgeRect.bottom<=championIconRect.bottom&&
+  championBadgeRect.left>=championAvatarRect.left;
+}else avatarPass=false;
+window.__companionReceive({data:Object.assign({},sample,{build:null})});
+avatarPass=avatarPass&&document.querySelector('#tier').textContent==='S';
+window.__companionReceive({data:Object.assign({},sample,{build:null,guide:Object.assign({},sample.guide,{tier:null})})});
+avatarPass=avatarPass&&document.querySelector('#tier').textContent==='';
 window.__companionReceive({data:sample});
 window.__companionReceive({data:{type:'skin',id:'cloud-light',light:true,
  background:'#F4F7FD',surface:'#FFFFFF',surfaceRaised:'#EBF2FF',
@@ -239,7 +260,7 @@ window.__companionReceive({data:{type:'asset',generation:2,key:'augment:0',value
  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII='}});
 generationPass=generationPass&&!!document.querySelector('#augments img')&&document.querySelector('#recommend .rec')===retainedBuild&&
  document.querySelector('#augments .augment')===retainedAugment&&detail.open&&detail.isConnected;
-var imageValue='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
+
 window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:1',value:imageValue}});
 window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
 window.__companionReceive({data:{type:'asset',generation:2,key:'build:1:0',value:imageValue}});
@@ -264,23 +285,16 @@ var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[9].getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
 var ratingPass=document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='S+' &&
  document.querySelector('[data-champion-id="81"] .bench-rating').textContent==='#42' &&
- document.querySelector('[data-champion-id="51"] .bench-rating')===null &&
+ document.querySelector('[data-champion-id="51"] .bench-rating').textContent==='—' &&
  document.querySelector('[data-champion-id="99"]').title.includes('16.23');
 window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
 var ratedButton=document.querySelector('[data-champion-id="99"]');
-var ratedAvatar=ratedButton.querySelector('.bench-avatar'),ratedBadge=ratedButton.querySelector('.bench-rating'),
- ratedImage=ratedAvatar&&ratedAvatar.querySelector('img');
-if(ratedAvatar&&ratedBadge&&ratedImage){
- var badgeRect=ratedBadge.getBoundingClientRect(),imageRect=ratedImage.getBoundingClientRect(),
-  avatarRect=ratedAvatar.getBoundingClientRect();
- ratingPass=ratingPass&&ratedAvatar.contains(ratedBadge)&&badgeRect.top<imageRect.top&&
-  badgeRect.left<imageRect.right&&badgeRect.right>imageRect.right&&
-  badgeRect.bottom<=imageRect.bottom&&badgeRect.left>=avatarRect.left;
-}else ratingPass=false;
+ratingPass=ratingPass&&ratedButton.querySelector('img')&&ratedButton.querySelector('.bench-rating').textContent==='S+'&&
+ ratedButton.querySelector('.bench-rating').getBoundingClientRect().bottom<=ratedButton.querySelector('img').getBoundingClientRect().top;
 window.__companionReceive({data:Object.assign({},sample,{benchRatings:[{id:99,label:'A'}]})});
 ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='A';
 window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchRatings:[],benchRankingSource:null,benchRankingPatch:null})});
-ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating')===null;
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='—';
 window.__companionReceive({data:Object.assign({},sample,{choices:[]})});
 var emptyPass=document.querySelectorAll('#bench button').length===10 &&
  Array.from(document.querySelectorAll('#bench button')).every(x=>x.disabled);
@@ -340,7 +354,7 @@ var compositionPass=!document.querySelector('#composition').hidden&&document.que
 window.__companionReceive({data:Object.assign({},sample,{connected:false,composition:null,draftObservationWarning:'选人数据中断，连接状态未确认'})});
 compositionPass=compositionPass&&document.querySelector('#composition').hidden&&document.querySelector('#statusText').textContent.includes('连接状态未确认');
 window.__companionReceive({data:sample});
-var pass=ratingPass && compositionPass && applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=avatarPass && ratingPass && compositionPass && applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&
