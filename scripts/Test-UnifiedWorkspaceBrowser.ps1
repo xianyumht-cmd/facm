@@ -183,6 +183,7 @@ $companionProbe = @'
 var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:14000,timerValidForMs:3000,timerPrecise:false,phase:'FINALIZATION',
   bench:true,benchSurface:true,guideKind:'Mayhem',allowsRunes:false,canApply:true,canApplyLoadout:true,canApplyItems:true,buildRevision:9,
   choices:[99,81,51,12,15,1,2,3,4,5],selectable:[99,81,51,12,15,1,2,3,4,5],
+  benchRatings:[{id:99,label:'S+'},{id:81,label:'#42'}],benchRankingSource:'fixture',benchRankingPatch:'16.23',
   initialPick:false,choiceRevision:2,teams:[],build:{
     status:'ready',source:'local-test',version:'16.23',position:'none',mode:'ARAM',tier:'S',rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
@@ -261,6 +262,18 @@ var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[5].offsetTop===slots[9].offsetTop && slots[5].offsetTop>slots[0].offsetTop &&
  slots.every(x=>x.getBoundingClientRect().right<=document.querySelector('#content').getBoundingClientRect().right) &&
  slots[9].getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
+var ratingPass=document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='S+' &&
+ document.querySelector('[data-champion-id="81"] .bench-rating').textContent==='#42' &&
+ document.querySelector('[data-champion-id="51"] .bench-rating').textContent==='—' &&
+ document.querySelector('[data-champion-id="99"]').title.includes('16.23');
+window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
+var ratedButton=document.querySelector('[data-champion-id="99"]');
+ratingPass=ratingPass&&ratedButton.querySelector('img')&&ratedButton.querySelector('.bench-rating').textContent==='S+'&&
+ ratedButton.querySelector('.bench-rating').getBoundingClientRect().bottom<=ratedButton.querySelector('img').getBoundingClientRect().top;
+window.__companionReceive({data:Object.assign({},sample,{benchRatings:[{id:99,label:'A'}]})});
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='A';
+window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchRatings:[],benchRankingSource:null,benchRankingPatch:null})});
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='—';
 window.__companionReceive({data:Object.assign({},sample,{choices:[]})});
 var emptyPass=document.querySelectorAll('#bench button').length===10 &&
  Array.from(document.querySelectorAll('#bench button')).every(x=>x.disabled);
@@ -320,7 +333,7 @@ var compositionPass=!document.querySelector('#composition').hidden&&document.que
 window.__companionReceive({data:Object.assign({},sample,{connected:false,composition:null,draftObservationWarning:'选人数据中断，连接状态未确认'})});
 compositionPass=compositionPass&&document.querySelector('#composition').hidden&&document.querySelector('#statusText').textContent.includes('连接状态未确认');
 window.__companionReceive({data:sample});
-var pass=compositionPass && applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
+var pass=ratingPass && compositionPass && applyPass && mutePass && timerPass && stablePass && generationPass && morePass && filterPass && searchPass && gridPass && emptyPass && partialPass && cardPass && swapPass && normalPass && defaultVisible && explicitTabKept &&
  document.querySelectorAll('#bench button').length===10 &&
  document.querySelectorAll('#recommend .rec').length===1 &&
  document.querySelectorAll('#augments .augment').length===1 &&

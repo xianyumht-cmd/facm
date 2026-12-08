@@ -386,6 +386,10 @@ namespace FACM.Presentation.Glass
                 canApplyItems = _controller.SupportsItemSetApply,
                 buildRevision = snapshot.BuildRevision,
                 choices = ids,
+                benchRatings = ids.Where(id => snapshot.BenchRankLabel(id) != null)
+                    .Select(id => new { id, label = snapshot.BenchRankLabel(id) }).ToArray(),
+                benchRankingPatch = snapshot.BenchRanking?.Patch,
+                benchRankingSource = snapshot.BenchRanking?.Source,
                 selectable = ids.Where(snapshot.CanChoose).ToArray(),
                 initialPick = snapshot.InitialCardSelection,
                 choiceRevision = snapshot.ChoiceRevision,
