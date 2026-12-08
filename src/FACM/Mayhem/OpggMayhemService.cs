@@ -719,7 +719,7 @@ namespace FACM.Mayhem
             var cached = Cache.TryRead(query, DateTime.UtcNow);
             if (cached != null && MayhemRankingSourceService.SamePatch(cached.RankingPatch, ranking.Patch) &&
                 MayhemRankingSourceService.SamePatch(cached.SelectedRankingPatch, ranking.Patch) &&
-                cached.Rank.HasValue && cached.Rank.Value > 0 && cached.Rank.Value <= 200 &&
+                (UsableRank(cached.Rank) || !string.IsNullOrWhiteSpace(cached.Tier)) &&
                 (cached.RankingTierSource == "ARAMMayhem" || cached.RankingTierSource == ranking.Source))
                 return cached;
             var key = slug + ":" + MayhemRankingSourceService.PatchOrder(ranking.Patch);
@@ -737,7 +737,8 @@ namespace FACM.Mayhem
                 ParseRankingChampion(html, result, true);
                 token.ThrowIfCancellationRequested();
                 if (!MayhemRankingSourceService.SamePatch(result.RankingPatch, ranking.Patch) ||
-                    !result.Rank.HasValue || result.Rank.Value < 1 || result.Rank.Value > 200) result = null;
+                    (!UsableRank(result.Rank) && string.IsNullOrWhiteSpace(result.Tier))) result = null;
+                else if (!UsableRank(result.Rank)) result.Rank = null;
                 lock (TierCache)
                 {
                     if (TierCache.Count >= 128 && !TierCache.ContainsKey(key))
@@ -748,6 +749,8 @@ namespace FACM.Mayhem
             }
             finally { TierReads.Release(); }
         }
+
+        private static bool UsableRank(int? rank) => rank.HasValue && rank.Value >= 1 && rank.Value <= 200;
 
         internal static async Task<IList<MayhemRankingSnapshot>> ProbeRankingSourcesAsync(CancellationToken token)
         {

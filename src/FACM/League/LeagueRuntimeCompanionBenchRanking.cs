@@ -24,7 +24,8 @@ namespace FACM.League
             internal string Source { get; }
             internal string Patch { get; }
             internal bool Derived { get; }
-            internal string Detail => string.Join(" · ", Tier, "#" + Rank, Source, Patch, Derived ? "按排名换算" : "来源评级");
+            internal string Detail => string.Join(" · ", new[] { Tier, Rank > 0 ? "#" + Rank : null,
+                Source, Patch, Derived ? "按排名换算" : "来源评级" }.Where(part => !string.IsNullOrWhiteSpace(part)));
         }
 
         internal sealed class Result
@@ -144,7 +145,7 @@ namespace FACM.League
 
         private static Rating MakeRating(MayhemTopChampion row, string mode, string source, string patch)
         {
-            if (row == null || row.Rank < 1 || row.Rank > 200) return null;
+            if (row == null || row.Rank < 0 || row.Rank > 200) return null;
             var tier = (row.Tier ?? string.Empty).Trim().ToUpperInvariant();
             switch (tier)
             {
@@ -153,7 +154,7 @@ namespace FACM.League
                 case "T0": case "T1": case "T2": case "T3": case "T4": case "T5":
                     return new Rating(tier, row.Rank, source, patch, row.TierDerived);
                 default:
-                    return mode == "mayhem" ? new Rating(OpggMayhemService.InferTier(row.Rank), row.Rank, source, patch, true) : null;
+                    return mode == "mayhem" && row.Rank > 0 ? new Rating(OpggMayhemService.InferTier(row.Rank), row.Rank, source, patch, true) : null;
             }
         }
 

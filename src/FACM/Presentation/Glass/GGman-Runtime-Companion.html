@@ -273,7 +273,8 @@ const id=Number(snapshot&&snapshot.championId)||0;
 const icon=id>0?icons.get(id):null;
 const host=$('champAvatar'),image=$('champIcon'),tier=$('tier');
 const b=snapshot&&snapshot.build,g=snapshot&&snapshot.guide;
-const label=snapshot&&snapshot.currentTier||(b&&b.tier?String(b.tier):g&&g.tier?String(g.tier):'');
+const label=snapshot&&Object.prototype.hasOwnProperty.call(snapshot,'currentTier')?(snapshot.currentTier||''):
+ b&&b.tier?String(b.tier):g&&g.tier?String(g.tier):'';
 const detail=b&&b.tier?String(b.tier)+(b.rank?' · #'+b.rank:''):label;
 tier.textContent=label;
 tier.title=detail;

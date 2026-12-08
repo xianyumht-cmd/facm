@@ -404,11 +404,21 @@ $picture=[System.Drawing.Bitmap]::FromFile($companionPng)
 try {
   $mark=$picture.GetPixel(4,4)
   if ($mark.G -lt 180 -or $mark.R -gt 140) { throw 'Champion Select overlay JS fixture or visual rendering failed.' }
-  $background=$picture.GetPixel(25,80)
+  $background=$picture.GetPixel($picture.Width-18,53)
   if ($background.R -lt 200 -or $background.G -lt 200 -or $background.B -lt 200) {
     throw 'Champion Select overlay ignored the light skin palette.'
   }
 } finally { $picture.Dispose() }
+$compactCompanionPng=Join-Path $target.FullName 'champselect-companion-compact-150.png'
+$compactCompanionProfile=Join-Path $env:RUNNER_TEMP 'ggman-companion-browser-fixture-150'
+Clear-VisualPng $compactCompanionPng
+& $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' '--force-device-scale-factor=1.5' "--user-data-dir=$compactCompanionProfile" "--screenshot=$compactCompanionPng" '--window-size=320,420' $companionUri
+Wait-VisualPng $compactCompanionPng 'Champion Select compact overlay at 150% DPI'
+$compactPicture=[System.Drawing.Bitmap]::FromFile($compactCompanionPng)
+try {
+  $mark=$compactPicture.GetPixel(5,5)
+  if ($mark.G -lt 180 -or $mark.R -gt 140) { throw 'Champion Select compact overlay fixture failed at 150% DPI.' }
+} finally { $compactPicture.Dispose() }
 Write-Host 'Champion Select WebView2 overlay HTML fixture rendered.'
 
 
