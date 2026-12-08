@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.101",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.101/FACM.exe",
   "sha256": "A1315A97679380729BB39A06175FA6E87287F9029089E4DDE639D8B9FCEAC657",
   "release_notes": "GGman 3.5.101 非强制更新：将选人助手当前英雄已有的 B/A/S/S+ 评级徽标移至当前英雄头像右上角，不新增独立英雄强度模块；继续复用现有 Build Advisor/海斗攻略评级及其数据优先级，候选与替补英雄原有评级和选择操作保持不变。",
-  "published_at": "2026-12-08T18:09:45.4251370+00:00"
+  "published_at": "2026-12-08T18:09:56.0523908+00:00"
 }
