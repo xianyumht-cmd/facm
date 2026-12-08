@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.101",
+  "enabled": false,
+  "version": "3.5.102",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.101/FACM.exe",
-  "sha256": "A1315A97679380729BB39A06175FA6E87287F9029089E4DDE639D8B9FCEAC657",
-  "release_notes": "GGman 3.5.101 非强制更新：将选人助手当前英雄已有的 B/A/S/S+ 评级徽标移至当前英雄头像右上角，不新增独立英雄强度模块；继续复用现有 Build Advisor/海斗攻略评级及其数据优先级，候选与替补英雄原有评级和选择操作保持不变。",
-  "published_at": "2026-12-08T18:09:56.0523908+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.102/FACM.exe",
+  "sha256": "2DA6CEB17B195FF1289C2C471F5CE4B4A4C2103B99F64932673A0BEA87AC580D",
+  "release_notes": "GGman 3.5.102 非强制更新：控制中心新增一键配置，可预览并应用基础、半自动和全自动设置，支持关闭全部及恢复上一次配置。选人助手在候选、替补及当前英雄头像右上角显示可核实的模式评级，保留候选位置和选择操作。",
+  "published_at": "2026-12-08T19:32:25.9185144+00:00"
 }
