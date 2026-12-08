@@ -391,12 +391,33 @@ var pass=avatarPass && ratingPass && compositionPass && applyPass && mutePass &&
  document.querySelector('#timer').textContent==='14s' &&
  getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()==='#F4F7FD' &&
  document.documentElement.dataset.skin==='cloud-light';
+var namedChecks={avatar:avatarPass,rating:ratingPass,composition:compositionPass,apply:applyPass,mute:mutePass,
+ timer:timerPass,stable:stablePass,generation:generationPass,more:morePass,filter:filterPass,search:searchPass,
+ grid:gridPass,empty:emptyPass,partial:partialPass,card:cardPass,swap:swapPass,normal:normalPass,
+ defaultVisible:defaultVisible,explicitTab:explicitTabKept};
+Object.keys(namedChecks).forEach(function(label,i){
+ var result=document.createElement('span');
+ result.style.cssText='position:fixed;left:'+((i+1)*14)+'px;top:0;width:10px;height:10px;z-index:2147483647;background:'+
+  (namedChecks[label]?'#00ff00':'#ff0000');
+ document.body.appendChild(result);
+});
 var mark=document.createElement('div');
 mark.style.cssText='position:fixed;left:0;top:0;width:12px;height:12px;z-index:2147483647;background:'+
  (pass?'#00ff00':'#ff0000');
 document.body.appendChild(mark);
 </script>
 '@
+function Get-CompanionFixtureFailures([System.Drawing.Bitmap]$Picture,[double]$Dpi) {
+  $names=@('avatar','rating','composition','apply','mute','timer','stable','generation','more','filter','search',
+    'grid','empty','partial','card','swap','normal','defaultVisible','explicitTab')
+  for ($i=0; $i -lt $names.Length; $i++) {
+    $x=[int](((($i+1)*14)+4)*$Dpi)
+    $y=[int](4*$Dpi)
+    if ($x -ge $Picture.Width -or $y -ge $Picture.Height) { "out-of-frame:$($names[$i])"; continue }
+    $pixel=$Picture.GetPixel($x,$y)
+    if ($pixel.G -lt 180 -or $pixel.R -gt 140) { "$($names[$i])=$($pixel.R),$($pixel.G),$($pixel.B)" }
+  }
+}
 $companionPage=$companion.Replace('<script>', $companionMock + '<script>').Replace('</body>', $companionProbe + '</body>')
 $companionPath=Join-Path $target.FullName 'champselect-companion.html'
 $companionPng=Join-Path $target.FullName 'champselect-companion.png'
@@ -409,7 +430,9 @@ Wait-VisualPng $companionPng 'Champion Select overlay'
 $picture=[System.Drawing.Bitmap]::FromFile($companionPng)
 try {
   $mark=$picture.GetPixel(4,4)
-  if ($mark.G -lt 180 -or $mark.R -gt 140) { throw 'Champion Select overlay JS fixture or visual rendering failed.' }
+  if ($mark.G -lt 180 -or $mark.R -gt 140) {
+    throw "Champion Select overlay JS fixture or visual rendering failed. Checks: $((Get-CompanionFixtureFailures $picture 1) -join '; ')"
+  }
   $background=$picture.GetPixel($picture.Width-18,53)
   if ($background.R -lt 200 -or $background.G -lt 200 -or $background.B -lt 200) {
     throw 'Champion Select overlay ignored the light skin palette.'
@@ -423,7 +446,9 @@ Wait-VisualPng $compactCompanionPng 'Champion Select compact overlay at 150% DPI
 $compactPicture=[System.Drawing.Bitmap]::FromFile($compactCompanionPng)
 try {
   $mark=$compactPicture.GetPixel(5,5)
-  if ($mark.G -lt 180 -or $mark.R -gt 140) { throw 'Champion Select compact overlay fixture failed at 150% DPI.' }
+  if ($mark.G -lt 180 -or $mark.R -gt 140) {
+    throw "Champion Select compact overlay fixture failed at 150% DPI. Checks: $((Get-CompanionFixtureFailures $compactPicture 1.5) -join '; ')"
+  }
 } finally { $compactPicture.Dispose() }
 Write-Host 'Champion Select WebView2 overlay HTML fixture rendered.'
 
