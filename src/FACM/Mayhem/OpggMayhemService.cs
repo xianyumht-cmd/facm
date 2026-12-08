@@ -274,7 +274,10 @@ namespace FACM.Mayhem
                     }
 
                     if (string.IsNullOrWhiteSpace(result.Tier) && result.Rank.HasValue)
+                    {
                         result.Tier = InferTier(result.Rank.Value);
+                        result.RankingTierDerived = true;
+                    }
 
                     result.SourceNote = BuildSourceNote(
                         ranking, !string.IsNullOrWhiteSpace(rankingHtml),
@@ -330,6 +333,8 @@ namespace FACM.Mayhem
                 result.Rank = null;
                 result.WinRate = null;
                 result.Tier = null;
+                result.RankingTierSource = null;
+                result.RankingTierDerived = false;
                 result.PickRate = null;
             }
 
@@ -339,6 +344,8 @@ namespace FACM.Mayhem
                 result.Rank = hexChampion.Rank;
                 result.WinRate = hexChampion.WinRate;
                 result.Tier = hexChampion.Tier;
+                result.RankingTierSource = "Hexdata";
+                result.RankingTierDerived = hexChampion.RankingTierDerived;
             }
 
             var current = selected.TopTen.FirstOrDefault(item =>
@@ -351,6 +358,8 @@ namespace FACM.Mayhem
                 result.Rank = current.Rank;
                 result.WinRate = current.WinRate;
                 result.Tier = current.Tier;
+                result.RankingTierSource = selected.Source;
+                result.RankingTierDerived = current.TierDerived;
             }
         }
 
@@ -480,6 +489,11 @@ namespace FACM.Mayhem
                     WinRate = 50 + rank, Tier = "S"
                 }).ToList()
             };
+            var tierOnly = new MayhemChampionResult();
+            ParseRankingChampion("Patch: 16.23 Rank: 74", tierOnly, true);
+            if (tierOnly.Rank != 74 || tierOnly.RankingPatch != "16.23" || tierOnly.RankingTierSource != "ARAMMayhem" ||
+                tierOnly.Augments.Count != 0 || InferTier(tierOnly.Rank.Value) != "B")
+                throw new InvalidOperationException("Bounded champion rating detail parsing changed.");
             var boundaryHome = ParseTopTen("TOP 10 1 HeroOne S+ 100% 2 HeroTwo S+ 0.25%");
             if (boundaryHome.Count != 2 || boundaryHome[0].WinRate != 100 || boundaryHome[1].WinRate != 0.25 ||
                 ParseTopTen("TOP 10 1 HeroOne S+ 150%").Count != 0)
@@ -682,6 +696,62 @@ namespace FACM.Mayhem
             }
         }
 
+        // Use the same three shared ranking pages and selection policy as the champion guide.
+        // A quick TOP10 result must not prevent reading a complete roster from another page.
+        internal static async Task<MayhemRankingSnapshot> QueryChampionRankingAsync(CancellationToken token)
+        {
+            var sources = await ProbeRankingSourcesAsync(token).ConfigureAwait(false);
+            return MayhemRankingSourceService.Select(sources.ToArray());
+        }
+
+        // Only the existing champion ranking detail is needed when the selected ranking
+        // lacks a row. Do not fetch augments, equipment, balance or visual assets.
+        private static readonly Dictionary<string, Tuple<DateTime, MayhemChampionResult>> TierCache =
+            new Dictionary<string, Tuple<DateTime, MayhemChampionResult>>(StringComparer.Ordinal);
+        private static readonly SemaphoreSlim TierReads = new SemaphoreSlim(4, 4);
+
+        internal static async Task<MayhemChampionResult> QueryChampionTierAsync(
+            string query, MayhemRankingSnapshot ranking, CancellationToken token)
+        {
+            if (!MayhemRankingSourceService.IsComplete(ranking) ||
+                !ChampionAliases.TryResolve(query, out var slug) ||
+                !Regex.IsMatch(slug, @"^[a-z0-9-]{1,40}$")) return null;
+            var cached = Cache.TryRead(query, DateTime.UtcNow);
+            if (cached != null && MayhemRankingSourceService.SamePatch(cached.RankingPatch, ranking.Patch) &&
+                MayhemRankingSourceService.SamePatch(cached.SelectedRankingPatch, ranking.Patch) &&
+                (UsableRank(cached.Rank) || !string.IsNullOrWhiteSpace(cached.Tier)) &&
+                (cached.RankingTierSource == "ARAMMayhem" || cached.RankingTierSource == ranking.Source))
+                return cached;
+            var key = slug + ":" + MayhemRankingSourceService.PatchOrder(ranking.Patch);
+            await TierReads.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                lock (TierCache)
+                {
+                    if (TierCache.TryGetValue(key, out var entry) && entry.Item1 > DateTime.UtcNow)
+                        return entry.Item2;
+                }
+                var html = await GetSafeAsync(RankingBaseUrl + "/build/" + slug + "/",
+                    TimeSpan.FromSeconds(2.8), token).ConfigureAwait(false);
+                var result = new MayhemChampionResult { Query = query, ChampionSlug = slug };
+                ParseRankingChampion(html, result, true);
+                token.ThrowIfCancellationRequested();
+                if (!MayhemRankingSourceService.SamePatch(result.RankingPatch, ranking.Patch) ||
+                    (!UsableRank(result.Rank) && string.IsNullOrWhiteSpace(result.Tier))) result = null;
+                else if (!UsableRank(result.Rank)) result.Rank = null;
+                lock (TierCache)
+                {
+                    if (TierCache.Count >= 128 && !TierCache.ContainsKey(key))
+                        TierCache.Remove(TierCache.OrderBy(pair => pair.Value.Item1).First().Key);
+                    TierCache[key] = Tuple.Create(DateTime.UtcNow.AddMinutes(result == null ? 1 : 10), result);
+                }
+                return result;
+            }
+            finally { TierReads.Release(); }
+        }
+
+        private static bool UsableRank(int? rank) => rank.HasValue && rank.Value >= 1 && rank.Value <= 200;
+
         internal static async Task<IList<MayhemRankingSnapshot>> ProbeRankingSourcesAsync(CancellationToken token)
         {
             var hexdataTask = GetSafeAsync(HexdataHeroesUrl, TimeSpan.FromSeconds(3.5), token);
@@ -735,7 +805,7 @@ namespace FACM.Mayhem
                 Name = row.Name,
                 Slug = row.Slug,
                 WinRate = row.WinRate,
-                Tier = row.Rank <= 10 ? "S+" : InferTier(row.Rank)
+                Tier = InferTier(row.Rank), TierDerived = true
             }).ToList();
 
             var normalizedQuery = ChampionAliases.Normalize(query);
@@ -754,6 +824,8 @@ namespace FACM.Mayhem
             result.Rank = target.Rank;
             result.WinRate = target.WinRate;
             result.Tier = InferTier(target.Rank);
+            result.RankingTierSource = "Hexdata";
+            result.RankingTierDerived = true;
             return true;
         }
 
@@ -976,7 +1048,7 @@ namespace FACM.Mayhem
             if (augments.Count > 0) result.Augments = augments;
         }
 
-        private static void ParseRankingChampion(string html, MayhemChampionResult result)
+        private static void ParseRankingChampion(string html, MayhemChampionResult result, bool ratingOnly = false)
         {
             if (string.IsNullOrWhiteSpace(html)) return;
             var text = CleanText(NormalizeEscapedHtml(html));
@@ -985,7 +1057,11 @@ namespace FACM.Mayhem
             var overviewRank = Match(overview, @"\b(?:S\+|S|A|B|C|D|F)\s*#(?<v>\d{1,3})\s*Rank", false);
             int currentRank;
             if (int.TryParse(overviewRank, out currentRank) && currentRank > 0)
+            {
                 result.Rank = currentRank;
+                result.RankingTierSource = "ARAMMayhem";
+                result.RankingTierDerived = false;
+            }
             var overviewTier = Match(overview, @"\b(?<v>S\+|S|A|B|C|D|F)\s*#\d{1,3}\s*Rank", false);
             if (!string.IsNullOrWhiteSpace(overviewTier)) result.Tier = overviewTier;
 
@@ -995,6 +1071,15 @@ namespace FACM.Mayhem
                 result.RankingPatch);
             if (string.IsNullOrWhiteSpace(result.Tier))
                 result.Tier = Match(text, "\\b(?<v>S\\+|S|A|B|C|D|F)\\s+Tier\\s+ARAM", false);
+            if (!result.Rank.HasValue)
+            {
+                int rank;
+                var rankText = Match(text, "Rank\\s*:\\s*(?<v>\\d{1,3})", false);
+                if (int.TryParse(rankText, NumberStyles.Integer, CultureInfo.InvariantCulture, out rank)) result.Rank = rank;
+            }
+
+            if (result.Rank.HasValue) result.RankingTierSource = "ARAMMayhem";
+            if (ratingOnly) return;
             if (!result.WinRate.HasValue)
                 result.WinRate = FirstRate(
                     Match(text, "(?<v>\\d{1,2}(?:\\.\\d+)?)%\\s*WR", false),
@@ -1004,13 +1089,6 @@ namespace FACM.Mayhem
                 Match(text, "(?<v>\\d{1,2}(?:\\.\\d+)?)%\\s*PR", false),
                 Match(text, "pick rate\\s*(?<v>\\d{1,2}(?:\\.\\d+)?)%", false),
                 result.PickRate);
-
-            if (!result.Rank.HasValue)
-            {
-                int rank;
-                var rankText = Match(text, "Rank\\s*:\\s*(?<v>\\d{1,3})", false);
-                if (int.TryParse(rankText, NumberStyles.Integer, CultureInfo.InvariantCulture, out rank)) result.Rank = rank;
-            }
 
             result.BalanceSummary = ParseBalanceAdjustments(text);
             if (result.Augments.Count == 0) result.Augments = ParseRankingAugments(text, 8);
@@ -1047,7 +1125,7 @@ namespace FACM.Mayhem
                     Name = name,
                     Slug = ChampionAliases.Slugify(name),
                     WinRate = win,
-                    Tier = First(match.Groups["t"].Value, rank <= 7 ? "S+" : "S")
+                    Tier = First(match.Groups["t"].Value, InferTier(rank)), TierDerived = !match.Groups["t"].Success
                 });
             }
             return output.OrderBy(item => item.Rank).Take(10).ToList();
@@ -1173,7 +1251,7 @@ namespace FACM.Mayhem
             return match.Success ? match.Groups["v"].Value.Trim() : text;
         }
 
-        private static string InferTier(int rank)
+        internal static string InferTier(int rank)
         {
             if (rank <= 10) return "S+";
             if (rank <= 30) return "S";

@@ -205,7 +205,7 @@ namespace FACM.League
             Configure(autoPick, pickId, autoBan, banId, string.Empty);
         }
 
-        public void Configure(bool autoPick, int pickId, bool autoBan, int banId, string profilesJson)
+        public void Configure(bool autoPick, int pickId, bool autoBan, int banId, string profilesJson, bool startCurrent = true)
         {
             pickId = Math.Max(0, Math.Min(10000, pickId));
             banId = Math.Max(0, Math.Min(10000, banId));
@@ -227,7 +227,7 @@ namespace FACM.League
                 _episodeOwner = null;
             }
             Cancel(previous);
-            StartIfEligible();
+            if (startCurrent) StartIfEligible();
         }
 
         public void Observe(LeagueDashboardPhaseState state)

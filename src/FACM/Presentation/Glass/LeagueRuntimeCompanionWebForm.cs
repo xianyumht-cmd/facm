@@ -391,8 +391,11 @@ namespace FACM.Presentation.Glass
                 canApplyItems = _controller.SupportsItemSetApply,
                 buildRevision = snapshot.BuildRevision,
                 choices = ids,
+                benchSlots = snapshot.BenchSlots,
+                benchEpoch = snapshot.BenchEpoch,
+                currentTier = snapshot.CurrentChampionTier,
                 benchRatings = ids.Where(id => snapshot.BenchRankLabel(id) != null)
-                    .Select(id => new { id, label = snapshot.BenchRankLabel(id) }).ToArray(),
+                    .Select(id => new { id, label = snapshot.BenchRankLabel(id), detail = snapshot.BenchRating(id).Detail }).ToArray(),
                 benchRankingPatch = snapshot.BenchRanking?.Patch,
                 benchRankingSource = snapshot.BenchRanking?.Source,
                 selectable = ids.Where(snapshot.CanChoose).ToArray(),

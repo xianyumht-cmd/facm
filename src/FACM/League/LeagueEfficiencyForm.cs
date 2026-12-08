@@ -57,6 +57,7 @@ namespace FACM.League
         private readonly ComboBox _stopPolicy;
         private readonly NumericUpDown _stopAfterSeconds;
         private readonly Label _help;
+        private Action _refreshAutomationPreset;
         private readonly Label _status;
         private readonly Label _honorStatus;
         private readonly Label _invitationStatus;
@@ -214,7 +215,8 @@ namespace FACM.League
                 TextAlign = ContentAlignment.TopLeft,
                 AutoEllipsis = true
             };
-            root.Controls.Add(_help, 0, 1);
+            root.RowStyles[1].Height = 184;
+            var presetPanel = CreateAutomationPresetPanel();
             root.Controls.Add(SectionLabel(T(LeagueEfficiencyUiTextKeys.HotkeySection)), 0, 2);
 
             _exitGame = AddHotkeyRow(root, 3, T(LeagueEfficiencyUiTextKeys.ExitGame), T(LeagueEfficiencyUiTextKeys.ExitGameHint), _module.ExitGameHotkey);
@@ -576,7 +578,7 @@ namespace FACM.League
             _module.DynamicMessageContextChanged += HandleInsightContextChanged;
             AppSettings.Saved += HandleSettingsSaved;
             FormClosed += HandleFormClosed;
-            InstallSectionJump(root);
+            InstallSectionJump(root, presetPanel);
             Controls.Add(root);
             VisibleChanged += delegate
             {
@@ -588,6 +590,47 @@ namespace FACM.League
             _loading = false;
             UpdateMatchmakingControlStates();
             _ = LoadChampionCatalogAsync();
+        }
+
+        private Control CreateAutomationPresetPanel()
+        {
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 33));
+            panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            var heading = new Label { Dock = DockStyle.Fill, ForeColor = FacmDesignSystem.Text };
+            var selection = new ComboBox { Width = 166, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = UiTextRuntime.Text(UiTextKeys.AutomationPresetTitle) };
+            selection.Items.AddRange(new object[] { UiTextRuntime.Text(UiTextKeys.AutomationPresetCustom), UiTextRuntime.Text(UiTextKeys.AutomationPresetBasic), UiTextRuntime.Text(UiTextKeys.AutomationPresetSemi), UiTextRuntime.Text(UiTextKeys.AutomationPresetFull), UiTextRuntime.Text(UiTextKeys.AutomationPresetOff), UiTextRuntime.Text(UiTextKeys.AutomationPresetUndo) });
+            selection.SelectedIndex = 0;
+            var apply = CreateButton(UiTextRuntime.Text(UiTextKeys.AutomationPresetApply), 95, FacmButtonTone.Primary);
+            var outcome = new Label { AutoSize = true, ForeColor = FacmDesignSystem.TextMuted, Margin = new Padding(6, 6, 0, 0) };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+            actions.Controls.Add(selection);
+            actions.Controls.Add(apply);
+            actions.Controls.Add(outcome);
+            var preview = new Label { Dock = DockStyle.Fill, ForeColor = FacmDesignSystem.TextMuted };
+            Func<string> key = () => selection.SelectedIndex > 0 ? LeagueAutomationPresets.Keys[selection.SelectedIndex - 1] : null;
+            _refreshAutomationPreset = () =>
+            {
+                var choice = _module.PreviewAutomationPreset(key());
+                heading.Text = UiTextRuntime.Text(UiTextKeys.AutomationPresetTitle) + " · " + _module.AutomationPresetName;
+                preview.Text = LeagueAutomationPresets.Describe(choice);
+                apply.Enabled = choice?.Changed == true;
+            };
+            selection.SelectedIndexChanged += delegate { outcome.Text = string.Empty; _refreshAutomationPreset(); };
+            apply.Click += delegate
+            {
+                outcome.Text = _module.ApplyAutomationPreset(key(), choice =>
+                    MessageBox.Show(this, LeagueAutomationPresets.Confirmation + Environment.NewLine +
+                        LeagueAutomationPresets.Describe(choice), UiTextRuntime.Text(UiTextKeys.AutomationPresetApply), MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes);
+                _refreshAutomationPreset();
+            };
+            panel.Controls.Add(heading, 0, 0);
+            panel.Controls.Add(actions, 0, 1);
+            panel.Controls.Add(preview, 0, 2);
+            _refreshAutomationPreset();
+            return panel;
         }
 
         private void ShowInsights()
@@ -1474,7 +1517,7 @@ namespace FACM.League
 
         private bool _reflowingSettingRows;
 
-        private void InstallSectionJump(TableLayoutPanel root)
+        private void InstallSectionJump(TableLayoutPanel root, Control presetPanel)
         {
             var sections = root.Controls.Cast<Control>()
                 .Select(control => new
@@ -1512,7 +1555,12 @@ namespace FACM.League
             };
             if (selector.Items.Count > 0) selector.SelectedIndex = 0;
             jump.Controls.Add(selector, 1, 0);
-            root.Controls.Add(jump, 0, 1);
+            var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+            header.RowStyles.Add(new RowStyle(SizeType.Absolute, 47));
+            header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            header.Controls.Add(jump, 0, 0);
+            header.Controls.Add(presetPanel, 0, 1);
+            root.Controls.Add(header, 0, 1);
         }
 
         internal static int RequiredSettingRowHeightForSmokeTest(int titleHeight, int hintHeight)
@@ -2099,6 +2147,7 @@ namespace FACM.League
                 // actual settings object on the UI thread instead of retaining stale strategies.
                 BeginInvoke(new Action(delegate
                 {
+                    _refreshAutomationPreset?.Invoke();
                     RefreshPostGameSettingsFromModule();
                     RefreshMatchmakingSettingsFromModule();
                     RefreshReconnectSettingsFromModule();

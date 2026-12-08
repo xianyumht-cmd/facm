@@ -164,7 +164,7 @@ namespace FACM.AppHost.Modules
                 () => _leagueClient.CurrentSession);
             _matchmaking.Configure(AutoMatchmakingEnabled, AutoAcceptEnabled, AutoMatchmakingMinPartySize, AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees, AutoMatchmakingRoomNotices);
             _readyReminder = new LeagueReadyReminderController(_leagueClient, () => _leagueClient.CurrentSession,
-                () => _leagueClient.CachedSession, () => ReadyReminderEnabled, () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
+                () => _leagueClient.CachedSession, () => Active(ReadyReminderEnabled, LeagueAutomation.Reminder), () => _dashboard.CurrentGameflowState, guard => ReadyReminder?.Invoke(guard));
             _matchmakingStop = new LeagueMatchmakingStopController(_leagueClient, matchmakingWriter,
                 () => _leagueClient.CurrentSession);
             ConfigureMatchmakingStopController();
@@ -1065,10 +1065,59 @@ namespace FACM.AppHost.Modules
             _lobbyInvitations?.Observe(_dashboard.CurrentGameflowState);
         }
 
+        private readonly object _presetGate = new object();
+        private string _presetPhase;
+
+        internal string AutomationPresetName => LeagueAutomationPresets.Current(_settingsModule.Settings);
+        internal LeagueAutomationPresets.Preview PreviewAutomationPreset(string key) =>
+            LeagueAutomationPresets.Resolve(_settingsModule.Settings, key);
+
+        internal string ApplyAutomationPreset(string key, Func<LeagueAutomationPresets.Preview, bool> confirm)
+        {
+            var preview = PreviewAutomationPreset(key);
+            if (preview == null || !preview.Changed) return UiTextRuntime.Text(UiTextKeys.AutomationPresetUnchanged);
+            if (preview.NeedsConfirmation && !confirm(preview)) return UiTextRuntime.Text(UiTextKeys.AutomationPresetCanceled);
+            lock (_presetGate)
+            {
+                var current = PreviewAutomationPreset(key);
+                if (current == null || current.Previous != preview.Previous || current.Mask != preview.Mask)
+                    return UiTextRuntime.Text(UiTextKeys.AutomationPresetStale);
+                var previousPhase = _presetPhase;
+                _presetPhase = AutomationPhase(_dashboard.CurrentGameflowState);
+                var settings = _settingsModule.Settings;
+                if (!LeagueAutomationPresets.Apply(settings, current, settings.TrySave))
+                {
+                    _presetPhase = previousPhase;
+                    return UiTextRuntime.Text(UiTextKeys.AutomationPresetFailed);
+                }
+                return settings.AutomationDeferred != 0 ? UiTextRuntime.Text(UiTextKeys.AutomationPresetDeferred) : UiTextRuntime.Text(UiTextKeys.AutomationPresetSaved);
+            }
+        }
+
+        private static string AutomationPhase(LeagueDashboardPhaseState state) =>
+            state?.Connected == true ? state.Phase : null;
+
+        private bool Active(bool enabled, LeagueAutomation bit) =>
+            enabled && _settingsModule.Settings.AutomationCanRun(bit);
+
+        private void ConfigurePresetOwners(bool startCurrent)
+        {
+            _postGame?.Configure(Active(AutoHonorEnabled, LeagueAutomation.Honor),
+                Active(AutoReturnLobbyEnabled, LeagueAutomation.Return), AutoHonorStrategy, AutoHonorVoteLimit);
+            _reconnect?.Configure(Active(AutoReconnectEnabled, LeagueAutomation.Reconnect), startCurrent);
+            _matchmaking?.Configure(Active(AutoMatchmakingEnabled, LeagueAutomation.Search),
+                Active(AutoAcceptEnabled, LeagueAutomation.Accept), AutoMatchmakingMinPartySize,
+                AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees,
+                AutoMatchmakingRoomNotices, startCurrent);
+            ConfigureMatchmakingStopController();
+            ConfigureAutoSelect(startCurrent);
+            ConfigureLobbyInvitations();
+        }
+
         private void ConfigureLobbyInvitations()
         {
-            _lobbyInvitations?.Configure(AutoHandleInvitationsEnabled, SkipInvitationsWhenAway,
-                InvitationStrategiesJson, AutoSkipLeaderEnabled);
+            _lobbyInvitations?.Configure(Active(AutoHandleInvitationsEnabled, LeagueAutomation.Invitations), SkipInvitationsWhenAway,
+                InvitationStrategiesJson, Active(AutoSkipLeaderEnabled, LeagueAutomation.Leader));
         }
 
         private void HandleAppSettingsSaved(AppSettings settings)
@@ -1085,18 +1134,12 @@ namespace FACM.AppHost.Modules
             }
             // Cloud restore updates the same Settings object. Reconfigure all opt-in
             // gameflow owners, including post-game and reconnect, before observing the phase.
-            _postGame?.Configure(AutoHonorEnabled, AutoReturnLobbyEnabled, AutoHonorStrategy, AutoHonorVoteLimit);
+            ConfigurePresetOwners(settings.AutomationDeferred == 0);
             _postGame?.Observe(_dashboard.CurrentGameflowState);
-            _reconnect?.Configure(AutoReconnectEnabled);
             _reconnect?.Observe(_dashboard.CurrentGameflowState);
-            _matchmaking?.Configure(AutoMatchmakingEnabled, AutoAcceptEnabled, AutoMatchmakingMinPartySize,
-                AutoMatchmakingStartDelayMs, AutoAcceptDelayMs, AutoMatchmakingWaitForInvitees, AutoMatchmakingRoomNotices);
             _matchmaking?.Observe(_dashboard.CurrentGameflowState);
-            ConfigureMatchmakingStopController();
             _matchmakingStop?.Observe(_dashboard.CurrentGameflowState);
-            ConfigureAutoSelect();
             _autoSelect?.Observe(_dashboard.CurrentGameflowState);
-            ConfigureLobbyInvitations();
             _lobbyInvitations.Observe(_dashboard.CurrentGameflowState);
             ConfigureAramTeamSide();
             _aramSide?.Observe(_dashboard.CurrentGameflowState);
@@ -1138,10 +1181,10 @@ namespace FACM.AppHost.Modules
             _autoSelect?.SetTemporarilyDisabled(paused);
         }
 
-        private void ConfigureAutoSelect()
+        private void ConfigureAutoSelect(bool startCurrent = true)
         {
-            _autoSelect?.Configure(AutoPickEnabled, AutoPickChampionId, AutoBanEnabled,
-                AutoBanChampionId, AutoSelectProfilesJson);
+            _autoSelect?.Configure(Active(AutoPickEnabled, LeagueAutomation.Pick), AutoPickChampionId,
+                Active(AutoBanEnabled, LeagueAutomation.Ban), AutoBanChampionId, AutoSelectProfilesJson, startCurrent);
         }
 
         public void UpdateAutoSelectProfiles(string profiles)
@@ -1206,7 +1249,7 @@ namespace FACM.AppHost.Modules
             if (_matchmakingStop == null) return;
             // The stop strategy belongs to the auto-matchmaking workflow. Turning auto matchmaking
             // off also turns this automatic DELETE behavior off, even when an old policy is saved.
-            var effective = AutoMatchmakingEnabled
+            var effective = Active(AutoMatchmakingEnabled, LeagueAutomation.Search)
                 ? AutoMatchmakingStopPolicy
                 : LeagueMatchmakingStopPolicyCodec.Never;
             _matchmakingStop.Configure(effective, AutoMatchmakingStopAfterMs);
@@ -1286,6 +1329,17 @@ namespace FACM.AppHost.Modules
         private void HandleGameflowState(LeagueDashboardPhaseState state)
         {
             if (_disposed) return;
+            lock (_presetGate)
+            {
+                var settings = _settingsModule.Settings;
+                if (settings.AutomationDeferred != 0 &&
+                    !string.Equals(_presetPhase, AutomationPhase(state), StringComparison.Ordinal) &&
+                    state?.Connected == true && !string.IsNullOrEmpty(state.Phase))
+                {
+                    settings.AutomationDeferred = 0;
+                    ConfigurePresetOwners(false);
+                }
+            }
             _encounterRecorder?.Observe(state);
             _tagReminders?.Observe(state);
             _dynamicMessages?.Observe(state);

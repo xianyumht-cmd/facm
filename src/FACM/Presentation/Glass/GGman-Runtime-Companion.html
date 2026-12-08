@@ -30,13 +30,14 @@ h2,h3,p{margin:0}
 .section h3{font-size:12px;letter-spacing:.2px;margin-bottom:7px;display:flex;align-items:center;justify-content:space-between}
 .muted{color:var(--soft)}.accent{color:var(--cyan)}.warn{color:var(--warn)}.sub{font-size:11px}
 #champ{display:flex;gap:7px;align-items:center}
-#champAvatar{position:relative;width:30px;height:30px;flex:0 0 30px;overflow:visible}
+#champAvatar{position:relative;width:40px;height:40px;flex:0 0 40px;overflow:visible}
 #champAvatar[hidden]{display:none}
-#champIcon{display:block;width:30px;height:30px;border-radius:7px;object-fit:cover;background:#1e4256}
+#champIcon{display:block;width:40px;height:40px;border-radius:7px;object-fit:cover;background:#1e4256}
 #champName{flex:1;min-width:0}
 #champTitle{font-size:14px;font-weight:800;white-space:normal}
 #champHint{font-size:11px;color:var(--soft)}
-#tier{position:absolute;top:-4px;right:-5px;z-index:1;min-width:16px;height:16px;line-height:14px;padding:0 4px;border:1px solid #0b233a;border-radius:5px;background:#12394d;color:var(--cyan);font-size:10px;font-weight:800;text-align:center;white-space:nowrap;box-shadow:0 1px 3px #0008;pointer-events:none}
+#tier{position:absolute;top:1px;right:1px;z-index:1;padding:1px 3px;border-radius:4px;
+ color:#f8faff;background:rgba(15,19,28,.94);font-size:10px;line-height:12px;font-weight:700;pointer-events:none}
 #tier:empty{display:none}
 #bench{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .bench-choice{padding:6px 2px;display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;min-width:0}
@@ -103,23 +104,29 @@ html,body{font-size:12.6px;line-height:1.5}
 #champ{gap:5px;margin-bottom:4px;min-height:30px}
 #champTitle{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #champName{min-width:0}
-#tabs{display:flex;gap:4px;position:sticky;top:0;background:var(--bg);z-index:2;padding:3px 0 5px}
+#tabs{display:flex;gap:4px;position:sticky;top:0;background:var(--bg);z-index:2;padding:2px 0 3px}
 #tabs button{flex:1;min-width:0;font-size:11px;min-height:30px;padding:3px 2px}
 #tabs button.active{border-color:var(--cyan);color:var(--cyan);background:color-mix(in srgb,var(--cyan) 14%,var(--tile))}
 .section{margin-top:4px;padding:6px 7px!important}
 .section[hidden]{display:none!important}
-#benchSection{margin-bottom:4px}
-#bench{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
-.bench-choice{min-width:0;height:48px;min-height:48px;padding:1px 2px;gap:1px}
-.bench-choice img,.bench-choice .placeholder{width:30px;height:30px;flex-shrink:0}
-.bench-choice .bench-rating{height:12px;line-height:12px;font-size:10px;font-weight:700;color:var(--cyan);white-space:nowrap;flex-shrink:0}
-.bench-choice .bench-rating.unknown{color:var(--soft)}
-.bench-choice.empty{opacity:.65;cursor:default;background:var(--panel);border:1px dashed var(--line)}
+#benchSection{margin:4px 0 3px;padding:0 3px!important;border:0;background:transparent}
+#bench{display:grid;grid-template-columns:repeat(5,minmax(0,44px));grid-auto-rows:44px;gap:6px;
+ max-height:94px;overflow-y:auto;scrollbar-width:thin}
+#bench:empty{display:none}
+#bench .bench-choice{display:block;position:relative;min-width:0;width:100%;height:44px;min-height:0;
+ padding:0;border:0;border-radius:6px;background:var(--tile);overflow:visible;color:var(--text)}
+#bench .bench-choice:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+#bench .bench-choice:disabled{opacity:.55}
+#bench .bench-choice img{display:block;width:100%;height:100%;border-radius:inherit;object-fit:cover;pointer-events:none}
+#bench .bench-choice .placeholder{display:grid;width:100%;height:100%;place-items:center;pointer-events:none}
+#bench .bench-rating{position:absolute;top:1px;right:1px;padding:1px 3px;border-radius:4px;
+ color:#f8faff;background:rgba(15,19,28,.94);font-size:10px;line-height:12px;font-weight:700;pointer-events:none}
 #tabs button[hidden],#runes[hidden]{display:none!important}
 .actions.mayhem{grid-template-columns:repeat(2,minmax(0,1fr))}
-.bench-choice span:not(.placeholder){display:none}
+
 #benchEmpty:empty{display:none}
-#augmentFilters{margin:0 0 4px}
+#augmentFilters{margin:0 0 2px}
+#augmentSection{padding-top:4px!important}
 .augment{padding:5px 0;align-items:center;gap:5px}
 .augment details summary,.rec details summary{cursor:pointer;color:var(--soft);font-size:10px}
 .rec{padding:5px 6px}
@@ -158,7 +165,7 @@ html,body{font-size:12.6px;line-height:1.5}
 </section>
 <section class="section" id="augmentSection" hidden>
 <div id="augmentFilters"><button data-filter="all" class="active">全部</button><button data-filter="prism">棱彩</button><button data-filter="gold">黄金</button><button data-filter="silver">白银</button></div>
-<input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:3px 0 5px;padding:5px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
+<input id="augmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化" autocomplete="off" style="width:100%;box-sizing:border-box;margin:2px 0 3px;padding:4px 8px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:6px"><div id="emptyGuide">等待强化数据…</div><div id="augments"></div><button id="augmentMore" hidden>更多</button>
 </section>
 <section class="section" id="teamSection" hidden><button id="draftSwaps" disabled></button><button id="teamBoostQuote" hidden disabled></button><div id="swapRequests" class="sub"></div><div id="teams" class="sub muted">等待队友数据…</div><div id="composition" class="rec" hidden></div></section>
 <section class="section" id="detailSection" hidden>
@@ -194,7 +201,7 @@ function requestAssets(keys){
 }
 const fmtPoints=x=>x===null||x===undefined||!Number.isFinite(Number(x))?'—':Number(x).toFixed(1)+'%';
 let snapshot=null,filter='all',dragging=false,toastTimer=null,activeTab='build',manualTab=false;
-let benchSlots=Array(10).fill(0),benchFingerprint='',lastGuideKind=null;
+let benchSlots=[],benchEpoch=null,lastGuideKind=null;
 let timerStamp=0,timerTick=null;
 function renderTimer(){
  if(timerTick!==null){clearTimeout(timerTick);timerTick=null}
@@ -267,11 +274,12 @@ const id=Number(snapshot&&snapshot.championId)||0;
 const icon=id>0?icons.get(id):null;
 const host=$('champAvatar'),image=$('champIcon'),tier=$('tier');
 const b=snapshot&&snapshot.build,g=snapshot&&snapshot.guide;
-const label=b&&b.tier?String(b.tier):g&&g.tier?String(g.tier):'';
-const detail=b&&b.tier?String(b.tier)+(b.rank?' · #'+b.rank:''):g&&g.tier?String(g.tier):'';
+const label=snapshot&&Object.prototype.hasOwnProperty.call(snapshot,'currentTier')?(snapshot.currentTier||''):
+ b&&b.tier?String(b.tier):g&&g.tier?String(g.tier):'';
+const detail=b&&b.tier?String(b.tier)+(b.rank?' · #'+b.rank:''):label;
 tier.textContent=label;
 tier.title=detail;
-host.hidden=!(id>0&&icon);
+host.hidden=!(id>0&&(icon||label));
 if(icon){
  if(image.getAttribute('src')!==icon)image.src=icon;
  image.alt='当前英雄 '+nice(snapshot.name,g&&g.champion?g.champion:'英雄 #'+id);
@@ -292,45 +300,59 @@ $('reroll').textContent=snapshot&&snapshot.canReroll?(snapshot.rerollLabel||'')+
 $('masteryChoice').hidden=!(snapshot&&snapshot.canChooseMastery);
 $('masteryChoice').disabled=!(snapshot&&snapshot.canChooseMastery&&!snapshot.busy);
 $('masteryChoice').textContent=snapshot&&snapshot.masteryLabel||'';
-if(!visible){benchSlots=Array(10).fill(0);benchFingerprint='';host.replaceChildren();return;}
-const total=Math.max(10,Math.ceil(ids.length/5)*5);
+if(!visible||benchEpoch!==snapshot.benchEpoch){
+ benchSlots=[];benchEpoch=snapshot&&snapshot.benchEpoch;host.replaceChildren();
+}
+if(!visible)return;
 const remaining=new Set(ids);
-const next=Array.from({length:total},(_,i)=>remaining.has(benchSlots[i])?benchSlots[i]:0);
-next.forEach(id=>remaining.delete(id));
-remaining.forEach(id=>{const pos=next.indexOf(0);if(pos>=0)next[pos]=id;});
+const next=Array.isArray(snapshot.benchSlots)?snapshot.benchSlots.map(id=>remaining.delete(id)?id:0):
+ benchSlots.map(id=>remaining.delete(id)?id:0);
+remaining.forEach(id=>{const slot=next.indexOf(0);if(slot<0)next.push(id);else next[slot]=id;});
+while(next.length&&next[next.length-1]===0)next.pop();
 benchSlots=next;
 const usable=!!(snapshot.connected&&snapshot.bench&&!snapshot.busy);
 const selectable=new Set(Array.isArray(snapshot.selectable)?snapshot.selectable:[]);
 const initial=!!snapshot.initialPick,revision=Number(snapshot.choiceRevision)||0;
 const ratings=new Map(snapshot.connected&&Array.isArray(snapshot.benchRatings)?
- snapshot.benchRatings.filter(x=>x&&Number.isInteger(x.id)&&typeof x.label==='string').map(x=>[x.id,x.label]):[]);
-const rankingInfo=[snapshot.benchRankingSource,snapshot.benchRankingPatch].filter(Boolean).join(' · ');
-const fingerprint=next.join(',')+'|'+usable+'|'+Array.from(selectable).join(',')+'|'+initial+'|'+revision+
- '|'+next.map(id=>ratings.get(id)||'').join(',')+'|'+rankingInfo;
-if(fingerprint===benchFingerprint && host.childElementCount===next.length){
- Array.from(host.children).forEach((button,i)=>{
-  const id=next[i],image=icons.get(id);
-  if(id&&image&&!button.querySelector('img')){
-   const img=elem('img');img.src=image;img.alt='英雄 #'+id;
-   const placeholder=button.querySelector('.placeholder');if(placeholder)placeholder.replaceWith(img);else button.appendChild(img);
-  }
- });
- return;
+ snapshot.benchRatings.filter(x=>x&&Number.isInteger(x.id)&&typeof x.label==='string').map(x=>[x.id,x]):[]);
+const prior=new Map(Array.from(host.children).map(button=>[Number(button.dataset.slot),button]));
+for(const [slot,button] of prior){
+ if(next[slot]!==Number(button.dataset.championId)){button.remove();prior.delete(slot);}
 }
-benchFingerprint=fingerprint;host.replaceChildren();
-for(const id of next){
- const b=elem('button','bench-choice'+(id?'':' empty'));
- b.type='button';b.disabled=!id||!usable||!selectable.has(id);
- if(!id){b.setAttribute('aria-label','空替补位置');host.appendChild(b);continue;}
+next.forEach((id,slot)=>{
+ if(!id)return;
+ let b=prior.get(slot);
+ if(!b){
+  b=elem('button','bench-choice');b.type='button';
+  b.dataset.slot=String(slot);b.dataset.championId=String(id);
+  b.style.gridRow=String(Math.floor(slot/5)+1);b.style.gridColumn=String(slot%5+1);
+  b.appendChild(elem('span','placeholder',String(id)));
+  b.onpointerdown=()=>{b.dataset.pressedRevision=b.dataset.revision;};
+  b.onpointercancel=()=>{delete b.dataset.pressedRevision;};
+  b.onclick=event=>{
+   const pressed=b.dataset.pressedRevision;delete b.dataset.pressedRevision;
+   if(b.disabled||(event.detail>0&&pressed!==b.dataset.revision))return;
+   send((b.dataset.initial==='true'?'pick:':'swap:')+id+':'+b.dataset.revision);
+  };
+  const successor=Array.from(host.children).find(other=>Number(other.dataset.slot)>slot);
+  host.insertBefore(b,successor||null);
+ }
+ b.disabled=!usable||!selectable.has(id);
+ b.dataset.revision=String(revision);b.dataset.initial=String(initial);
  const rating=ratings.get(id);
- b.title=(initial?'选择英雄 #':'交换英雄 #')+id+' · '+(rating?[rating,rankingInfo].filter(Boolean).join(' · '):'暂无排行');
- b.setAttribute('aria-label',b.title);b.dataset.championId=String(id);
- b.appendChild(elem('div','bench-rating'+(rating?'':' unknown'),rating||'—'));
+ b.title=(initial?'选择英雄 #':'交换英雄 #')+id+(rating?' · '+(rating.detail||rating.label):'');
+ b.setAttribute('aria-label',b.title);
  const image=icons.get(id);
- if(image){const img=elem('img');img.src=image;img.alt='英雄 #'+id;b.appendChild(img)}
- else b.appendChild(elem('span','placeholder',String(id)));
- b.onclick=()=>send((initial?'pick:':'swap:')+id+':'+revision);host.appendChild(b);
-}
+ if(image&&!b.querySelector('img')){
+  const img=elem('img');img.src=image;img.alt='';
+  b.querySelector('.placeholder').replaceWith(img);
+ }
+ const badge=b.querySelector('.bench-rating');
+ if(rating){
+  if(badge)badge.textContent=rating.label;
+  else b.appendChild(elem('span','bench-rating',rating.label));
+ }else if(badge)badge.remove();
+});
 }
 const categories={runes:'符文',spells:'召唤师技能','summoner-spells':'召唤师技能',skills:'技能加点',starter:'出门装','starter-items':'出门装',boots:'鞋子',core:'核心出装','core-items':'核心出装',counters:'克制分析',allyTeam:'队友配合',enemyTeam:'敌方阵容',items:'出装'};
 function updateBuildIcon(slot,value){

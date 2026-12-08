@@ -239,7 +239,7 @@ namespace FACM.Mayhem
                 throw new InvalidOperationException("Duplicate champion ranking was accepted.");
         }
 
-        private static int PatchOrder(string patch)
+        internal static int PatchOrder(string patch)
         {
             Version version;
             if (!Version.TryParse(patch, out version) ||

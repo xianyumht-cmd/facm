@@ -29,9 +29,9 @@ namespace FACM.League
         internal const int HeaderHeight = 36;
         internal const int ContextHeight = 82;
         internal const int BenchHeight = 104;
-        internal const int BenchButtonHeight = 48;
+        internal const int BenchButtonHeight = 44;
         private const int BenchHostVerticalPadding = 2;
-        private const int BenchControlVerticalMargin = 2;
+        private const int BenchControlVerticalMargin = 6;
         internal const int MinimumExpandedHeight = 360;
         internal const int MaximumExpandedHeight = 420;
         internal const int BodyContentWidth = 284;
@@ -141,7 +141,8 @@ namespace FACM.League
         private int _augmentRenderGeneration;
         private string _augmentFilter = "all";
         private int _benchPage;
-        private string _benchRosterFingerprint;
+        private int _benchEpoch;
+        private string _currentChampionTier;
         private string _benchRenderFingerprint;
         private string _draftTeamFingerprint;
 
@@ -285,6 +286,8 @@ namespace FACM.League
                 BackColor = FacmDesignSystem.SurfaceRaised
             };
             FacmDesignSystem.Round(_championIcon, FacmDesignSystem.ControlRadius);
+            _championIcon.Paint += (sender, args) => DrawPortraitRating(
+                args.Graphics, _championIcon.ClientRectangle, _championIcon.Font, _currentChampionTier);
             _championTitle = new Label
             {
                 Text = CompanionText(LeagueRuntimeCompanionUiTextKeys.ChampionWaiting),
@@ -689,9 +692,17 @@ namespace FACM.League
                 Opacity = 1d;
             }
 
-            _benchHost.Visible = snapshot.HasBenchSurface && !_collapsed;
+            if (_currentChampionTier != snapshot.CurrentChampionTier)
+            {
+                _currentChampionTier = snapshot.CurrentChampionTier;
+                _championIcon.Invalidate();
+            }
             if (snapshot.HasBenchSurface) RenderBench(snapshot);
-            else ClearBenchButtons();
+            else
+            {
+                _benchHost.Visible = false;
+                ClearBenchButtons();
+            }
 
             _renderedBuildRevision = snapshot.BuildRevision;
             if (snapshot.Build == null && _renderedBuildFingerprint != null)
@@ -2347,63 +2358,92 @@ namespace FACM.League
         private void RenderBench(LeagueRuntimeCompanionSnapshot snapshot)
         {
             var ids = snapshot.BenchEnabled && snapshot.SessionAvailable
-                ? (snapshot.BenchChampionIds ?? Array.Empty<int>()).Where(id => id > 0).Distinct().ToArray()
+                ? (snapshot.BenchSlots.Count == 0 ? snapshot.BenchChampionIds : snapshot.BenchSlots)
                 : Array.Empty<int>();
-            var rosterFingerprint = string.Join(",", ids.Select(id => id.ToString(CultureInfo.InvariantCulture)));
-            if (!string.Equals(_benchRosterFingerprint, rosterFingerprint, StringComparison.Ordinal))
+            if (_benchEpoch != snapshot.BenchEpoch)
             {
-                _benchRosterFingerprint = rosterFingerprint;
-                _benchPage = 0;
-                _benchRenderFingerprint = null;
+                ClearBenchButtons();
+                _benchEpoch = snapshot.BenchEpoch;
             }
-            var pages = Math.Max(1, (int)Math.Ceiling(ids.Length / (double)BenchPageSize));
+            var pages = Math.Max(1, (ids.Count + BenchPageSize - 1) / BenchPageSize);
             _benchPage = Math.Max(0, Math.Min(_benchPage, pages - 1));
             var rerollAvailable = _controller.SupportsReroll && snapshot.CanReroll;
             var masteryAvailable = snapshot.CanChooseMastery;
-            var fingerprint = rosterFingerprint + "|" + _benchPage + "|" + snapshot.ChoiceRevision + "|" + rerollAvailable + "|" + masteryAvailable +
-                "|" + string.Join(",", ids.Where(snapshot.CanChoose)) + "|" + _actionBusy +
-                "|" + string.Join(",", ids.Select(snapshot.BenchRankLabel)) + "|" + snapshot.BenchRanking?.Source + "|" + snapshot.BenchRanking?.Patch;
+            var scale = LeagueRuntimeCompanionWindowState.ResolveDpiScale(this);
+            var fingerprint = string.Join(",", ids) + "|" + _benchPage + "|" + snapshot.ChoiceRevision + "|" +
+                rerollAvailable + "|" + masteryAvailable + "|" + string.Join(",", ids.Where(snapshot.CanChoose)) +
+                "|" + _actionBusy + "|" + string.Join(",", ids.Select(id => snapshot.BenchRating(id)?.Detail)) + "|" + scale;
             if (string.Equals(_benchRenderFingerprint, fingerprint, StringComparison.Ordinal)) return;
             _benchRenderFingerprint = fingerprint;
 
-            var old = _benchPanel.Controls.Cast<Control>().ToArray();
-            _benchPanel.Controls.Clear();
-            foreach (var control in old) control.Dispose();
-            // Ten visible slots even if the bench has not populated yet. Only an unexpected
-            // future mode with more than ten choices uses the separate overflow navigation row.
-            _benchHost.Height = (int)Math.Round((BenchHeight + (pages > 1 || rerollAvailable || masteryAvailable ? BenchButtonHeight + BenchControlVerticalMargin : 0)) *
-                LeagueRuntimeCompanionWindowState.ResolveDpiScale(this));
             var pageIds = ids.Skip(_benchPage * BenchPageSize).Take(BenchPageSize).ToArray();
-            for (var index = 0; index < BenchPageSize; index++)
+            var rows = (pageIds.Length + BenchColumns - 1) / BenchColumns;
+            var actionRows = pages > 1 || rerollAvailable || masteryAvailable ? 1 : 0;
+            _benchHost.Height = (int)Math.Round((BenchHostVerticalPadding * 2 +
+                (rows + actionRows) * (BenchButtonHeight + BenchControlVerticalMargin)) * scale);
+            _benchHost.Visible = rows + actionRows > 0 && !_collapsed;
+            var old = _benchPanel.Controls.Cast<Control>().ToArray();
+            var buttons = old.OfType<BenchPortraitButton>().ToDictionary(button => button.Slot);
+            var keep = new HashSet<Control>();
+            var size = (int)Math.Round(BenchButtonHeight * scale);
+            var gap = (int)Math.Round(BenchControlVerticalMargin * scale);
+            _benchPanel.SuspendLayout();
+            for (var index = 0; index < pageIds.Length; index++)
             {
-                var championId = index < pageIds.Length ? pageIds[index] : 0;
-                var button = CreateBenchButton(championId);
-                _benchPanel.Controls.Add(button);
-                if ((index + 1) % BenchColumns == 0) _benchPanel.SetFlowBreak(button, true);
-                if (championId == 0)
+                var id = pageIds[index];
+                Control control;
+                if (id == 0)
                 {
-                    button.Text = string.Empty;
-                    button.Enabled = false;
-                    button.TabStop = false;
-                    continue;
+                    control = new Panel { TabStop = false };
                 }
-                button.RankLabel = snapshot.BenchRankLabel(championId);
-                button.Tag = new BenchTarget { ChampionId = championId, Snapshot = snapshot };
-                button.Enabled = !_actionBusy && snapshot.CanChoose(championId);
-                button.Click += async delegate
+                else
                 {
-                    var target = button.Tag as BenchTarget;
-                    if (target != null) await SwapToAsync(target.ChampionId, target.Snapshot);
-                };
-                button.FlatAppearance.BorderColor = championId == snapshot.LocalChampionId ? FacmDesignSystem.Accent : FacmDesignSystem.BorderSoft;
-                var benchLabelText = BenchText(LeagueBenchQuickPickUiTextKeys.Tooltip) + " #" + championId.ToString(CultureInfo.InvariantCulture);
-                benchLabelText += " · " + (button.RankLabel == null ? MayhemUiCopy.NoData :
-                    string.Join(" · ", new[] { button.RankLabel, snapshot.BenchRanking.Source, snapshot.BenchRanking.Patch }
-                        .Where(value => !string.IsNullOrWhiteSpace(value))));
-                button.AccessibleName = benchLabelText;
-                _toolTip.SetToolTip(button, benchLabelText);
-                _ = LoadBenchIconAsync(button, championId);
+                    if (!buttons.TryGetValue(index, out var button) || button.ChampionId != id)
+                    {
+                        button = CreateBenchButton(id);
+                        button.Slot = index;
+                        button.MouseDown += (sender, args) =>
+                        {
+                            if (args.Button == MouseButtons.Left) button.Pressed = (button.Tag as BenchTarget)?.Snapshot;
+                        };
+                        button.MouseUp += delegate
+                        {
+                            if (button.IsHandleCreated) button.BeginInvoke(new Action(() => button.Pressed = null));
+                        };
+                        button.KeyDown += (sender, args) =>
+                        {
+                            if (args.KeyCode == Keys.Enter || args.KeyCode == Keys.Space) button.Pressed = null;
+                        };
+                        button.Click += async delegate
+                        {
+                            var target = button.Tag as BenchTarget;
+                            var pressed = button.Pressed;
+                            button.Pressed = null;
+                            if (target != null && (pressed == null || pressed.ChoiceRevision == target.Snapshot.ChoiceRevision))
+                                await SwapToAsync(id, target.Snapshot);
+                        };
+                        _ = LoadBenchIconAsync(button, id);
+                    }
+                    button.Tag = new BenchTarget { ChampionId = id, Snapshot = snapshot };
+                    button.Enabled = !_actionBusy && snapshot.CanChoose(id);
+                    button.RankLabel = snapshot.BenchRankLabel(id);
+                    var detail = snapshot.BenchRating(id)?.Detail;
+                    button.AccessibleName = BenchText(LeagueBenchQuickPickUiTextKeys.Tooltip) + " #" + id;
+                    if (detail != null) button.AccessibleName += " · " + detail;
+                    _toolTip.SetToolTip(button, button.AccessibleName);
+                    button.Invalidate();
+                    control = button;
+                }
+                keep.Add(control);
+                control.Size = new Size(size, size);
+                control.Margin = new Padding(0, 0, gap, gap);
+                control.TabIndex = index;
+                if (control.Parent != _benchPanel) _benchPanel.Controls.Add(control);
+                _benchPanel.Controls.SetChildIndex(control, index);
+                _benchPanel.SetFlowBreak(control, index % BenchColumns == BenchColumns - 1 || index == pageIds.Length - 1);
             }
+            foreach (var control in old)
+                if (!keep.Contains(control)) control.Dispose();
             if (rerollAvailable)
             {
                 var reroll = CreateInlineButton(CompanionText(LeagueRuntimeCompanionUiTextKeys.RerollShort) +
@@ -2425,6 +2465,13 @@ namespace FACM.League
                 _benchPanel.Controls.Add(CreateBenchNavButton(false));
                 _benchPanel.Controls.Add(CreateBenchNavButton(true));
             }
+            foreach (var action in _benchPanel.Controls.OfType<Button>().Where(button => !(button is BenchPortraitButton)))
+            {
+                action.Size = new Size((int)Math.Round(action.Width * scale), size);
+                action.Margin = new Padding(0, 0, gap, gap);
+                action.TabIndex = BenchPageSize + _benchPanel.Controls.GetChildIndex(action);
+            }
+            _benchPanel.ResumeLayout();
         }
 
         private async Task RerollOrMasteryAsync(LeagueRuntimeCompanionSnapshot expected, bool mastery)
@@ -2471,7 +2518,7 @@ namespace FACM.League
             button.Click += delegate
             {
                 var snapshot = _controller.CurrentSnapshot;
-                var count = (snapshot.BenchChampionIds ?? Array.Empty<int>()).Count(id => id > 0);
+                var count = Math.Max(snapshot.BenchChampionIds.Count, snapshot.BenchSlots.Count);
                 var pages = Math.Max(1, (int)Math.Ceiling(count / (double)BenchPageSize));
                 _benchPage = next ? Math.Min(pages - 1, _benchPage + 1) : Math.Max(0, _benchPage - 1);
                 _benchRenderFingerprint = null;
@@ -2489,33 +2536,47 @@ namespace FACM.League
             var controls = _benchPanel.Controls.Cast<Control>().ToArray();
             _benchPanel.Controls.Clear();
             foreach (var control in controls) control.Dispose();
-            _benchRosterFingerprint = null;
             _benchRenderFingerprint = null;
             _benchPage = 0;
         }
 
+        private static void DrawPortraitRating(Graphics graphics, Rectangle portrait, Font font, string tier)
+        {
+            if (string.IsNullOrWhiteSpace(tier) || portrait.Width <= 0 || portrait.Height <= 0) return;
+            var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            var text = TextRenderer.MeasureText(graphics, tier, font, Size.Empty, flags);
+            var bounds = new Rectangle(Math.Max(1, portrait.Right - text.Width - 6), 1,
+                Math.Min(portrait.Width - 2, text.Width + 4), Math.Min(portrait.Height - 2, text.Height + 2));
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+            graphics.FillRectangle(Brushes.Black, bounds);
+            TextRenderer.DrawText(graphics, tier, font, bounds, Color.White,
+                flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+
         private sealed class BenchPortraitButton : Button
         {
-            internal int ChampionId;
+            internal int Slot, ChampionId;
             internal string RankLabel;
             internal Bitmap Portrait;
+            internal LeagueRuntimeCompanionSnapshot Pressed;
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 base.OnPaint(e);
-                if (ChampionId <= 0) return;
-                var top = Math.Max(11, (int)Math.Round(ClientSize.Height * 0.28));
-                var color = Enabled ? FacmDesignSystem.Accent : SystemColors.GrayText;
-                TextRenderer.DrawText(e.Graphics, RankLabel ?? "—", Font,
-                    new Rectangle(2, 1, Math.Max(1, ClientSize.Width - 4), top),
-                    color, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                var size = Math.Max(1, Math.Min(ClientSize.Width - 4, ClientSize.Height - top - 4));
-                var bounds = new Rectangle((ClientSize.Width - size) / 2, top + 2, size, size);
-                if (Portrait != null) e.Graphics.DrawImage(Portrait, bounds);
+                if (Portrait != null)
+                {
+                    e.Graphics.DrawImage(Portrait, ClientRectangle);
+                    if (!Enabled)
+                    {
+                        using (var shade = new SolidBrush(Color.FromArgb(110, BackColor)))
+                            e.Graphics.FillRectangle(shade, ClientRectangle);
+                    }
+                }
                 else TextRenderer.DrawText(e.Graphics, ChampionId.ToString(CultureInfo.InvariantCulture), Font,
-                    bounds, ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    ClientRectangle, ForeColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                DrawPortraitRating(e.Graphics, ClientRectangle, Font, RankLabel);
+                if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2));
             }
         }
 
@@ -2523,7 +2584,7 @@ namespace FACM.League
         {
             var button = new BenchPortraitButton
             {
-                Width = 44,
+                Width = BenchButtonHeight,
                 Height = BenchButtonHeight,
                 Margin = new Padding(0, 1, 5, 1),
                 FlatStyle = FlatStyle.Flat,
@@ -2538,7 +2599,7 @@ namespace FACM.League
                 TabStop = true,
                 Font = new Font(FacmThemeRuntime.Current.FontName, 8F)
             };
-            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderSize = 0;
             button.FlatAppearance.BorderColor = FacmDesignSystem.BorderSoft;
             button.FlatAppearance.MouseOverBackColor = FacmDesignSystem.SurfaceHover;
             button.FlatAppearance.MouseDownBackColor = FacmDesignSystem.SurfaceRaised;
@@ -2702,7 +2763,7 @@ namespace FACM.League
             if (_collapsed == collapsed) return;
             _collapsed = collapsed;
             _context.Visible = !collapsed;
-            _benchHost.Visible = !collapsed && _controller.CurrentSnapshot.HasBenchSurface;
+            _benchHost.Visible = !collapsed && _controller.CurrentSnapshot.HasBenchSurface && _benchPanel.Controls.OfType<Button>().Any();
             _bodyShell.Visible = !collapsed;
             _collapseButton.Text = collapsed ? "+" : "−";
             _collapseButton.AccessibleName = CompanionText(

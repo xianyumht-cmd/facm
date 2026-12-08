@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using FACM.Mayhem;
 
 namespace FACM.League
@@ -183,12 +184,44 @@ namespace FACM.League
         public LeagueBenchSwapRoute SwapRoute { get; set; }
         public IReadOnlyList<int> BenchChampionIds { get; set; } = Array.Empty<int>();
         internal LeagueRuntimeCompanionBenchRanking.Result BenchRanking { get; set; }
-        internal string BenchRankLabel(int id)
+        internal IReadOnlyList<int> BenchSlots { get; set; } = Array.Empty<int>();
+
+        internal LeagueRuntimeCompanionBenchRanking.Rating BenchRating(int id)
         {
-            return BenchRanking != null && BenchRanking.Labels.TryGetValue(id, out var label) ? label : null;
+            return BenchRanking != null && BenchRanking.Labels.TryGetValue(id, out var rating) ? rating : null;
         }
-        // Internal observation is immutable after publication; no identity is sent to HTML.
+
+        internal string BenchRankLabel(int id) => BenchRating(id)?.Tier;
+
+        internal string CurrentChampionTier
+        {
+            get
+            {
+                if (!SessionAvailable || LocalChampionId <= 0) return null;
+                var buildTier = HasBuild ? Build.Recommendation?.Tier : null;
+                if (!string.IsNullOrWhiteSpace(buildTier)) return buildTier;
+                if (HasGuide && !string.IsNullOrWhiteSpace(Guide.Tier)) return Guide.Tier;
+                return BenchRankLabel(LocalChampionId);
+            }
+        }
+
+        internal static IReadOnlyList<int> PlaceBenchChampions(IReadOnlyList<int> previous, IList<int> champions)
+        {
+            var remaining = new HashSet<int>(champions);
+            var slots = previous.Select(id => remaining.Remove(id) ? id : 0).ToList();
+            var vacant = 0;
+            foreach (var id in champions)
+            {
+                if (!remaining.Remove(id)) continue;
+                while (vacant < slots.Count && slots[vacant] != 0) vacant++;
+                if (vacant == slots.Count) slots.Add(id);
+                else slots[vacant] = id;
+            }
+            while (slots.Count > 0 && slots[slots.Count - 1] == 0) slots.RemoveAt(slots.Count - 1);
+            return slots.AsReadOnly();
+        }
         internal LeagueBenchQuickPickState QuickPickState { get; set; }
+        internal int BenchEpoch { get; set; }
         public int ChoiceRevision { get; set; }
         public int BuildRevision { get; set; }
         public bool InitialCardSelection { get { return QuickPickState != null && QuickPickState.IsInitialCardSelection; } }
@@ -325,6 +358,8 @@ namespace FACM.League
                     ? Array.Empty<int>()
                     : new List<int>(BenchChampionIds).AsReadOnly(),
                 BenchRanking = BenchRanking,
+                BenchSlots = BenchSlots,
+                BenchEpoch = BenchEpoch,
                 QuickPickState = QuickPickState,
                 ChoiceRevision = ChoiceRevision,
                 BuildRevision = BuildRevision,

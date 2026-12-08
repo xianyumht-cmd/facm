@@ -47,6 +47,7 @@ namespace FACM.AppHost
                 UpdateInstaller.ValidatePackageRetentionForSmokeTest();
                 DiagnosticsExportService.ValidateForSmokeTest();
                 SafeCleanupSmokeTest.Validate();
+                FACM.League.LeagueAutomationPresets.ValidateForSmokeTest();
                 CleanupReviewForm.ValidateLayoutForSmokeTest();
                 LeagueDraftEvidenceSmokeTest.Validate();
                 ToolBundleLoader.ValidateForSmokeTest();

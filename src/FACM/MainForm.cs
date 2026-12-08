@@ -844,6 +844,9 @@ namespace FACM
                 _ui.Get(UiTextKeys.MayhemRanking), 5,
                 delegate { OpenMayhemLookup(); });
 
+            ShellMenuGroups.AddMoreAction(menu, "FACM.More.AutomationPresets", _ui.Get(UiTextKeys.AutomationPresetTitle), 8,
+                delegate { LeagueHubUiBridge.RequestOpen(this, LeagueHubNavigation.Efficiency); });
+
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.PanelTheme", _ui.Get(UiTextKeys.PanelTheme), 10,
                 delegate { OpenPanelThemeSelector(); });
             ShellMenuGroups.AddMoreAction(menu, "FACM.More.DesktopPet", _ui.Get(UiTextKeys.DesktopPet), 20,
