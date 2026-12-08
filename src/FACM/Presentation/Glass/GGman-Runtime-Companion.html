@@ -106,10 +106,10 @@ html,body{font-size:12.6px;line-height:1.5}
 .section[hidden]{display:none!important}
 #benchSection{margin-bottom:4px}
 #bench{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
-.bench-choice{min-width:0;height:48px;min-height:48px;padding:1px 2px;gap:1px}
-.bench-choice img,.bench-choice .placeholder{width:30px;height:30px;flex-shrink:0}
-.bench-choice .bench-rating{height:12px;line-height:12px;font-size:10px;font-weight:700;color:var(--cyan);white-space:nowrap;flex-shrink:0}
-.bench-choice .bench-rating.unknown{color:var(--soft)}
+.bench-choice{position:relative;min-width:0;height:48px;min-height:48px;padding:1px 2px;gap:1px;overflow:visible}
+.bench-choice .bench-avatar{position:relative;display:block;width:30px;height:30px;flex:0 0 30px;overflow:visible}
+.bench-choice .bench-avatar img,.bench-choice .bench-avatar .placeholder{display:block;width:30px;height:30px;flex-shrink:0}
+.bench-choice .bench-rating{position:absolute;top:-4px;right:-5px;z-index:1;min-width:15px;height:15px;line-height:13px;padding:0 3px;border:1px solid #0b233a;border-radius:5px;background:#12394d;color:var(--cyan);font-size:9px;font-weight:800;text-align:center;white-space:nowrap;box-shadow:0 1px 3px #0008;pointer-events:none}
 .bench-choice.empty{opacity:.65;cursor:default;background:var(--panel);border:1px dashed var(--line)}
 #tabs button[hidden],#runes[hidden]{display:none!important}
 .actions.mayhem{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -287,10 +287,10 @@ const fingerprint=next.join(',')+'|'+usable+'|'+Array.from(selectable).join(',')
  '|'+next.map(id=>ratings.get(id)||'').join(',')+'|'+rankingInfo;
 if(fingerprint===benchFingerprint && host.childElementCount===next.length){
  Array.from(host.children).forEach((button,i)=>{
-  const id=next[i],image=icons.get(id);
-  if(id&&image&&!button.querySelector('img')){
+  const id=next[i],image=icons.get(id),avatar=button.querySelector('.bench-avatar');
+  if(id&&image&&avatar&&!avatar.querySelector('img')){
    const img=elem('img');img.src=image;img.alt='英雄 #'+id;
-   const placeholder=button.querySelector('.placeholder');if(placeholder)placeholder.replaceWith(img);else button.appendChild(img);
+   const placeholder=avatar.querySelector('.placeholder');if(placeholder)placeholder.replaceWith(img);else avatar.appendChild(img);
   }
  });
  return;
@@ -303,10 +303,12 @@ for(const id of next){
  const rating=ratings.get(id);
  b.title=(initial?'选择英雄 #':'交换英雄 #')+id+' · '+(rating?[rating,rankingInfo].filter(Boolean).join(' · '):'暂无排行');
  b.setAttribute('aria-label',b.title);b.dataset.championId=String(id);
- b.appendChild(elem('div','bench-rating'+(rating?'':' unknown'),rating||'—'));
+ const avatar=elem('div','bench-avatar');
  const image=icons.get(id);
- if(image){const img=elem('img');img.src=image;img.alt='英雄 #'+id;b.appendChild(img)}
- else b.appendChild(elem('span','placeholder',String(id)));
+ if(image){const img=elem('img');img.src=image;img.alt='英雄 #'+id;avatar.appendChild(img)}
+ else avatar.appendChild(elem('span','placeholder',String(id)));
+ if(rating)avatar.appendChild(elem('div','bench-rating',rating));
+ b.appendChild(avatar);
  b.onclick=()=>send((initial?'pick:':'swap:')+id+':'+revision);host.appendChild(b);
 }
 }
