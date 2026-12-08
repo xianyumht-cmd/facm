@@ -1,7 +1,7 @@
 {
-  "version": "3.5.100",
+  "version": "3.5.101",
   "minimum_version": "3.0.0",
   "force_update": false,
   "prerelease": false,
-  "release_notes": "GGman 3.5.100 非强制更新：选人助手新增模式专属英雄强度标识，在候选及替补英雄头像上方显示来源评级或实际排行；保留原有选人交换操作，缺少可信数据时显示未知。"
+  "release_notes": "GGman 3.5.101 非强制更新：将选人助手当前英雄已有的 B/A/S/S+ 评级徽标移至当前英雄头像右上角，不新增独立英雄强度模块；继续复用现有 Build Advisor/海斗攻略评级及其数据优先级，候选与替补英雄原有评级和选择操作保持不变。"
 }

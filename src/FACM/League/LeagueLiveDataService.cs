@@ -687,9 +687,9 @@ namespace FACM.League
         }
 
         /// <summary>
-        /// Loads a local LCU champion portrait only after that champion is actually visible on the
-        /// bench. Bytes are cached for the lifetime of the Live service; there is no external image
-        /// request or background prefetch.
+        /// Loads a local LCU champion portrait when shown in the bench or current-champion header.
+        /// Bytes are cached for the lifetime of the Live service; there is no external image request
+        /// or background prefetch.
         /// </summary>
         public async Task<byte[]> LoadChampionIconAsync(int championId, CancellationToken cancellationToken)
         {

@@ -337,6 +337,11 @@ namespace FACM.Presentation.Glass
             var ids = snapshot.BenchEnabled && snapshot.BenchChampionIds != null
                 ? snapshot.BenchChampionIds.Where(id => id > 0).Distinct().ToArray()
                 : new int[0];
+            // The current champion portrait shares the same local LCU icon cache as bench portraits,
+            // but must not be added to the selectable bench choices.
+            var iconIds = snapshot.LocalChampionId > 0 && !ids.Contains(snapshot.LocalChampionId)
+                ? new[] { snapshot.LocalChampionId }.Concat(ids).Take(20).ToArray()
+                : ids;
             if (_visualCatalog.Update(snapshot.LocalChampionId, guide, recommendation))
             {
                 _requestedAssets.Clear();
@@ -444,13 +449,13 @@ namespace FACM.Presentation.Glass
             // Only advance the delta baseline after a successful bridge post.
             _publishedGuide = guide;
             _publishedGuideChampionId = snapshot.LocalChampionId;
-            var key = string.Join(",", ids);
+            var key = string.Join(",", iconIds);
             if (!string.Equals(key, _lastIconKey, StringComparison.Ordinal))
             {
                 _lastIconKey = key;
                 _iconGeneration++;
                 _iconRequests.Renew();
-                _ = LoadIconsAsync(ids, _iconGeneration);
+                _ = LoadIconsAsync(iconIds, _iconGeneration);
             }
         }
 
