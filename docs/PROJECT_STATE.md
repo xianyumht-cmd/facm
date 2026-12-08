@@ -1,3 +1,7 @@
+## 2026-12-09 — Automation presets and champion portraits
+
+Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.
+
 ## 2026-12-09 — Runtime Companion bench strength labels (3.5.100 candidate)
 
 The candidate adds source-backed tier or factual rank above each existing selectable/bench portrait in Glass and Native. It reuses mode-specific public ranking caches, reads the local champion summary once per bounded draft-scoped attempt, and clears the projection on draft/mode loss. Unknown data stays unknown. Source patch is shown in the tooltip; Tencent patch parity and live provider/visual acceptance remain unverified. No new polling, client writes, or persistent cache path. Release 3.5.100 requested non-forced; exact-head CI and publisher verification pending. Production remains 3.5.99 until the signed publisher enables the new manifest.

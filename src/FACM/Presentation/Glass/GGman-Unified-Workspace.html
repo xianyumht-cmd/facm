@@ -757,7 +757,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button></div></div><p id="searchMessage" role="status" aria-live="polite"></p></div></section><main id="pages">
   <section id="home">
 <div class="home-session"><div class="session-kicker">当前状态</div><strong id="homeSessionTitle">检测中</strong><div class="session-meta"><span id="clientPhase"></span><span id="homeGameState">—</span></div><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
-<div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">详细设置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
+<div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">一键配置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
 <div id="homeQuickActions" class="home-block"><div class="home-block-title"><strong>常用操作</strong></div><div class="actions"><button data-repair-action="window" disabled>恢复窗口</button><button data-repair-action="restart" disabled>恢复大厅界面</button><button data-quick-action="close-lobby" disabled>关闭大厅</button></div></div>
 <p id="homeActionResult" role="status" aria-live="polite"></p><div class="home-block-title compact-label"><strong>快捷入口</strong></div><div class="tiles">
       <button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
@@ -801,6 +801,15 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <label>关闭大厅<input id="closeLobbyHotkey" type="text" maxlength="60" placeholder="按下组合键" spellcheck="false"></label>
       <label>退出游戏<input id="exitGameHotkey" type="text" maxlength="60" placeholder="按下组合键" spellcheck="false"></label>
       <button data-action="hotkeys-save">保存快捷键</button>
+    </div>
+    <div class="guide-card" id="automationPresets">
+      <strong>一键配置 · <span id="automationPresetCurrent">自定义</span></strong>
+      <div class="actions">
+        <select id="automationPreset" aria-label="一键配置"><option value="">自定义</option></select>
+        <button id="automationPresetApply" data-action="automation-preset-apply" disabled>应用配置</button>
+      </div>
+      <small id="automationPresetPreview" style="white-space:pre-line"></small>
+      <small id="automationPresetResult" role="status"></small>
     </div>
     <div class="actions"><button data-route="matchmaking-settings">排队设置</button><button data-route="auto-selection">自动选禁</button><button data-route="postgame-settings">赛后处理</button><button data-route="efficiency-advanced">高级工具</button></div>
     </div>
@@ -2583,10 +2592,34 @@ function setMode(next,title){
     else requestAnimationFrame(function(){get("routeTitle").focus();});
   }
 }
+var automationChoices=[];
+function previewAutomationPreset(){
+  var row=automationChoices.find(choice=>choice.key===get("automationPreset").value);
+  get("automationPresetPreview").textContent=row?row.preview:"";
+  get("automationPresetApply").disabled=!row||!row.changed;
+}
+get("automationPreset").addEventListener("change",function(){
+  get("automationPresetResult").textContent="";
+  previewAutomationPreset();
+});
+function renderAutomationPresets(data){
+  if(!Array.isArray(data.rows))return;
+  automationChoices=data.rows;
+  var selector=get("automationPreset"), selected=selector.value;
+  selector.replaceChildren(new Option("自定义",""), ...data.rows.map(row=>new Option(row.name,row.key)));
+  if(automationChoices.some(row=>row.key===selected))selector.value=selected;
+  get("automationPresetCurrent").textContent=data.current||"自定义";
+  get("automationPresetResult").textContent=data.result||"";
+  previewAutomationPreset();
+}
 document.addEventListener("click",function(event){
   var target=event.target.closest("button");
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
+  if(target.dataset.action==="automation-preset-apply"){
+    if(!target.disabled){target.disabled=true;post("automation-preset:"+get("automationPreset").value);}
+    return;
+  }
   if(target.dataset.action==="field-diagnostics"||target.dataset.action==="draft-evidence-toggle"){
     if(mode==="client-status"&&!target.disabled){
       target.disabled=true;
@@ -3152,6 +3185,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     }
     return;
   }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="automation-presets"){renderAutomationPresets(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cloud-state"){renderCloudState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cloud-result"){
     var messages={saved:"同步设置已保存",published:"游戏配置上传成功",resolved:"已按本地配置处理云端冲突",

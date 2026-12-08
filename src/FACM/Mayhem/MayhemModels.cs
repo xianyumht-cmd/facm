@@ -10,6 +10,7 @@ namespace FACM.Mayhem
         public string Slug { get; set; }
         public double? WinRate { get; set; }
         public string Tier { get; set; }
+        internal bool TierDerived { get; set; }
         public string IconUrl { get; set; }
     }
 
@@ -76,6 +77,8 @@ namespace FACM.Mayhem
         public string SelectedRankingPatch { get; set; }
         public int? Rank { get; set; }
         public string Tier { get; set; }
+        internal bool RankingTierDerived { get; set; }
+        internal string RankingTierSource { get; set; }
         public double? WinRate { get; set; }
         public double? PickRate { get; set; }
         public string BalanceSummary { get; set; }

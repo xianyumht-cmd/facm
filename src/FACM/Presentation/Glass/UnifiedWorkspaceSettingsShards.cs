@@ -85,6 +85,7 @@ namespace FACM.Presentation.Glass
         {
             return message != null && (
                 message.StartsWith("toggle:", StringComparison.Ordinal) ||
+                message.StartsWith("automation-preset:", StringComparison.Ordinal) ||
                 message.StartsWith("hotkeys-save:", StringComparison.Ordinal) ||
                 message == "quick-action:close-lobby" ||
                 message == "insight:open" || message == "insight:refresh" || message == "insight:close" ||
@@ -118,6 +119,8 @@ namespace FACM.Presentation.Glass
         {
             if (message.StartsWith("toggle:", StringComparison.Ordinal))
                 workspace.ApplyQuickSetting(message.Substring("toggle:".Length));
+            else if (message.StartsWith("automation-preset:", StringComparison.Ordinal))
+                workspace.ApplyAutomationPreset(message.Substring("automation-preset:".Length));
             else if (message.StartsWith("hotkeys-save:", StringComparison.Ordinal))
                 workspace.SaveQuickHotkeys(message.Substring("hotkeys-save:".Length));
             else if (message == "quick-action:close-lobby") workspace.CloseQuickLobby();

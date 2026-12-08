@@ -291,10 +291,10 @@ namespace FACM.League
             if (_disposed) return;
             if (_phase != null) state = _phase();
             var queue = state != null && state.Connected && state.Phase == "Matchmaking" && !state.GameProcessDetected;
-            var transition = _queueWindow.Observe(QueueMinimizeEnabled && queue,
+            var transition = _queueWindow.Observe(QueueMinimizeEnabled && queue && _settings.AutomationCanRun(LeagueAutomation.Minimize),
                 () => LeagueWindowNative.TryFindUniqueWindow(), followup, CanRearmQueueWindow(state));
             if (transition != null) AppLog.Info("League queue window: " + transition);
-            var taskbarTarget = QueueTrayEnabled && queue ? _queueWindow.OwnedMinimized as ILeagueQueueTaskbarWindow : null;
+            var taskbarTarget = QueueTrayEnabled && queue && _settings.AutomationCanRun(LeagueAutomation.Tray) ? _queueWindow.OwnedMinimized as ILeagueQueueTaskbarWindow : null;
             if (followup && _queueTaskbar != null)
             {
                 var taskbarTransition = _queueTaskbar.Observe(taskbarTarget);

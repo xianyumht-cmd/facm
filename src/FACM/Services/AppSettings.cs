@@ -36,6 +36,9 @@ namespace FACM.Services
         public string ThemeId { get; set; } = ThemeCatalog.DefaultThemeId;
         public string PetStyleId { get; set; } = AnimalPetCatalog.DefaultPetId;
         public bool AnimalPetEnabled { get; set; } = false;
+        internal int? LeagueAutomationUndoMask { get; set; }
+        internal volatile FACM.League.LeagueAutomation AutomationDeferred;
+        internal bool AutomationCanRun(FACM.League.LeagueAutomation setting) => (AutomationDeferred & setting) == 0;
         public bool LeagueAutoApplyRecommended { get; set; } = false;
         public int LeagueAutoLoadoutDelayMs { get; set; } = 1500;
         public bool LeagueChampionSpellPresetsEnabled { get; set; } = false;
@@ -186,6 +189,7 @@ namespace FACM.Services
                 "ThemeId=" + ThemeCatalog.Get(ThemeId).Id,
                 "PetStyleId=" + AnimalPetCatalog.Get(PetStyleId).Id,
                 "AnimalPetEnabled=" + AnimalPetEnabled,
+                "LeagueAutomationUndoMask=" + LeagueAutomationUndoMask?.ToString(CultureInfo.InvariantCulture),
                 "LeagueAutoApplyRecommended=" + LeagueAutoApplyRecommended,
                 "LeagueAutoLoadoutDelayMs=" + LeagueAutoLoadoutDelayMs.ToString(CultureInfo.InvariantCulture),
                 "LeagueChampionSpellPresetsEnabled=" + LeagueChampionSpellPresetsEnabled,
@@ -459,6 +463,10 @@ namespace FACM.Services
             else if (key.Equals("ThemeId", StringComparison.OrdinalIgnoreCase)) result.ThemeId = ThemeCatalog.Get(value).Id;
             else if (key.Equals("PetStyleId", StringComparison.OrdinalIgnoreCase)) result.PetStyleId = AnimalPetCatalog.Get(value).Id;
             else if (key.Equals("AnimalPetEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.AnimalPetEnabled = flag;
+            else if (key.Equals("LeagueAutomationUndoMask", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+                number >= 0 && number <= FACM.League.LeagueAutomationPresets.All)
+                result.LeagueAutomationUndoMask = number;
             else if (key.Equals("LeagueAutoApplyRecommended", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoApplyRecommended = flag;
             else if (key.Equals("LeagueAutoLoadoutDelayMs", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number)) result.LeagueAutoLoadoutDelayMs = number;
             else if (key.Equals("LeagueChampionSpellPresetsEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueChampionSpellPresetsEnabled = flag;

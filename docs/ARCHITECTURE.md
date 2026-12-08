@@ -1,3 +1,9 @@
+## 2026-12-09 — One-click settings and champion rating portraits
+
+`LeagueAutomationPresets` projects fourteen existing toggles into one atomic AppSettings update. The undo value stores only one previous managed bitmask in the existing settings/recovery files, with no new file or cloud field. Both presentations derive the current label from actual toggles. Configured champion loadout presets and recommended loadouts remain exclusive under the existing controller. Missing pick, ban and invitation preferences stay off. New activations wait for a subsequent observed Gameflow phase; disabling flows into existing cancellation and queue-window restore. No additional observer or polling loop.
+
+The Runtime Companion retains draft-scoped slot positions by champion identity and draws ratings over portraits. A confirmed mode/role uses its own dataset. Mayhem applies existing source priority and `InferTier` to rank-only entries, and reads only the corresponding same-patch champion-detail rating for uncovered rows. The parsed detail cache is bounded in memory; same-source/patch updates merge successful coverage, incompatible changes invalidate it. Native and Glass keep presentation and rating updates independent of revision-scoped writes.
+
 ## 2026-12-09 — Runtime Companion bench ranking
 
 The existing draft controller owns one bounded ranking request and an immutable champion-ID label projection. A shared local champion-summary read joins exact identity aliases to the existing Mayhem/ordinary ARAM/role-qualified Rift source caches; existing mode, draft, and client-session fences reject stale results. The ranking services are available to Native as well as Glass. Both surfaces render the same projection above existing choice portraits, including unknown and source-patch tooltips. No new Gameflow or mutation owner; no per-portrait network request.

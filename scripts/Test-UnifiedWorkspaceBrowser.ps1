@@ -183,7 +183,7 @@ $companionProbe = @'
 var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:14000,timerValidForMs:3000,timerPrecise:false,phase:'FINALIZATION',
   bench:true,benchSurface:true,guideKind:'Mayhem',allowsRunes:false,canApply:true,canApplyLoadout:true,canApplyItems:true,buildRevision:9,
   choices:[99,81,51,12,15,1,2,3,4,5],selectable:[99,81,51,12,15,1,2,3,4,5],
-  benchRatings:[{id:99,label:'S+'},{id:81,label:'#42'}],benchRankingSource:'fixture',benchRankingPatch:'16.23',
+  benchRatings:[{id:99,label:'S+',detail:'S+ · #2 · fixture · 16.23'},{id:81,label:'A',detail:'A · #42 · fixture · 16.23'}],benchEpoch:1,
   initialPick:false,choiceRevision:2,teams:[],build:{
     status:'ready',source:'local-test',version:'16.23',position:'none',mode:'ARAM',tier:'B',rank:42,rows:[
       {category:'runes',title:'Rune fixture',evidence:'local'},
@@ -192,7 +192,7 @@ var sample={type:'snapshot',connected:true,championId:22,name:'Ashe',timerMs:140
     {id:'fixture',assetKey:'augment:0',name:'Augment fixture',rank:1,rarity:'gold',winRate:54,pickRate:0.5,description:'Fixture detail'}]}};
 window.__companionReceive({data:sample});
 var imageValue='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WW3h8kAAAAASUVORK5CYII=';
-var avatarPass=document.querySelector('#champAvatar').hidden &&
+var avatarPass=!document.querySelector('#champAvatar').hidden &&
  document.querySelector('#tier').textContent==='B' &&
  document.querySelector('#champAvatar #tier')===document.querySelector('#tier') &&
  !document.querySelector('#champ > #tier');
@@ -203,8 +203,8 @@ if(championAvatar&&!championAvatar.hidden&&championBadge&&championIcon&&champion
  var championBadgeRect=championBadge.getBoundingClientRect(),championIconRect=championIcon.getBoundingClientRect(),
   championAvatarRect=championAvatar.getBoundingClientRect();
  avatarPass=avatarPass&&championBadge.textContent==='B'&&championBadge.title.includes('#42')&&
-  championBadgeRect.top<championIconRect.top&&championBadgeRect.left<championIconRect.right&&
-  championBadgeRect.right>championIconRect.right&&championBadgeRect.bottom<=championIconRect.bottom&&
+  championBadgeRect.top>=championIconRect.top&&championBadgeRect.left<championIconRect.right&&
+  championBadgeRect.right<=championIconRect.right&&championBadgeRect.bottom<=championIconRect.bottom&&
   championBadgeRect.left>=championAvatarRect.left;
 }else avatarPass=false;
 window.__companionReceive({data:Object.assign({},sample,{build:null})});
@@ -283,27 +283,50 @@ var gridPass=slots.length===10 && slots[0].offsetTop===slots[4].offsetTop &&
  slots[5].offsetTop===slots[9].offsetTop && slots[5].offsetTop>slots[0].offsetTop &&
  slots.every(x=>x.getBoundingClientRect().right<=document.querySelector('#content').getBoundingClientRect().right) &&
  slots[9].getBoundingClientRect().bottom<=document.querySelector('#content').getBoundingClientRect().bottom;
-var ratingPass=document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='S+' &&
- document.querySelector('[data-champion-id="81"] .bench-rating').textContent==='#42' &&
- document.querySelector('[data-champion-id="51"] .bench-rating').textContent==='—' &&
- document.querySelector('[data-champion-id="99"]').title.includes('16.23');
-window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
 var ratedButton=document.querySelector('[data-champion-id="99"]');
-ratingPass=ratingPass&&ratedButton.querySelector('img')&&ratedButton.querySelector('.bench-rating').textContent==='S+'&&
- ratedButton.querySelector('.bench-rating').getBoundingClientRect().bottom<=ratedButton.querySelector('img').getBoundingClientRect().top;
+var ratingPass=ratedButton.querySelector('.bench-rating').textContent==='S+' &&
+ document.querySelector('[data-champion-id="81"] .bench-rating').textContent==='A' &&
+ !document.querySelector('[data-champion-id="51"] .bench-rating') &&
+ ratedButton.title.includes('16.23');
+ratedButton.focus();
+window.__companionReceive({data:{type:'icon',id:99,value:imageValue}});
+var badge=ratedButton.querySelector('.bench-rating');
+var badgeRect=badge.getBoundingClientRect(),portraitRect=ratedButton.querySelector('img').getBoundingClientRect();
+var hit=document.elementFromPoint(badgeRect.left+badgeRect.width/2,badgeRect.top+badgeRect.height/2);
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"]')===ratedButton &&
+ document.activeElement===ratedButton&&badge.textContent==='S+'&&
+ badgeRect.top>=portraitRect.top&&badgeRect.right<=portraitRect.right&&
+ badgeRect.bottom<=portraitRect.bottom&&badgeRect.left>=portraitRect.left&&
+ hit&&hit.closest('button')===ratedButton&&getComputedStyle(badge).pointerEvents==='none';
 window.__companionReceive({data:Object.assign({},sample,{benchRatings:[{id:99,label:'A'}]})});
-ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='A';
-window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchRatings:[],benchRankingSource:null,benchRankingPatch:null})});
-ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='—';
-window.__companionReceive({data:Object.assign({},sample,{choices:[]})});
-var emptyPass=document.querySelectorAll('#bench button').length===10 &&
- Array.from(document.querySelectorAll('#bench button')).every(x=>x.disabled);
-window.__companionReceive({data:Object.assign({},sample,{choices:[99,81],selectable:[99,81]})});
-var partialPass=document.querySelectorAll('#bench button').length===10 &&
- document.querySelectorAll('#bench button:not([disabled])').length===2;
+ratingPass=ratingPass&&document.querySelector('[data-champion-id="99"]')===ratedButton &&
+ ratedButton.querySelector('.bench-rating').textContent==='A';
+var oldSlot=ratedButton.dataset.slot,oldRect=ratedButton.getBoundingClientRect();
+var beforePress=window.__companionCommands.length;
+ratedButton.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true}));
+window.__companionReceive({data:Object.assign({},sample,{choices:[81,99,12,33],selectable:[99,81,12,33],choiceRevision:4})});
+ratedButton.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
+ratingPass=ratingPass&&ratedButton.dataset.slot===oldSlot&&ratedButton.getBoundingClientRect().left===oldRect.left&&
+ document.querySelector('[data-champion-id="99"]')===ratedButton&&
+ !window.__companionCommands.slice(beforePress).some(x=>x.startsWith('swap:'));
+ratedButton.click();
+ratingPass=ratingPass&&window.__companionCommands.includes('swap:99:4');
+window.__companionReceive({data:Object.assign({},sample,{guideKind:'AramBalance',benchEpoch:2,benchRatings:[]})});
+ratingPass=ratingPass&&!document.querySelector('[data-champion-id="99"] .bench-rating');
+window.__companionReceive({data:Object.assign({},sample,{choices:[],benchSlots:[]})});
+var emptyPass=document.querySelector('#bench').childElementCount===0 &&
+ document.querySelector('#bench').getBoundingClientRect().height===0;
+var partialPass=[1,3,5,6,10].every((size,i)=>{
+ window.__companionReceive({data:Object.assign({},sample,{benchEpoch:10+i,choices:sample.choices.slice(0,size)})});
+ const buttons=Array.from(document.querySelectorAll('#bench button'));
+ return buttons.length===size&&buttons.every(x=>!x.disabled&&x.tabIndex===0&&
+   getComputedStyle(x).borderTopWidth==='0px')&&
+   buttons[size-1].style.gridRow===String(Math.ceil(size/5));
+});
 window.__companionReceive({data:Object.assign({},sample,{phase:'BAN_PICK',championId:0,name:'',build:null,guide:null,
  initialPick:true,choiceRevision:3,choices:[22,55,99,88],selectable:[22,55],canApply:false})});
 var cardPass=document.querySelector('#champTitle').textContent==='选择英雄' &&
+ document.querySelector('[data-champion-id="99"] .bench-rating').textContent==='S+' &&
  document.querySelectorAll('#bench button:not([disabled])').length===2 &&
  document.querySelector('[data-champion-id="88"]').disabled;
 document.querySelector('[data-champion-id="22"]').click();
@@ -1472,9 +1495,27 @@ startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
  draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
  !fieldResult.querySelector('b');
 sendFixture('home');
+sendFixture('detail:efficiency');
+sendFixture({type:'automation-presets',current:'自定义',rows:[
+ {key:'basic',name:'基础自动化',changed:true,preview:'开启　自动接受'},
+ {key:'full',name:'全自动化',changed:true,preview:'需配置　自动禁用'},
+ {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
+var preset=document.querySelector('#automationPreset'),presetButton=document.querySelector('#automationPresetApply');
+var presetPass=presetButton.disabled;
+preset.value='full';preset.dispatchEvent(new Event('change'));
+presetPass=presetPass&&document.querySelector('#automationPresetPreview').textContent.includes('需配置')&&!presetButton.disabled;
+presetButton.click();
+presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:full'&&presetButton.disabled;
+sendFixture({type:'automation-presets',current:'全自动化',rows:[
+ {key:'full',name:'全自动化',changed:false,preview:''},
+ {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
+presetPass=presetPass&&document.querySelector('#automationPresetCurrent').textContent==='全自动化'&&presetButton.disabled;
+preset.value='undo';preset.dispatchEvent(new Event('change'));
+presetButton.click();
+presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:undo';
 var expectedRoutes=["player","player-advanced","live","live-advanced","mayhem","recommendation","dashboard","dashboard-advanced","efficiency","matchmaking-settings","auto-selection","postgame-settings","quick-messages","efficiency-advanced","presence","presence-advanced","client-status","repair","cleanup","updates","profile","appearance","cloud-sync"];
 var actualRoutes=Array.from(document.querySelectorAll('#other .tile:not(.subroute)')).map(x=>x.dataset.route);
-var indexPass=actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
+var indexPass=presetPass&&actualRoutes.length===expectedRoutes.length&&new Set(actualRoutes).size===expectedRoutes.length&&expectedRoutes.every(x=>actualRoutes.includes(x));
 sendFixture('more');
 var search=document.querySelector('#toolSearch');search.value='自动选禁';search.dispatchEvent(new Event('input',{bubbles:true}));
 var found=Array.from(document.querySelectorAll('#other .tile')).filter(x=>!x.hidden);

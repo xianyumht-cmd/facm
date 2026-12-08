@@ -1,3 +1,7 @@
+## 2026-12-09 — Verify automation presets and portrait ratings
+
+Use the host contract for preset persistence round-trip, rollback, custom/undo, missing prerequisites, and the existing automation regressions. The Glass browser contract exercises preset preview/apply/undo and one, three, five, six and ten real tiles, first-pick and swap commands, delayed icon and tier data, stale pointer presses, mode changes and clipping. The companion contracts check slot stability, mode isolation, Mayhem boundaries and partial fallback. Windows/Tencent observation separately checks visible data sources, actual League stage behavior, keyboard/DPI and configured loadout selection.
+
 ## 2026-12-04 — DLM audit and verification
 
 Run `scripts/Inspect-StorageWriters.ps1` in checkout; CI fails on unread or unassociated runtime candidates. Use Glass/Native software storage preview and confirm eligible logs/diagnostics/public/image caches; protected user history is not in manual deletion. Real Windows acceptance: compare before/after category bytes, check partial/unknown states, migration conflicts, cold chat and capture maintenance, active desktop pet and WebView2, update success/failure rollback, resource cost. No measured savings claimed. Release only through signed publisher and verified manifest.

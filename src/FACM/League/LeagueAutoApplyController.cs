@@ -476,6 +476,8 @@ namespace FACM.League
             _presetLive = presetLive;
             _presetApply = presetApply;
             _lastStatus = settings.LeagueAutoApplyRecommended ? "waiting" : "disabled";
+            _lastSavedLoadout = LeagueAutomationPresets.Read(settings) & (LeagueAutomation.Recommend | LeagueAutomation.Loadout);
+            AppSettings.Saved += HandleAutomationPresetSaved;
         }
 
         public event EventHandler<LeagueAutoApplyStatusChangedEventArgs> StatusChanged;
@@ -486,6 +488,22 @@ namespace FACM.League
         }
 
         internal bool PresetsEnabled { get { return _settings.LeagueChampionSpellPresetsEnabled; } }
+        private bool RecommendationCanRun => Enabled && _settings.AutomationCanRun(LeagueAutomation.Recommend);
+        private bool PresetsCanRun => PresetsEnabled && _settings.AutomationCanRun(LeagueAutomation.Loadout);
+
+        private void HandleAutomationPresetSaved(AppSettings settings)
+        {
+            if (!ReferenceEquals(settings, _settings)) return;
+            var current = LeagueAutomationPresets.Read(settings) & (LeagueAutomation.Recommend | LeagueAutomation.Loadout);
+            if (current == _lastSavedLoadout) return;
+            _lastSavedLoadout = current;
+            _coordinator.CancelPending();
+            lock (_sync) _presetCoordinator.Cancel();
+            CancelActiveApply();
+            Publish(Enabled || PresetsEnabled ? "waiting" : "disabled", null);
+        }
+
+        private LeagueAutomation _lastSavedLoadout;
         internal int LoadoutDelayMs => LeagueAutoApplyCoordinator.NormalizeDelay(_settings.LeagueAutoLoadoutDelayMs);
 
         internal void SetLoadoutDelayMs(int value)
@@ -800,7 +818,7 @@ namespace FACM.League
         internal async Task RunOneIterationAsync(DateTime utcNow, CancellationToken cancellationToken)
         {
             ThrowIfDisposed();
-            if (!Enabled && !PresetsEnabled)
+            if (!RecommendationCanRun && !PresetsCanRun)
             {
                 _coordinator.Observe(null, false, utcNow);
                 lock (_sync) _presetCoordinator.Cancel();
@@ -814,14 +832,14 @@ namespace FACM.League
                 return;
             }
 
-            if (PresetsEnabled)
+            if (PresetsCanRun)
             {
                 await RunPresetIterationAsync(utcNow, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             var snapshot = await _readService.RefreshAsync(false, cancellationToken).ConfigureAwait(false);
-            if (!Enabled)
+            if (!RecommendationCanRun)
             {
                 _coordinator.Observe(null, false, utcNow);
                 return;
@@ -836,7 +854,7 @@ namespace FACM.League
             CancellationTokenSource active;
             lock (_sync)
             {
-                if (!Enabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                if (!RecommendationCanRun || !ShouldObserveForBudget(_budgets.Current)) return;
                 decision = _coordinator.Observe(snapshot, true, DateTime.UtcNow,
                     TimeSpan.FromMilliseconds(LoadoutDelayMs));
                 if (!decision.ShouldExecute) return;
@@ -852,10 +870,10 @@ namespace FACM.League
             }
             catch (OperationCanceledException)
             {
-                if (!Enabled || !ShouldObserveForBudget(_budgets.Current))
+                if (!RecommendationCanRun || !ShouldObserveForBudget(_budgets.Current))
                 {
                     _coordinator.ReleaseAttempt(decision.Fingerprint);
-                    Publish(Enabled ? "waiting" : "disabled", decision.Fingerprint);
+                    Publish(RecommendationCanRun ? "waiting" : "disabled", decision.Fingerprint);
                 }
                 else if (!_lifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
@@ -886,7 +904,7 @@ namespace FACM.League
             if (_presetLive == null || _presetApply == null) return;
             var snapshot = LeagueChampionSpellPresets.FromLive(
                 await _presetLive.RefreshAsync(cancellationToken).ConfigureAwait(false));
-            if (!PresetsEnabled || !ShouldObserveForBudget(_budgets.Current))
+            if (!PresetsCanRun || !ShouldObserveForBudget(_budgets.Current))
             {
                 lock (_sync) _presetCoordinator.Cancel();
                 return;
@@ -899,7 +917,7 @@ namespace FACM.League
             CancellationTokenSource active;
             lock (_sync)
             {
-                if (!PresetsEnabled || !ShouldObserveForBudget(_budgets.Current)) return;
+                if (!PresetsCanRun || !ShouldObserveForBudget(_budgets.Current)) return;
                 decision = _presetCoordinator.Observe(snapshot, plan, true, DateTime.UtcNow,
                     TimeSpan.FromMilliseconds(LoadoutDelayMs));
                 if (!decision.ShouldExecute || plan == null) return;
@@ -946,6 +964,7 @@ namespace FACM.League
             if (_disposed) return;
             _disposed = true;
             try { _lifetime.Cancel(); } catch { }
+            AppSettings.Saved -= HandleAutomationPresetSaved;
             CancelActiveApply();
             try
             {
@@ -968,7 +987,7 @@ namespace FACM.League
             {
                 try
                 {
-                    if ((Enabled || PresetsEnabled) && ShouldObserveForBudget(_budgets.Current))
+                    if ((RecommendationCanRun || PresetsCanRun) && ShouldObserveForBudget(_budgets.Current))
                         await RunOneIterationAsync(DateTime.UtcNow, cancellationToken).ConfigureAwait(false);
                     else
                     {

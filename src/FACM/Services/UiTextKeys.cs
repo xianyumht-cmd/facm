@@ -10,6 +10,25 @@ namespace FACM.Services
     internal static class UiTextKeys
     {
         // Existing public configuration contract. Keep these string values stable.
+        public const string AutomationPresetTitle = "League.AutomationPreset.Title";
+        public const string AutomationPresetApply = "League.AutomationPreset.Apply";
+        public const string AutomationPresetCustom = "League.AutomationPreset.Custom";
+        public const string AutomationPresetBasic = "League.AutomationPreset.Basic";
+        public const string AutomationPresetSemi = "League.AutomationPreset.Semi";
+        public const string AutomationPresetFull = "League.AutomationPreset.Full";
+        public const string AutomationPresetOff = "League.AutomationPreset.Off";
+        public const string AutomationPresetUndo = "League.AutomationPreset.Undo";
+        public const string AutomationPresetConfirm = "League.AutomationPreset.Confirm";
+        public const string AutomationPresetEnable = "League.AutomationPreset.Enable";
+        public const string AutomationPresetDisable = "League.AutomationPreset.Disable";
+        public const string AutomationPresetNeedsSetup = "League.AutomationPreset.NeedsSetup";
+        public const string AutomationPresetExclusive = "League.AutomationPreset.Exclusive";
+        public const string AutomationPresetUnchanged = "League.AutomationPreset.Unchanged";
+        public const string AutomationPresetCanceled = "League.AutomationPreset.Canceled";
+        public const string AutomationPresetStale = "League.AutomationPreset.Stale";
+        public const string AutomationPresetFailed = "League.AutomationPreset.Failed";
+        public const string AutomationPresetDeferred = "League.AutomationPreset.Deferred";
+        public const string AutomationPresetSaved = "League.AutomationPreset.Saved";
         public const string AppName = "AppName";
         public const string LeagueLobbyCloseRun = "LeagueLobbyCloseRun";
         public const string LeagueLobbyCloseConfirmed = "LeagueLobbyCloseConfirmed";

@@ -78,7 +78,7 @@ namespace FACM.League
             _sessionProvider = sessionProvider;
         }
 
-        public void Configure(bool enabled)
+        public void Configure(bool enabled, bool startCurrent = true)
         {
             CancellationTokenSource previous = null;
             lock (_sync)
@@ -93,7 +93,7 @@ namespace FACM.League
                 }
             }
             Cancel(previous);
-            if (enabled) StartIfEligible();
+            if (enabled && startCurrent) StartIfEligible();
         }
 
         public void Observe(LeagueDashboardPhaseState state)

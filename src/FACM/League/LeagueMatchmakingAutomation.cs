@@ -202,7 +202,7 @@ namespace FACM.League
             int searchStartDelayMs,
             int acceptDelayMs,
             bool waitForInvitees,
-            bool roomNotices)
+            bool roomNotices, bool startCurrent = true)
         {
             minimumPartySize = Math.Max(1, Math.Min(5, minimumPartySize));
             searchStartDelayMs = Math.Max(0, Math.Min(60000, searchStartDelayMs));
@@ -241,8 +241,8 @@ namespace FACM.League
                 _searchStartDelayMs = searchStartDelayMs;
                 _acceptDelayMs = acceptDelayMs;
             }
-            if (restartLobby) StartLobbyObserver();
-            if (restartReady) StartReadyObserver();
+            if (startCurrent && restartLobby) StartLobbyObserver();
+            if (startCurrent && restartReady) StartReadyObserver();
         }
 
         public void Observe(LeagueDashboardPhaseState state)

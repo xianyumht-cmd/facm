@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -60,7 +61,42 @@ namespace FACM.Presentation.Glass
         internal void CancelQuickInsights() { if (_quickToolsAdapter != null) _quickToolsAdapter.CancelInsights(); }
 
         internal void ApplyQuickSetting(string request) { QuickToolsAdapter.Apply(request); }
-        internal void SyncQuickSettings() { QuickToolsAdapter.Sync(); }
+        internal void SyncQuickSettings()
+        {
+            QuickToolsAdapter.Sync();
+            SyncAutomationPresets();
+        }
+
+        private void SyncAutomationPresets(string result = "")
+        {
+            if (!CanPublishOnRoute(LeagueHubNavigation.Efficiency, string.Empty)) return;
+            var module = LeagueHubUiBridge.UnifiedEfficiency;
+            if (module == null) return;
+            var rows = LeagueAutomationPresets.Keys.Select(module.PreviewAutomationPreset)
+                .Where(choice => choice != null).Select(choice => new
+                {
+                    key = choice.Key, name = choice.Name, changed = choice.Changed,
+                    preview = LeagueAutomationPresets.Describe(choice)
+                }).ToArray();
+            _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new
+                { type = "automation-presets", current = module.AutomationPresetName, rows, result }));
+        }
+
+        internal void ApplyAutomationPreset(string key)
+        {
+            if (!CanPublishOnRoute(LeagueHubNavigation.Efficiency) || HasActiveCleanup || OnlineInstalling) return;
+            var module = LeagueHubUiBridge.UnifiedEfficiency;
+            if (module == null || Array.IndexOf(LeagueAutomationPresets.Keys, key) < 0) return;
+            var result = module.ApplyAutomationPreset(key, preview =>
+                MessageBox.Show(this, LeagueAutomationPresets.Confirmation + Environment.NewLine +
+                    LeagueAutomationPresets.Describe(preview), UiTextRuntime.Text(UiTextKeys.AutomationPresetApply), MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes &&
+                CanPublishOnRoute(LeagueHubNavigation.Efficiency) && !RequiresForcedOnlineUpdate &&
+                !HasActiveCleanup && !OnlineInstalling);
+            SyncQuickSettings();
+            SyncRepairState();
+            SyncAutomationPresets(result);
+        }
         internal void CloseQuickLobby() { QuickToolsAdapter.CloseLobby(); }
         internal void SaveQuickHotkeys(string json) { QuickToolsAdapter.SaveHotkeys(json); }
 
