@@ -27,6 +27,9 @@
 
   <ItemGroup Condition="'$(UseGlassWorkbenchPreview)' != 'true' and '$(UseUnifiedReleaseCandidate)' != 'true'">
     <Compile Remove="Presentation\Glass\**\*.cs" />
+    <Compile Include="Presentation\Glass\CompactOrdinaryAramRankingService.cs" />
+    <Compile Include="Presentation\Glass\CompactRiftRankingService.cs" />
+    <Compile Include="Presentation\Glass\CompactRiftRoleService.cs" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseGlassWorkbenchPreview)' == 'true' or '$(UseUnifiedReleaseCandidate)' == 'true'">

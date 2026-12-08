@@ -1,3 +1,7 @@
+## 2026-12-09 — Runtime Companion bench ranking
+
+The existing draft controller owns one bounded ranking request and an immutable champion-ID label projection. A shared local champion-summary read joins exact identity aliases to the existing Mayhem/ordinary ARAM/role-qualified Rift source caches; existing mode, draft, and client-session fences reject stale results. The ranking services are available to Native as well as Glass. Both surfaces render the same projection above existing choice portraits, including unknown and source-patch tooltips. No new Gameflow or mutation owner; no per-portrait network request.
+
 ## 2026-12-04 — DLM candidate ownership
 
 `StorageMaintenanceModule` schedules bounded independent owners, `OwnedFileRetention` and `OwnedTreeBudget` verify eligible objects, `StorageCapacity` admits writes, and `PortableFileMigration` verifies content before transfer. DPAPI cold archives and highlight stores use portable data. Component version cleanup requires content receipt and inactive process. `UpdateDirectoryLease` coordinates updater processes; `StorageManualCleanup` fingerprints a single-use preview shared by Native and Glass. Browser cache clearing uses supported runtime API, preserving legacy shared profile. `StorageCensus` exposes bounded metadata only.

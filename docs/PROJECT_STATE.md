@@ -1,3 +1,7 @@
+## 2026-12-09 — Runtime Companion bench strength labels (3.5.100 candidate)
+
+The candidate adds source-backed tier or factual rank above each existing selectable/bench portrait in Glass and Native. It reuses mode-specific public ranking caches, reads the local champion summary once per bounded draft-scoped attempt, and clears the projection on draft/mode loss. Unknown data stays unknown. Source patch is shown in the tooltip; Tencent patch parity and live provider/visual acceptance remain unverified. No new polling, client writes, or persistent cache path. Release 3.5.100 requested non-forced; exact-head CI and publisher verification pending. Production remains 3.5.99 until the signed publisher enables the new manifest.
+
 ## 2026-12-04 — HLMD follow-up baseline
 
 Signed GGman 3.5.98 is the enabled, nonforced online update at `0520c569` after PR #381 and publisher run 47302479126. The HLMD follow-up remains separate in PR #374. Preserve the 53 retained goals and eight exclusions, including F1. Do not treat field diagnostics or a draft sample collector as live-client feature acceptance.

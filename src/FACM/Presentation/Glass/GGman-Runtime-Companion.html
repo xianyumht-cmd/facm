@@ -106,8 +106,10 @@ html,body{font-size:12.6px;line-height:1.5}
 .section[hidden]{display:none!important}
 #benchSection{margin-bottom:4px}
 #bench{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;overflow:visible}
-.bench-choice{min-width:0;height:38px;min-height:38px;padding:2px;gap:1px}
-.bench-choice img,.bench-choice .placeholder{width:32px;height:32px}
+.bench-choice{min-width:0;height:48px;min-height:48px;padding:1px 2px;gap:1px}
+.bench-choice img,.bench-choice .placeholder{width:30px;height:30px;flex-shrink:0}
+.bench-choice .bench-rating{height:12px;line-height:12px;font-size:10px;font-weight:700;color:var(--cyan);white-space:nowrap;flex-shrink:0}
+.bench-choice .bench-rating.unknown{color:var(--soft)}
 .bench-choice.empty{opacity:.65;cursor:default;background:var(--panel);border:1px dashed var(--line)}
 #tabs button[hidden],#runes[hidden]{display:none!important}
 .actions.mayhem{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -278,12 +280,17 @@ benchSlots=next;
 const usable=!!(snapshot.connected&&snapshot.bench&&!snapshot.busy);
 const selectable=new Set(Array.isArray(snapshot.selectable)?snapshot.selectable:[]);
 const initial=!!snapshot.initialPick,revision=Number(snapshot.choiceRevision)||0;
-const fingerprint=next.join(',')+'|'+usable+'|'+Array.from(selectable).join(',')+'|'+initial+'|'+revision;
+const ratings=new Map(snapshot.connected&&Array.isArray(snapshot.benchRatings)?
+ snapshot.benchRatings.filter(x=>x&&Number.isInteger(x.id)&&typeof x.label==='string').map(x=>[x.id,x.label]):[]);
+const rankingInfo=[snapshot.benchRankingSource,snapshot.benchRankingPatch].filter(Boolean).join(' · ');
+const fingerprint=next.join(',')+'|'+usable+'|'+Array.from(selectable).join(',')+'|'+initial+'|'+revision+
+ '|'+next.map(id=>ratings.get(id)||'').join(',')+'|'+rankingInfo;
 if(fingerprint===benchFingerprint && host.childElementCount===next.length){
  Array.from(host.children).forEach((button,i)=>{
   const id=next[i],image=icons.get(id);
   if(id&&image&&!button.querySelector('img')){
-   const img=elem('img');img.src=image;img.alt='英雄 #'+id;button.replaceChildren(img);
+   const img=elem('img');img.src=image;img.alt='英雄 #'+id;
+   const placeholder=button.querySelector('.placeholder');if(placeholder)placeholder.replaceWith(img);else button.appendChild(img);
   }
  });
  return;
@@ -293,7 +300,10 @@ for(const id of next){
  const b=elem('button','bench-choice'+(id?'':' empty'));
  b.type='button';b.disabled=!id||!usable||!selectable.has(id);
  if(!id){b.setAttribute('aria-label','空替补位置');host.appendChild(b);continue;}
- b.title=(initial?'选择英雄 #':'交换英雄 #')+id;b.setAttribute('aria-label',b.title);b.dataset.championId=String(id);
+ const rating=ratings.get(id);
+ b.title=(initial?'选择英雄 #':'交换英雄 #')+id+' · '+(rating?[rating,rankingInfo].filter(Boolean).join(' · '):'暂无排行');
+ b.setAttribute('aria-label',b.title);b.dataset.championId=String(id);
+ b.appendChild(elem('div','bench-rating'+(rating?'':' unknown'),rating||'—'));
  const image=icons.get(id);
  if(image){const img=elem('img');img.src=image;img.alt='英雄 #'+id;b.appendChild(img)}
  else b.appendChild(elem('span','placeholder',String(id)));

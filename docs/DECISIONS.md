@@ -1,3 +1,7 @@
+## 2026-12-09 — Mode-scoped strength above existing hero portraits
+
+Preserve the five-by-two existing bench surface, manual choice contract, and theme. Use source-provided tier when valid and factual #rank when a source has only rank; never invent tier cutoffs or transfer a tier across modes/roles. Unknown identities, source failures and unsupported modes remain unknown. Source patch is explicit, not proof of Tencent patch parity. Keep the new UI within the existing compact window cap.
+
 ## 2026-12-04 — P0 data lifecycle governance
 
 DLM prioritizes safe bounded writes and owner-specific cleanup, not indiscriminate deletion. Keep shared legacy WebView2 profiles, unique rollback, corrupt or conflicting user history, and unproven old components. Fresh browser profile and verified migrations use portable roots. Manual cleanup is explicit and fingerprint-confirmed. Third-party live caches use soft maintenance targets. Initial thresholds are engineering policy pending field measurement. Final signed release requires five exact-head checks.

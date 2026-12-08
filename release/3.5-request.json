@@ -1,7 +1,7 @@
 {
-  "version": "3.5.99",
+  "version": "3.5.100",
   "minimum_version": "3.0.0",
   "force_update": false,
   "prerelease": false,
-  "release_notes": "GGman 3.5.99 非强制更新（HLMD 已实现范围）。新增自定义加密房间加入、赛后独立关闭结算及按需大厅崩溃恢复；改进复盘数据、好友操作和多显示器窗口恢复。未完成的原始目标和国服实机验收仍单独记录：https://github.com/xianyumht-cmd/facm/blob/9cc858fdf25d68b26f581e836cae8c4c54b6c83b/docs/lcu/DELIVERY-QUEUE.md"
+  "release_notes": "GGman 3.5.100 非强制更新：选人助手新增模式专属英雄强度标识，在候选及替补英雄头像上方显示来源评级或实际排行；保留原有选人交换操作，缺少可信数据时显示未知。"
 }
