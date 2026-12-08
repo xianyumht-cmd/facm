@@ -38,13 +38,59 @@ namespace FACM.League
             return role == null ? null : "rift:" + role;
         }
 
-        internal static async Task<Result> ReadAsync(ILeagueClientApi client, string mode, CancellationToken token)
+        internal static async Task<Result> ReadAsync(ILeagueClientApi client, string mode,
+            IEnumerable<int> visibleIds, CancellationToken token)
         {
             var names = client.TryGetBytesAsync("/lol-game-data/assets/v1/champion-summary.json", token);
             var ranks = ReadRankingAsync(mode, token);
             await Task.WhenAll(names, ranks).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return Project(mode, ranks.Result, names.Result);
+            var ranking = ranks.Result;
+            var projected = Project(mode, ranking, names.Result);
+            if (mode != "mayhem" || !MayhemRankingSourceService.IsComplete(ranking)) return projected;
+
+            var labels = projected == null ? new Dictionary<int, string>() :
+                projected.Labels.ToDictionary(pair => pair.Key, pair => pair.Value);
+            var missing = (visibleIds ?? Enumerable.Empty<int>()).Where(id => id > 0 && !labels.ContainsKey(id))
+                .Distinct().Take(10).ToArray();
+            if (missing.Length == 0) return projected;
+
+            // The original guide's detail source covers heroes outside a partial roster.
+            // Bounded fan-out, local identity lookup, same patch, no full guide enrichment.
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(token))
+            using (var gate = new SemaphoreSlim(4, 4))
+            {
+                budget.CancelAfter(TimeSpan.FromSeconds(6));
+                var tasks = missing.Select(async id =>
+                {
+                    try
+                    {
+                        await gate.WaitAsync(budget.Token).ConfigureAwait(false);
+                        try
+                        {
+                            var guide = new MayhemAutomaticGuideService(client);
+                            var query = await guide.ResolveChampionQueryAsync(id, budget.Token).ConfigureAwait(false);
+                            var detail = await OpggMayhemService.QueryChampionTierAsync(query, ranking, budget.Token).ConfigureAwait(false);
+                            return new KeyValuePair<int, string>(id, detail == null ? null :
+                                Label(new MayhemTopChampion { Rank = detail.Rank.GetValueOrDefault(), Tier = detail.Tier }, mode));
+                        }
+                        finally { gate.Release(); }
+                    }
+                    catch (OperationCanceledException) { return new KeyValuePair<int, string>(id, null); }
+                    catch (Exception error)
+                    {
+                        AppLog.Info("Runtime Companion champion tier unavailable: " + error.GetType().Name);
+                        return new KeyValuePair<int, string>(id, null);
+                    }
+                }).ToArray();
+                var details = await Task.WhenAll(tasks).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                foreach (var detail in details)
+                    if (detail.Value != null) labels[detail.Key] = detail.Value;
+                var usedDetail = details.Any(x => x.Value != null);
+                return labels.Count == 0 ? null : new Result(usedDetail ? ranking.Source + " / ARAMMayhem" : ranking.Source,
+                    ranking.Patch, labels);
+            }
         }
 
         private static async Task<MayhemRankingSnapshot> ReadRankingAsync(string mode, CancellationToken token)
@@ -54,15 +100,7 @@ namespace FACM.League
             if (mode != null && mode.StartsWith("rift:", StringComparison.Ordinal))
                 return await CompactRiftRankingService.QueryAsync(mode.Substring(5), CompactTraceLog.NewId(), token).ConfigureAwait(false);
             if (mode != "mayhem") return null;
-            var ranking = await OpggMayhemService.QueryCompactRankingAsync(token).ConfigureAwait(false);
-            if (!MayhemRankingSourceService.IsComplete(ranking)) return null;
-            if (!MayhemRankingSourceService.IsExpandedValid(ranking))
-            {
-                var expanded = await OpggMayhemService.QueryCompactFullRosterAsync(token).ConfigureAwait(false);
-                if (MayhemRankingSourceService.IsExpandedValid(expanded) &&
-                    MayhemRankingSourceService.SamePatch(ranking.Patch, expanded.Patch)) ranking = expanded;
-            }
-            return ranking;
+            return await OpggMayhemService.QueryChampionRankingAsync(token).ConfigureAwait(false);
         }
 
         private static string Key(string value)
@@ -81,7 +119,7 @@ namespace FACM.League
             else index.Add(key, row);
         }
 
-        internal static string Label(MayhemTopChampion row)
+        internal static string Label(MayhemTopChampion row, string mode)
         {
             if (row == null || row.Rank < 1 || row.Rank > 200) return null;
             var tier = (row.Tier ?? string.Empty).Trim().ToUpperInvariant();
@@ -91,7 +129,7 @@ namespace FACM.League
                 case "C+": case "C": case "D": case "E": case "F":
                 case "T0": case "T1": case "T2": case "T3": case "T4": case "T5":
                     return tier;
-                default: return "#" + row.Rank.ToString(CultureInfo.InvariantCulture);
+                default: return mode == "mayhem" ? OpggMayhemService.InferTier(row.Rank) : null;
             }
         }
 
@@ -127,7 +165,7 @@ namespace FACM.League
                     var nameKnown = index.TryGetValue(Key(name as string), out var n);
                     if ((aliasKnown && a == null) || (nameKnown && n == null) ||
                         (a != null && n != null && !ReferenceEquals(a, n))) continue;
-                    var label = Label(a ?? n);
+                    var label = Label(a ?? n, mode);
                     if (label != null) labels[id] = label;
                 }
             }
@@ -141,7 +179,7 @@ namespace FACM.League
             var rows = Enumerable.Range(1, 12).Select(i => new MayhemTopChampion
             {
                 Rank = i, Name = "Hero" + i, Slug = "hero" + i,
-                WinRate = 50, Tier = i == 1 ? "S+" : null
+                WinRate = 50, Tier = i == 1 ? "S+" : i == 12 ? "B" : null
             }).ToList();
             var ranks = new MayhemRankingSnapshot { ModeKey = "aram", Source = "fixture", Patch = "16.23",
                 TopTen = rows.Take(10).ToList(), AllChampions = rows };
@@ -149,8 +187,19 @@ namespace FACM.League
                 "{\"id\":13,\"alias\":\"Unknown\"},{\"id\":14,\"alias\":\"Hero2\",\"name\":\"Hero3\"}]");
             var result = Project("aram", ranks, bytes);
             if (result == null || result.Labels.Count != 2 || result.Labels[11] != "S+" ||
-                result.Labels[12] != "#12" || result.Patch != "16.23" || Project("mayhem", ranks, bytes) != null)
+                result.Labels[12] != "B" || result.Patch != "16.23" || Project("mayhem", ranks, bytes) != null)
                 throw new InvalidOperationException("Bench ranking identity or mode isolation failed.");
+            // Existing Mayhem rank conversion is the sole fallback, including non-TOP10 rows.
+            ranks.ModeKey = null;
+            ranks.Source = "Hexdata";
+            rows[11].Tier = null;
+            var mayhem = Project("mayhem", ranks, bytes);
+            if (mayhem == null || mayhem.Labels[12] != "S" ||
+                Label(new MayhemTopChampion { Rank = 74 }, "mayhem") != "B" ||
+                Label(new MayhemTopChampion { Rank = 110 }, "mayhem") != "C" ||
+                Label(new MayhemTopChampion { Rank = 74 }, "aram") != null)
+                throw new InvalidOperationException("Mayhem candidate tier diverged from the original guide.");
+            ranks.ModeKey = "aram";
             ranks.AllChampions = null;
             if (Project("aram", ranks, bytes)?.Labels.ContainsKey(12) != false)
                 throw new InvalidOperationException("Missing expanded ranking was invented.");

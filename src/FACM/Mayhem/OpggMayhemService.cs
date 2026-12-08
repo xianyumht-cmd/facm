@@ -682,6 +682,37 @@ namespace FACM.Mayhem
             }
         }
 
+        // Use the same three shared ranking pages and selection policy as the champion guide.
+        // A quick TOP10 result must not prevent reading a complete roster from another page.
+        internal static async Task<MayhemRankingSnapshot> QueryChampionRankingAsync(CancellationToken token)
+        {
+            var sources = await ProbeRankingSourcesAsync(token).ConfigureAwait(false);
+            return MayhemRankingSourceService.Select(sources.ToArray());
+        }
+
+        // Only the existing champion ranking detail is needed when the selected ranking
+        // lacks a row. Do not fetch augments, equipment, balance or visual assets.
+        internal static async Task<MayhemChampionResult> QueryChampionTierAsync(
+            string query, MayhemRankingSnapshot ranking, CancellationToken token)
+        {
+            if (!MayhemRankingSourceService.IsComplete(ranking) ||
+                !ChampionAliases.TryResolve(query, out var slug) ||
+                !Regex.IsMatch(slug, @"^[a-z0-9-]{1,40}$")) return null;
+            var cached = Cache.TryRead(query, DateTime.UtcNow);
+            if (cached != null && MayhemRankingSourceService.SamePatch(cached.RankingPatch, ranking.Patch) &&
+                MayhemRankingSourceService.SamePatch(cached.SelectedRankingPatch, ranking.Patch) &&
+                cached.Rank.HasValue && cached.Rank.Value > 0 && cached.Rank.Value <= 200)
+                return cached;
+            var html = await GetSafeAsync(RankingBaseUrl + "/build/" + slug + "/",
+                TimeSpan.FromSeconds(2.8), token).ConfigureAwait(false);
+            var result = new MayhemChampionResult { Query = query, ChampionSlug = slug };
+            ParseRankingChampion(html, result);
+            if (!MayhemRankingSourceService.SamePatch(result.RankingPatch, ranking.Patch) ||
+                !result.Rank.HasValue || result.Rank.Value < 1 || result.Rank.Value > 200) return null;
+            if (string.IsNullOrWhiteSpace(result.Tier)) result.Tier = InferTier(result.Rank.Value);
+            return result;
+        }
+
         internal static async Task<IList<MayhemRankingSnapshot>> ProbeRankingSourcesAsync(CancellationToken token)
         {
             var hexdataTask = GetSafeAsync(HexdataHeroesUrl, TimeSpan.FromSeconds(3.5), token);
@@ -1173,7 +1204,7 @@ namespace FACM.Mayhem
             return match.Success ? match.Groups["v"].Value.Trim() : text;
         }
 
-        private static string InferTier(int rank)
+        internal static string InferTier(int rank)
         {
             if (rank <= 10) return "S+";
             if (rank <= 30) return "S";

@@ -62,6 +62,7 @@ namespace FACM.League
         private LeagueBenchQuickPickState _benchRankingOwner;
         private string _benchRankingMode;
         private DateTime _benchRankingAttemptUtc = DateTime.MinValue;
+        private string _benchRankingAttemptKey;
         private readonly LeagueChampSelectQuitService _quitService;
         private readonly LeagueChampSelectMuteService _muteService;
         private readonly MayhemAutomaticGuideService _guide;
@@ -597,17 +598,21 @@ namespace FACM.League
                 _benchRankingRequest = null;
                 _snapshot.BenchRanking = null;
                 _benchRankingAttemptUtc = DateTime.MinValue;
+                _benchRankingAttemptKey = null;
             }
             _benchRankingOwner = mode == null ? null : state;
             _benchRankingMode = mode;
             if (mode == null || _benchRankingRequest != null || _snapshot.BenchChampionIds.Count == 0) return;
             var now = DateTime.UtcNow;
-            var interval = _snapshot.BenchRanking == null ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(15);
-            if (now >= _benchRankingAttemptUtc && now - _benchRankingAttemptUtc < interval) return;
-            _snapshot.BenchRanking = null;
+            var missing = _snapshot.BenchChampionIds.Any(id => _snapshot.BenchRankLabel(id) == null);
+            var key = string.Join(",", _snapshot.BenchChampionIds.OrderBy(id => id));
+            var interval = missing ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(15);
+            if (now >= _benchRankingAttemptUtc && now - _benchRankingAttemptUtc < interval &&
+                (!missing || string.Equals(key, _benchRankingAttemptKey, StringComparison.Ordinal))) return;
+            _benchRankingAttemptKey = key;
             _benchRankingAttemptUtc = now;
             _benchRankingRequest = request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            request.CancelAfter(TimeSpan.FromSeconds(10));
+            request.CancelAfter(TimeSpan.FromSeconds(12));
         }
 
         private async Task LoadBenchRankingAsync(LeagueBenchQuickPickState owner, string mode, CancellationTokenSource request)
@@ -616,7 +621,8 @@ namespace FACM.League
             try
             {
                 if (CompositionOwnerCurrent(owner))
-                    result = await LeagueRuntimeCompanionBenchRanking.ReadAsync(_leagueClient, mode, request.Token).ConfigureAwait(false);
+                    result = await LeagueRuntimeCompanionBenchRanking.ReadAsync(_leagueClient, mode,
+                        owner.DisplayChampionIds.ToArray(), request.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { AppLog.Info("Runtime Companion bench ranking unavailable: " + error.GetType().Name); }
@@ -634,6 +640,10 @@ namespace FACM.League
                         {
                             _snapshot.BenchRanking = result;
                             publish = true;
+                            AppLog.Info("Runtime Companion bench tiers: mode=" + mode +
+                                "; visible=" + _snapshot.BenchChampionIds.Count +
+                                "; covered=" + _snapshot.BenchChampionIds.Count(id => _snapshot.BenchRankLabel(id) != null) +
+                                "; source=" + (result?.Source ?? "none") + "; patch=" + (result?.Patch ?? "unknown"));
                         }
                     }
                 }
