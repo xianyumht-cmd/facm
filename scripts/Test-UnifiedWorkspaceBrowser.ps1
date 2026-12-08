@@ -1,4 +1,10 @@
 $ErrorActionPreference = 'Stop'
+trap {
+  $failedLine = $_.InvocationInfo.ScriptLineNumber
+  $detail = $_.Exception.Message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+  Write-Host "::error file=scripts/Test-UnifiedWorkspaceBrowser.ps1,line=${failedLine}::$detail"
+  throw
+}
 $asset = 'src/FACM/Presentation/Glass/GGman-Unified-Workspace.html'
 $source = Get-Content -LiteralPath $asset -Raw -Encoding utf8
 # The compact interface must be action-first without losing bridge controls.
@@ -412,7 +418,7 @@ try {
 $compactCompanionPng=Join-Path $target.FullName 'champselect-companion-compact-150.png'
 $compactCompanionProfile=Join-Path $env:RUNNER_TEMP 'ggman-companion-browser-fixture-150'
 Clear-VisualPng $compactCompanionPng
-& $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' '--force-device-scale-factor=1.5' "--user-data-dir=$compactCompanionProfile" "--screenshot=$compactCompanionPng" '--window-size=320,420' $companionUri
+& $edge '--headless=new' '--disable-gpu' '--no-first-run' '--no-default-browser-check' '--hide-scrollbars' '--force-device-scale-factor=1.5' "--user-data-dir=$compactCompanionProfile" "--screenshot=$compactCompanionPng" '--window-size=480,630' $companionUri
 Wait-VisualPng $compactCompanionPng 'Champion Select compact overlay at 150% DPI'
 $compactPicture=[System.Drawing.Bitmap]::FromFile($compactCompanionPng)
 try {
