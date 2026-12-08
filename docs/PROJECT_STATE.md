@@ -2631,15 +2631,15 @@ Started from verified remote `0dca7805629ea78e44e40d329358101020478b41`. The sel
 <!-- FACM_RELEASE_STATE_BEGIN -->
 ## 当前正式版（发布工作流维护）
 
-- 版本：GGman 3.5.101
-- GitHub Release：v3.5.101
+- 版本：GGman 3.5.102
+- GitHub Release：v3.5.102
 - 在线更新：已启用
 - minimum_version：3.0.0
 - force_update：false
-- 发布基础 main：9969735dcb6f96ff968aa44c115121a2e5538f75
-- 发布元数据提交：4c00df68b9de732e4054542b4cacaf4e90d4246f
-- Release GGman.exe SHA-256：A1315A97679380729BB39A06175FA6E87287F9029089E4DDE639D8B9FCEAC657
-- release_notes：GGman 3.5.101 非强制更新：将选人助手当前英雄已有的 B/A/S/S+ 评级徽标移至当前英雄头像右上角，不新增独立英雄强度模块；继续复用现有 Build Advisor/海斗攻略评级及其数据优先级，候选与替补英雄原有评级和选择操作保持不变。
+- 发布基础 main：b0e676ed18ea10b52506804cb3c5f13faa2c3b2a
+- 发布元数据提交：390367b38d771306059b303befead1b332e46bf8
+- Release GGman.exe SHA-256：2DA6CEB17B195FF1289C2C471F5CE4B4A4C2103B99F64932673A0BEA87AC580D
+- release_notes：GGman 3.5.102 非强制更新：控制中心新增一键配置，可预览并应用基础、半自动和全自动设置，支持关闭全部及恢复上一次配置。选人助手在候选、替补及当前英雄头像右上角显示可核实的模式评级，保留候选位置和选择操作。
 <!-- FACM_RELEASE_STATE_END -->
 
 ## 2026-11-04 — 3.5.79 screenshot-driven League UI readability repair
