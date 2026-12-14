@@ -14,6 +14,8 @@ In the repair view, short status blocks reserve the measured clearance and long 
 
 The custom-room list keeps its status and selector on full-width rows and the two join paths inside the card at high scaling. Inactive room rows, unselected postgame actions and one-page review navigation now follow the actual hidden state. Fixtures cover layout, per-selection button eligibility and mock-only interaction; no lobby, account, room or postgame actions run against League.
 
+Keyboard activation of Check or Install keeps focus on the named update actions group while buttons are disabled. Tab reaches Check on completion or Cancel while downloading; hover/click, passive messages and a later user move do not move focus. This does not change the update checks or exercise a real update.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

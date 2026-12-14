@@ -1646,6 +1646,22 @@ var onlineExpiryPass=[false,true].every(function(forced){
  state(false,{error:true});
  return clicked&&expired&&notice&&cached&&checking&&unavailable&&fresh&&retry&&stuck();
 });
+var onlineFocusPass=[false,true].every(function(forced){
+ var refresh=document.querySelector('#updateRefresh'),group=document.querySelector('#updateActions');
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ refresh.focus();
+ refresh.click();
+ var keyboard=document.activeElement===group&&group.tabIndex===-1&&
+  group.getAttribute('aria-describedby')==='updateStatus';
+ sendFixture({type:'online-status',status:'checking'});
+ sendFixture({type:'online-status',status:'unavailable'});
+ var stillThere=document.activeElement===group&&!refresh.disabled;
+ refresh.focus();
+ refresh.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+ var pointer=document.activeElement!==group;
+ sendFixture({type:'online-status',status:'unavailable'});
+ return keyboard&&stillThere&&pointer&&document.activeElement!==group;
+});
 sendFixture({type:'online-state',canInstall:false,forced:false,announcement:null});
 sendFixture('home');
 sendFixture('detail:efficiency');
@@ -1882,7 +1898,7 @@ sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
-checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass);
+checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass,onlineFocusPass);
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');

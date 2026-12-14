@@ -381,6 +381,7 @@ body[data-mode="cloud-sync"] main,body[data-mode="updates"] main{display:block;o
 body[data-force-update="true"] #detail .back,body[data-force-update="true"] #detail .home,
 body[data-force-update="true"] #updatesPage .actions{display:none!important}
 #updateProgress{width:100%;accent-color:var(--accent);margin:9px 0}
+#updateActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #updateNotes,#announcementBody{white-space:pre-wrap;overflow-wrap:anywhere}
 #cloudSyncPage .guide-confirm,#updatesPage .guide-confirm{margin-top:10px}
 /* Cleanup: a review-first route, with the only scroll owner in main. */
@@ -1239,10 +1240,12 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="guide-card"><strong>更新说明</strong><small id="updateNotes">暂无可用更新说明</small></div>
     <div class="guide-card"><strong id="announcementTitle">公告</strong><small id="announcementBody">暂无公告</small><button data-action="updates-link" id="announcementLink" hidden>打开公告链接</button></div>
     <progress id="updateProgress" value="0" max="100" hidden aria-label="已验证更新包下载进度"></progress>
-    <button id="updateCancelDownload" data-action="updates-stop" hidden>取消当前下载</button>
-    <div class="save-row">
-      <button data-action="updates-refresh" id="updateRefresh">检查更新</button>
-      <button data-action="updates-install" id="updateInstall" disabled>安装已验证更新</button>
+    <div id="updateActions" role="group" aria-label="更新操作" aria-describedby="updateStatus" tabindex="-1">
+      <button id="updateCancelDownload" data-action="updates-stop" hidden>取消当前下载</button>
+      <div class="save-row">
+        <button data-action="updates-refresh" id="updateRefresh">检查更新</button>
+        <button data-action="updates-install" id="updateInstall" disabled>安装已验证更新</button>
+      </div>
     </div>
     <button id="updateExit" data-action="updates-exit" hidden>退出 GGman</button>
     <p id="updateResult" role="status" aria-live="polite"></p>
@@ -2842,6 +2845,11 @@ document.addEventListener("click",function(event){
     if(target.disabled)return;
     get("cloudResult").textContent="正在执行云端操作";
     post(target.dataset.action);return;
+  }
+  // Park keyboard focus before the active button is disabled. A reply must not steal it back.
+  if(mode==="updates"&&event.detail===0&&document.activeElement===target&&
+      (target===get("updateRefresh")||target===get("updateInstall"))){
+    get("updateActions").focus();
   }
   if(target.dataset.action==="updates-refresh"){
     get("updateRefresh").disabled=true;get("updateInstall").disabled=true;
