@@ -561,6 +561,7 @@ main>section:not(#home)>h2{display:none}
 #home .actions{margin-top:8px}
 #quicktools .tool-row{min-height:44px;padding:9px 12px;gap:8px;align-items:center}
 #quicktools .tool-row strong{font-size:12.5px}
+body[data-mode="repair"] #pages{scroll-padding-top:var(--repair-clearance,0px)}
 #repairPage .tools{gap:8px}
 #repairPage .repair-group{font-size:12px;color:var(--muted);margin:8px 2px 0;font-weight:600}
 #repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;white-space:pre-line}
@@ -2531,7 +2532,22 @@ function markSidebar(){
     if(selected)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
 }
+function fitRepairResult(){
+  var pages=get("pages"),result=get("repairResult");
+  var height=Math.ceil(result.getBoundingClientRect().height),pin=height<=pages.clientHeight/2;
+  result.style.position=pin?"":"static";
+  pages.style.setProperty("--repair-clearance",(pin?height+5:5)+"px");
+}
+var repairSize=new ResizeObserver(function(){
+  if(mode!=="repair")return;
+  fitRepairResult();
+  var active=document.activeElement;
+  if(get("repairPage").contains(active))active.scrollIntoView({block:"nearest",inline:"nearest"});
+});
+repairSize.observe(get("repairResult"));
+repairSize.observe(get("pages"));
 function scrollToControl(element){
+  if(mode==="repair")fitRepairResult();
   if(element)requestAnimationFrame(function(){if(element.isConnected&&element.getClientRects().length)element.scrollIntoView({block:"start",inline:"nearest"});});
 }
 function enterSection(route,section){
@@ -3030,7 +3046,18 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.save==="matchmaking"){saveMatchmaking();return;}
   if(target.dataset.action==="selection-profiles-open"&&mode==="auto-selection"){openSelectionProfiles();return;}
-  if(target.dataset.profileEdit&&mode==="auto-selection"){editSelectionProfiles(target.dataset.profileEdit);return;}
+  if(target.dataset.profileEdit&&mode==="auto-selection"){
+    var cancel=target.dataset.profileEdit==="cancel";
+    if(cancel&&get("selectionProfiles").hidden)return;
+    var returnFocus=cancel&&event.detail===0&&document.activeElement===target;
+    editSelectionProfiles(target.dataset.profileEdit);
+    if(returnFocus){
+      var opener=get("openSelectionProfiles");
+      opener.focus();
+      if(document.activeElement!==opener)get("routeTitle").focus();
+    }
+    return;
+  }
   if(target.dataset.save==="auto-selection"){saveAutoSelection();return;}
   if(target.dataset.save==="postgame"){savePostgame();return;}
   if(target.dataset.petId!==undefined){
@@ -3078,6 +3105,12 @@ document.addEventListener("keydown",function(event){
       (target===get("cleanupPreviewButton")||target===get("cleanupCancel"))){
     event.preventDefault();return;
   }
+  // Do not re-open the priority editor when a held Enter follows Cancel.
+  var priorityPage=!updateForced&&mode==="auto-selection";
+  var profileCancel=priorityPage&&target&&target.dataset&&target.dataset.profileEdit==="cancel";
+  if(priorityPage&&event.key==="Enter"&&event.repeat&&(profileCancel||target===get("openSelectionProfiles"))){
+    event.preventDefault();return;
+  }
   if(event.key==="Escape"){
     // A held key can repeat after the host has acknowledged closing the sidebar.
     if(event.repeat){event.preventDefault();return;}
@@ -3101,6 +3134,9 @@ document.addEventListener("keydown",function(event){
     }
     if(!updateForced&&mode==="cleanup"&&!get("cleanupReview").hidden&&get("cleanupReview").contains(target)){
       event.preventDefault();get("cleanupCancel").click();return;
+    }
+    if(profileCancel&&document.activeElement===target&&!get("selectionProfiles").hidden){
+      event.preventDefault();target.click();return;
     }
     event.preventDefault();navigateBack();return;
   }

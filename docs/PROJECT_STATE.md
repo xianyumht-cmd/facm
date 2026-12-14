@@ -8,6 +8,8 @@ Cleanup preview cancellation returns keyboard focus to the scan button, or to th
 
 Update-center announcement completion now publishes only notice data, preserving the download progress, action availability and terminal result. The forced-update close button describes its existing exit behavior, and an unavailable update points to rechecking or exiting. The fixture host covers ordinary and forced states; no installer, download or live update was exercised.
 
+In the repair view, short status blocks reserve the measured clearance and long diagnostics scroll with the page. Keyboard focus remains visible when asynchronous text grows and section navigation accounts for the same clearance. Canceling the selection priority editor returns keyboard focus to the opener or heading; Escape on the Cancel button and held Enter are scoped to closing the editor. Saves, live selection behavior, actual repair actions and account data are unchanged.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

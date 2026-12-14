@@ -1749,6 +1749,31 @@ profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles
  JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
 sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
 profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
+var priorityOpen=document.querySelector('#openSelectionProfiles');
+var priorityCancel=document.querySelector('[data-profile-edit="cancel"]');
+var priorityStart=window.__sceneCommands.length;
+priorityOpen.click();priorityCancel.focus();
+var heldOnCancel=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+priorityCancel.dispatchEvent(heldOnCancel);
+profileEditorPass=profileEditorPass&&heldOnCancel.defaultPrevented&&document.activeElement===priorityCancel;
+priorityCancel.click();
+var priorityHeld=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var priorityFresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(priorityHeld);document.activeElement.dispatchEvent(priorityFresh);
+profileEditorPass=profileEditorPass&&priorityHeld.defaultPrevented&&!priorityFresh.defaultPrevented&&
+ document.activeElement===priorityOpen&&document.querySelector('#selectionProfiles').hidden;
+priorityOpen.click();
+sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'test',roles:false}]});
+var priorityDelay=document.querySelector('#selectionProfileDelay');priorityDelay.focus();
+var delayEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+priorityDelay.dispatchEvent(delayEscape);
+profileEditorPass=profileEditorPass&&!delayEscape.defaultPrevented&&document.activeElement===priorityDelay;
+priorityCancel.focus();
+var priorityEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(priorityEscape);
+profileEditorPass=profileEditorPass&&priorityEscape.defaultPrevented&&document.activeElement===priorityOpen&&
+ document.querySelector('#selectionProfiles').hidden&&window.__sceneCommands.slice(priorityStart).join(',')===
+ 'selection-profiles-read,selection-profiles-cancel,selection-profiles-read,selection-profiles-cancel';
 sendFixture('home');
 sendFixture('detail:live');
 var reopen=document.querySelector('#companionReopen');
