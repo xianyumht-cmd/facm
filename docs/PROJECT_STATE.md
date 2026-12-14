@@ -8,6 +8,8 @@ Cleanup preview cancellation returns keyboard focus to the scan button, or to th
 
 Update-center announcement completion now publishes only notice data, preserving the download progress, action availability and terminal result. The forced-update close button describes its existing exit behavior, and an unavailable update points to rechecking or exiting. The fixture host covers ordinary and forced states; no installer, download or live update was exercised.
 
+The update view now invalidates its previous installation result while rechecking and on expiry or lookup failure. Cached native state also observes the existing ten-minute lease, so re-entering or resending that state cannot reactivate Install. A fresh eligible check restores Install, while cancel/failure only retains still-reported eligibility. Both ordinary and mandatory mock flows exercise recovery; the signing gate, mandatory exit behavior and actual update execution are unchanged.
+
 In the repair view, short status blocks reserve the measured clearance and long diagnostics scroll with the page. Keyboard focus remains visible when asynchronous text grows and section navigation accounts for the same clearance. Canceling the selection priority editor returns keyboard focus to the opener or heading; Escape on the Cancel button and held Enter are scoped to closing the editor. Saves, live selection behavior, actual repair actions and account data are unchanged.
 
 ## 2026-12-09 — Automation presets and champion portraits

@@ -3257,10 +3257,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     var messages={checking:"正在检查在线版本",unavailable:"在线版本信息不可用",saved:"更新设置已保存",
       downloading:"正在下载并验证更新包",installing:"签名检查通过，正在启动更新器",
       canceled:"下载已取消",failed:"更新失败，当前版本不受影响",expired:"版本检查已过期，请重新检查"};
-    get("updateStatus").textContent=messages[e.data.status]||"版本状态待确认";
+    if(["checking","expired","unavailable"].includes(e.data.status))onlineCanInstall=false;
+    get("updateStatus").textContent=e.data.status==="expired"?updateRecheckMessage("版本检查已过期"):
+      e.data.status==="unavailable"?updateRecheckMessage("在线版本信息不可用"):
+      messages[e.data.status]||"版本状态待确认";
     get("updateResult").textContent="";
     var busy=["checking","downloading","installing"].includes(e.data.status);
     get("updateRefresh").disabled=busy;
+    get("updateAuto").disabled=updateForced||busy;
     get("updateInstall").disabled=busy||!onlineCanInstall;
     if(e.data.status==="downloading"){get("updateProgress").hidden=false;get("updateProgress").value=0;}
     if(!busy){get("updateProgress").hidden=true;}
@@ -3993,13 +3997,17 @@ function renderOnlineState(data){
   get("updateSource").textContent=data.source?"来源："+data.source:"";
   get("updateNotes").textContent=data.notes||"暂无可用更新说明";
   get("updateProgress").hidden=true;
-  get("updateStatus").textContent=updateForced&&!onlineCanInstall?
+  get("updateStatus").textContent=data.expired?updateRecheckMessage("版本检查已过期"):
+    updateForced&&!onlineCanInstall?
     (data.error?"无法校验在线版本，请重新检查或退出 GGman":"暂不能安装，请重新检查或退出 GGman"):
     data.error?"无法校验在线版本":
     data.forced&&onlineCanInstall?"需要更新后才能继续使用":
     onlineCanInstall?"已发现可安装的正式更新":
     data.available?"发现更新，但尚未通过安装条件":
     data.latest?"当前已是最新版本":"在线版本信息暂不可用";
+}
+function updateRecheckMessage(reason){
+  return reason+"，请重新检查"+(updateForced?"或退出 GGman":"");
 }
 function syncUpdateCloseLabel(forced){
   var close=document.querySelector('#dragHandle [data-action="close"]');

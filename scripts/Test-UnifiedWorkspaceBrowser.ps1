@@ -1596,6 +1596,47 @@ var onlineLifecyclePass=[false,true].every(function(forced){
  return during&&canceled!==phase&&status.textContent===canceled&&!result.textContent&&bar.hidden&&stop.hidden&&
   !refresh.disabled&&!install.disabled&&document.querySelector('#announcementTitle').textContent==='暂无公告';
 });
+var onlineExpiryPass=[false,true].every(function(forced){
+ var install=document.querySelector('#updateInstall'),refresh=document.querySelector('#updateRefresh');
+ var banner=document.querySelector('#updateForcedBanner'),exit=document.querySelector('#updateExit');
+ var progress=document.querySelector('#updateProgress'),stop=document.querySelector('#updateCancelDownload');
+ var state=function(canInstall,extra){sendFixture(Object.assign({type:'online-state',canInstall:canInstall,
+  forced:forced,available:true,latest:'3.5.103',announcement:null},extra));};
+ var status=function(value){sendFixture({type:'online-status',status:value});};
+ var stuck=function(){return install.disabled&&!refresh.disabled&&banner.hidden===!forced&&
+  exit.hidden===!forced&&progress.hidden&&stop.hidden;};
+ state(true);
+ install.click();
+ var clicked=window.__sceneCommands.at(-1)==='updates-install'&&install.disabled&&refresh.disabled;
+ status('expired');
+ var expired=stuck()&&document.querySelector('#updateStatus').textContent.includes('\u8fc7\u671f');
+ var n=window.__sceneCommands.length;
+ install.click();
+ sendFixture({type:'online-announcement',announcement:{body:announcementCopy}});
+ var notice=stuck()&&window.__sceneCommands.length===n;
+ state(false,{expired:true});
+ var cached=stuck()&&document.querySelector('#updateStatus').textContent.includes('\u8fc7\u671f');
+ state(true);
+ refresh.click();
+ status('checking');
+ var checking=window.__sceneCommands.at(-1)==='updates-refresh'&&install.disabled&&refresh.disabled;
+ status('unavailable');
+ n=window.__sceneCommands.length;
+ install.click();
+ var unavailable=stuck()&&n===window.__sceneCommands.length;
+ refresh.click();
+ status('checking');
+ state(true);
+ var fresh=!install.disabled&&!refresh.disabled;
+ install.click();
+ status('downloading');
+ status('canceled');
+ var retry=!install.disabled;
+ refresh.click();
+ status('checking');
+ state(false,{error:true});
+ return clicked&&expired&&notice&&cached&&checking&&unavailable&&fresh&&retry&&stuck();
+});
 sendFixture({type:'online-state',canInstall:false,forced:false,announcement:null});
 sendFixture('home');
 sendFixture('detail:efficiency');
@@ -1832,7 +1873,7 @@ sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
-checks.push(announcementPass,onlineLifecyclePass);
+checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass);
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
