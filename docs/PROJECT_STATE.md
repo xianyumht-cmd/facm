@@ -6,6 +6,8 @@ The Windows Edge fixture passed with 52 captures, including narrow, wide and DPI
 
 Cleanup preview cancellation returns keyboard focus to the scan button, or to the heading when scanning is disabled. Escape closes the active preview from its buttons, a held Enter cannot start a fresh scan after focus returns, and passive refresh does not move focus. The keyboard checks use fabricated data and execute no filesystem operations.
 
+Update-center announcement completion now publishes only notice data, preserving the download progress, action availability and terminal result. The forced-update close button describes its existing exit behavior, and an unavailable update points to rechecking or exiting. The fixture host covers ordinary and forced states; no installer, download or live update was exercised.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

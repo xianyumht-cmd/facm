@@ -713,7 +713,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   <button id="homeTopStatus" class="status-heading" data-route="client-status"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b></button>
   <button id="homeTop" class="shell-icon" data-action="home" aria-label="首页" title="首页">⌂</button>
   <div id="detail"><button class="back" aria-label="返回上一页" title="返回上一页" data-action="back">‹</button><span class="title" id="routeTitle" tabindex="-1">LOL 工作台</span><button class="home" aria-label="返回控制中心" title="返回控制中心" data-action="home">⌂</button></div>
-  <button class="close" aria-label="关闭控制中心" data-action="close">×</button>
+  <button class="close" aria-label="关闭控制中心" title="关闭控制中心" data-action="close">×</button>
 </header>
 <div id="workspaceBody"><section id="other" aria-label="全部功能" hidden><div class="sidebar-head"><button class="shell-icon" data-action="home" aria-label="返回首页" title="返回首页">⌂</button><label class="tool-search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
@@ -1224,7 +1224,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   <section id="updatesPage">
     <h2>更新中心</h2>
     
-    <div class="guide-card" id="updateForcedBanner" hidden role="alert"><strong>必须更新才能继续使用</strong><small>当前版本已不再支持。可以安装已验证的新版本，或退出 GGman；不能跳过此更新继续操作。</small></div>
+    <div class="guide-card" id="updateForcedBanner" hidden role="alert"><strong>必须更新才能继续使用</strong><small>当前版本已不再支持。右上角 × 也会退出 GGman；不能跳过此更新继续操作。</small></div>
     <div class="dashboard-cards">
       <div class="dashboard-card"><span class="small">当前安装版本</span><strong id="updateCurrent">—</strong></div>
       <div class="dashboard-card"><span class="small">已验证最新版本</span><strong id="updateLatest">未获取</strong></div>
@@ -3212,6 +3212,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       (e.data.status==="published"&&Number(e.data.version)>0?" · 版本 "+e.data.version:"");return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="online-state"){renderOnlineState(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="online-announcement"){renderOnlineAnnouncement(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="online-progress"){
     get("updateProgress").hidden=false;get("updateProgress").value=Math.max(0,Math.min(100,Number(e.data.percent)||0));
     get("updateResult").textContent="正在下载已签名更新包："+get("updateProgress").value+"%";return;
@@ -3221,6 +3222,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       downloading:"正在下载并验证更新包",installing:"签名检查通过，正在启动更新器",
       canceled:"下载已取消",failed:"更新失败，当前版本不受影响",expired:"版本检查已过期，请重新检查"};
     get("updateStatus").textContent=messages[e.data.status]||"版本状态待确认";
+    get("updateResult").textContent="";
     var busy=["checking","downloading","installing"].includes(e.data.status);
     get("updateRefresh").disabled=busy;
     get("updateInstall").disabled=busy||!onlineCanInstall;
@@ -3931,14 +3933,21 @@ get("cloudGameRestore").addEventListener("change",function(){
 get("updateAuto").addEventListener("change",function(){
   post("updates-auto:"+(get("updateAuto").checked?"true":"false"));
 });
+function renderOnlineAnnouncement(data){
+  get("announcementLink").hidden=!data.announcementLink;
+  get("announcementTitle").textContent=data.announcement?(String(data.announcement.title||"").trim()||"公告"):"暂无公告";
+  get("announcementBody").textContent=data.announcement&&data.announcement.body||"暂无公告内容";
+}
 function renderOnlineState(data){
+  renderOnlineAnnouncement(data);
+  get("updateResult").textContent="";
   updateForced=!!data.forced;
   document.body.dataset.forceUpdate=updateForced?"true":"false";
+  syncUpdateCloseLabel(updateForced);
   if(updateForced)setSidebar(false);
   onlineCanInstall=!!data.canInstall;
   get("updateForcedBanner").hidden=!updateForced;
   get("updateExit").hidden=!updateForced;
-  get("announcementLink").hidden=!data.announcementLink;
   get("updateCurrent").textContent=data.current||"未知";
   get("updateLatest").textContent=data.latest||"未获取";
   get("updateAuto").checked=!!data.autoEnabled;
@@ -3947,14 +3956,20 @@ function renderOnlineState(data){
   get("updateInstall").disabled=!onlineCanInstall;
   get("updateSource").textContent=data.source?"来源："+data.source:"";
   get("updateNotes").textContent=data.notes||"暂无可用更新说明";
-  get("announcementTitle").textContent=data.announcement?(String(data.announcement.title||"").trim()||"公告"):"暂无公告";
-  get("announcementBody").textContent=data.announcement&&data.announcement.body||"暂无公告内容";
   get("updateProgress").hidden=true;
-  get("updateStatus").textContent=data.error?"无法校验在线版本":
+  get("updateStatus").textContent=updateForced&&!onlineCanInstall?
+    (data.error?"无法校验在线版本，请重新检查或退出 GGman":"暂不能安装，请重新检查或退出 GGman"):
+    data.error?"无法校验在线版本":
     data.forced&&onlineCanInstall?"需要更新后才能继续使用":
     onlineCanInstall?"已发现可安装的正式更新":
     data.available?"发现更新，但尚未通过安装条件":
     data.latest?"当前已是最新版本":"在线版本信息暂不可用";
+}
+function syncUpdateCloseLabel(forced){
+  var close=document.querySelector('#dragHandle [data-action="close"]');
+  var label=forced?"退出 GGman":"关闭控制中心";
+  close.setAttribute("aria-label",label);
+  close.title=label;
 }
 var recommendationCanApply=false,recommendationBusy=false,recommendationIsLoadingMatchup=false;
 function loadingMatchupPhase(state){

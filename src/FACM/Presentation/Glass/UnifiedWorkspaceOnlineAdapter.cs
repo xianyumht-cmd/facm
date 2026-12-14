@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -65,7 +66,7 @@ namespace FACM.Presentation.Glass
                 if (!ReferenceEquals(expected, _snapshot)) return;
                 expected.Announcement = announcement;
                 expected.AnnouncementPending = null;
-                SendState(expected);
+                SendState(expected, announcementOnly: true);
             }
             catch (OperationCanceledException) { }
             catch (Exception exception)
@@ -147,18 +148,27 @@ namespace FACM.Presentation.Glass
                 ReferenceEquals(source, _read) && generation == _generation;
         }
 
-        private void SendState(OnlineSnapshot snapshot)
+        private void SendState(OnlineSnapshot snapshot, bool announcementOnly = false)
         {
             if (!_canPublish()) return;
-            var canInstall = OnlineCenterForm.CanInstallUpdateForSmokeTest(snapshot) && _centerAvailable();
-            var automaticPrompt = _automaticPrompt && canInstall;
-            _automaticPrompt = false;
             var announcement = snapshot == null || snapshot.Announcement == null ||
                 !snapshot.Announcement.Enabled ? null : snapshot.Announcement;
             Uri link;
             var hasAnnouncementLink = announcement != null &&
                 Uri.TryCreate(announcement.LinkUrl, UriKind.Absolute, out link) &&
                 link.Scheme == Uri.UriSchemeHttps;
+            var notice = announcement == null ? null : new { title = announcement.Title, body = announcement.Body };
+            if (announcementOnly || _installing)
+            {
+                _publish(new JavaScriptSerializer().Serialize(new
+                {
+                    type = "online-announcement", announcementLink = hasAnnouncementLink, announcement = notice
+                }));
+                return;
+            }
+            var canInstall = OnlineCenterForm.CanInstallUpdateForSmokeTest(snapshot) && _centerAvailable();
+            var automaticPrompt = _automaticPrompt && canInstall;
+            _automaticPrompt = false;
             _publish(new JavaScriptSerializer().Serialize(new
             {
                 type = "online-state",
@@ -172,10 +182,7 @@ namespace FACM.Presentation.Glass
                 source = snapshot == null ? null : snapshot.MetadataSourceName,
                 autoEnabled = _settings.AutoUpdateEnabled,
                 announcementLink = hasAnnouncementLink,
-                announcement = announcement == null ? null : new
-                {
-                    title = announcement.Title, body = announcement.Body
-                }
+                announcement = notice
             }));
         }
 
@@ -276,6 +283,25 @@ namespace FACM.Presentation.Glass
             if (!adapter.RequiresForce || adapter.IsInstalling || posts != 1)
                 throw new InvalidOperationException("Forced update adapter state changed.");
             adapter.CancelRead();
+            var messages = new List<Dictionary<string, object>>();
+            var serializer = new JavaScriptSerializer();
+            var notices = new UnifiedWorkspaceOnlineAdapter(() => true,
+                json => messages.Add(serializer.Deserialize<Dictionary<string, object>>(json)),
+                token => Task.FromResult<OnlineSnapshot>(null), () => true, delegate { }, new AppSettings());
+            var snapshot = new OnlineSnapshot
+            {
+                AnnouncementPending = Task.FromResult(new AnnouncementManifest { Enabled = true, Body = "notice" })
+            };
+            notices.Present(snapshot, false, false);
+            if (messages.Count != 2 || !Equals(messages[0]["type"], "online-state") ||
+                !Equals(messages[1]["type"], "online-announcement") || messages[1].Count != 3 ||
+                !Equals(messages[1]["announcementLink"], false) ||
+                !Equals(((Dictionary<string, object>)messages[1]["announcement"])["body"], "notice"))
+                throw new InvalidOperationException("Announcement completion replaced the update lifecycle.");
+            notices._installing = true;
+            notices.SyncInitialState();
+            if (messages.Count != 3 || !Equals(messages[2]["type"], "online-announcement"))
+                throw new InvalidOperationException("Update sync reset an active installation.");
             var inactive = new UnifiedWorkspaceOnlineAdapter(() => false,
                 delegate { throw new InvalidOperationException("Inactive online adapter published."); },
                 delegate(CancellationToken token) { return Task.FromResult<OnlineSnapshot>(null); },

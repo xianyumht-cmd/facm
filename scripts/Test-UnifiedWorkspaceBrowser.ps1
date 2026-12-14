@@ -1578,6 +1578,25 @@ var announcementPass=true,announcementCopy='<b>Release fixture</b>';
 sendFixture({type:'online-state',announcement:null});
 announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='暂无公告'&&
  document.querySelector('#announcementBody').textContent==='暂无公告内容';
+var onlineLifecyclePass=[false,true].every(function(forced){
+ var bar=document.querySelector('#updateProgress'),result=document.querySelector('#updateResult');
+ var status=document.querySelector('#updateStatus'),stop=document.querySelector('#updateCancelDownload');
+ var install=document.querySelector('#updateInstall'),refresh=document.querySelector('#updateRefresh');
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ sendFixture({type:'online-status',status:'downloading'});
+ sendFixture({type:'online-progress',percent:37});
+ var phase=status.textContent,copy=result.textContent;
+ sendFixture({type:'online-announcement',announcement:{title:null,body:announcementCopy}});
+ var during=!bar.hidden&&bar.value===37&&copy.includes('37%')&&result.textContent===copy&&status.textContent===phase&&
+  refresh.disabled&&install.disabled&&!stop.hidden&&!stop.disabled&&
+  document.querySelector('#updateForcedBanner').hidden===!forced&&document.querySelector('#announcementBody').textContent===announcementCopy;
+ sendFixture({type:'online-status',status:'canceled'});
+ var canceled=status.textContent;
+ sendFixture({type:'online-announcement',announcement:null});
+ return during&&canceled!==phase&&status.textContent===canceled&&!result.textContent&&bar.hidden&&stop.hidden&&
+  !refresh.disabled&&!install.disabled&&document.querySelector('#announcementTitle').textContent==='暂无公告';
+});
+sendFixture({type:'online-state',canInstall:false,forced:false,announcement:null});
 sendFixture('home');
 sendFixture('detail:efficiency');
 sendFixture({type:'automation-presets',current:'自定义',rows:[
@@ -1788,7 +1807,7 @@ sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
-checks.push(announcementPass);
+checks.push(announcementPass,onlineLifecyclePass);
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1825,6 +1844,7 @@ foreach ($skin in $skins) {
     if($marker.G -lt 180 -or $marker.R -gt 140){
       $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
       $checks+='announcement'
+      $checks+='online-lifecycle'
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}
