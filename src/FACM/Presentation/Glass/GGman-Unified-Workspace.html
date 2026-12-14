@@ -652,6 +652,10 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #quicktools .quick-hotkeys label{font-size:11.5px;color:var(--muted);min-width:0}
 #quicktools .quick-hotkeys input{display:block;background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--text);width:100%;height:34px;padding:5px 9px;margin-top:5px;font-size:12px;min-width:0}
 #quicktools .quick-hotkeys button{grid-column:1/-1;min-height:34px;border:1px solid var(--line);background:var(--card2);border-radius:8px}
+#hotkeyActions{grid-column:1/-1;display:grid;gap:8px;scroll-margin:6px}
+#hotkeyActions,#hotkeyActions button{scroll-margin-bottom:42px}
+#hotkeyActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#quicktools #hotkeysResult{margin:0;min-height:3em;line-height:1.5;color:var(--text);overflow-wrap:anywhere;align-content:center}
 #quicktools .actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
 #quicktools .actions button{min-height:40px}
 #roomListedRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -677,6 +681,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #recommendationPage .save-row{margin-bottom:8px}
 #quickSettings .phase-note{display:block;font-size:10.5px;color:var(--muted);font-weight:400;margin-top:2px}
 #quickSettings .phase-note:empty{display:none}
+#quickSettings .setting-error{margin-left:7px;border-bottom:2px solid var(--accent);font-size:11px;font-weight:600;white-space:nowrap}
 #recommendationFeedback[hidden]{display:none}
 /* Persistent sidebar uses the existing skin variables and page owner. */
 body[data-mode] #shell{padding:10px 12px;gap:8px}
@@ -841,7 +846,10 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="quick-hotkeys">
       <label>关闭大厅<input id="closeLobbyHotkey" type="text" maxlength="60" placeholder="按下组合键" spellcheck="false"></label>
       <label>退出游戏<input id="exitGameHotkey" type="text" maxlength="60" placeholder="按下组合键" spellcheck="false"></label>
-      <button data-action="hotkeys-save">保存快捷键</button>
+      <div id="hotkeyActions" role="group" aria-label="保存快捷键" aria-describedby="hotkeysResult" tabindex="-1">
+        <p id="hotkeysResult" role="status" aria-live="polite">按组合键或 F1–F12 设置，按 Delete 清空。</p>
+        <button data-action="hotkeys-save">保存快捷键</button>
+      </div>
     </div>
     <div class="guide-card" id="automationPresets">
       <strong>一键配置 · <span id="automationPresetCurrent">自定义</span></strong>
@@ -1648,13 +1656,23 @@ function modeName(value){
   var code=String(value==null?"":value).trim();
   return names[code.toUpperCase()]||code;
 }
+var hotkeyHint=get("hotkeysResult").textContent,pendingHotkeySave=null;
+function resetHotkeyFeedback(){
+  if(pendingHotkeySave)pendingHotkeySave.showFeedback=false;
+  get("hotkeysResult").textContent=hotkeyDirty.size?"快捷键有改动，尚未保存":hotkeyHint;
+}
+function markHotkeyDirty(id){
+  hotkeyDirty.add(id);
+  if(pendingHotkeySave)pendingHotkeySave.edited.add(id);
+  resetHotkeyFeedback();
+}
 ["closeLobbyHotkey","exitGameHotkey"].forEach(function(id){
-  get(id).addEventListener("input",function(){hotkeyDirty.add(id);});
+  get(id).addEventListener("input",function(){markHotkeyDirty(id);});
   get(id).addEventListener("keydown",function(event){
     if(event.isComposing||event.keyCode===229)return;
     var key=event.key,code=event.code||"";
     if(key==="Tab"||key==="Escape"||["Control","Alt","Shift","Meta"].includes(key))return;
-    if((key==="Backspace"||key==="Delete")&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey){event.preventDefault();this.value="";hotkeyDirty.add(id);return;}
+    if((key==="Backspace"||key==="Delete")&&!event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey){event.preventDefault();this.value="";markHotkeyDirty(id);return;}
     var modified=event.ctrlKey||event.altKey||event.shiftKey||event.metaKey;
     if(!modified&&!/^F([1-9]|1[0-2])$/.test(key))return;
     var main=/^Key[A-Z]$/.test(code)?code.slice(3):/^Digit[0-9]$/.test(code)?code.slice(5):/^Numpad[0-9]$/.test(code)?"NumPad"+code.slice(6):key;
@@ -1662,7 +1680,7 @@ function modeName(value){
     main=names[main]||main;
     if(!/^(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|NumPad[0-9]|Up|Down|Left|Right|Space|Enter|Insert|Delete|Home|End|PageUp|PageDown)$/.test(main))return;
     event.preventDefault();event.stopPropagation();
-    hotkeyDirty.add(id);
+    markHotkeyDirty(id);
     this.value=[event.ctrlKey?"Ctrl":"",event.altKey?"Alt":"",event.shiftKey?"Shift":"",event.metaKey?"Win":"",main].filter(Boolean).join("+");
   });
 });
@@ -2527,7 +2545,11 @@ function resetPostgameReview(visible){
   get("postgameReviewNavigation").hidden=true;
   get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
 }
+var pendingQuickToggles=new Map();
 function resetQuickInsights(open){
+  resetHotkeyFeedback();
+  pendingQuickToggles.clear();
+  get("quickSettings").querySelectorAll(".setting-error").forEach(function(note){note.remove();});
   get("lootActionStatus").textContent="";
   renderRewardDetails(null);
   get("roomPanel").hidden=true;roomRevision=0;
@@ -2540,12 +2562,18 @@ function resetQuickInsights(open){
   document.querySelector("[data-action=insight-close]").setAttribute("aria-pressed",String(!open));
   ["Penalty","Queue","Server","Friends","Rewards","Ranked","Postgame"].forEach(function(key){get("insight"+key).textContent=open?"读取中…":"—";});
 }
+var startupResultConnection=null;
+function observedConnection(state){
+  return state&&state.observed===true&&typeof state.connected==="boolean"?state.connected:null;
+}
 function renderStartupDiagnostic(data){
   var button=get("startupDiagnosticCheck"),summary=get("startupDiagnosticResult"),rows=get("startupDiagnosticRows");
   if(data.action)button.textContent=data.action;
   button.disabled=data.busy===true;
   summary.textContent=data.summary||"";
   summary.hidden=!summary.textContent;
+  // A completed manual check is a snapshot. Track only explicit, observed connection edges.
+  startupResultConnection=button.disabled||summary.hidden?null:observedConnection(sceneState);
   rows.textContent="";
   (data.rows||[]).forEach(function(text){
     var row=document.createElement("li");row.textContent=text;rows.appendChild(row);
@@ -2669,6 +2697,7 @@ function setMode(next,title){
   }
   if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
+    pendingQuickToggles.clear();
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
@@ -3160,6 +3189,12 @@ document.addEventListener("click",function(event){
     post("insight:"+target.dataset.action.substring(8));return;
   }
   if(target.dataset.action==="hotkeys-save"){
+    if(document.activeElement===target){
+      if(event.detail===0)get("hotkeyActions").focus();
+      else get("hotkeyActions").scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+    pendingHotkeySave={edited:new Set(),showFeedback:true};
+    get("hotkeysResult").textContent="正在保存快捷键";
     target.disabled=true;
     post("hotkeys-save:"+JSON.stringify({exit:get("exitGameHotkey").value.trim(),lobby:get("closeLobbyHotkey").value.trim()}));
     return;
@@ -3206,6 +3241,9 @@ document.addEventListener("click",function(event){
   if(target.dataset.setting){
     if(target.disabled)return;
     var enabled=target.getAttribute("aria-pressed")==="true";
+    var notice=target.parentElement.querySelector(".setting-error");
+    if(notice)notice.remove();
+    pendingQuickToggles.set(target.dataset.setting,{button:target,wanted:!enabled});
     target.disabled=true;
     post("toggle:"+target.dataset.setting+":"+(!enabled?"true":"false"));
     return;
@@ -3810,6 +3848,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-tools"){
     Object.keys(e.data.values||{}).forEach(function(key){
+      var pending=pendingQuickToggles.get(key);
+      if(pending&&pending.wanted===e.data.values[key])pendingQuickToggles.delete(key);
       document.querySelectorAll("[data-setting=\""+key+"\"]").forEach(function(button){
         button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;
       });
@@ -3824,8 +3864,17 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-hotkeys-result"){
     document.querySelectorAll("#quicktools button[data-action=hotkeys-save]").forEach(function(button){button.disabled=false;});
-    if(e.data.ok){hotkeyDirty.clear();Object.keys(savedHotkeys).forEach(function(id){get(id).value=savedHotkeys[id];});}
-    get("toolResult").textContent=e.data.message||(e.data.ok?"快捷键已保存":"快捷键保存失败");return;
+    var submittedKeys=pendingHotkeySave;
+    pendingHotkeySave=null;
+    if(!submittedKeys)return;
+    // Sync precedes the receipt. Never overwrite a field edited after submission.
+    if(e.data.ok)Object.keys(savedHotkeys).forEach(function(id){
+      if(submittedKeys.edited.has(id))return;
+      hotkeyDirty.delete(id);
+      get(id).value=savedHotkeys[id];
+    });
+    if(!submittedKeys.showFeedback){resetHotkeyFeedback();return;}
+    get("hotkeysResult").textContent=e.data.message||(e.data.ok?"快捷键已保存":"快捷键保存失败");return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-action-result"){
     get("toolResult").textContent=e.data.message||(e.data.status==="unavailable"?"功能暂不可用":"未能确认大厅已关闭");
@@ -3850,6 +3899,22 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="tool-error"){
+    if(e.data.setting!==undefined){
+      var failed=pendingQuickToggles.get(e.data.setting);
+      if(!failed)return;
+      pendingQuickToggles.delete(e.data.setting);
+      failed.button.disabled=false;
+      if(mode==="quicktools"&&get("quickSettings").contains(failed.button)){
+        var error=document.createElement("span");
+        error.className="setting-error";error.setAttribute("role","status");
+        failed.button.parentElement.querySelector("strong").after(error);
+        error.textContent="保存失败";
+        error.title=e.data.message||"请检查程序日志";
+      }else if(mode==="home"&&get("homeAutomation").contains(failed.button)){
+        get("homeActionResult").textContent=e.data.message||"保存失败，请检查配置";
+      }
+      return;
+    }
     document.querySelectorAll("[data-setting]").forEach(function(button){button.disabled=false;});
     document.getElementById("toolResult").textContent="保存失败，请检查程序日志";
     get("homeActionResult").textContent=e.data.message||"保存失败，请检查配置";return;
@@ -3886,6 +3951,12 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       else if(e.data.launchStatus==="Unobservable")launchHint="大厅处于启动阶段，游戏进程状态待确认";
     }
     document.getElementById("statusHint").textContent=launchHint;
+    var nextConnection=observedConnection(e.data);
+    if(mode==="client-status"&&startupResultConnection!==null&&nextConnection!==null&&
+       nextConnection!==startupResultConnection&&!get("startupDiagnosticCheck").disabled){
+      renderStartupDiagnostic({busy:false,summary:"连接状态已变化，请重新检查启动就绪状态。"});
+      startupResultConnection=null;
+    }
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
     renderHomeSession(e.data,headline);
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
@@ -4446,7 +4517,19 @@ function renderRecommendation(data){
     var title=document.createElement("strong");title.textContent=labels[row.category]||String(row.category||"推荐");
     var detail=document.createElement("small");detail.textContent=row.title||"来源未提供";
     item.append(title,detail);
-    if(row.evidence){var evidence=document.createElement("details"),summary=document.createElement("summary"),note=document.createElement("small");summary.textContent="详情";note.textContent=String(row.evidence);evidence.append(summary,note);item.appendChild(evidence);}
+    if(row.evidence){
+      var evidence=document.createElement("details"),summary=document.createElement("summary"),note=document.createElement("small");
+      summary.textContent="详情";summary.setAttribute("aria-label",summary.textContent+"："+title.textContent);
+      note.textContent=String(row.evidence);evidence.append(summary,note);item.appendChild(evidence);
+      summary.addEventListener("click",function(event){
+        if(!event.isTrusted||evidence.open)return;
+        var pages=get("pages"),before=pages.scrollTop;
+        requestAnimationFrame(function(){
+          if(mode!=="recommendation"||!evidence.open||document.activeElement!==summary||pages.scrollTop!==before)return;
+          evidence.scrollIntoView({block:evidence.offsetHeight>pages.clientHeight?"start":"nearest",inline:"nearest"});
+        });
+      });
+    }
     list.appendChild(item);
   });
   if(!rows.length){var empty=document.createElement("div");empty.className="guide-card";empty.textContent="当前没有可用的推荐数据";list.appendChild(empty);}

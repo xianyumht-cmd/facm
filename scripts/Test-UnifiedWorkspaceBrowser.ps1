@@ -918,6 +918,25 @@ scenePass=scenePass&&cleanupReview.hidden&&document.activeElement===cleanupScan&
   window.__sceneCommands.length===start+1&&window.__sceneCommands.at(-1)==='cleanup-cancel';
 });
 sendFixture('detail:efficiency');
+var honorToggle=document.querySelector('#quickSettings [data-setting="autoHonor"]');
+var returnToggle=document.querySelector('#quickSettings [data-setting="autoReturn"]');
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+honorToggle.click();returnToggle.click();
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+sendFixture({type:'tool-error',setting:'autoHonor'});
+scenePass=scenePass&&!!honorToggle.parentElement.querySelector('.setting-error')&&
+ !returnToggle.parentElement.querySelector('.setting-error')&&!honorToggle.disabled;
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:true}});
+sendFixture({type:'tool-error',setting:'autoReturn'});
+scenePass=scenePass&&!returnToggle.parentElement.querySelector('.setting-error');
+honorToggle.click();
+sendFixture({type:'quick-tools',values:{autoHonor:true,autoReturn:true}});
+scenePass=scenePass&&!honorToggle.parentElement.querySelector('.setting-error');
+returnToggle.click();
+sendFixture('home');
+sendFixture({type:'tool-error',setting:'autoReturn'});
+scenePass=scenePass&&!document.getElementById('homeActionResult').textContent;
+sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-action:close-lobby'&&
@@ -1842,6 +1861,7 @@ var startupButton=document.querySelector('#startupDiagnosticCheck');
 var startupSummary=document.querySelector('#startupDiagnosticResult');
 var startupRows=document.querySelector('#startupDiagnosticRows');
 var startupPass=startupButton.disabled&&startupSummary.hidden&&startupRows.hidden;
+sendFixture({type:'status',observed:true,connected:false});
 sendFixture({type:'startup-diagnostic',action:'Startup check fixture',busy:false});
 var startupGroup=document.querySelector('#startupDiagnosticActions');
 startupButton.focus();
@@ -1853,9 +1873,17 @@ startupPass=startupPass&&document.activeElement===startupGroup&&startupGroup.tab
  window.__sceneCommands.slice(startupCommands).join(',')==='startup-diagnostics';
 sendFixture({type:'startup-diagnostic',busy:true,summary:'Reading fixture'});
 startupPass=startupPass&&startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent==='Reading fixture'&&startupRows.hidden;
+sendFixture({type:'status',observed:true,connected:true,phase:'Lobby'});
+startupPass=startupPass&&startupButton.disabled&&startupSummary.textContent==='Reading fixture';
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Readiness fixture',rows:['Login ready','<b>Config pending</b>','Settings ready','Summoner ready']});
 startupPass=startupPass&&document.activeElement===startupGroup&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
  startupRows.children[1].textContent==='<b>Config pending</b>'&&!startupRows.querySelector('b');
+sendFixture({type:'status',observed:true,connected:true,phase:'ReadyCheck'});
+sendFixture({type:'status',observed:false,connected:false});
+startupPass=startupPass&&startupSummary.textContent==='Readiness fixture'&&startupRows.children.length===4;
+sendFixture({type:'status',observed:true,connected:false});
+startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent.includes('连接状态已变化')&&
+ startupRows.hidden&&!startupRows.childElementCount&&document.activeElement===startupGroup&&window.__sceneCommands.length===startupCommands+1;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'客户端报告正在排队登录，请等待。',rows:[
  '登录会话 · 尚未就绪 · 预计位置超过 1000 · 预计等待约 73 秒','Fixture config','Fixture settings','Fixture summoner']});
 startupPass=startupPass&&startupSummary.textContent.includes('正在排队登录')&&
@@ -1870,9 +1898,13 @@ startupButton.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
 startupPass=startupPass&&startupButton.disabled&&document.activeElement!==startupGroup;
 var diagnosticTitle=document.getElementById('routeTitle');
 diagnosticTitle.focus();
+sendFixture({type:'status',observed:true,connected:false});
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
 startupPass=startupPass&&document.activeElement===diagnosticTitle;
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+sendFixture({type:'status',observed:true,connected:true,phase:'Lobby'});
+startupPass=startupPass&&document.activeElement===diagnosticTitle&&!startupButton.disabled&&
+ startupSummary.textContent.includes('连接状态已变化')&&startupRows.hidden;
 var fieldButton=document.querySelector('#fieldDiagnosticExport');
 var draftConsentButton=document.querySelector('#draftEvidenceToggle');
 var fieldResult=document.querySelector('#fieldDiagnosticResult');

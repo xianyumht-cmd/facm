@@ -430,6 +430,13 @@ namespace FACM
                 _directoryHint = settings == null || string.IsNullOrWhiteSpace(settings.GamePath)
                     ? DesktopLauncherContextUiText.DirectoryMissing
                     : string.Empty;
+                // The painted status summary is readable information, not a launcher action.
+                TabStop = false;
+                SetStyle(ControlStyles.Selectable, false);
+                AccessibleRole = AccessibleRole.StaticText;
+                AccessibleName = string.Join(Environment.NewLine,
+                    new[] { _leagueStatus, _automationStatus, _contextHint, _directoryHint }
+                        .Where(line => !string.IsNullOrWhiteSpace(line)));
                 SetStyle(
                     ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,

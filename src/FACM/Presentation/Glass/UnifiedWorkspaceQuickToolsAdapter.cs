@@ -53,7 +53,7 @@ namespace FACM.Presentation.Glass
             var module = _owner();
             if (module == null)
             {
-                _publish("{\"type\":\"tool-error\"}");
+                PublishSettingError(key);
                 return;
             }
             try
@@ -77,7 +77,7 @@ namespace FACM.Presentation.Glass
                     {
                         // Publish the restored switches before the failure; quick-tools clears prior notices.
                         Sync();
-                        if (_canPublish()) _publish("{\"type\":\"tool-error\"}");
+                        if (_canPublish()) PublishSettingError(key);
                         return;
                     }
                 }
@@ -88,14 +88,19 @@ namespace FACM.Presentation.Glass
                 if (_canPublish())
                 {
                     Sync();
-                    _publish(new JavaScriptSerializer().Serialize(new { type = "tool-error", message = UiTextRuntime.Text(UiTextKeys.UnifiedSelectionMissingChampion) }));
+                    PublishSettingError(key, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionMissingChampion));
                 }
             }
             catch (Exception exception)
             {
                 AppLog.Error("Unified workspace quick setting update failed", exception);
-                if (_canPublish()) _publish("{\"type\":\"tool-error\"}");
+                if (_canPublish()) PublishSettingError(key);
             }
+        }
+
+        private void PublishSettingError(string key, string message = null)
+        {
+            _publish(new JavaScriptSerializer().Serialize(new { type = "tool-error", setting = key, message }));
         }
 
         internal async void CloseLobby()

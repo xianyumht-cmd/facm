@@ -1339,7 +1339,6 @@ namespace FACM.League
         {
             if (_loading || _replayRunning || IsDisposed || _lifetime.IsCancellationRequested) return;
             var expectedSession = _currentSession == null ? null : _currentSession();
-            if (_currentSession != null && expectedSession == null) return;
             var requestedSource = (LeaguePlayerHistorySource)_historySource.SelectedIndex;
             var requestedServer = SelectedServerId();
             var requestedTag = SelectedQueueTag();
@@ -1363,6 +1362,16 @@ namespace FACM.League
             UpdatePageButtons();
             try
             {
+                // A supplied session getter can lose its owner before the first load or on retry.
+                // Discard the previous rows through the usual page reset before reporting that loss.
+                if (_currentSession != null && expectedSession == null)
+                {
+                    _hasMore = false;
+                    _startIndex = 0;
+                    _playerLabel.Text = string.Empty;
+                    _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerRemoteHistoryUnavailable);
+                    return;
+                }
                 var result = await _service.LoadRemotePlayerHistoryAsync(_expected, _puuid,
                     _lifetime.Token, startIndex, count,
                     requestedSource, requestedServer, requestedTag);
