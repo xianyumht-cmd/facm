@@ -494,6 +494,27 @@ pass=pass&&heldSkin.defaultPrevented&&document.activeElement.dataset.theme==='al
 document.getElementById('routeTitle').focus();
 sendFixture(skinAck);
 pass=pass&&document.activeElement.id==='routeTitle';
+var petAck={type:'pets',enabled:true,selected:'bee',name:'Bee',items:[{id:'bee',name:'Bee'},{id:'moth',name:'Moth'}]};
+sendFixture(petAck);
+var petChoice=document.querySelector('#petList [data-pet-id="moth"]');
+petChoice.focus();petChoice.click();
+var heldPet=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+petChoice.dispatchEvent(heldPet);
+sendFixture({type:'pet-result',status:'failed'});sendFixture(petAck);
+var petFeedback=document.getElementById('petResult');
+pass=pass&&heldPet.defaultPrevented&&document.activeElement.dataset.petId==='moth'&&
+ document.activeElement.getAttribute('aria-pressed')==='false'&&
+ document.querySelector('#petList .selected').getAttribute('aria-pressed')==='true'&&
+ petFeedback.textContent.includes('失败')&&petFeedback.textContent.includes('Bee')&&!petFeedback.textContent.includes('悬浮球');
+var petReset=document.querySelector('[data-action="pet-reset"]');
+petReset.focus();petReset.click();
+sendFixture({type:'pet-result',status:'reset'});sendFixture(petAck);
+pass=pass&&document.activeElement===petReset&&petFeedback.textContent.includes('重置');
+sendFixture(petAck);
+pass=pass&&!petFeedback.textContent.includes('重置')&&petFeedback.textContent.includes('Bee');
+petReset.click();sendFixture('home');sendFixture('detail:appearance');
+sendFixture({type:'pet-result',status:'failed'});sendFixture(petAck);
+pass=pass&&!petFeedback.textContent.includes('失败');
 sendFixture('home');
 var tiles=Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',');
 var scenePass=tiles==='live,player,mayhem,cleanup';
@@ -660,6 +681,24 @@ dashBase.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled;
 sendFixture({type:'dashboard-details',connected:false});
 scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—';
+sendFixture('detail:dashboard-advanced');
+sendFixture({type:'dashboard-details',connected:true,phase:'InProgress'});
+var respawnRead=document.querySelector('#advancedRespawnRefresh'),respawnText=document.querySelector('#advancedRespawnStatus');
+var respawnInitial=respawnText.textContent,respawnCount=()=>window.__sceneCommands.filter(m=>m==='dashboard-respawn-refresh').length;
+var respawnBefore=respawnCount();
+respawnRead.click();respawnRead.click();
+scenePass=scenePass&&respawnRead.disabled&&respawnCount()===respawnBefore+1&&respawnText.textContent!==respawnInitial;
+sendFixture('detail:dashboard'); // Native cancels the pending read without publishing a terminal message.
+sendFixture('detail:dashboard-advanced');
+sendFixture({type:'dashboard-details',connected:false});
+scenePass=scenePass&&!respawnRead.disabled&&respawnCount()===respawnBefore+1&&respawnText.textContent===respawnInitial;
+sendFixture({type:'dashboard-details',connected:true,phase:'InProgress'});
+respawnRead.click();
+scenePass=scenePass&&respawnRead.disabled&&respawnCount()===respawnBefore+2;
+sendFixture({type:'advanced-respawn',status:'dead',seconds:17});
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent.includes('17');
+sendFixture('home');sendFixture('detail:dashboard-advanced');
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent===respawnInitial&&respawnCount()===respawnBefore+2;
 sendFixture('detail:quick-messages');
 var quickButton=document.querySelector('#quickSave'),commandCount=window.__sceneCommands.length;
 sendFixture({type:'quick-message-result',status:'unavailable'});
@@ -680,6 +719,29 @@ scenePass=scenePass&&customizationChampion.value===''&&customizationChampion.opt
  getComputedStyle(customizationStatus).position==='sticky';
 customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-customization-champion:22';
+var profileSkinFixture={type:'profile-customization-options',kind:'skins',items:[{id:22001,name:'FixtureSkin'}]};
+var profileReadButton=document.querySelector('[data-action="profile-customization-refresh"]');
+var profileCanApply=document.querySelector('#profileSkinApply'),profilePreview=document.querySelector('#profileUnownedPreview');
+var profileCatalogCleared=function(){return !customizationChampion.options.length&&!document.querySelector('#profileSkin').options.length&&
+ profileCanApply.disabled&&profilePreview.disabled&&document.querySelector('#profileUnownedArt').hidden&&!profileReadButton.disabled&&
+ !document.querySelector('#profileCustomizationPage [data-route]').disabled&&
+ Array.from(document.querySelectorAll('#profileCustomizationPage [data-profile-action]')).every(b=>b.disabled);};
+sendFixture({type:'profile-customization-result',status:'loading'});
+sendFixture(profileSkinFixture);
+sendFixture({type:'profile-customization-result',status:'preview-unavailable'});
+scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled&&customizationChampion.value==='22';
+sendFixture('home');sendFixture('detail:presence-advanced');
+sendFixture({type:'profile-customization-result',status:'unavailable'});
+scenePass=scenePass&&profileCatalogCleared()&&customizationStatus.textContent.includes('重新读取');
+profileReadButton.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-customization-refresh';
+sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'}]});
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled;
+sendFixture({type:'profile-customization-result',status:'session-changed'});
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&profileCatalogCleared()&&customizationStatus.textContent.includes('会话');
 sendFixture('detail:profile');
 var profileStatValues=function(){return Array.from(document.querySelectorAll('#profilePage .dashboard-card strong'),x=>x.textContent).join(',');};
 sendFixture({type:'local-profile-unavailable'});
@@ -711,6 +773,22 @@ sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'ena
 scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
 sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
 scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
+var confirmOriginal=window.confirm,invalidEscPrompt='',escCommands=window.__sceneCommands.length;
+window.confirm=function(message){invalidEscPrompt=message;return false;};
+document.querySelector('#localEscSave').click();
+window.confirm=confirmOriginal;
+scenePass=scenePass&&invalidEscPrompt.includes('可能替换原配置')&&window.__sceneCommands.length===escCommands;
+sendFixture({type:'local-esc-state',exists:true,enabled:true,conflict:true,result:'directory-missing'});
+scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscAuto').disabled&&
+ document.querySelector('#localEscResult').textContent.includes('未找到')&&document.querySelector('#localEscConflict').textContent.includes('自动恢复');
+sendFixture({type:'local-esc-state',exists:true,enabled:false,conflict:false,result:'conflict'});
+scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscResult').textContent&&
+ !document.querySelector('#localEscConflict').textContent;
+sendFixture('detail:cloud-sync');
+sendFixture({type:'cloud-result',status:'failed'});
+var cloudFeedback=document.querySelector('#cloudResult');
+scenePass=scenePass&&cloudFeedback.textContent.length>0&&getComputedStyle(cloudFeedback).position==='sticky'&&
+ cloudFeedback.compareDocumentPosition(document.querySelector('#cloudAutoSync'))===Node.DOCUMENT_POSITION_FOLLOWING;
 sendFixture('detail:cleanup');
 document.querySelector('#storageCleanupPreview').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
@@ -1510,7 +1588,10 @@ analysisFixture([{queue:450,mode:'ARAM',wins:9,losses:0},{queue:420,mode:'CLASSI
 scenePass=scenePass&&analysisQueue.selectedIndex===0&&document.querySelector('#historyAnalysisRate').textContent==='100%';
 sendFixture({type:'history-failed'});
 var offlineMessage=document.querySelector('#historyResult').textContent;
-var historySearchFixture=document.querySelector('#historySearch');
+var historySearchFixture=document.querySelector('#historySearch'),historySortFixture=document.querySelector('#historySort');
+var searchLayout=historySearchFixture.getBoundingClientRect(),sortLayout=historySortFixture.getBoundingClientRect();
+scenePass=scenePass&&searchLayout.height>=36&&sortLayout.height>=36&&sortLayout.top>searchLayout.top&&
+ Math.abs(searchLayout.left-sortLayout.left)<1&&Math.abs(searchLayout.right-sortLayout.right)<1;
 historySearchFixture.value='absent';historySearchFixture.dispatchEvent(new Event('input'));
 scenePass=scenePass&&offlineMessage===document.querySelector('#historyResult').textContent;
 historySearchFixture.value='';

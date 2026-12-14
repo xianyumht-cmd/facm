@@ -20,6 +20,10 @@ Dashboard and local statistics distinguish a missing or failed observation from 
 
 Local quick-message settings do not submit before reading a valid form. A failed save keeps the draft available for retry; replacing it with an explicit reread requires confirmation. Theme cards ignore repeated Enter, preserve the current card across repaint, and expose the selected state. The profile customization page keeps feedback visible inside the scroller and allows explicitly selecting the first champion. These checks use simulated responses and no game, account or updater.
 
+The ordinary history search and sort retain complete controls and visible keyboard focus in compact layouts. The workbench restores its status-read controls when navigation cancels the request, without starting a new request on return. In profile customization, returning, deliberately rereading, or invalidating the session clears old choices and art; temporary errors within a valid catalog do not overwrite it.
+
+When local backup status is invalid, saving asks whether to proceed because an original copy may exist. A cloud restore conflict is shown separately from the result of an allowed local operation. Cloud sync feedback stays visible in short windows. Desktop pet controls suppress held Enter, retain current card focus on repaint, and keep the result alongside its matching state update. Validation used mocked actions only.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

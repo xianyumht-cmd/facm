@@ -61,6 +61,10 @@ body[data-mode="presence"] #presencePage,body[data-mode="presence"] main{display
 .history-match .top{display:flex;justify-content:space-between;gap:9px;flex-wrap:wrap}
 .history-match small{display:block;color:var(--muted);font-size:11px;line-height:1.7;margin-top:5px}
 #historyPage .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#historyPage .tool-search{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px 8px;margin:10px 4px;color:var(--muted);font-size:12px}
+#historyPage .tool-search :is(input,select){min-width:0;width:100%;min-height:36px;padding:6px 9px;background:var(--card2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;scroll-margin:6px}
+#historyPage .tool-search input::placeholder{color:var(--muted);opacity:1}
+@media(min-width:300px){#historyPage > .tool-search{grid-template-columns:7.25em minmax(0,1fr)}}
 body[data-mode="player"] #shell{padding:9px 13px;gap:6px}
 body[data-mode="player"] #home,body[data-mode="player"] #other{display:none!important}
 body[data-mode="player"] #detail{display:flex}
@@ -416,6 +420,7 @@ body[data-mode="profile"] .brand-icon,body[data-mode="profile"] .brand-text{disp
 body[data-mode="profile"] #profilePage,body[data-mode="profile"] main{display:block;overflow-y:auto}
 #profilePage .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 #profilePage .actions button{padding:8px 5px}
+#localEscConflict:empty{display:none}
 #profileAccountList{display:grid;gap:7px;margin:9px 0;padding:0;list-style:none}
 #profileAccountList li{padding:10px;background:var(--card);border:1px solid var(--line);border-radius:9px}
 #profileAccountList strong{display:block;overflow-wrap:anywhere;font-size:12px}
@@ -579,6 +584,14 @@ body[data-mode="repair"] #repairPage{overflow:visible}
 #cleanupPage .tool-row button{display:block;min-height:40px;width:100%;text-align:left;padding:10px 12px}
 #cloudSyncPage .cloud-action{padding:0;background:transparent;border:0}
 #cloudSyncPage .cloud-action button{width:100%;min-height:42px;text-align:left;padding:10px 12px}
+body[data-mode="cloud-sync"] #cloudSyncPage{overflow:visible}
+body[data-mode="cloud-sync"] #pages{scroll-padding-top:62px}
+#cloudSyncPage #cloudResult:not(:empty){position:sticky;top:0;z-index:3;margin:0;padding:6px 10px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+@media(max-height:420px){
+  #cloudSyncPage .guide-results{margin:6px 0;gap:6px}
+  #cloudSyncPage .guide-card{padding:6px 10px}
+  #cloudSyncPage .tool-row:not(.cloud-action){padding-block:8px}
+}
 #appearance .theme-card{min-height:62px;padding:9px 12px}
 #appearance .pet-card{min-height:62px}
 main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:none}
@@ -1196,6 +1209,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       </div>
       <div class="tool-row"><label><input id="localEscAuto" type="checkbox" disabled> 换号后自动应用</label></div>
       <small id="localEscResult" role="status" aria-live="polite"></small>
+      <small id="localEscConflict" role="status" aria-live="polite"></small>
     </div>
     <div class="dashboard-cards">
       <div class="dashboard-card"><span class="small">使用过的游戏账号</span><strong id="profilePlayed">—</strong></div>
@@ -1217,6 +1231,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   </section>
   <section id="cloudSyncPage">
     <h2>云同步</h2>
+    <p id="cloudResult" role="status" aria-live="polite"></p>
     <p id="cloudModeNote"></p>
     <div class="guide-results">
       <div class="guide-card"><strong>当前 GGman 账号</strong><small id="cloudAccount">未登录</small></div>
@@ -1228,7 +1243,6 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="tool-row cloud-action"><button id="cloudPublish" data-action="cloud-publish" title="游戏大厅可上传；训练与正式对局期间不可上传">上传游戏配置</button></div>
       <div class="tool-row cloud-action" id="cloudConflictRow" hidden><button id="cloudKeepLocal" data-action="cloud-keep-local">以本地配置覆盖云端</button></div>
     </div>
-    <p id="cloudResult" role="status" aria-live="polite"></p>
     <div class="actions"><button data-action="cloud-refresh">刷新当前状态</button><button data-route="updates">更新中心</button></div>
   </section>
   <section id="updatesPage">
@@ -2622,11 +2636,22 @@ function setMode(next,title){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
+    if(previous==="dashboard-advanced"){
+      get("advancedRespawnRefresh").disabled=false;
+      get("advancedRespawnStatus").textContent="尚未读取";
+    }
+    if(previous==="appearance"){
+      pendingPetReplies=0;petNotice="";get("petResult").textContent="";
+    }
     if(previous==="quick-messages"){
       quickMessageSaved=quickMessagePending="";quickMessageRetry=false;
       get("quickMessageRows").replaceChildren();
       get("quickSave").disabled=true;get("quickMessageStatus").textContent="";
       get("quickCancelHotkey").value="";get("quickInterval").value="0";
+    }
+    if(previous==="profile-customization"||mode==="profile-customization"){
+      resetProfileCatalog();
+      get("profileCustomizationStatus").textContent="尚未读取英雄目录";
     }
     if(previous==="auto-selection"&&mode!=="auto-selection"){closeSelectionProfiles();profileChampions=[];}
     if(previous==="live"||mode==="live"){get("companionReopenResult").textContent="";updateCompanionReopen();}
@@ -2772,6 +2797,7 @@ document.addEventListener("click",function(event){
     post("profile-unowned-preview:"+skin);return;
   }
   if(target.dataset.action==="profile-customization-refresh"){
+    resetProfileCatalog();
     get("profileCustomizationStatus").textContent="正在读取当前客户端英雄目录";
     post("profile-customization-refresh");return;
   }
@@ -2781,6 +2807,7 @@ document.addEventListener("click",function(event){
     var skin=action==="skin"?get("profileSkin").value:null;
     if(action==="skin"&&(!skin||!/^\d{1,8}$/.test(skin)))return;
     if(!["skin","crest","tokens","emotes","banner"].includes(action))return;
+    pendingProfileAction=action;
     get("profileCustomizationStatus").textContent="正在修改当前账号资料";
     document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){b.disabled=true;});
     post(action==="skin"?"profile-customization-skin:"+skin:
@@ -2835,7 +2862,7 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="profile-refresh"){post("profile-refresh");return;}
   if(target.dataset.action==="local-esc-save"||target.dataset.action==="local-esc-apply"){
     if(mode!=="profile")return;
-    if(target.dataset.action==="local-esc-save"&&localEscExists&&!window.confirm("确定使用当前游戏配置替换已保存的主要配置？"))return;
+    if(target.dataset.action==="local-esc-save"&&localEscConfirm&&!window.confirm(localEscConfirm))return;
     localEscBusy(true);post(target.dataset.action);return;
   }
   if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
@@ -3108,11 +3135,14 @@ document.addEventListener("click",function(event){
   if(target.dataset.save==="postgame"){savePostgame();return;}
   if(target.dataset.petId!==undefined){
     if(target.disabled)return;
+    pendingPetReplies++;petNotice="";
     get("petResult").textContent="正在应用所选桌宠";
     post("pet-select:"+target.dataset.petId);return;
   }
   if(target.dataset.action==="pet-disable"||target.dataset.action==="pet-reset"||
      target.dataset.action==="pet-refresh"){
+    if(target.dataset.action!=="pet-refresh")pendingPetReplies++;
+    petNotice="";
     get("petResult").textContent="正在处理桌宠设置";
     post(target.dataset.action);return;
   }
@@ -3146,7 +3176,7 @@ document.addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
-  if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("themeList").contains(target)){
+  if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("appearance").contains(target)){
     event.preventDefault();return;
   }
   // Do not turn a held Enter into a new scan when cancel restores focus.
@@ -3511,10 +3541,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "session-changed":"账号或客户端会话发生变化，旧结果已丢弃",
       busy:"前一个请求尚未完成，请稍后重选英雄",
       "preview-unavailable":"所选皮肤没有可验证的未拥有原画预览"};
-    get("profileCustomizationStatus").textContent=messages[e.data.status]||"操作状态待确认";
-    if(e.data.status!=="loading"){
-      document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){b.disabled=false;});
-      get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.has(Number(get("profileSkin").value));
+    // Catalog starts and individual operations share loading / unavailable replies.
+    var state=e.data.status;
+    if(state==="session-changed"||(!pendingProfileAction&&(state==="loading"||state==="unavailable")))resetProfileCatalog();
+    get("profileCustomizationStatus").textContent=state==="unavailable"&&!profileCatalogReady?
+      "英雄目录暂不可用，请检查游戏客户端后重新读取":messages[state]||"操作状态待确认";
+    if(state!=="loading"){
+      pendingProfileAction=null;
+      syncProfileButtons();
     }
     return;
   }
@@ -3735,10 +3769,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="pets"){renderPetChoices(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="pet-result"){
-    var messages={enabled:"桌宠样式已保存并启用",disabled:"已恢复 GG 轻量悬浮球",
-      reset:"已执行桌宠或悬浮球位置重置",failed:"桌宠启动失败，已保留轻量悬浮球",
+    if(mode!=="appearance"||!pendingPetReplies)return;
+    pendingPetReplies--;
+    var messages={enabled:"桌宠样式已保存",disabled:"桌宠已关闭",
+      reset:"已执行桌宠或悬浮球位置重置",failed:"桌宠启动失败",
       invalid:"未选择允许的桌宠样式",unavailable:"当前没有可操作的桌宠宿主"};
-    get("petResult").textContent=messages[e.data.status]||"桌宠状态待确认";
+    petNotice=messages[e.data.status]||"桌宠状态待确认";
+    get("petResult").textContent=petNotice;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="themes"){renderThemes(e.data);return;}
@@ -3824,15 +3861,17 @@ function renderLocalProfile(data){
   if(rows.length===0){var li=document.createElement("li");li.textContent="暂无本地游戏账号记录";list.appendChild(li);}
   get("profileStatus").textContent="本地使用数据已更新";
 }
-var localEscExists=false;
+var localEscConfirm="";
 function localEscBusy(value){
   ["localEscSave","localEscApply","localEscAuto"].forEach(id=>get(id).disabled=value);
 }
 function renderLocalEsc(data){
-  localEscExists=!!data.exists;
+  var localEscExists=!!data.exists;
+  localEscConfirm=data.invalid?"无法读取主要配置。继续保存可能替换原配置，确定继续？":
+    localEscExists?"确定使用当前游戏配置替换已保存的主要配置？":"";
   var busy=data.result==="working", unavailable=!!data.unavailable;
   var date=data.savedAt?new Date(data.savedAt):null;
-  get("localEscPrimary").textContent=unavailable?"本地配置服务尚未就绪":data.invalid?"主要配置损坏，请重新保存":
+  get("localEscPrimary").textContent=unavailable?"本地配置服务尚未就绪":data.invalid?"无法读取主要配置，请确认后重新保存":
     localEscExists?"已保存 "+data.files+" 个配置文件"+(date&&!isNaN(date.getTime())?" · "+date.toLocaleString():""):"尚未保存主要配置";
   get("localEscAuto").checked=!!data.enabled;
   get("localEscSave").disabled=busy||unavailable;
@@ -3843,7 +3882,8 @@ function renderLocalEsc(data){
     missing:"请先保存主要配置",cancelled:"本次自动应用已取消",failed:"配置操作失败，请检查文件权限或稍后重试",
     "directory-missing":"未找到游戏配置目录，请检查游戏安装路径","settings-failed":"无法保存自动应用设置",
     conflict:"云端游戏配置自动恢复正在启用，请先关闭后使用本地应用"};
-  get("localEscResult").textContent=data.conflict?messages.conflict:(messages[data.result]||"");
+  get("localEscResult").textContent=data.result==="conflict"?"":(messages[data.result]||"");
+  get("localEscConflict").textContent=data.conflict?messages.conflict:"";
 }
 get("localEscAuto").addEventListener("change",function(){
   if(mode!=="profile")return;
@@ -4769,7 +4809,19 @@ function renderAdvancedMatchDetail(data){
   if(!data.players||!data.players.length)get("advancedHistoryDetailStatus").textContent=
     "对局仅返回基础资料；当前数据源未提供可核实的玩家记分板";
 }
-var pendingProfileAction=null,profileChampionIds=new Set(),profileSkinIds=new Set();
+var pendingProfileAction=null,profileCatalogReady=false,profileChampionIds=new Set(),profileSkinIds=new Set();
+function syncProfileButtons(){
+  document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){
+    b.disabled=!profileCatalogReady&&b.hasAttribute("data-profile-action");
+  });
+  get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.has(Number(get("profileSkin").value));
+}
+function resetProfileCatalog(ready){
+  pendingProfileAction=null;profileCatalogReady=!!ready;
+  clearUnownedArt();profileChampionIds.clear();profileSkinIds.clear();
+  get("profileChampion").replaceChildren();get("profileSkin").replaceChildren();
+  syncProfileButtons();
+}
 function clearUnownedArt(){
   var art=get("profileUnownedArt");art.removeAttribute("src");art.hidden=true;
 }
@@ -4777,9 +4829,8 @@ get("profileSkin").addEventListener("change",clearUnownedArt);
 function renderProfileCustomizationOptions(data){
   var select,items;
   if(data.kind==="champions"){
-    clearUnownedArt();profileChampionIds.clear();profileSkinIds.clear();
-    select=get("profileChampion");select.replaceChildren();
-    get("profileSkin").replaceChildren();get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=true;
+    resetProfileCatalog(true);
+    select=get("profileChampion");
     items=Array.isArray(data.items)?data.items.slice(0,300):[];
     items.forEach(function(item){
       var id=Number(item.id);
@@ -4798,6 +4849,8 @@ function renderProfileCustomizationOptions(data){
     return;
   }
   if(data.kind==="skins"){
+    if(!profileCatalogReady)return;
+    pendingProfileAction=null;
     clearUnownedArt();profileSkinIds.clear();select=get("profileSkin");select.replaceChildren();
     items=Array.isArray(data.items)?data.items.slice(0,200):[];
     items.forEach(function(item){
@@ -4816,6 +4869,7 @@ get("profileChampion").addEventListener("change",function(){
   var id=Number(this.value);
   clearUnownedArt();profileSkinIds.clear();get("profileSkin").replaceChildren();get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=true;
   if(!profileChampionIds.has(id))return;
+  pendingProfileAction="skins";
   get("profileCustomizationStatus").textContent="正在读取选中英雄的背景皮肤";
   post("profile-customization-champion:"+id);
 });
@@ -5266,19 +5320,27 @@ function phaseLabel(phase){
   var labels={None:"空闲",Disconnected:"未连接",Lobby:"组队大厅",Matchmaking:"正在匹配",ReadyCheck:"确认对局",ChampSelect:"选择英雄",InProgress:"游戏中",GameStart:"准备进入游戏",FailedToLaunch:"游戏启动失败",WaitingForStats:"结算中",PreEndOfGame:"赛后结算",EndOfGame:"赛后大厅",Reconnect:"等待重连",TerminatedInError:"客户端异常"};
   return labels[String(phase||"")]||"已连接";
 }
+// The native adapter publishes pet-result followed by one authoritative pets snapshot.
+var pendingPetReplies=0,petNotice="";
 function renderPetChoices(data){
-  var list=get("petList");list.replaceChildren();
+  var list=get("petList");
+  var focused=list.contains(document.activeElement)?document.activeElement.dataset.petId:null,restore=null;
+  list.replaceChildren();
   (Array.isArray(data.items)?data.items:[]).forEach(function(item){
     if(!item||typeof item.id!=="string")return;
-    var btn=document.createElement("button");btn.className="pet-card"+
-      (item.id===data.selected&&data.enabled?" selected":"");
+    var selected=item.id===data.selected&&data.enabled;
+    var btn=document.createElement("button");btn.className="pet-card"+(selected?" selected":"");
+    btn.setAttribute("aria-pressed",selected?"true":"false");
     btn.dataset.petId=item.id;
     var name=document.createElement("strong");name.textContent=String(item.name||item.id);
     btn.title=String(item.description||item.name||"");
     btn.append(name);list.append(btn);
+    if(focused&&btn.dataset.petId===focused)restore=btn;
   });
-  get("petResult").textContent=data.enabled?"当前已启用桌宠："+(data.name||data.selected):
-    "当前使用轻量 GG 悬浮球";
+  if(restore)restore.focus({preventScroll:true});
+  var current=data.enabled?"当前已启用桌宠："+(data.name||data.selected):"当前使用轻量 GG 悬浮球";
+  get("petResult").textContent=petNotice?petNotice+"。"+current:current;
+  petNotice="";
 }
 function renderThemes(data){
   var container=document.getElementById("themeList");
