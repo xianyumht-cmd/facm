@@ -2802,7 +2802,10 @@ document.addEventListener("click",function(event){
     get("cleanupStatus").textContent="正在检查安全清理范围";post("cleanup-preview");return;
   }
   if(target.dataset.action==="cleanup-cancel"){
+    if(mode!=="cleanup"||get("cleanupReview").hidden)return;
     clearCleanupReview();
+    var scan=get("cleanupPreviewButton");
+    (scan.disabled?get("routeTitle"):scan).focus();
     post("cleanup-cancel");get("cleanupStatus").textContent="已取消本次预览（未执行删除）";
     return;
   }
@@ -3070,6 +3073,11 @@ document.addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+  // Do not turn a held Enter into a new scan when cancel restores focus.
+  if(mode==="cleanup"&&event.key==="Enter"&&event.repeat&&
+      (target===get("cleanupPreviewButton")||target===get("cleanupCancel"))){
+    event.preventDefault();return;
+  }
   if(event.key==="Escape"){
     // A held key can repeat after the host has acknowledged closing the sidebar.
     if(event.repeat){event.preventDefault();return;}
@@ -3090,6 +3098,9 @@ document.addEventListener("keydown",function(event){
       event.preventDefault();
       requestSidebar(false);
       return;
+    }
+    if(!updateForced&&mode==="cleanup"&&!get("cleanupReview").hidden&&get("cleanupReview").contains(target)){
+      event.preventDefault();get("cleanupCancel").click();return;
     }
     event.preventDefault();navigateBack();return;
   }

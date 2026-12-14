@@ -681,11 +681,31 @@ cleanupConfirm.click();
 scenePass=scenePass&&!cleanupReview.hidden&&cleanupConfirm.disabled&&
  document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='0'&&
  window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+var cleanupScan=document.querySelector('#cleanupPreviewButton');
+var cleanupStart=window.__sceneCommands.length;
+scenePass=scenePass&&document.activeElement===cleanupCancel;
 cleanupCancel.click();
+scenePass=scenePass&&document.activeElement===cleanupScan;
 sendFixture(cleanupFixture);
 cleanupCancel.click();
 cleanupConfirm.click();
-scenePass=scenePass&&cleanupReview.hidden&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
+var heldCleanupEnter=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var freshCleanupEnter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldCleanupEnter);
+document.activeElement.dispatchEvent(freshCleanupEnter);
+scenePass=scenePass&&cleanupReview.hidden&&document.activeElement===cleanupScan&&
+ heldCleanupEnter.defaultPrevented&&!freshCleanupEnter.defaultPrevented&&
+ window.__sceneCommands.slice(cleanupStart).join(',')==='cleanup-cancel,cleanup-cancel';
+[cleanupCancel,cleanupConfirm].forEach(function(button){
+ sendFixture(cleanupFixture);
+ button.focus();
+ var start=window.__sceneCommands.length;
+ var escape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+ scenePass=scenePass&&document.activeElement===button;
+ document.activeElement.dispatchEvent(escape);
+ scenePass=scenePass&&escape.defaultPrevented&&cleanupReview.hidden&&document.activeElement===cleanupScan&&
+  window.__sceneCommands.length===start+1&&window.__sceneCommands.at(-1)==='cleanup-cancel';
+});
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();

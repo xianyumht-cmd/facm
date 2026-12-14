@@ -4,6 +4,8 @@ Production is signed 3.5.102, nonforced. Official tag `390367b3` and enabled man
 
 The Windows Edge fixture passed with 52 captures, including narrow, wide and DPI layouts. The sidebar, gameflow and announcement regressions exercise the actual HTML with a fixture host, without opening League, using an account or running the updater. The 100-px MatchCard check now verifies a valid visible prefix plus its accessible overflow suffix; a deterministic 50-px boundary covers overflow-only. The Windows executable tests are separate from real League/WebView2 field acceptance. No CI, push or release was triggered.
 
+Cleanup preview cancellation returns keyboard focus to the scan button, or to the heading when scanning is disabled. Escape closes the active preview from its buttons, a held Enter cannot start a fresh scan after focus returns, and passive refresh does not move focus. The keyboard checks use fabricated data and execute no filesystem operations.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.
