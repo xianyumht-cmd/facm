@@ -525,8 +525,10 @@ body[data-mode="profile-customization"] #profileCustomizationPage,body[data-mode
 body[data-mode="profile-customization"] #profileCustomizationPage{overflow:visible}
 body[data-mode="profile-customization"] #pages{scroll-padding-top:60px}
 #profileCustomizationPage #profileCustomizationStatus{position:sticky;top:0;z-index:3;margin:0;padding:6px 10px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
-#profileUnownedPreview,#profileUnownedArt{grid-column:1/-1}
-#profileUnownedArt{justify-self:center}
+#profileArtReview{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;scroll-margin-block:5px;--art-height:clamp(76px,calc(100dvh - 190px),190px)}
+#profileArtReview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#profileArtReview[aria-busy="true"]::after{content:"";height:var(--art-height);border-radius:8px;background:var(--card2)}
+#profileUnownedArt{justify-self:center;max-width:100%;max-height:var(--art-height)}
 #advancedHistoryPage{display:none;padding:4px 2px}
 body[data-mode="player-advanced"] #shell{padding:9px 13px;gap:6px}
 body[data-mode="player-advanced"] #home,body[data-mode="player-advanced"] #other{display:none!important}
@@ -745,6 +747,11 @@ body[data-mode="home"] #detail{display:none}
 #homeQuickActions button{border:1px solid var(--line);background:var(--card);color:var(--text);font-size:11px;padding:4px}
 #homeActionResult{font-size:11px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
 #homeActionResult:empty{display:none}
+body[data-sidebar="open"] #homeActionHeader{gap:8px;min-height:32px}
+body[data-sidebar="open"] #homeActionHeader>strong{flex:none}
+body[data-sidebar="open"] #homeActionResult{margin:0;min-width:0;line-height:16px}
+body:not([data-sidebar="open"]) #homeActionHeader{display:contents}
+body:not([data-sidebar="open"]) #homeActionHeader>strong{display:none}
 body[data-sidebar="open"] #home .tiles,body[data-sidebar="open"] #home .compact-label{display:none}
 body:not([data-sidebar="open"]) #homeQuickActions{display:none}
 body:not([data-sidebar="open"]) #home .session-kicker{display:none}
@@ -808,8 +815,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   <section id="home">
 <div class="home-session"><div class="session-kicker">当前状态</div><strong id="homeSessionTitle">检测中</strong><div class="session-meta"><span id="clientPhase"></span><span id="homeGameState">—</span></div><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
 <div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">一键配置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
-<div id="homeQuickActions" class="home-block"><div class="home-block-title"><strong>常用操作</strong></div><div class="actions"><button data-repair-action="window" disabled>恢复窗口</button><button data-repair-action="restart" disabled>恢复大厅界面</button><button data-quick-action="close-lobby" disabled>关闭大厅</button></div></div>
-<p id="homeActionResult" role="status" aria-live="polite"></p><div class="home-block-title compact-label"><strong>快捷入口</strong></div><div class="tiles">
+<div id="homeActionHeader" class="home-block-title"><strong>常用操作</strong><p id="homeActionResult" role="status" aria-live="polite"></p></div>
+<div id="homeQuickActions" class="home-block"><div class="actions"><button data-repair-action="window" disabled>恢复窗口</button><button data-repair-action="restart" disabled>恢复大厅界面</button><button data-quick-action="close-lobby" disabled>关闭大厅</button></div></div>
+<div class="home-block-title compact-label"><strong>快捷入口</strong></div><div class="tiles">
       <button class="tile" data-route="live"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg></span><span class="tile-copy"><strong>实时对局</strong></span></button>
       <button class="tile" data-route="player"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M6 17v-5m6 5V5m6 12V9"/><path d="M4 9l5-3 4 2 6-5"/></svg></span><span class="tile-copy"><strong>我的战绩</strong></span></button>
       <button class="tile" data-route="mayhem"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 2 2.1 6.5L21 11l-6.9 2.4L12 20l-2.1-6.6L3 11l6.9-2.5Z"/><path d="m19 17 1 2.5 2 1-2 .7-.7 2-1-2-.8-.7"/></svg></span><span class="tile-copy"><strong>海斗攻略</strong></span></button>
@@ -1023,8 +1031,10 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="actions">
         <button data-action="profile-customization-refresh">读取英雄目录</button>
         <button id="profileSkinApply" data-profile-action="skin" disabled>应用选中背景</button>
-        <button id="profileUnownedPreview" data-action="profile-unowned-preview" disabled>预览未拥有皮肤原画</button>
-        <img id="profileUnownedArt" alt="未拥有皮肤原画" style="max-width:100%;max-height:190px" hidden>
+        <div id="profileArtReview" role="group" aria-label="原画预览" aria-describedby="profileCustomizationStatus" tabindex="-1">
+          <button id="profileUnownedPreview" data-action="profile-unowned-preview" disabled>预览未拥有皮肤原画</button>
+          <img id="profileUnownedArt" alt="未拥有皮肤原画" hidden>
+        </div>
       </div>
     </div>
     <div class="profile-control">
@@ -2626,7 +2636,7 @@ function markSidebar(){
     if(selected)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
 }
-var crashWatchNoticeActive=false;
+var crashWatchNoticeActive=false,repairQueryPending=false;
 function fitRepairResult(){
   var pages=get("pages"),result=get("repairResult");
   var height=Math.ceil(result.getBoundingClientRect().height),pin=height<=pages.clientHeight/2;
@@ -2705,6 +2715,8 @@ function setMode(next,title){
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
   if(mode!=="repair")incidentKeyOrigin=null;
+  var recentBack=recentOrigin&&recentOrigin.back&&previous==="player-advanced"&&mode==="player";
+  if(!recentBack&&!(previous==="player"&&mode==="player-advanced"))recentOrigin=null;
   document.body.dataset.mode=mode;
   if(updateForced)setSidebar(false);
   document.getElementById("home").style.display=mode==="home"?"block":"none";
@@ -2720,6 +2732,11 @@ function setMode(next,title){
     if(previous==="home")get("homeAutomation").querySelectorAll("[data-setting]").forEach(clearSettingError);
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
+    }
+    // Leaving the repair page detaches these read-only requests without a terminal reply.
+    if(previous==="repair"&&repairQueryPending){
+      repairQueryPending=false;
+      get("repairResult").textContent="上次查询未取得结果，请重新查询。";
     }
     if(previous==="repair"&&crashWatchNoticeActive){
       get("repairResult").textContent="";crashWatchNoticeActive=false;
@@ -2759,7 +2776,7 @@ function setMode(next,title){
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
     else if(mode==="home")requestAnimationFrame(function(){get("clientConnection").closest("button").focus();});
-    else requestAnimationFrame(function(){get("routeTitle").focus();});
+    else requestAnimationFrame(function(){if(!recentBack||canRestoreRecent())get("routeTitle").focus();});
   }
 }
 var automationChoices=[];
@@ -2823,6 +2840,7 @@ document.addEventListener("click",function(event){
     post("history-region-search:"+JSON.stringify({riotId:query,serverId:server}));return;
   }
   if(target.dataset.remoteGameId!==undefined){
+    recentOrigin=null;
     var remoteId=target.dataset.remoteGameId;
     if(!remoteHistoryIds.has(remoteId))return;
     selectedAdvancedMatch=remoteId;
@@ -2877,13 +2895,17 @@ document.addEventListener("click",function(event){
   if(target.dataset.recentGameId!==undefined){
     if(get("historyRefresh").disabled)return;
     var recentId=target.dataset.recentGameId;
-    if(historyRows.some(function(row){return String(row.gameId)===recentId;}))post("history-open-detail:"+recentId);
+    if(historyRows.some(function(row){return String(row.gameId)===recentId;})){
+      recentOrigin={id:recentId,top:target.getBoundingClientRect().top-get("pages").getBoundingClientRect().top};
+      post("history-open-detail:"+recentId);
+    }
     return;
   }
   if(target.dataset.advancedGameId!==undefined){
     if(get("advancedHistoryRefresh").disabled)return;
     var gameId=target.dataset.advancedGameId;
     if(!advancedHistoryIds.has(gameId))return;
+    recentOrigin=null;
     selectLocalMatch(gameId);
     post("history-advanced-detail:"+gameId);return;
   }
@@ -2891,6 +2913,13 @@ document.addEventListener("click",function(event){
     var skin=Number(get("profileSkin").value);
     if(target.disabled||!profileSkinIds.has(skin))return;
     clearUnownedArt();
+    var review=get("profileArtReview");
+    // Reserve the preview on request, not on reply after the user may have moved.
+    review.setAttribute("aria-busy","true");
+    if(document.activeElement===target){
+      if(event.detail===0)review.focus({preventScroll:true});
+      review.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
     target.disabled=true;
     get("profileCustomizationStatus").textContent="正在读取本地原画";
     post("profile-unowned-preview:"+skin);return;
@@ -3099,7 +3128,11 @@ document.addEventListener("click",function(event){
     if(target.disabled)return;
     if(mode==="quicktools")get("toolResult").textContent="正在执行";
     else if(mode==="home")get("homeActionResult").textContent="正在执行";
-    else get("repairResult").textContent="正在执行";
+    else{
+      repairQueryPending=mode==="repair"&&["client-incidents","ux-status","ux-audio-status",
+        "ux-friend-toast-status","ux-notifications-status","ux-communication-status"].includes(target.dataset.repairAction);
+      get("repairResult").textContent="正在执行";
+    }
     post("repair-action:"+target.dataset.repairAction);return;
   }
   if(target.dataset.quickAction==="close-lobby"){
@@ -3279,7 +3312,7 @@ document.addEventListener("click",function(event){
   }
   var action=target.dataset.action;
   if(action==="close")post("close");
-  else if(action==="back"){if(mode==="more")setMode("home");else if(confirmQuickMessageDiscard(false))post("back");}
+  else if(action==="back"){if(mode==="more")setMode("home");else if(confirmQuickMessageDiscard(false))postBack();}
   else if(action==="home"){requestHome();}
   else if(action==="more")requestSidebar(true);
 });
@@ -3288,7 +3321,7 @@ function navigateBack(){
   if(updateForced)return;
   if(mode==="more")setMode("home");
   else if(mode==="home")post("close");
-  else if(confirmQuickMessageDiscard(false))post("back");
+  else if(confirmQuickMessageDiscard(false))postBack();
 }
 document.addEventListener("keydown",function(event){
   if(!event.repeat)incidentKeyOrigin=null;
@@ -3353,6 +3386,11 @@ document.addEventListener("keydown",function(event){
     if(sidebarOpen)focusToolSearchForShortcut();
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
+  }
+  // Do not reopen the restored match with the same Enter used on Back.
+  if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
+      mode==="player"&&target&&target.dataset&&target.dataset.recentGameId){
+    event.preventDefault();return;
   }
   // Focus moved from the search, not an instruction to run diagnostics.
   if(event.key==="Enter"&&event.repeat&&mode==="repair"&&target&&target.dataset&&target.dataset.repairAction==="client-incidents"){
@@ -3565,6 +3603,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-details"){renderHistory(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-failed"){
+    recentOrigin=null;
     get("historyRefresh").disabled=false;get("historyMore").disabled=true;
     get("historyResult").textContent="无法读取当前账号，请检查游戏客户端连接或重新登录";
     get("historyAccount").textContent="未连接";
@@ -3627,7 +3666,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-result"){
-    crashWatchNoticeActive=false;
+    crashWatchNoticeActive=false;repairQueryPending=false;
     var labels={success:"操作完成",failed:"执行失败","no-target":"没有可退出的游戏",unavailable:"修复服务不可用"};
     var statusText=e.data.message||labels[e.data.status]||"操作未完成";
     get("repairResult").textContent=statusText;
@@ -3641,7 +3680,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("presenceResult").textContent=statuses[e.data.status]||"请重新读取当前状态";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-select-local"){
-    if(mode==="player-advanced"&&advancedHistoryIds.has(String(e.data.id)))selectLocalMatch(String(e.data.id));return;
+    if(mode==="player-advanced"&&advancedHistoryIds.has(String(e.data.id))){
+      if(recentOrigin&&recentOrigin.id===String(e.data.id))recentOrigin.confirmed=true;
+      selectLocalMatch(String(e.data.id));
+    }
+    return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-advanced-list"){
     renderAdvancedHistoryList(e.data);return;
@@ -3679,8 +3722,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="profile-unowned-preview"){
     var selected=Number(get("profileSkin").value), raw=e.data.jpeg;
-    get("profileUnownedPreview").disabled=!profileSkinIds.has(selected);
-    if(e.data.skin!==selected||!profileSkinIds.has(selected))return;
+    if(!previewStillRequested()||e.data.skin!==selected||!profileSkinIds.has(selected))return;
+    get("profileUnownedPreview").disabled=false;
     clearUnownedArt();
     if(typeof raw==="string"&&raw.length>0&&raw.length<=700000&&/^[A-Za-z0-9+/]+={0,2}$/.test(raw)){
       get("profileUnownedArt").src="data:image/jpeg;base64,"+raw;
@@ -3696,9 +3739,16 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "write-failed":"操作失败，客户端拒绝写入",failed:"请求未完成，请检查客户端",
       "session-changed":"账号或客户端会话发生变化，旧结果已丢弃",
       busy:"前一个请求尚未完成，请稍后重选英雄",
-      "preview-unavailable":"所选皮肤没有可验证的未拥有原画预览"};
+      "preview-unavailable":"原画暂不可用，请稍后重试"};
     // Catalog starts and individual operations share loading / unavailable replies.
     var state=e.data.status;
+    if(state==="preview-unavailable"){
+      if(!previewStillRequested())return;
+      clearUnownedArt();
+      get("profileUnownedPreview").disabled=false;
+      get("profileCustomizationStatus").textContent=messages[state];
+      return;
+    }
     if(state==="session-changed"||(!pendingProfileAction&&(state==="loading"||state==="unavailable")))resetProfileCatalog();
     get("profileCustomizationStatus").textContent=state==="unavailable"&&!profileCatalogReady?
       "英雄目录暂不可用，请检查游戏客户端后重新读取":messages[state]||"操作状态待确认";
@@ -4613,7 +4663,28 @@ get("mayhemChampion").addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229)return;
   if(event.key==="Enter"){event.preventDefault();get("mayhemQuery").click();}
 });
-var historyRows=[],historyReady=false;
+var historyRows=[],historyReady=false,recentOrigin=null;
+// Only a deliberate Back from the confirmed local detail may restore its original card.
+function postBack(){
+  if(mode==="player-advanced"&&recentOrigin&&recentOrigin.confirmed&&recentOrigin.id===selectedAdvancedMatch)
+    recentOrigin.back=true;
+  post("back");
+}
+function canRestoreRecent(){
+  var focus=document.activeElement;
+  return mode==="player"&&!updateForced&&get("pages").scrollTop===0&&
+    (focus===document.body||focus===get("routeTitle")||focus===get("detail").querySelector(".back"));
+}
+function restoreRecent(origin){
+  var pages=get("pages"),row=get("historyList").querySelector('[data-recent-game-id="'+origin.id+'"]');
+  if(!row)return;
+  requestAnimationFrame(function(){
+    if(!canRestoreRecent()||document.activeElement!==get("routeTitle")||!row.isConnected||!row.getClientRects().length)return;
+    var bounds=row.getBoundingClientRect(),top=Math.max(0,Math.min(origin.top,pages.clientHeight-bounds.height));
+    pages.scrollTop=bounds.top-pages.getBoundingClientRect().top-top;
+    row.focus({preventScroll:true});
+  });
+}
 var historyAnalysisRows=[];
 get("historyAnalysisQueue").addEventListener("change",drawHistoryAnalysis);
 function renderHistoryAnalysis(rows){
@@ -4654,7 +4725,7 @@ function drawHistoryRows(){
   var rows=historyRows.filter(function(match){
     if(historyFilter!=="all"&&match.outcome!==historyFilter)return false;
     if(!query)return true;
-    return [match.champion,match.mode,match.queueId,match.championId].some(function(value){
+    return [match.champion,match.mode,modeName(match.mode),match.queueId,match.championId].some(function(value){
       return String(value==null?"":value).toLocaleLowerCase().indexOf(query)>=0;
     });
   });
@@ -4699,6 +4770,9 @@ function drawHistoryRows(){
     "当前账号暂无可读取的历史对局";
 }
 function renderHistory(data){
+  var origin=recentOrigin;
+  recentOrigin=null;
+  var restore=origin&&origin.back&&data.reused===true&&canRestoreRecent();
   get("historyRefresh").disabled=false;
   get("historyMore").disabled=!data.hasMore;
   get("historyMore").hidden=!data.hasMore;
@@ -4708,6 +4782,7 @@ function renderHistory(data){
   historyReady=true;
   renderHistoryAnalysis(data.analysis);
   drawHistoryRows();
+  if(restore)restoreRecent(origin);
 }
 var remoteHistoryIds=new Set();
 function renderRegionalOptions(data){
@@ -4934,7 +5009,7 @@ function drawAdvancedHistoryRows(){
   var rows=advancedHistoryRows.filter(function(match){
     if(outcome!=="all"&&match.outcome!==outcome)return false;
     if(queue!=="all"&&String(match.queue)!==queue)return false;
-    return !search||[match.champion,match.mode,match.queue].some(function(value){
+    return !search||[match.champion,match.mode,modeName(match.mode),match.queue].some(function(value){
       return String(value==null?"":value).toLocaleLowerCase().includes(search);
     });
   });
@@ -5014,6 +5089,7 @@ function renderAdvancedMatchDetail(data){
     WrongAccount:"游戏账号已变化，旧对局明细已丢弃",Unavailable:"对局详细信息暂不可用"};
   get("advancedHistoryDetailStatus").textContent=labels[data.status]||"读取状态待确认";
   if(data.status==="WrongAccount"){
+    recentOrigin=null;
     advancedHistoryReady=false;advancedHistoryRows=[];advancedHistoryIds.clear();
     get("advancedHistoryRows").replaceChildren();drawChampionStats([]);
     get("advancedHistoryMore").hidden=true;
@@ -5104,10 +5180,26 @@ function resetProfileCatalog(ready){
   get("profileChampion").replaceChildren();get("profileSkin").replaceChildren();
   syncProfileButtons();
 }
+function previewStillRequested(){
+  if(mode!=="profile-customization")return false;
+  if(pendingProfileAction){
+    get("profileArtReview").removeAttribute("aria-busy");
+    return false;
+  }
+  return get("profileArtReview").hasAttribute("aria-busy");
+}
 function clearUnownedArt(){
+  get("profileArtReview").removeAttribute("aria-busy");
   var art=get("profileUnownedArt");art.removeAttribute("src");art.hidden=true;
 }
-get("profileSkin").addEventListener("change",clearUnownedArt);
+get("profileSkin").addEventListener("change",function(){
+  var waiting=get("profileArtReview").hasAttribute("aria-busy");
+  if(!pendingProfileAction&&(waiting||!get("profileUnownedArt").hidden)){
+    if(waiting)get("profileUnownedPreview").disabled=!profileSkinIds.has(Number(this.value));
+    get("profileCustomizationStatus").textContent="已改选皮肤，请重新预览";
+  }
+  clearUnownedArt();
+});
 function renderProfileCustomizationOptions(data){
   var select,items;
   if(data.kind==="champions"){

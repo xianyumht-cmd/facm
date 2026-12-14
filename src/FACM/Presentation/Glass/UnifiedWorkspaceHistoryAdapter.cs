@@ -86,7 +86,7 @@ namespace FACM.Presentation.Glass
                 Snapshot = result;
                 Session = session;
                 if (_isAdvanced()) _syncAdvanced();
-                _publish(SerializeHistory(result, _hasMore));
+                _publish(SerializeHistory(result, _hasMore, false));
             }
             catch (OperationCanceledException) { }
             catch (Exception exception)
@@ -140,12 +140,12 @@ namespace FACM.Presentation.Glass
             return LeaguePlayerHistoryAnalysis.Outcome(match).ToString().ToLowerInvariant();
         }
 
-        private static string SerializeHistory(LeagueUnifiedHistorySnapshot result, bool hasMore)
+        private static string SerializeHistory(LeagueUnifiedHistorySnapshot result, bool hasMore, bool reused)
         {
             var page = result.Page;
             return new JavaScriptSerializer().Serialize(new
             {
-                type = "history-details",
+                type = "history-details", reused,
                 name = result.Profile.AccountName,
                 level = result.Profile.SummonerLevel,
                 count = page == null ? 0 : page.Matches.Count,
@@ -220,7 +220,7 @@ namespace FACM.Presentation.Glass
         internal bool PublishCurrent(LeaguePlayerModule module)
         {
             if (!_canPublish() || !HasCurrentPage(module)) return false;
-            _publish(SerializeHistory(Snapshot, _hasMore));
+            _publish(SerializeHistory(Snapshot, _hasMore, true));
             return true;
         }
 

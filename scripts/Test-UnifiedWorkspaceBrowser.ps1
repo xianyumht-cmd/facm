@@ -667,6 +667,28 @@ scenePass=scenePass&&cancelWatch.hidden&&cancelWatch.disabled;
   sendFixture({type:'repair-state',available:true,queueMinimize:true});
   scenePass=scenePass&&incidentResult.textContent==='Terminal fixture'&&window.__sceneCommands.length===beforeWatch;
 });
+// A query can lose its result when leaving the page. Never claim an operation was undone.
+['client-incidents','ux-status','ux-audio-status','ux-friend-toast-status','ux-notifications-status','ux-communication-status'].forEach(function(action,index){
+  var query=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
+  var beforeQuery=window.__sceneCommands.length,route=index%2?'home':'detail:efficiency';
+  query.click();
+  sendFixture({type:'repair-state',available:true,busy:true});
+  sendFixture('detail:repair');
+  scenePass=scenePass&&query.disabled&&incidentResult.textContent==='\u6b63\u5728\u6267\u884c';
+  sendFixture(route);
+  sendFixture({type:'quick-tools',values:{},message:'Other view'});
+  sendFixture({type:'repair-state',available:true,busy:false});
+  scenePass=scenePass&&document.getElementById(index%2?'homeActionResult':'toolResult').textContent==='Other view';
+  sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&!query.disabled&&incidentResult.textContent.includes('\u91cd\u65b0\u67e5\u8be2')&&
+    window.__sceneCommands.length===beforeQuery+1&&window.__sceneCommands.at(-1)==='repair-action:'+action;
+  query.click();
+  sendFixture({type:'repair-result',status:'success',message:'Query complete'});
+  sendFixture(route);sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&incidentResult.textContent==='Query complete'&&window.__sceneCommands.length===beforeQuery+2;
+});
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();
@@ -774,9 +796,22 @@ var profileCatalogCleared=function(){return !customizationChampion.options.lengt
  !document.querySelector('#profileCustomizationPage [data-route]').disabled&&
  Array.from(document.querySelectorAll('#profileCustomizationPage [data-profile-action]')).every(b=>b.disabled);};
 sendFixture({type:'profile-customization-result',status:'loading'});
-sendFixture(profileSkinFixture);
+sendFixture({type:'profile-customization-options',kind:'skins',items:[{id:22001,name:'First'},{id:22002,name:'Next'}]});
+var artGroup=document.querySelector('#profileArtReview'),artChoice=document.querySelector('#profileSkin');
+var artCommands=window.__sceneCommands.length;
+profilePreview.focus();profilePreview.click();
+scenePass=scenePass&&profilePreview.disabled&&document.activeElement===artGroup&&artGroup.getAttribute('aria-busy')==='true'&&
+ window.__sceneCommands.at(-1)==='profile-unowned-preview:22001';
+artChoice.focus();artChoice.value='22002';artChoice.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!profilePreview.disabled&&document.activeElement===artChoice&&!artGroup.hasAttribute('aria-busy')&&
+ window.__sceneCommands.length===artCommands+1&&!customizationStatus.textContent.includes('正在读取');
+profilePreview.focus();profilePreview.click();
+sendFixture({type:'profile-unowned-preview',skin:22001,jpeg:null});
+scenePass=scenePass&&profilePreview.disabled&&artGroup.getAttribute('aria-busy')==='true'&&
+ window.__sceneCommands.length===artCommands+2&&window.__sceneCommands.at(-1)==='profile-unowned-preview:22002';
 sendFixture({type:'profile-customization-result',status:'preview-unavailable'});
-scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled&&customizationChampion.value==='22';
+scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled&&customizationChampion.value==='22'&&
+ document.activeElement===artGroup&&!artGroup.hasAttribute('aria-busy')&&customizationStatus.textContent.includes('重试');
 sendFixture('home');sendFixture('detail:presence-advanced');
 sendFixture({type:'profile-customization-result',status:'unavailable'});
 scenePass=scenePass&&profileCatalogCleared()&&customizationStatus.textContent.includes('重新读取');
@@ -1772,6 +1807,21 @@ historyPass=historyPass&&document.querySelectorAll('#advancedHistoryRows [data-a
  !document.querySelector('#advancedHistoryMore').hidden;
 document.querySelector('#advancedHistoryMore').click();
 historyPass=historyPass&&window.__sceneCommands.includes('history-advanced-more');
+var localModePass=[false,true].every(function(advanced){
+ sendFixture(advanced?'detail:player-advanced':'detail:player');
+ sendFixture({type:advanced?'history-advanced-list':'history-details',rows:[
+  {id:'101',gameId:'101',champion:'Ashe',mode:'ARAM',outcome:'win',queue:450,queueId:450},
+  {id:'102',gameId:'102',champion:'Lux',mode:'CLASSIC',outcome:'loss',queue:420,queueId:420}]});
+ var input=advanced?advancedSearchFixture:historySearchFixture;
+ var results=advanced?'#advancedHistoryRows [data-advanced-game-id]':'#historyList [data-recent-game-id]';
+ var localFilter=function(query){
+  input.value=query;input.dispatchEvent(new Event('input'));
+  return Array.from(document.querySelectorAll(results),b=>b.dataset.advancedGameId||b.dataset.recentGameId).join(',');
+ };
+ var matched=localFilter('absent')===''&&localFilter('大乱斗')==='101'&&localFilter('aRaM')==='101'&&localFilter('召唤师峡谷')==='102';
+ localFilter('');return matched;
+});
+historyPass=historyPass&&localModePass;
 sendFixture('detail:mayhem');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 var currentGuide=document.querySelector('#mayhemCurrent');
