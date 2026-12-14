@@ -2653,6 +2653,7 @@ function setMode(next,title){
     if(previous==="appearance"){
       pendingPetReplies=0;petNotice="";get("petResult").textContent="";
     }
+    if(previous==="cloud-sync"||mode==="cloud-sync")renderCloudState(null);
     if(previous==="quick-messages"){
       quickMessageSaved=quickMessagePending="";quickMessageRetry=false;
       get("quickMessageRows").replaceChildren();
@@ -2913,6 +2914,7 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="cloud-refresh"){post("cloud-refresh");return;}
   if(target.dataset.action==="cloud-publish"||target.dataset.action==="cloud-keep-local"){
     if(target.disabled)return;
+    cloudContextNotice=false;
     get("cloudResult").textContent="正在执行云端操作";
     post(target.dataset.action);return;
   }
@@ -2956,9 +2958,7 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="recommendation-refresh"){
     recommendationBusy=true;recommendationCanApply=false;updateRecommendationControls();
-    get("recommendationOutput").hidden=true;
-    get("recommendationRows").replaceChildren();
-    get("recommendationFeedback").hidden=true;
+    clearLoadingMatchup();clearRecommendationFeedback();
     get("recommendationResult").textContent="正在读取当前选人推荐";
     post("recommendation-refresh");return;
   }
@@ -2973,6 +2973,7 @@ document.addEventListener("click",function(event){
     if(!get("applyRunes").checked&&!get("applySpells").checked&&!get("applyItems").checked){
       get("recommendationResult").textContent="请至少选择一项";return;
     }
+    clearRecommendationFeedback();
     recommendationBusy=true;updateRecommendationControls();
     get("recommendationResult").textContent="正在将所选推荐应用到游戏";
     post("recommendation-apply:"+JSON.stringify({runes:get("applyRunes").checked,spells:get("applySpells").checked,items:get("applyItems").checked}));return;
@@ -3353,8 +3354,10 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="automation-presets"){renderAutomationPresets(e.data);return;}
-  if(e.data&&typeof e.data==="object"&&e.data.type==="cloud-state"){renderCloudState(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="cloud-state"){if(mode==="cloud-sync")renderCloudState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cloud-result"){
+    if(mode!=="cloud-sync")return;
+    cloudContextNotice=e.data.status==="context-changed";
     var messages={saved:"同步设置已保存",published:"游戏配置上传成功",resolved:"已按本地配置处理云端冲突",
       invalid:"无效的同步设置",busy:"同步服务正忙，请稍后重试",unavailable:"请先登录 GGman 账号并确认服务可用",
       "context-changed":"GGman 账号已切换，本次结果已丢弃",unsaved:"请先保存当前文字配置",
@@ -3363,7 +3366,17 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       (e.data.status==="published"&&Number(e.data.version)>0?" · 版本 "+e.data.version:"");return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="online-state"){renderOnlineState(e.data);return;}
-  if(e.data&&typeof e.data==="object"&&e.data.type==="online-announcement"){renderOnlineAnnouncement(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="online-announcement"){
+    var action=document.activeElement,pages=get("pages");
+    var keep=mode==="updates"&&(get("updateActions").contains(action)||action===get("updateExit"));
+    if(keep){
+      var before=action.getBoundingClientRect(),view=pages.getBoundingClientRect();
+      keep=before.bottom>view.top&&before.top<view.bottom;
+    }
+    renderOnlineAnnouncement(e.data);
+    if(keep&&document.activeElement===action)pages.scrollTop+=action.getBoundingClientRect().top-before.top;
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="online-progress"){
     get("updateProgress").hidden=false;get("updateProgress").value=Math.max(0,Math.min(100,Number(e.data.percent)||0));
     get("updateResult").textContent="正在下载已签名更新包："+get("updateProgress").value+"%";return;
@@ -3411,8 +3424,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="recommendation-details"){renderRecommendation(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="recommendation-failed"){
     recommendationBusy=false;recommendationCanApply=false;updateRecommendationControls();
-    get("recommendationOutput").hidden=true;
-    get("recommendationFeedback").hidden=true;get("recommendationRows").replaceChildren();
+    clearLoadingMatchup();clearRecommendationFeedback();
     get("recommendationResult").textContent=e.data.status==="loading"?"正在读取当前英雄推荐":
       e.data.status==="busy"?"上一项操作尚未结束，请稍后刷新":
       e.data.status==="context-changed"?"账号或游戏会话已变化，推荐已清空，请重新读取":
@@ -4082,10 +4094,16 @@ function renderCleanupPreview(data){
   get("pages").scrollTop=0;
   get("cleanupCancel").focus({preventScroll:true});
 }
-var cloudBusy=false;
+var cloudBusy=false,cloudContextNotice=false;
 var onlineCanInstall=false;
 function renderCloudState(data){
-  guideText("cloudAccount",data.localOnly?"本地模式（无需登录）":(data.loggedIn?data.account:"未登录 GGman"));
+  // Leave invalidates the host generation: a pending result may never arrive.
+  var account=!data?"—":data.localOnly?"本地模式（无需登录）":data.loggedIn?(data.account||"—"):"未登录 GGman";
+  // The host can post its account-change notice just before the new snapshot.
+  if(!data||(!cloudContextNotice&&get("cloudAccount").textContent!==account))get("cloudResult").textContent="";
+  cloudContextNotice=false;
+  if(!data)data={busy:true,status:"等待读取"};
+  guideText("cloudAccount",account);
   get("cloudModeNote").textContent="";
   get("cloudStatus").textContent=data.localOnly?"正在使用本地模式，云同步暂不可用":(data.status||"同步状态待确认");
   get("cloudAutoSync").checked=!data.localOnly&&!!data.autoSync;
@@ -4095,7 +4113,7 @@ function renderCloudState(data){
   get("cloudGameRestore").disabled=!!data.localOnly||cloudBusy||!data.available;
   get("cloudPublish").disabled=!!data.localOnly||cloudBusy||!data.loggedIn||!data.available;
   get("cloudConflictRow").hidden=!!data.localOnly||!data.loggedIn||!data.conflict;
-  get("cloudKeepLocal").disabled=!!data.localOnly||cloudBusy||!data.available;
+  get("cloudKeepLocal").disabled=get("cloudConflictRow").hidden||cloudBusy||!data.available;
 }
 get("cloudAutoSync").addEventListener("change",function(){
   if(cloudBusy)return;cloudBusy=true;
@@ -4153,6 +4171,8 @@ function syncUpdateCloseLabel(forced){
   close.title=label;
 }
 var recommendationCanApply=false,recommendationBusy=false,recommendationIsLoadingMatchup=false;
+// Preserve the user's choice only in this workspace; never send hidden runes.
+var runesBeforeHide=true;
 function loadingMatchupPhase(state){
   return !!state&&state.connected&&(state.phase==="GameStart"||state.phase==="InProgress");
 }
@@ -4302,6 +4322,9 @@ function renderMayhem(data){
   }),"当前来源未提供可信的前十排行");
   get("mayhemResult").textContent="";
 }
+function clearRecommendationFeedback(){
+  var box=get("recommendationFeedback");box.hidden=true;box.replaceChildren();
+}
 function renderRecommendationFeedback(data){
   recommendationBusy=false;if(data.status==="context-changed")recommendationCanApply=false;updateRecommendationControls();
   var labels={runes:"符文",spells:"召唤师技能",items:"装备"};
@@ -4334,8 +4357,10 @@ function renderRecommendation(data){
     return;
   }
   var runes=get("applyRunes"),allowsRunes=data.allowsRunes!==false;
-  if(!allowsRunes)runes.checked=false;
-  else if(runes.closest("label").hidden)runes.checked=true;
+  if(!allowsRunes){
+    if(!runes.closest("label").hidden)runesBeforeHide=runes.checked;
+    runes.checked=false;
+  }else if(runes.closest("label").hidden)runes.checked=runesBeforeHide;
   runes.disabled=!allowsRunes;
   runes.closest("label").hidden=!allowsRunes;
   updateRecommendationControls();

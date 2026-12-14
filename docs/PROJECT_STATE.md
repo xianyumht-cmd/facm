@@ -26,6 +26,8 @@ When local backup status is invalid, saving asks whether to proceed because an o
 
 At supported high scaling, the docked sidebar leaves enough width for the route title and active controls. Held Enter no longer reopens a sidebar that just returned focus to its toggle. Startup diagnostics keep keyboard focus near the retry action. Advanced history makes canceled saves visible and does not leave an empty radar in a loading state. The Mayhem guide clears an invalid blank query and separates filter misses from missing source data. Offline mocked checks do not export files or contact game services.
 
+Cloud sync clears old-account and abandoned pending feedback on a scope change or navigation, while retaining results from the same account and the account-change notice. Manual recommendations clear old result cards before another attempt and keep an explicit rune selection while unsupported modes suppress the option. Late release notices preserve an already visible focused update control without grabbing focus or overriding a deliberate scroll. Offline tests use a simulated host; these are not real account, game, update or whole-application WebView2 checks.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

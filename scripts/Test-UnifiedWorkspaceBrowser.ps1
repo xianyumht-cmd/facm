@@ -789,6 +789,22 @@ sendFixture({type:'cloud-result',status:'failed'});
 var cloudFeedback=document.querySelector('#cloudResult');
 scenePass=scenePass&&cloudFeedback.textContent.length>0&&getComputedStyle(cloudFeedback).position==='sticky'&&
  cloudFeedback.compareDocumentPosition(document.querySelector('#cloudAutoSync'))===Node.DOCUMENT_POSITION_FOLLOWING;
+var mockCloudState=function(account){sendFixture({type:'cloud-state',available:true,loggedIn:!!account,
+ account:account,localOnly:false,busy:false,status:'Fixture cloud ready'});};
+mockCloudState('one@example.invalid');
+sendFixture({type:'cloud-result',status:'published',version:42});
+mockCloudState('one@example.invalid');
+scenePass=scenePass&&cloudFeedback.textContent.includes('42');
+mockCloudState('two@example.invalid');
+scenePass=scenePass&&!cloudFeedback.textContent;
+document.querySelector('#cloudPublish').click();
+scenePass=scenePass&&!!cloudFeedback.textContent&&window.__sceneCommands.at(-1)==='cloud-publish';
+sendFixture('detail:profile');
+sendFixture({type:'cloud-result',status:'published',version:99});
+sendFixture('detail:cloud-sync');
+scenePass=scenePass&&!cloudFeedback.textContent&&document.querySelector('#cloudPublish').disabled;
+mockCloudState('two@example.invalid');
+scenePass=scenePass&&!document.querySelector('#cloudPublish').disabled&&!cloudFeedback.textContent;
 sendFixture('detail:cleanup');
 document.querySelector('#storageCleanupPreview').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
@@ -1721,8 +1737,13 @@ var apply=document.querySelector('#recommendationApply');
 var recommendationPass=!apply.disabled&&apply.getBoundingClientRect().top<document.querySelector('#recommendationRows').getBoundingClientRect().top;
 apply.click();document.querySelector('#applyItems').dispatchEvent(new Event('change'));
 recommendationPass=recommendationPass&&apply.disabled;
+var applyFeedback=document.querySelector('#recommendationFeedback'),recommendationNotice=document.querySelector('#recommendationResult');
+sendFixture({type:'recommendation-apply-result',status:'success',runes:'success',spells:'success',items:'not-selected'});
+recommendationPass=recommendationPass&&!applyFeedback.hidden&&applyFeedback.querySelectorAll('[data-result="success"]').length===2;
+apply.click();
+recommendationPass=recommendationPass&&apply.disabled&&applyFeedback.hidden&&!applyFeedback.textContent;
 sendFixture({type:'recommendation-result',status:'failed'});
-recommendationPass=recommendationPass&&!apply.disabled;
+recommendationPass=recommendationPass&&!apply.disabled&&applyFeedback.hidden&&recommendationNotice.textContent.includes('未成功');
 sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 sendFixture('detail:recommendation');
@@ -1738,8 +1759,27 @@ recommendationPass=recommendationPass&&apply.disabled&&
 sendFixture({type:'status',connected:true,phase:'ChampSelect'});
 recommendationPass=recommendationPass&&document.querySelector('#recommendationOutput').hidden&&
  !document.querySelector('#recommendationRows').textContent.includes('Fixture opponent');
+var manualRead=document.querySelector('#recommendationRefresh');
+sendFixture({type:'status',connected:true,phase:'GameStart'});
+sendFixture({type:'recommendation-details',status:'loading-matchup',canApply:false,rows:[{category:'matchup',title:'Fixture opponent'}]});
+manualRead.click();
+sendFixture({type:'status',connected:true,phase:'Lobby'});
+recommendationPass=recommendationPass&&manualRead.disabled&&apply.disabled&&recommendationNotice.textContent.includes('正在读取');
+sendFixture({type:'status',connected:true,phase:'GameStart'});
+sendFixture({type:'recommendation-details',status:'loading-matchup',canApply:false,rows:[{category:'matchup',title:'Fixture opponent'}]});
+sendFixture({type:'recommendation-failed',status:'unavailable'});
+sendFixture({type:'status',connected:true,phase:'ChampSelect'});
+recommendationPass=recommendationPass&&!manualRead.disabled&&apply.disabled&&recommendationNotice.textContent.includes('读取失败');
 sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[{category:'runes',title:'Fixture'}]});
 recommendationPass=recommendationPass&&!apply.disabled;
+var applyRunesChoice=document.querySelector('#applyRunes');
+applyRunesChoice.checked=false;
+applyRunesChoice.dispatchEvent(new Event('change'));
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:false,rows:[]});
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:false,rows:[]});
+recommendationPass=recommendationPass&&applyRunesChoice.disabled&&!applyRunesChoice.checked;
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[]});
+recommendationPass=recommendationPass&&!applyRunesChoice.disabled&&!applyRunesChoice.checked;
 sendFixture({type:'status',connected:false,observed:true});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
@@ -1816,6 +1856,12 @@ var onlineLifecyclePass=[false,true].every(function(forced){
  var during=!bar.hidden&&bar.value===37&&copy.includes('37%')&&result.textContent===copy&&status.textContent===phase&&
   refresh.disabled&&install.disabled&&!stop.hidden&&!stop.disabled&&
   document.querySelector('#updateForcedBanner').hidden===!forced&&document.querySelector('#announcementBody').textContent===announcementCopy;
+ stop.focus();
+ var cancelBefore=stop.getBoundingClientRect(),updateView=document.querySelector('#pages').getBoundingClientRect();
+ sendFixture({type:'online-announcement',announcement:{title:'Fixture',body:Array(9).fill('Fixture update note').join('\n')}});
+ var cancelAfter=stop.getBoundingClientRect();
+ during=during&&document.activeElement===stop&&cancelBefore.top<updateView.bottom&&
+  cancelAfter.top<updateView.bottom&&Math.abs(cancelAfter.top-cancelBefore.top)<2;
  sendFixture({type:'online-status',status:'canceled'});
  var canceled=status.textContent;
  sendFixture({type:'online-announcement',announcement:null});
