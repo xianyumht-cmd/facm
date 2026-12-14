@@ -444,6 +444,10 @@ body[data-mode="profile"] #profilePage,body[data-mode="profile"] main{display:bl
 #localEscCard .profile-refresh{align-items:center;margin-top:0}
 #profilePage .actions button{padding:8px 5px}
 #localEscConflict:empty{display:none}
+#localEscCard [role="group"]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+/* Reserve up to two lines on explicit submission without a permanent blank row. */
+#localEscResult,#localEscConflict{scroll-margin-bottom:2em}
+#localEscResult:empty,#localEscResult:empty + #localEscConflict{scroll-margin-bottom:4em}
 #profileAccountList{display:grid;gap:7px;margin:9px 0;padding:0;list-style:none}
 #profileAccountList li{padding:10px;background:var(--card);border:1px solid var(--line);border-radius:9px}
 #profileAccountList strong{display:block;overflow-wrap:anywhere;font-size:12px}
@@ -1103,7 +1107,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <p id="advancedHistoryStatus" role="status" aria-live="polite">正在读取当前账号</p>
     <details class="history-extra" id="historyChampionStats" hidden><summary>英雄统计 · 已读取样本</summary><div id="historyChampionStatsRows"></div></details>
     <div class="guide-card" id="advancedHistoryDetail" hidden>
-      <strong id="advancedHistoryDetailTitle">对局详情</strong>
+      <strong id="advancedHistoryDetailTitle" tabindex="-1">对局详情</strong>
       <p id="advancedHistoryDetailStatus" role="status" aria-live="polite"></p>
       <div id="advancedHistoryReview" hidden>
         <strong id="advancedReviewHeading"></strong>
@@ -1257,11 +1261,11 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <button data-action="profile-refresh" aria-describedby="localEscPrimary profileStatus">刷新资料与配置</button>
       </div>
       <small id="localEscPrimary">正在读取主要配置</small>
-      <div class="actions">
+      <div id="localEscActions" class="actions" role="group" aria-label="主要配置操作" tabindex="-1" aria-describedby="localEscResult localEscConflict">
         <button data-action="local-esc-save" id="localEscSave" disabled>保存为主要配置</button>
         <button data-action="local-esc-apply" id="localEscApply" disabled>一键应用主要配置</button>
       </div>
-      <div class="tool-row"><label><input id="localEscAuto" type="checkbox" disabled> 换号后自动应用</label></div>
+      <div id="localEscAutoRow" class="tool-row" role="group" aria-label="自动应用设置" tabindex="-1" aria-describedby="localEscResult localEscConflict"><label><input id="localEscAuto" type="checkbox" disabled> 换号后自动应用</label></div>
       <small id="localEscResult" role="status" aria-live="polite"></small>
       <small id="localEscConflict" role="status" aria-live="polite"></small>
     </div>
@@ -2621,6 +2625,7 @@ function renderStartupDiagnostic(data){
   });
   rows.hidden=rows.childElementCount===0;
 }
+var slashOpenedSearch=false;
 function focusToolSearchForShortcut(){
   var search=get("toolSearch");
   search.focus();
@@ -2670,7 +2675,7 @@ function scrollToControl(element){
 }
 // Only an explicit keyboard result gets focus; pointer and host navigation keep their own focus.
 var incidentKeyOrigin=null;
-document.addEventListener("pointerdown",function(){incidentKeyOrigin=null;},true);
+document.addEventListener("pointerdown",function(){incidentKeyOrigin=null;detailKeyOrigin=null;},true);
 function enterSection(route,section){
   var keyOrigin=incidentKeyOrigin;incidentKeyOrigin=null;
   if(activeRoute!==route)return;
@@ -2728,6 +2733,7 @@ function setMode(next,title){
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
   if(mode!=="repair")incidentKeyOrigin=null;
+  detailKeyOrigin=null;
   var recentBack=recentOrigin&&recentOrigin.back&&previous==="player-advanced"&&mode==="player";
   if(!recentBack&&!(previous==="player"&&mode==="player-advanced"))recentOrigin=null;
   document.body.dataset.mode=mode;
@@ -2860,6 +2866,7 @@ document.addEventListener("click",function(event){
     recentOrigin=null;
     var remoteId=target.dataset.remoteGameId;
     if(!remoteHistoryIds.has(remoteId))return;
+    detailKeyOrigin=null;
     selectedAdvancedMatch=remoteId;
     get("advancedHistoryDetail").hidden=false;
     get("advancedHistoryExtras").hidden=true;
@@ -2923,7 +2930,7 @@ document.addEventListener("click",function(event){
     var gameId=target.dataset.advancedGameId;
     if(!advancedHistoryIds.has(gameId))return;
     recentOrigin=null;
-    selectLocalMatch(gameId);
+    selectLocalMatch(gameId,event.detail===0&&document.activeElement===target?target:null);
     post("history-advanced-detail:"+gameId);return;
   }
   if(target.dataset.action==="profile-unowned-preview"){
@@ -3008,7 +3015,7 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="local-esc-save"||target.dataset.action==="local-esc-apply"){
     if(mode!=="profile")return;
     if(target.dataset.action==="local-esc-save"&&localEscConfirm&&!window.confirm(localEscConfirm))return;
-    localEscBusy(true);post(target.dataset.action);return;
+    beginLocalEsc(target);post(target.dataset.action);return;
   }
   if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
   if(target.dataset.action==="storage-census"){
@@ -3344,7 +3351,7 @@ function navigateBack(){
   else if(confirmQuickMessageDiscard(false))postBack();
 }
 document.addEventListener("keydown",function(event){
-  if(!event.repeat)incidentKeyOrigin=null;
+  if(!event.repeat){incidentKeyOrigin=null;detailKeyOrigin=null;}
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
@@ -3381,8 +3388,10 @@ document.addEventListener("keydown",function(event){
     // Keep an empty search or text editor on its current route; only the
     // sidebar's own search may close the sidebar after it has been cleared.
     if(editing&&!(sidebarOpen&&target===get("toolSearch")))return;
-    if(!updateForced&&sidebarOpen&&(get("other").contains(target)||target===get("sidebarToggle"))){
+    // On compact layouts the sidebar covers the page even when focus is in the header.
+    if(!updateForced&&sidebarOpen&&(innerWidth<=650||get("other").contains(target)||target===get("sidebarToggle"))){
       event.preventDefault();
+      if(innerWidth<=650&&!get("other").contains(target))get("sidebarToggle").focus({preventScroll:true});
       requestSidebar(false);
       return;
     }
@@ -3401,14 +3410,27 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();requestHome();return;
   }
   if(updateForced)return;
+  // Suppress only repeats of the shortcut, not a fresh slash typed in the search field.
+  if(event.key==="/"){
+    if(!event.repeat)slashOpenedSearch=false;
+    else if(slashOpenedSearch&&target===get("toolSearch")&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey){
+      event.preventDefault();return;
+    }
+  }
   var toolSearchShortcut=event.ctrlKey&&String(event.key).toLowerCase()==="k";
   if((!editing||(toolSearchShortcut&&sidebarOpen&&target===get("toolSearch")))&&
       !event.repeat&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
       (event.ctrlKey?toolSearchShortcut:event.key==="/")){
     event.preventDefault();
+    slashOpenedSearch=event.key==="/";
     if(sidebarOpen)focusToolSearchForShortcut();
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
+  }
+  // Repeating Enter on a local detail cancels the current read and clears its result.
+  if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
+      mode==="player-advanced"&&target&&target.dataset&&target.dataset.advancedGameId){
+    event.preventDefault();return;
   }
   // Do not reopen the restored match with the same Enter used on Back.
   if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
@@ -4163,8 +4185,16 @@ function renderLocalProfile(data){
   get("profileStatus").textContent="本地使用数据已更新";
 }
 var localEscConfirm="";
-function localEscBusy(value){
-  ["localEscSave","localEscApply","localEscAuto"].forEach(id=>get(id).disabled=value);
+function beginLocalEsc(target){
+  // Keep a visible submitter and its receipt together now, not on later passive updates.
+  if(document.activeElement===target){
+    var view=get("pages").getBoundingClientRect(),button=target.getBoundingClientRect();
+    if(target.matches(":focus-visible"))target.closest('[role="group"]').focus({preventScroll:true});
+    if(button.top<view.bottom&&button.bottom>view.top)
+      (get("localEscConflict").textContent?get("localEscConflict"):get("localEscResult"))
+        .scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+  ["localEscSave","localEscApply","localEscAuto"].forEach(id=>get(id).disabled=true);
 }
 function renderLocalEsc(data){
   var localEscExists=!!data.exists;
@@ -4173,7 +4203,7 @@ function renderLocalEsc(data){
   var busy=data.result==="working", unavailable=!!data.unavailable;
   var date=data.savedAt?new Date(data.savedAt):null;
   get("localEscPrimary").textContent=unavailable?"本地配置服务尚未就绪":data.invalid?"无法读取主要配置，请确认后重新保存":
-    localEscExists?"已保存 "+data.files+" 个配置文件"+(date&&!isNaN(date.getTime())?" · "+date.toLocaleString():""):"尚未保存主要配置";
+    localEscExists?"已保存 "+data.files+" 个配置文件"+(date&&!isNaN(date.getTime())?" · "+date.toLocaleString():""):"当前未找到主要配置";
   get("localEscAuto").checked=!!data.enabled;
   get("localEscSave").disabled=busy||unavailable;
   get("localEscApply").disabled=busy||unavailable||!localEscExists||!!data.invalid||!!data.conflict;
@@ -4183,12 +4213,18 @@ function renderLocalEsc(data){
     missing:"请先保存主要配置",cancelled:"本次自动应用已取消",failed:"配置操作失败，请检查文件权限或稍后重试",
     "directory-missing":"未找到游戏配置目录，请检查游戏安装路径","settings-failed":"无法保存自动应用设置",
     conflict:"云端游戏配置自动恢复正在启用，请先关闭后使用本地应用"};
+  // Snapshot re-reads the primary file but retains the previous operation result.
+  if(!localEscExists||data.invalid){
+    messages.saved="上次保存成功，本次未读取到主要配置";
+    messages.unchanged="上次检查时配置一致，本次无法比较";
+  }
+  if(localEscExists||data.invalid)messages.missing="上次操作未找到主要配置，请以本次读取为准";
   get("localEscResult").textContent=data.result==="conflict"?"":(messages[data.result]||"");
   get("localEscConflict").textContent=data.conflict?messages.conflict:"";
 }
 get("localEscAuto").addEventListener("change",function(){
   if(mode!=="profile")return;
-  localEscBusy(true);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
+  beginLocalEsc(this);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
 });
 var quickMessageSaved="",quickMessagePending="",quickMessageRetry=false;
 function quickMessageValues(){
@@ -5046,6 +5082,7 @@ var historyMatchSaveRevision="";
   get(id).addEventListener(id==="advancedHistorySearch"?"input":"change",drawAdvancedHistoryRows);
 });
 function renderAdvancedHistoryList(data){
+  detailKeyOrigin=null;
   get("advancedHistoryRefresh").disabled=false;
   get("advancedHistoryMore").disabled=!data.hasMore;get("advancedHistoryMore").hidden=!data.hasMore;
   advancedHistoryReady=!data.error;
@@ -5127,7 +5164,8 @@ function drawAdvancedHistoryRows(){
   });
   if(!rows.length){var empty=document.createElement("p");empty.textContent=advancedHistoryRows.length?"已读取记录中没有符合条件的对局":"当前账号暂无可读取的历史对局";list.append(empty);}
 }
-function selectLocalMatch(gameId){
+var detailKeyOrigin=null;
+function selectLocalMatch(gameId,keyButton){
     get("advancedHistoryDetail").hidden=false;
     get("advancedHistoryDetailTitle").textContent="对局 #"+gameId;
     get("advancedHistoryDetailStatus").textContent="正在读取本场对局详情";
@@ -5142,6 +5180,7 @@ function selectLocalMatch(gameId){
     advancedTimelineFrames=[];
     selectedAdvancedMatch=gameId;
     get("advancedHistoryDetail").scrollIntoView({block:"start"});
+    detailKeyOrigin=keyButton?{button:keyButton,scroll:get("pages").scrollTop}:null;
 }
 function renderAdvancedReview(review){
   var panel=get("advancedHistoryReview"),metrics=get("advancedReviewMetrics"),objectives=get("advancedReviewObjectives");
@@ -5174,6 +5213,7 @@ function renderAdvancedReview(review){
 }
 function renderAdvancedMatchDetail(data){
   if(String(data.id)!==selectedAdvancedMatch)return;
+  var origin=detailKeyOrigin;detailKeyOrigin=null;
   var panel=get("advancedHistoryDetail");panel.hidden=false;
   var labels={Ready:"对局明细已读取",NoClient:"游戏客户端不可用",
     WrongAccount:"游戏账号已变化，旧对局明细已丢弃",Unavailable:"对局详细信息暂不可用"};
@@ -5192,6 +5232,11 @@ function renderAdvancedMatchDetail(data){
     get("advancedHistoryExtras").hidden=true;
     get("historyMatchSave").hidden=true;
     return;
+  }
+  if(origin&&mode==="player-advanced"&&!updateForced&&document.activeElement===origin.button&&
+      origin.button.dataset.advancedGameId===selectedAdvancedMatch&&get("pages").scrollTop===origin.scroll){
+    var title=get("advancedHistoryDetailTitle"),bounds=title.getBoundingClientRect(),view=get("pages").getBoundingClientRect();
+    if(bounds.height>0&&bounds.top>=view.top&&bounds.bottom<=view.bottom)title.focus({preventScroll:true});
   }
   get("advancedHistoryExtras").hidden=false;
   historyMatchSaveRevision=typeof data.saveRevision==="string"&&/^[a-f0-9]{32}$/.test(data.saveRevision)

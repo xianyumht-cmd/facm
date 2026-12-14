@@ -918,9 +918,17 @@ scenePass=scenePass&&profileStatValues()==='0,0,0,0,0,0'&&document.querySelector
  document.querySelector('#profileStatus').textContent==='本地使用数据已更新';
 sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'idle'});
 scenePass=scenePass&&!document.querySelector('#localEscSave').disabled&&document.querySelector('#localEscApply').disabled;
-document.querySelector('#localEscSave').click();
-scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-save'&&document.querySelector('#localEscSave').disabled;
-sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+{
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,top=pages.scrollTop;
+ const save=document.getElementById('localEscSave'),count=window.__sceneCommands.length;
+ pages.style.maxHeight='212px';
+ save.focus({preventScroll:true});save.scrollIntoView({block:'end'});
+ save.click();
+ scenePass=scenePass&&save.disabled&&window.__sceneCommands.slice(count).join(',')==='local-esc-save';
+ sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+ scenePass=scenePass&&document.activeElement.id==='localEscActions'&&choiceFeedbackVisible(document.getElementById('localEscResult'));
+ pages.style.maxHeight=limit;pages.scrollTop=top;
+}
 scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
 document.querySelector('#localEscApply').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-apply';
@@ -953,6 +961,15 @@ scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!documen
 sendFixture({type:'local-esc-state',exists:true,enabled:false,conflict:false,result:'conflict'});
 scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscResult').textContent&&
  !document.querySelector('#localEscConflict').textContent;
+var escReceipt=document.querySelector('#localEscResult'),escPrimary=document.querySelector('#localEscPrimary');
+sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'saved'});
+scenePass=scenePass&&escPrimary.textContent.includes('未找到')&&escReceipt.textContent.includes('上次保存')&&document.querySelector('#localEscApply').disabled;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:false,result:'saved'});
+scenePass=scenePass&&escPrimary.textContent.includes('无法读取')&&escReceipt.textContent.includes('上次保存')&&document.querySelector('#localEscApply').disabled;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:false,result:'failed'});
+scenePass=scenePass&&escReceipt.textContent.includes('失败');
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:false,result:'missing'});
+scenePass=scenePass&&escPrimary.textContent.includes('3')&&!escReceipt.textContent.includes('请先保存')&&!document.querySelector('#localEscApply').disabled;
 sendFixture('detail:cloud-sync');
 sendFixture({type:'cloud-result',status:'failed'});
 var cloudFeedback=document.querySelector('#cloudResult');
@@ -1970,6 +1987,16 @@ var sampleScope=unfilteredSample.includes('2 \u573a')&&!unfilteredSample.include
  setOutcomeControl('advancedHistoryOutcome','loss')==='305'&&sampleTitle.textContent.includes('\u4ec5\u5931\u8d25');
 setOutcomeControl('advancedHistoryOutcome','all');
 historyPass=historyPass&&sampleScope&&sampleTitle.textContent===unfilteredSample;
+var keyboardMatch=document.querySelector('#advancedHistoryRows [data-advanced-game-id="304"]');
+keyboardMatch.focus();keyboardMatch.click();
+var heldMatch=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,repeat:true,cancelable:true});
+var freshMatch=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+keyboardMatch.dispatchEvent(heldMatch);keyboardMatch.dispatchEvent(freshMatch);
+historyPass=historyPass&&heldMatch.defaultPrevented&&!freshMatch.defaultPrevented&&window.__sceneCommands.includes('history-advanced-detail:304');
+sendFixture({type:'history-advanced-detail',id:'304',status:'Unavailable'});
+historyPass=historyPass&&document.activeElement===keyboardMatch;
+keyboardMatch.click();sendFixture({type:'history-advanced-detail',id:'304',status:'Ready',players:[],teams:[]});
+historyPass=historyPass&&document.activeElement===document.getElementById('advancedHistoryDetailTitle');
 sendFixture('detail:mayhem');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 var currentGuide=document.querySelector('#mayhemCurrent');
@@ -2318,6 +2345,12 @@ document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydow
 indexPass=indexPass&&window.__sceneCommands.at(-1)==='sidebar:open'&&window.__sceneCommands.length===toolKeysStart+1;
 sendFixture('sidebar:open');
 indexPass=indexPass&&document.activeElement===search;
+function toolSlashKey(target,repeat){
+ var e=new KeyboardEvent('keydown',{key:'/',repeat:repeat,bubbles:true,cancelable:true});
+ target.dispatchEvent(e);return e.defaultPrevented;
+}
+indexPass=indexPass&&toolSlashKey(document.querySelector('#sidebarToggle'),false)&&
+ toolSlashKey(search,true)&&!toolSlashKey(search,false)&&!toolSlashKey(search,true);
 search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
 indexPass=indexPass&&document.activeElement.dataset.route==='client-status'&&window.__sceneCommands.length===toolKeysStart+1;
@@ -2499,6 +2532,15 @@ sendFixture('home');
 sendFixture('home');sendFixture('sidebar:open');
 var sidebarPass=!document.querySelector('#other').hidden&&document.querySelectorAll('#other .tile').length===37&&
  !document.querySelector('.brand-name')&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='true';
+if(innerWidth<=650){
+  var overlayStart=window.__sceneCommands.length;
+  document.querySelector('#dragHandle [data-action="close"]').focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  sidebarPass=sidebarPass&&window.__sceneCommands.slice(overlayStart).join(',')==='sidebar:close';
+  sendFixture('sidebar:close');
+  sidebarPass=sidebarPass&&document.activeElement===document.querySelector('#sidebarToggle')&&
+    getComputedStyle(document.querySelector('#pages')).visibility==='visible';
+}
 function checkSidebarHome(shortcut){
   sendFixture('detail:client-status');sendFixture('sidebar:open');
   var start=window.__sceneCommands.length;

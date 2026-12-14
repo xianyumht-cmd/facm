@@ -23,6 +23,13 @@ namespace FACM
         public const string CleanupNotRun = "○ 未执行";
         public const string CleanupDone = "● 已完成";
         public const string CleanupPartial = "● 已执行 · 有失败项";
+        public const string CleanupUnneeded = "● 无需清理";
+        public const string CleanupUnneededStatus = "● 当前无可清理项目";
+        public const string CleanupBlocked = "○ 未执行 · 受保护";
+        public const string CleanupBlockedStatus = "○ 未执行清理：目标均受保护";
+        public const string NextReview = "下一步：保留受保护项目，情况变化后可重新预览";
+        public const string CleanupProtected = "● 部分受保护";
+        public const string CleanupProtectedStatus = "○ 环境清理未完成：已跳过受保护项目";
         public const string CurrentStatus = "当前状态";
         public const string DirectoryOk = "● 游戏目录正常";
         public const string DirectoryNeed = "○ 游戏目录未设置";
