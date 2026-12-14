@@ -768,6 +768,16 @@ scenePass=scenePass&&quickButton.disabled&&window.__sceneCommands.length===comma
 var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
 sendFixture(quickFixture);
 var quickDraft=document.querySelector('#quickPreset0');
+var quickInvalid=document.querySelector('#quickPreset2'),invalidCommandCount=window.__sceneCommands.length;
+quickInvalid.value='\u4e2d'.repeat(301);
+quickButton.focus();quickButton.click();
+scenePass=scenePass&&document.activeElement===quickInvalid&&quickInvalid.getAttribute('aria-invalid')==='true'&&
+ document.getElementById(quickInvalid.getAttribute('aria-describedby')).textContent.includes('301/300')&&
+ quickInvalid.value.length===301&&window.__sceneCommands.length===invalidCommandCount;
+quickInvalid.value='A\nB\nC\nD\nE';quickInvalid.dispatchEvent(new Event('input'));
+scenePass=scenePass&&quickInvalid.getAttribute('aria-invalid')==='true'&&window.__sceneCommands.length===invalidCommandCount;
+quickInvalid.value='';quickInvalid.dispatchEvent(new Event('input'));
+scenePass=scenePass&&!quickInvalid.hasAttribute('aria-invalid')&&!quickInvalid.hasAttribute('aria-describedby');
 quickDraft.value='Fixture draft';
 var quickOriginalConfirm=window.confirm,quickPrompts=[],quickCommandTotal=window.__sceneCommands.length;
 window.confirm=function(message){quickPrompts.push(message);return false;};
@@ -777,6 +787,21 @@ scenePass=scenePass&&document.activeElement===quickReadButton&&window.__sceneCom
 document.querySelector('#detail [data-action="back"]').click();
 window.confirm=quickOriginalConfirm;
 scenePass=scenePass&&quickPrompts.length===2&&window.__sceneCommands.length===quickCommandTotal&&quickDraft.value==='Fixture draft';
+var quickRouteChoice=document.querySelector('#quickMessagePage [data-route="efficiency"]');
+var quickWasOpen=document.body.dataset.sidebar==='open',quickRouteAsks=[];
+window.confirm=function(text){quickRouteAsks.push(text);return false;};
+quickRouteChoice.click();
+sendFixture('sidebar:open');
+document.querySelector('#other [data-route="appearance"]').click();
+document.querySelector('#other [data-route="quick-messages"]').click();
+scenePass=scenePass&&quickRouteAsks.length===3&&quickRouteAsks[2]===quickPrompts[0]&&
+ window.__sceneCommands.length===quickCommandTotal&&document.body.dataset.sidebar==='open'&&quickDraft.value==='Fixture draft';
+sendFixture('sidebar:close');
+window.confirm=function(){return true;};
+quickRouteChoice.click();
+window.confirm=quickOriginalConfirm;
+scenePass=scenePass&&window.__sceneCommands.length===quickCommandTotal+1&&window.__sceneCommands.at(-1)==='open:efficiency';
+if(quickWasOpen)sendFixture('sidebar:open');
 quickButton.click();
 sendFixture({type:'quick-message-result',status:'hotkey-conflict'});
 sendFixture(quickFixture);
@@ -1765,7 +1790,14 @@ historySearchFixture.value='absent';historySearchFixture.dispatchEvent(new Event
 scenePass=scenePass&&offlineMessage===document.querySelector('#historyResult').textContent;
 historySearchFixture.value='';
 var gameId='9007199254740993';
-sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});
+sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[
+ {gameId:gameId,champion:'Ashe',outcome:'win',played:'2026-12-12 19:45',kills:3,deaths:2,assists:8},
+ {gameId:'9007199254740992',champion:'Ashe',outcome:'win',played:'2026-12-12 18:45',kills:3,deaths:2,assists:8}]});
+var recentCards=document.querySelectorAll('#historyList [data-recent-game-id]');
+scenePass=scenePass&&recentCards.length===2&&['19:45','18:45'].every(function(time,i){
+ var label=recentCards[i].getAttribute('aria-label')||'';
+ return label.includes(time)&&label.includes('3 / 2 / 8')&&!label.includes(recentCards[i].dataset.recentGameId);
+});
 var analysisPass=!document.querySelector('#historyAnalysis').hidden&&document.querySelector('#historyAnalysisRate').textContent==='60%'&&document.querySelector('#historyAnalysisTrend').textContent.includes('80%')&&document.querySelector('#historyAnalysisHeroes').textContent.includes('Ashe');
 var queue=document.querySelector('#historyAnalysisQueue');queue.value='1';queue.dispatchEvent(new Event('change'));analysisPass=analysisPass&&document.querySelector('#historyAnalysisRate').textContent==='100%'&&document.querySelector('#historyAnalysisTrend').textContent.includes('不足10场');
 document.querySelector('[data-recent-game-id]').click();

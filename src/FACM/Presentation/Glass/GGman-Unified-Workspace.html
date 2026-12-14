@@ -474,6 +474,7 @@ body[data-mode="quick-messages"] #quickMessagePage,body[data-mode="quick-message
 #quickMessagePage .quick-card strong{display:block;font-size:13px}
 #quickMessagePage .quick-card textarea,#quickMessagePage .quick-card input{display:block;width:100%;border-radius:8px;border:1px solid var(--line);background:var(--card2);color:var(--text);padding:8px;font:inherit;font-size:12px;min-width:0}
 #quickMessagePage .quick-card textarea{resize:vertical;min-height:58px;max-height:130px}
+#quickMessagePage .preset-error:not([hidden]){display:block;color:var(--text);font-size:12px;line-height:1.5;border-left:3px solid var(--accent);padding-left:6px;margin-top:4px;overflow-wrap:anywhere}
 #quickMessagePage .quick-card label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
 #quickMessagePage .quick-card .quick-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 #quickMessagePage button{min-height:38px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card2);font-family:inherit;color:var(--text)}
@@ -3311,6 +3312,7 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.route&&titles[target.dataset.route]){
+    if(!confirmQuickMessageDiscard(target.dataset.route==="quick-messages"))return;
     incidentKeyOrigin=event.detail===0&&sidebarOpen&&target.dataset.route==="repair"&&target.dataset.section==="incidents"&&
       (document.activeElement===target||document.activeElement===get("toolSearch"))?document.activeElement:null;
     if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
@@ -4176,7 +4178,7 @@ var quickMessageSaved="",quickMessagePending="",quickMessageRetry=false;
 function quickMessageValues(){
   return JSON.stringify(Array.from(get("quickMessagePage").querySelectorAll("input,textarea"),function(field){return field.value;}));
 }
-// User Back, Home and explicit reread only. Native route changes must never be blocked.
+// Only user-triggered navigation or reread. Never block native route changes.
 function confirmQuickMessageDiscard(reread){
   if(mode!=="quick-messages"||!quickMessageSaved)return true;
   var current=quickMessageValues();
@@ -4195,25 +4197,61 @@ function renderQuickMessageSettings(data){
     var label=document.createElement("label");label.textContent="内容（最多四行，300 字符）";
     var text=document.createElement("textarea");text.id="quickPreset"+i;text.maxLength=600;
     text.value=String(presets[i]||"");text.setAttribute("aria-label","快捷消息预设 "+(i+1));
+    var error=document.createElement("small");error.id=text.id+"Error";error.className="preset-error";error.hidden=true;
+    text.addEventListener("input",function(){if(this.hasAttribute("aria-invalid"))checkQuickPreset(this);});
     var shortcut=document.createElement("label");shortcut.textContent="全局快捷键";
     var key=document.createElement("input");key.id="quickHotkey"+i;key.type="text";key.maxLength=60;
     key.value=String(keys[i]||"");key.placeholder="如 Ctrl+Shift+"+(i+1);
     var controls=document.createElement("div");controls.className="quick-controls";
     var send=document.createElement("button");send.dataset.quickSend=String(i);
     send.textContent="发送已保存的预设 "+(i+1);
-    shortcut.append(key);label.append(text);controls.append(send);card.append(name,label,shortcut,controls);rows.append(card);
+    shortcut.append(key);label.append(text,error);controls.append(send);card.append(name,label,shortcut,controls);rows.append(card);
   }
   get("quickCancelHotkey").value=String(keys[4]||"");
   get("quickInterval").value=Math.max(0,Math.min(5000,Number(data.intervalMs)||0));
   quickMessageSaved=quickMessageValues();
   get("quickSave").disabled=false;get("quickMessageStatus").textContent="预设已读取，可单独编辑后统一保存";
 }
+function quickPresetProblem(raw){
+  if(raw.length>600)return "原文长度不能超过 600";
+  // Mirror LeagueQuickMessagePresets.NormalizeMessage without changing the draft.
+  // .NET trims NEL but not BOM. Length and separators are counted in UTF-16.
+  var space=/[\x09-\x0d\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+  var lines=raw.replace(/\r\n?/g,"\n").split("\n"),kept=[];
+  for(var i=0;i<lines.length;i++){
+    var line=lines[i],start=0,end=line.length;
+    while(start<end&&space.test(line[start]))start++;
+    while(end>start&&space.test(line[end-1]))end--;
+    if(start===end)continue;
+    line=line.slice(start,end);
+    if(/[\x00-\x1f\x7f-\x9f]/.test(line))return "请删除行内的制表符等控制字符";
+    kept.push(line);
+  }
+  if(kept.length>4)return "有 "+kept.length+" 个非空行，最多 4 行";
+  var size=kept.join("\n").length;
+  return size>300?"长度 "+size+"/300（含换行）":"";
+}
+function checkQuickPreset(field){
+  var message=quickPresetProblem(field.value),error=get(field.id+"Error");
+  error.hidden=!message;error.textContent=message;
+  if(message){
+    field.setAttribute("aria-invalid","true");
+    field.setAttribute("aria-describedby",error.id);
+  }else{
+    field.removeAttribute("aria-invalid");field.removeAttribute("aria-describedby");
+  }
+  return !message;
+}
 function collectQuickMessageSettings(){
   var slots=[],keys=[];
   for(var i=0;i<4;i++){
-    var raw=get("quickPreset"+i).value;
-    if(raw.length>600){get("quickMessageStatus").textContent="预设文本过长";return null;}
-    slots.push(raw);keys.push(get("quickHotkey"+i).value.trim());
+    var field=get("quickPreset"+i);
+    if(!checkQuickPreset(field)){
+      get("quickMessageStatus").textContent="";
+      field.focus({preventScroll:true});field.parentElement.scrollIntoView({block:"center",inline:"nearest"});
+      return null;
+    }
+    slots.push(field.value);keys.push(get("quickHotkey"+i).value.trim());
   }
   keys.push(get("quickCancelHotkey").value.trim());
   var interval=get("quickInterval").valueAsNumber;
@@ -4786,7 +4824,7 @@ function drawHistoryRows(){
     score.textContent=match.outcome!=="win"&&match.outcome!=="loss"?"不计入有效胜负":
       "K / D / A · "+(Number(match.kills)||0)+" / "+(Number(match.deaths)||0)+" / "+(Number(match.assists)||0);
     var id=String(match.gameId||"");
-    if(/^\d{1,19}$/.test(id)&&id!=="0"){card.dataset.recentGameId=id;card.setAttribute("aria-label",champ.textContent+" · "+outcome.textContent+" · 查看对局详情");}else card.disabled=true;
+    if(/^\d{1,19}$/.test(id)&&id!=="0"){card.dataset.recentGameId=id;card.setAttribute("aria-label",[champ.textContent,outcome.textContent,meta.textContent,score.textContent,"查看对局详情"].join(" · "));}else card.disabled=true;
     card.append(top,meta,score);list.appendChild(card);
   });
   var wins=rows.filter(function(match){return match.outcome==="win";}).length;

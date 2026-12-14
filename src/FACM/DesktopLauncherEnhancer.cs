@@ -496,6 +496,8 @@ namespace FACM
                 Text = title ?? string.Empty;
                 Cursor = Cursors.Hand;
                 TabStop = true;
+                AccessibleRole = AccessibleRole.PushButton;
+                AccessibleDefaultActionDescription = UiTextRuntime.Text(UiTextKeys.Open);
                 SetStyle(DesktopTileStyles, true);
                 BackColor = Color.Transparent;
 
@@ -508,6 +510,24 @@ namespace FACM
                     Invalidate();
                 };
                 MouseUp += delegate { _pressed = false; Invalidate(); };
+            }
+
+            protected override AccessibleObject CreateAccessibilityInstance()
+            {
+                return new DesktopTileAccessibleObject(this);
+            }
+
+            private sealed class DesktopTileAccessibleObject : Control.ControlAccessibleObject
+            {
+                public DesktopTileAccessibleObject(DesktopTile tile) : base(tile) { }
+
+                public override void DoDefaultAction()
+                {
+                    var tile = (DesktopTile)Owner;
+                    if (tile.IsDisposed || tile.Disposing || !tile.IsHandleCreated ||
+                        tile.InvokeRequired || !tile.CanSelect) return;
+                    tile.OnClick(EventArgs.Empty);
+                }
             }
 
             protected override void OnGotFocus(EventArgs e)
