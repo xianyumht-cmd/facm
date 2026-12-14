@@ -350,6 +350,12 @@ body[data-mode="more"] .header{min-height:42px;height:42px}
 .guide-search input{flex:1 1 180px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--text);font:inherit}
 .guide-search button,.guide-confirm button{min-height:38px;padding:8px 13px;border-radius:8px;background:var(--card2);color:var(--text)}
 .guide-search button:disabled,.guide-confirm button:disabled{opacity:.5}
+#mayhemAugmentFilters{margin-top:6px}
+#mayhemAugmentFilters[hidden]{display:none}
+#mayhemAugmentFilters input{flex-basis:114px}
+#mayhemAugmentFilters select,#mayhemAugmentFilters button{font-size:12px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--card2)}
+#mayhemAugmentFilters select{min-height:38px}
+#mayhemAugmentFilters button{color:var(--accent)}
 .guide-confirm{padding:12px;border:1px solid var(--accent);border-radius:10px;margin:12px 0}
 .guide-confirm p{margin:0 0 10px}
 body[data-mode="mayhem"] #shell,body[data-mode="recommendation"] #shell{padding:9px 13px;gap:6px}
@@ -385,7 +391,8 @@ body[data-mode="cloud-sync"] main,body[data-mode="updates"] main{display:block;o
 body[data-force-update="true"] #detail .back,body[data-force-update="true"] #detail .home,
 body[data-force-update="true"] #updatesPage .actions{display:none!important}
 #updateProgress{width:100%;accent-color:var(--accent);margin:9px 0}
-#updateActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#startupDiagnosticActions{grid-template-columns:minmax(0,1fr)}
+#startupDiagnosticActions:focus-visible,#updateActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #updateNotes,#announcementBody{white-space:pre-wrap;overflow-wrap:anywhere}
 #cloudSyncPage .guide-confirm,#updatesPage .guide-confirm{margin-top:10px}
 /* Cleanup: a review-first route, with the only scroll owner in main. */
@@ -535,6 +542,7 @@ body[data-mode="player-advanced"] #advancedHistoryPage,body[data-mode="player-ad
 #advancedHistoryPage .history-extra{padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:9px 0}
 #advancedHistoryPage .history-extra h3{font-size:13px;margin:0 0 7px}
 #advancedHistoryPage .history-extra svg{display:block;width:100%;max-width:380px;max-height:250px;margin:auto;overflow:visible}
+#advancedHistoryPage #advancedHistoryRadar:empty{display:none}
 #advancedHistoryPage .history-extra svg text{fill:var(--muted);font-size:10px;font-family:"Microsoft YaHei UI",sans-serif}
 #advancedHistoryPage .history-extra svg .axis{stroke:var(--line);stroke-width:1;fill:none}
 #advancedHistoryPage .history-extra svg .player{stroke:var(--accent);stroke-width:2;fill:rgba(8,186,214,.13)}
@@ -689,7 +697,7 @@ body[data-mode][data-sidebar="open"] #other:not([hidden]){display:flex!important
 body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarToggle{display:none!important}
 #directEntryStatus{margin:5px 0;color:var(--muted);font-size:12px}
 @media(min-width:651px){
- body[data-mode][data-sidebar="open"] #shell{display:grid;grid-template-columns:minmax(0,min(420px,55%)) minmax(0,1fr);grid-template-rows:34px minmax(0,1fr);column-gap:12px;row-gap:8px}
+ body[data-mode][data-sidebar="open"] #shell{display:grid;grid-template-columns:minmax(0,min(420px,55%)) minmax(300px,1fr);grid-template-rows:34px minmax(0,1fr);column-gap:12px;row-gap:8px}
  body[data-sidebar="open"] #workspaceBody{display:contents}
  body[data-sidebar="open"] #other{grid-column:1;grid-row:1/3;align-self:stretch}
  body[data-sidebar="open"] .header{grid-column:2;grid-row:1;min-width:0}
@@ -793,7 +801,9 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <h2>LOL 客户端状态</h2>
     
     <div class="status"><b id="statusConnection">检测中</b><span id="statusPhase"></span><span id="statusHint"></span></div>
-    <div class="actions"><button id="startupDiagnosticCheck" data-action="startup-diagnostics" aria-controls="startupDiagnosticResult startupDiagnosticRows" disabled>检查启动就绪状态</button></div>
+    <div id="startupDiagnosticActions" class="actions" role="group" aria-label="启动诊断" aria-describedby="startupDiagnosticResult" tabindex="-1">
+      <button id="startupDiagnosticCheck" data-action="startup-diagnostics" aria-controls="startupDiagnosticResult startupDiagnosticRows" disabled>检查启动就绪状态</button>
+    </div>
     <p id="startupDiagnosticResult" role="status" aria-live="polite" hidden></p>
     <ul id="startupDiagnosticRows" hidden></ul>
     <div class="actions"><button id="fieldDiagnosticExport" data-action="field-diagnostics" aria-controls="fieldDiagnosticResult" disabled></button>
@@ -1286,7 +1296,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="guide-card"><small>胜率</small><strong id="mayhemWinRate">—</strong></div>
       </div>
       <div class="guide-card"><strong>本版本平衡</strong><small id="mayhemBalance">暂无可信数据</small></div>
-      <div class="guide-card"><strong>强化推荐</strong><small class="guide-source" id="mayhemAugmentSource"></small><div class="guide-search"><input id="mayhemAugmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化"><select id="mayhemAugmentRarity" aria-label="强化品质"><option value="all">全部</option><option value="prism">棱彩</option><option value="gold">黄金</option><option value="silver">白银</option></select></div><ul class="guide-list" id="mayhemAugments"></ul><button id="mayhemAugmentMore" hidden>更多</button></div>
+      <div class="guide-card"><strong>强化推荐</strong><small class="guide-source" id="mayhemAugmentSource"></small><div class="guide-search" id="mayhemAugmentFilters"><input id="mayhemAugmentSearch" type="search" placeholder="搜索强化" aria-label="搜索强化"><select id="mayhemAugmentRarity" aria-label="强化品质"><option value="all">全部</option><option value="prism">棱彩</option><option value="gold">黄金</option><option value="silver">白银</option></select><button type="button" id="mayhemAugmentReset" hidden>清空筛选</button></div><ul class="guide-list" id="mayhemAugments"></ul><button id="mayhemAugmentMore" hidden>更多</button></div>
       <div class="guide-card"><strong>核心装备</strong><ul class="guide-list" id="mayhemItems"></ul></div>
       <div class="guide-card"><strong>技能顺序</strong><small id="mayhemSkills">暂无</small></div>
       <div class="guide-card"><strong>前十英雄</strong><ul class="guide-list" id="mayhemTop"></ul></div>
@@ -2703,7 +2713,11 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.action==="startup-diagnostics"){
-    if(mode==="client-status"&&!target.disabled){target.disabled=true;post("startup-diagnostics");}
+    if(mode==="client-status"&&!target.disabled){
+      if(event.detail===0&&document.activeElement===target)get("startupDiagnosticActions").focus();
+      target.disabled=true;
+      post("startup-diagnostics");
+    }
     return;
   }
   if(target.dataset.action==="history-region-catalog"){
@@ -2927,7 +2941,11 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="mayhem-query"){
     var query=get("mayhemChampion").value.trim();
-    if(!query){get("mayhemResult").textContent="请输入英雄名称";return;}
+    if(!query){
+      clearMayhemGuide();
+      get("mayhemResult").textContent="请输入英雄名称";
+      get("mayhemChampion").value="";get("mayhemChampion").focus();return;
+    }
     mayhemBusy=true;updateMayhemControls();
     get("mayhemOutput").hidden=true;get("mayhemChampionIcon").replaceChildren();
     get("mayhemResult").textContent="正在读取英雄攻略";
@@ -3235,6 +3253,10 @@ document.addEventListener("keydown",function(event){
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
   }
+  // A held Enter can follow restored focus from a search result to the toggle.
+  if(event.key==="Enter"&&event.repeat&&target&&target.dataset&&target.dataset.action==="sidebar-toggle"){
+    event.preventDefault();return;
+  }
   // Enter in a multi-result search moves focus to a button. The same held
   // key must not activate that button before the user presses Enter again.
   if(sidebarOpen&&event.key==="Enter"&&event.repeat&&target&&
@@ -3369,8 +3391,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-icon"){renderMayhemIcon(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="mayhem-failed"){
     mayhemBusy=false;updateMayhemControls();
-    mayhemAugmentData=null;mayhemAugmentIcons.clear();mayhemRequestedIcons.clear();
-    get("mayhemOutput").hidden=true;
+    clearMayhemGuide();
     var err={ready:"输入英雄名称开始查询",invalid:"请输入有效的英雄名称",unavailable:"攻略服务暂时不可用",canceled:"查询已取消",
       timeout:"查询超时，请稍后重试","current-unavailable":"未确认当前海斗英雄，请手动查询","context-changed":"游戏会话已变更，请重新查询","no-data":"当前英雄没有可用的攻略数据"};
     get("mayhemResult").textContent=err[e.data.status]||"读取失败";return;
@@ -3509,7 +3530,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     if(String(e.data.id)===selectedAdvancedMatch&&e.data.revision===historyMatchSaveRevision&&!get("historyMatchSave").hidden){
       var status=get("historyMatchSaveStatus"),saving=e.data.status==="saving";
       get("historyMatchExport").disabled=get("historyMatchShare").disabled=saving;
-      var labels={saving:"正在保存",saved:"文件已保存",unavailable:"对局明细已变化或不可用，请重新读取",
+      var labels={saving:"正在保存",canceled:"已取消保存",saved:"文件已保存",unavailable:"对局明细已变化或不可用，请重新读取",
         failed:"保存失败，请检查文件名和目标目录",busy:"上一份文件仍在保存，请稍后重试"};
       status.textContent=labels[e.data.status]||"";status.hidden=!status.textContent;
     }
@@ -4168,17 +4189,36 @@ function updateMayhemControls(){
   get("mayhemCurrent").disabled=mayhemBusy||!sceneState||!sceneState.connected||sceneState.phase!=="InProgress";
 }
 var mayhemAugmentData=null,mayhemAugmentLimit=20,mayhemAugmentIcons=new Map(),mayhemRequestedIcons=new Set();
-get("mayhemAugmentSearch").oninput=get("mayhemAugmentRarity").onchange=function(){mayhemAugmentLimit=20;if(mayhemAugmentData)renderRankedAugments(mayhemAugmentData);};
+function clearMayhemGuide(){
+  mayhemAugmentData=null;mayhemAugmentIcons.clear();mayhemRequestedIcons.clear();
+  get("mayhemOutput").hidden=true;
+}
+function filterMayhemAugments(){
+  mayhemAugmentLimit=20;
+  if(mayhemAugmentData)renderRankedAugments(mayhemAugmentData);
+}
+get("mayhemAugmentSearch").oninput=get("mayhemAugmentRarity").onchange=filterMayhemAugments;
+get("mayhemAugmentReset").onclick=function(){
+  get("mayhemAugmentSearch").value="";get("mayhemAugmentRarity").value="all";
+  filterMayhemAugments();get("mayhemAugmentSearch").focus();
+};
 get("mayhemAugmentMore").onclick=function(){mayhemAugmentLimit+=20;if(mayhemAugmentData)renderRankedAugments(mayhemAugmentData);};
 function mayhemPointPercent(value){return Number.isFinite(Number(value))?Number(value).toFixed(1)+"%":"—";}
 function renderRankedAugments(data){
   var list=get("mayhemAugments");list.replaceChildren();
   var rows=Array.isArray(data.augmentDetails)?data.augmentDetails:[];
-  var query=get("mayhemAugmentSearch").value.trim().toLowerCase(),rarityFilter=get("mayhemAugmentRarity").value;
+  var names=Array.isArray(data.augments)?data.augments.slice(0,8):[];
+  var rarity=get("mayhemAugmentRarity"),hasData=rows.length>0||names.length>0;
+  // Some sources return names without a rarity breakdown.
+  rarity.hidden=!rows.some(function(row){return ["prism","gold","silver"].includes(row.rarityKind);});
+  if(rarity.hidden)rarity.value="all";
+  get("mayhemAugmentFilters").hidden=!hasData;
+  var query=get("mayhemAugmentSearch").value.trim().toLowerCase(),rarityFilter=rarity.value;
+  get("mayhemAugmentReset").hidden=!hasData||(!query&&rarityFilter==="all");
   var matched=rows.map(function(row,index){return {row:row,index:index};}).filter(function(x){return (rarityFilter==="all"||x.row.rarityKind===rarityFilter)&&(!query||String(x.row.name||"").toLowerCase().includes(query));});
   get("mayhemAugmentMore").hidden=matched.length<=mayhemAugmentLimit;
-  if(!rows.length&&rarityFilter==="all"){
-    (Array.isArray(data.augments)?data.augments:[]).slice(0,8).forEach(function(name,index){
+  if(!rows.length){
+    names.forEach(function(name,index){
       if(query&&!String(name).toLowerCase().includes(query))return;
       var li=document.createElement("li");li.className="guide-icon-row";li.dataset.iconKind="augment";li.dataset.iconIndex=String(index);
       var icon=iconPlaceholder(name),copy=document.createElement("div");copy.className="guide-copy";
@@ -4207,12 +4247,12 @@ function renderRankedAugments(data){
       li.append(icon,copy);list.append(li);
     });
   }
-  mayhemAugmentIcons.forEach(function(image,index){renderMayhemIcon({kind:"augment",index:index,image:image});});
+  mayhemAugmentIcons.forEach(function(image,index){renderMayhemIcon({kind:"augment",index:index,image:image,generation:data.generation});});
   if(Number.isInteger(data.generation)){
     var wanted=matched.slice(0,mayhemAugmentLimit).map(function(entry){return entry.index;}).filter(function(i){return !mayhemRequestedIcons.has(i);});
     for(var i=0;i<wanted.length;i+=24){var batch=wanted.slice(i,i+24);batch.forEach(function(index){mayhemRequestedIcons.add(index);});post("mayhem-icons:"+data.generation+":"+batch.join(","));}
   }
-  if(!list.children.length){var empty=document.createElement("li");empty.textContent=rows.length?"无匹配强化":"暂无来源确认的强化推荐";list.appendChild(empty);}
+  if(!list.children.length){var empty=document.createElement("li");empty.textContent=hasData?"无匹配强化，请调整或清空筛选":"暂无来源确认的强化推荐";list.appendChild(empty);}
   var route=String(data.augmentSource||"");
   get("mayhemAugmentSource").dataset.stale=data.augmentStale?"true":"false";
   get("mayhemAugmentSource").textContent=data.augmentStale?"当前为历史缓存数据，需注意版本差异":
@@ -4755,7 +4795,6 @@ function renderAdvancedMatchDetail(data){
   get("historyMatchExport").disabled=get("historyMatchShare").disabled=false;
   get("historyMatchSaveStatus").hidden=true;
   get("advancedTimelineStatus").textContent="尚未读取时间线";
-  get("advancedRadarStatus").textContent="正在读取雷达指标";
   get("advancedReplayStatus").textContent="等待操作";
   get("advancedHistoryTimeline").replaceChildren();
   get("advancedHistoryRadar").replaceChildren();
@@ -4770,6 +4809,8 @@ function renderAdvancedMatchDetail(data){
     if(player.local)select.value=String(player.participantId);
   });
   if(select.options.length&&!select.value)select.selectedIndex=0;
+  select.disabled=!select.value;
+  get("advancedRadarStatus").textContent=select.value?"正在读取雷达指标":"当前对局没有可核实的雷达统计";
   if(select.value)post("history-advanced-radar:"+select.value);
   get("advancedHistoryDetailTitle").textContent=
     "对局 #"+data.id+" · "+(modeName(data.mode)||"队列 "+data.queue)+" · "+(data.duration>0?Math.round(data.duration/60)+" 分钟":"时长未知")+

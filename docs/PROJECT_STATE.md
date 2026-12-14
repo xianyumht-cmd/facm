@@ -24,6 +24,8 @@ The ordinary history search and sort retain complete controls and visible keyboa
 
 When local backup status is invalid, saving asks whether to proceed because an original copy may exist. A cloud restore conflict is shown separately from the result of an allowed local operation. Cloud sync feedback stays visible in short windows. Desktop pet controls suppress held Enter, retain current card focus on repaint, and keep the result alongside its matching state update. Validation used mocked actions only.
 
+At supported high scaling, the docked sidebar leaves enough width for the route title and active controls. Held Enter no longer reopens a sidebar that just returned focus to its toggle. Startup diagnostics keep keyboard focus near the retry action. Advanced history makes canceled saves visible and does not leave an empty radar in a loading state. The Mayhem guide clears an invalid blank query and separates filter misses from missing source data. Offline mocked checks do not export files or contact game services.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

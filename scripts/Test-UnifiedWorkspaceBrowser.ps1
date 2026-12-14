@@ -1615,7 +1615,20 @@ historyPass=historyPass&&!document.querySelector('#advancedHistoryDetail').hidde
  document.querySelector('#advancedHistoryDetailTitle').textContent.includes(gameId)&&
  !document.querySelector('#advancedHistoryPage details.history-extra').open;
 var saveRevision='1234567890abcdef1234567890abcdef';
-sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',mode:'CLASSIC',queue:420,duration:1200,canExport:true,canShare:true,saveRevision:saveRevision,review:{champion:'Ashe',outcome:'win',kills:4,deaths:2,assists:8,kda:6,damage:15000,damageShare:0.3,participation:0.6,csPerMinute:7,vision:null,dragons:2},players:[],teams:[]});
+var radarChoice=document.querySelector('#advancedHistoryRadarPlayer'),radarNotice=document.querySelector('#advancedRadarStatus');
+var radarRequests=function(){return window.__sceneCommands.filter(function(c){return String(c).startsWith('history-advanced-radar:');}).length;};
+var radarStart=radarRequests();
+historyPass=historyPass&&document.querySelector('#advancedHistoryExtras').hidden&&
+ document.querySelector('#advancedHistoryDetailStatus').textContent.includes('正在读取');
+sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',players:[],teams:[]});
+historyPass=historyPass&&radarChoice.disabled&&!radarChoice.options.length&&radarRequests()===radarStart&&
+ radarNotice.textContent.includes('没有可核实')&&document.querySelector('#advancedHistoryRadar').getBoundingClientRect().height===0&&
+ document.querySelector('#historyMatchSave').hidden;
+sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',mode:'CLASSIC',queue:420,duration:1200,canExport:true,canShare:true,saveRevision:saveRevision,review:{champion:'Ashe',outcome:'win',kills:4,deaths:2,assists:8,kda:6,damage:15000,damageShare:0.3,participation:0.6,csPerMinute:7,vision:null,dragons:2},players:[{participantId:1,local:true,champion:'Ashe',team:100,kills:4,deaths:2,assists:8}],teams:[]});
+historyPass=historyPass&&!radarChoice.disabled&&radarChoice.value==='1'&&radarRequests()===radarStart+1&&
+ radarNotice.textContent.includes('正在读取');
+sendFixture({type:'history-advanced-radar',id:gameId,status:'ready',player:[1,1,1,1,1,1,1]});
+historyPass=historyPass&&document.querySelector('#advancedHistoryRadar').getBoundingClientRect().height>0;
 var historyExport=document.querySelector('#historyMatchExport'),historyShare=document.querySelector('#historyMatchShare');
 historyExport.click();historyShare.click();
 sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saving'});
@@ -1624,6 +1637,13 @@ sendFixture({type:'history-match-save',id:gameId,revision:'stale',status:'saved'
 historyPass=historyPass&&historyExport.disabled&&historyShare.disabled&&
  window.__sceneCommands.includes('history-match-export:'+gameId+':'+saveRevision)&&
  window.__sceneCommands.includes('history-match-share:'+gameId+':'+saveRevision);
+var saveNotice=document.querySelector('#historyMatchSaveStatus');
+sendFixture({type:'history-match-save',id:gameId,revision:'stale',status:'canceled'});
+historyPass=historyPass&&historyExport.disabled&&historyShare.disabled&&saveNotice.textContent==='正在保存';
+sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'canceled'});
+historyPass=historyPass&&!historyExport.disabled&&!historyShare.disabled&&!saveNotice.hidden&&saveNotice.textContent==='已取消保存';
+historyShare.click();
+sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saving'});
 sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saved'});
 historyPass=historyPass&&!historyExport.disabled&&!historyShare.disabled&&
  document.querySelector('#historyMatchSaveStatus').textContent.includes('已保存');
@@ -1675,6 +1695,20 @@ sendFixture({type:'mayhem-icon',generation:70,kind:'item',index:0,image:visualFi
 guidePass=guidePass&&!document.querySelector('#mayhemItems img');
 sendFixture({type:'mayhem-icon',generation:71,kind:'item',index:0,image:visualFixture});
 guidePass=guidePass&&!!document.querySelector('#mayhemItems img');
+var augmentSearch=document.querySelector('#mayhemAugmentSearch'),augmentReset=document.querySelector('#mayhemAugmentReset');
+var guideQuery=document.querySelector('#mayhemChampion');
+guidePass=guidePass&&document.querySelector('#mayhemAugmentRarity').hidden;
+augmentSearch.value='no matching fixture';
+augmentSearch.dispatchEvent(new Event('input'));
+guidePass=guidePass&&document.querySelector('#mayhemAugments').textContent.includes('无匹配')&&!augmentReset.hidden;
+augmentReset.click();
+guidePass=guidePass&&document.activeElement===augmentSearch&&augmentReset.hidden&&
+ document.querySelector('#mayhemAugments').textContent.includes('Augment');
+var blankGuideCommands=window.__sceneCommands.length;
+guideQuery.value='   ';
+document.querySelector('#mayhemQuery').click();
+guidePass=guidePass&&document.querySelector('#mayhemOutput').hidden&&document.activeElement===guideQuery&&
+ window.__sceneCommands.length===blankGuideCommands;
 sendFixture({type:'mayhem-failed',status:'canceled'});
 sendFixture({type:'mayhem-icon',generation:71,kind:'champion',index:0,image:visualFixture});
 guidePass=guidePass&&!document.querySelector('#mayhemChampionIcon img');
@@ -1715,14 +1749,18 @@ var startupSummary=document.querySelector('#startupDiagnosticResult');
 var startupRows=document.querySelector('#startupDiagnosticRows');
 var startupPass=startupButton.disabled&&startupSummary.hidden&&startupRows.hidden;
 sendFixture({type:'startup-diagnostic',action:'Startup check fixture',busy:false});
+var startupGroup=document.querySelector('#startupDiagnosticActions');
+startupButton.focus();
 var startupCommands=window.__sceneCommands.length;
 startupButton.click();startupButton.click();
-startupPass=startupPass&&startupButton.disabled&&startupButton.textContent==='Startup check fixture'&&
+startupPass=startupPass&&document.activeElement===startupGroup&&startupGroup.tabIndex===-1&&
+ startupGroup.getAttribute('aria-describedby')===startupSummary.id&&
+ startupButton.disabled&&startupButton.textContent==='Startup check fixture'&&
  window.__sceneCommands.slice(startupCommands).join(',')==='startup-diagnostics';
 sendFixture({type:'startup-diagnostic',busy:true,summary:'Reading fixture'});
 startupPass=startupPass&&startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent==='Reading fixture'&&startupRows.hidden;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Readiness fixture',rows:['Login ready','<b>Config pending</b>','Settings ready','Summoner ready']});
-startupPass=startupPass&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
+startupPass=startupPass&&document.activeElement===startupGroup&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
  startupRows.children[1].textContent==='<b>Config pending</b>'&&!startupRows.querySelector('b');
 sendFixture({type:'startup-diagnostic',busy:false,summary:'客户端报告正在排队登录，请等待。',rows:[
  '登录会话 · 尚未就绪 · 预计位置超过 1000 · 预计等待约 73 秒','Fixture config','Fixture settings','Fixture summoner']});
@@ -1732,7 +1770,14 @@ sendFixture('home');
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Stale fixture',rows:['stale']});
 sendFixture('detail:client-status');
 startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
+sendFixture({type:'startup-diagnostic',busy:false,summary:'Ready fixture'});
+startupButton.focus();
+startupButton.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+startupPass=startupPass&&startupButton.disabled&&document.activeElement!==startupGroup;
+var diagnosticTitle=document.getElementById('routeTitle');
+diagnosticTitle.focus();
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
+startupPass=startupPass&&document.activeElement===diagnosticTitle;
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
 var fieldButton=document.querySelector('#fieldDiagnosticExport');
 var draftConsentButton=document.querySelector('#draftEvidenceToggle');
@@ -2069,6 +2114,14 @@ sidebarPass=sidebarPass&&!document.querySelector('#directEntryStatus').hidden&&d
 sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
+var sidebarButton=document.querySelector('#sidebarToggle'),sidebarBefore=window.__sceneCommands.length;
+sidebarButton.focus();
+var heldSidebar=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+sidebarButton.dispatchEvent(heldSidebar);
+sidebarPass=sidebarPass&&heldSidebar.defaultPrevented&&window.__sceneCommands.length===sidebarBefore;
+var freshSidebar=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+sidebarButton.dispatchEvent(freshSidebar);
+sidebarPass=sidebarPass&&!freshSidebar.defaultPrevented;
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass,onlineFocusPass);
 pass=checks.every(Boolean);
@@ -2108,6 +2161,8 @@ foreach ($skin in $skins) {
       $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
       $checks+='announcement'
       $checks+='online-lifecycle'
+      $checks+='online-expiry'
+      $checks+='online-focus'
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}
@@ -2115,7 +2170,7 @@ foreach ($skin in $skins) {
       throw "Unified browser fixture failed: $($skin.Id); checks: $($failed -join ', ')"
     }
   }finally{$bitmap.Dispose()}
-  Write-Host "GGman skin rendered from native bridge: $($skin.Id)"
+  Write-Host "GGman skin rendered with simulated bridge: $($skin.Id)"
 }
 
 exit 0
