@@ -133,6 +133,13 @@ namespace FACM.Presentation.Glass
                 Math.Min((int)Math.Round(height * scale), Math.Max(260, workArea.Height - 24)));
         }
 
+        internal static bool SidebarCoversPage(Rectangle workArea, string route, float dpiScale)
+        {
+            // Match #pages visibility at max-width:650px using the target's expanded size.
+            var width = ResolveSidebarSize(workArea, route, dpiScale, true).Width;
+            return Math.Round(width / Math.Max(1F, dpiScale), MidpointRounding.AwayFromZero) <= 650;
+        }
+
         internal static void ValidateForSmokeTest()
         {
             foreach (var destination in new[] { "live#companion", "live#highlight", "efficiency#room", "efficiency#social", "efficiency#chat", "efficiency#assets", "efficiency#loot", "efficiency#missions", "efficiency#store", "efficiency#events", "repair#window", "repair#performance", "repair#settings", "repair#incidents" })
@@ -151,6 +158,11 @@ namespace FACM.Presentation.Glass
                 ResolveSidebarSize(desktop, "", 1F, false) != new Size(342, 410) ||
                 ResolveSidebarSize(desktop, "", 2F, false) != new Size(684, 820))
                 throw new InvalidOperationException("Approved V2 home geometry is not stable.");
+            if (!SidebarCoversPage(new Rectangle(0, 0, 1324, 900), "appearance", 2F) ||
+                !SidebarCoversPage(new Rectangle(0, 0, 837, 620), "appearance", 1.25F) ||
+                SidebarCoversPage(new Rectangle(0, 0, 1325, 900), "appearance", 2F) ||
+                SidebarCoversPage(new Rectangle(0, 0, 1326, 900), "appearance", 2F))
+                throw new InvalidOperationException("Native page overlay threshold must follow the sidebar CSS.");
             var router = new UnifiedWorkspaceNavigation();
             if (!router.IsHome || router.Back() || router.Open(null) || router.Open("shell-exec"))
                 throw new InvalidOperationException("Unified shell must reject unknown navigation.");

@@ -2954,7 +2954,7 @@ document.addEventListener("click",function(event){
     if(!["skin","crest","tokens","emotes","banner"].includes(action))return;
     pendingProfileAction=action;
     get("profileCustomizationStatus").textContent="正在修改当前账号资料";
-    document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){b.disabled=true;});
+    document.querySelectorAll("#profileCustomizationPage button,#profileCustomizationPage select").forEach(function(b){b.disabled=true;});
     post(action==="skin"?"profile-customization-skin:"+skin:
       "profile-customization-action:"+action);return;
   }
@@ -3349,6 +3349,9 @@ document.addEventListener("keydown",function(event){
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
   if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("appearance").contains(target)){
+    event.preventDefault();return;
+  }
+  if(mode==="profile"&&event.key==="Enter"&&event.repeat&&target&&target.dataset&&target.dataset.action==="profile-refresh"){
     event.preventDefault();return;
   }
   // Do not turn a held Enter into a new scan when cancel restores focus.
@@ -3778,6 +3781,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("profileCustomizationStatus").textContent=state==="unavailable"&&!profileCatalogReady?
       "英雄目录暂不可用，请检查游戏客户端后重新读取":messages[state]||"操作状态待确认";
     if(state!=="loading"){
+      if(pendingProfileAction==="skins"){requestedProfileChampion=0;get("profileChampion").selectedIndex=0;}
       pendingProfileAction=null;
       syncProfileButtons();
     }
@@ -5065,17 +5069,20 @@ function renderAdvancedHistoryList(data){
     (data.hasMore?" · 可读取更多":data.limitReached?" · 本次已读取上限":"");
   drawAdvancedHistoryRows();
 }
-function drawChampionStats(rows){
-  var group=new Map();
+function drawChampionStats(rows,filtered,outcome){
+  var group=new Map(),count=0;
   rows.forEach(function(match){
     if(!["win","loss"].includes(match.outcome)||Number(match.championId)<=0)return;
     var id=String(match.championId),item=group.get(id);
     if(!item){item={name:match.champion||"英雄 #"+id,games:0,wins:0,k:0,d:0,a:0};group.set(id,item);}
-    item.games++;if(match.outcome==="win")item.wins++;
+    count++;item.games++;if(match.outcome==="win")item.wins++;
     item.k+=Number(match.kills)||0;item.d+=Number(match.deaths)||0;item.a+=Number(match.assists)||0;
   });
   var list=get("historyChampionStatsRows");list.replaceChildren();
-  get("historyChampionStats").hidden=group.size===0;
+  var panel=get("historyChampionStats");
+  panel.hidden=group.size===0;
+  var result=outcome==="win"?" · 仅胜利":outcome==="loss"?" · 仅失败":"";
+  panel.querySelector("summary").textContent="英雄统计 · "+(filtered?"筛选后":"")+"有效 "+count+" 场"+result;
   Array.from(group.values()).sort(function(a,b){return b.games-a.games||b.wins-a.wins;}).forEach(function(item){
     var row=document.createElement("div");row.className="history-advanced-row";
     var name=document.createElement("strong");name.textContent=item.name;
@@ -5095,7 +5102,7 @@ function drawAdvancedHistoryRows(){
       return String(value==null?"":value).toLocaleLowerCase().includes(search);
     });
   });
-  drawChampionStats(rows);
+  drawChampionStats(rows,!!search||queue!=="all"||outcome!=="all",outcome);
   var sort=get("advancedHistorySort").value;
   if(sort==="oldest")rows.reverse();
   if(sort==="kills"||sort==="kda"){
@@ -5250,15 +5257,16 @@ function renderAdvancedMatchDetail(data){
   if(!data.players||!data.players.length)get("advancedHistoryDetailStatus").textContent=
     "对局仅返回基础资料；当前数据源未提供可核实的玩家记分板";
 }
-var pendingProfileAction=null,profileCatalogReady=false,profileChampionIds=new Set(),profileSkinIds=new Set();
+var pendingProfileAction=null,requestedProfileChampion=0,profileCatalogReady=false,profileChampionIds=new Set(),profileSkinIds=new Set();
 function syncProfileButtons(){
+  get("profileChampion").disabled=get("profileSkin").disabled=false;
   document.querySelectorAll("#profileCustomizationPage button").forEach(function(b){
-    b.disabled=!profileCatalogReady&&b.hasAttribute("data-profile-action");
+    b.disabled=(!profileCatalogReady||pendingProfileAction==="skins")&&b.hasAttribute("data-profile-action");
   });
   get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.has(Number(get("profileSkin").value));
 }
 function resetProfileCatalog(ready){
-  pendingProfileAction=null;profileCatalogReady=!!ready;
+  pendingProfileAction=null;requestedProfileChampion=0;profileCatalogReady=!!ready;
   clearUnownedArt();profileChampionIds.clear();profileSkinIds.clear();
   get("profileChampion").replaceChildren();get("profileSkin").replaceChildren();
   syncProfileButtons();
@@ -5306,8 +5314,12 @@ function renderProfileCustomizationOptions(data){
     return;
   }
   if(data.kind==="skins"){
-    if(!profileCatalogReady)return;
-    pendingProfileAction=null;
+    if(mode!=="profile-customization"||!profileCatalogReady||pendingProfileAction!=="skins")return;
+    // The host serves one read at a time and replies without a champion id.
+    // Keep the selector usable; skip superseded rows and read only the last choice.
+    var selectedId=Number(get("profileChampion").value);
+    if(selectedId!==requestedProfileChampion){requestProfileSkins(selectedId);return;}
+    pendingProfileAction=null;requestedProfileChampion=0;
     clearUnownedArt();profileSkinIds.clear();select=get("profileSkin");select.replaceChildren();
     items=Array.isArray(data.items)?data.items.slice(0,200):[];
     items.forEach(function(item){
@@ -5317,7 +5329,7 @@ function renderProfileCustomizationOptions(data){
       select.appendChild(opt);profileSkinIds.add(id);
     });
     if(select.options.length)select.selectedIndex=0;
-    get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=!profileSkinIds.size;
+    syncProfileButtons();
     get("profileCustomizationStatus").textContent=profileSkinIds.size?
       "已读取 "+profileSkinIds.size+" 个背景皮肤，可选择后应用":"当前英雄没有可用的背景皮肤";
   }
@@ -5325,11 +5337,16 @@ function renderProfileCustomizationOptions(data){
 get("profileChampion").addEventListener("change",function(){
   var id=Number(this.value);
   clearUnownedArt();profileSkinIds.clear();get("profileSkin").replaceChildren();get("profileUnownedPreview").disabled=get("profileSkinApply").disabled=true;
+  if(pendingProfileAction!=="skins")requestProfileSkins(id);
+});
+function requestProfileSkins(id){
   if(!profileChampionIds.has(id))return;
+  requestedProfileChampion=id;
   pendingProfileAction="skins";
+  syncProfileButtons();
   get("profileCustomizationStatus").textContent="正在读取选中英雄的背景皮肤";
   post("profile-customization-champion:"+id);
-});
+}
 var benchIds=new Set();
 function renderBenchState(data){
   var list=get("benchChampions");list.replaceChildren();

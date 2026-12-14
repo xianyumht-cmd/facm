@@ -844,7 +844,7 @@ scenePass=scenePass&&restoreDivision.disabled&&restoreDivision.value==='';
 restoreTier.value='GOLD';restoreTier.dispatchEvent(new Event('change'));
 scenePass=scenePass&&!restoreDivision.disabled&&restoreDivision.value==='III'&&window.__sceneCommands.length===restoreCount+1;
 sendFixture('detail:presence-advanced');
-sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'}]});
+sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'},{id:23,name:'Other'}]});
 var customizationChampion=document.querySelector('#profileChampion'),customizationStatus=document.querySelector('#profileCustomizationStatus');
 scenePass=scenePass&&customizationChampion.value===''&&customizationChampion.options[0].disabled&&
  getComputedStyle(customizationStatus).position==='sticky';
@@ -857,6 +857,20 @@ var profileCatalogCleared=function(){return !customizationChampion.options.lengt
  profileCanApply.disabled&&profilePreview.disabled&&document.querySelector('#profileUnownedArt').hidden&&!profileReadButton.disabled&&
  !document.querySelector('#profileCustomizationPage [data-route]').disabled&&
  Array.from(document.querySelectorAll('#profileCustomizationPage [data-profile-action]')).every(b=>b.disabled);};
+sendFixture({type:'profile-customization-result',status:'loading'});
+var profileReadCount=window.__sceneCommands.length,profileChoice=document.querySelector('#profileSkin');
+customizationChampion.value='23';customizationChampion.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!customizationChampion.disabled&&window.__sceneCommands.length===profileReadCount;
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&customizationChampion.value==='23'&&!profileChoice.options.length&&profileCanApply.disabled&&profilePreview.disabled&&
+ window.__sceneCommands.length===profileReadCount+1&&window.__sceneCommands.at(-1)==='profile-customization-champion:23';
+sendFixture({type:'profile-customization-result',status:'loading'});
+sendFixture({type:'profile-customization-options',kind:'skins',items:[{id:23001,name:'OtherSkin'}]});
+scenePass=scenePass&&profileChoice.value==='23001'&&!profileCanApply.disabled&&!profilePreview.disabled;
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+sendFixture({type:'profile-customization-result',status:'failed'});
+scenePass=scenePass&&customizationChampion.value===''&&!customizationChampion.disabled&&!profileChoice.options.length&&profileCanApply.disabled;
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
 sendFixture({type:'profile-customization-result',status:'loading'});
 sendFixture({type:'profile-customization-options',kind:'skins',items:[{id:22001,name:'First'},{id:22002,name:'Next'}]});
 var artGroup=document.querySelector('#profileArtReview'),artChoice=document.querySelector('#profileSkin');
@@ -926,6 +940,10 @@ var escRead=document.querySelector('#localEscCard [data-action="profile-refresh"
 var escBounds=document.querySelector('#pages').getBoundingClientRect();
 scenePass=scenePass&&!!escRead&&escRead.getBoundingClientRect().top>=escBounds.top&&escRead.getBoundingClientRect().bottom<=escBounds.bottom;
 escRead.focus();escRead.click();
+var escHeld=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var escFresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+escRead.dispatchEvent(escHeld);escRead.dispatchEvent(escFresh);
+scenePass=scenePass&&escHeld.defaultPrevented&&!escFresh.defaultPrevented;
 sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'failed'});
 scenePass=scenePass&&document.activeElement===escRead&&window.__sceneCommands.slice(escCommands).join(',')==='profile-refresh'&&
  !document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
@@ -1944,6 +1962,14 @@ var visibleResults=setOutcomeControl('advancedHistorySort','kda')==='304,305,301
  setOutcomeControl('advancedHistoryOutcome','unknown')==='303'&&document.getElementById('historyChampionStats').hidden;
 setOutcomeControl('advancedHistoryOutcome','all');setOutcomeControl('advancedHistorySort','recent');
 historyPass=historyPass&&visibleResults;
+var sampleTitle=document.querySelector('#historyChampionStats>summary');
+var unfilteredSample=sampleTitle.textContent;
+var sampleScope=unfilteredSample.includes('2 \u573a')&&!unfilteredSample.includes('\u7b5b\u9009')&&
+ setOutcomeControl('advancedHistoryOutcome','win')==='304'&&sampleTitle.textContent.includes('\u4ec5\u80dc\u5229')&&
+ sampleTitle.textContent.includes('1 \u573a')&&sampleTitle.textContent.includes('\u7b5b\u9009')&&
+ setOutcomeControl('advancedHistoryOutcome','loss')==='305'&&sampleTitle.textContent.includes('\u4ec5\u5931\u8d25');
+setOutcomeControl('advancedHistoryOutcome','all');
+historyPass=historyPass&&sampleScope&&sampleTitle.textContent===unfilteredSample;
 sendFixture('detail:mayhem');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 var currentGuide=document.querySelector('#mayhemCurrent');

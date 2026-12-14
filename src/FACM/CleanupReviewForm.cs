@@ -25,26 +25,27 @@ namespace FACM
             MinimizeBox = false;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(316, 196);
             BackColor = FacmDesignSystem.Canvas;
             ForeColor = FacmDesignSystem.Text;
             Font = new Font(FacmThemeRuntime.Current.FontName, 9.5F);
             DoubleBuffered = true;
+            var entries = string.Format(CleanupRepairUiText.EntryCounts, summary.FileCount, summary.DirectoryCount);
+            ClientSize = MeasureReviewSize(entries);
 
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(12, 10, 12, 10)
             };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            // Give extra room to the counters, never to the footer or the opposite card.
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 146));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             AddMetric(layout, 0, 0, CleanupRepairUiText.EligibleItems, summary.EligibleCount.ToString());
             AddMetric(layout, 1, 0, CleanupRepairUiText.ProtectedItems, summary.ProtectedCount.ToString());
             AddMetric(layout, 0, 1, CleanupRepairUiText.SpaceEstimate, SafeCleanupService.FormatBytes(summary.EstimatedBytes));
-            AddMetric(layout, 1, 1, CleanupRepairUiText.FilesAndDirectories,
-                string.Format(CleanupRepairUiText.EntryCounts, summary.FileCount, summary.DirectoryCount));
+            AddMetric(layout, 1, 1, CleanupRepairUiText.FilesAndDirectories, entries);
 
             var actions = new FlowLayoutPanel
             {
@@ -75,6 +76,21 @@ namespace FACM
             ActiveControl = _cancel;
         }
 
+        private Size MeasureReviewSize(string entries)
+        {
+            // The 316 x 196 layout leaves 124 x 28 logical pixels for each metric value.
+            // Measure the complete formatted count at the current DPI, then let WinForms
+            // scale the logical result once. Wrap beyond the compact dialog width cap.
+            var scale = Math.Max(1F, CurrentAutoScaleDimensions.Width / 96F);
+            var single = TextRenderer.MeasureText(entries, Font);
+            var extraWidth = Math.Min(96, Math.Max(0, (int)Math.Ceiling(single.Width / scale) + 4 - 124));
+            var available = (int)Math.Floor((124 + extraWidth - 4) * scale);
+            var wrapped = TextRenderer.MeasureText(entries, Font, new Size(available, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+            var extraHeight = Math.Max(0, (int)Math.Ceiling(wrapped.Height / scale) + 8 - 28);
+            return new Size(316 + extraWidth, 196 + extraHeight);
+        }
+
         private static void AddMetric(TableLayoutPanel layout, int column, int row, string name, string value)
         {
             var pair = new TableLayoutPanel
@@ -82,8 +98,8 @@ namespace FACM
                 Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
                 BackColor = FacmDesignSystem.Surface, Padding = new Padding(8, 5, 8, 5)
             };
-            pair.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
-            pair.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+            pair.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+            pair.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             pair.Controls.Add(new Label
             {
                 Text = name, Dock = DockStyle.Fill, ForeColor = FacmDesignSystem.TextMuted, Margin = Padding.Empty
