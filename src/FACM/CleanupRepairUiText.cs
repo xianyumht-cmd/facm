@@ -18,6 +18,9 @@ namespace FACM
         public const string DriverHint = "启动驱动修复工具；与环境清理先后不限，建议两项都执行一次。";
         public const string DriverNotRun = "○ 未执行";
         public const string DriverStarted = "● 已启动";
+        public const string DriverFailed = "○ 启动失败";
+        public const string DriverLaunchFailed = "○ 驱动修复启动失败";
+        public const string DriverRetryFailed = "○ 驱动修复曾启动，本次启动失败";
         public const string EnvironmentCleanup = "环境清理";
         public const string CleanupHint = "先查看清理汇总，确认后再执行。";
         public const string CleanupNotRun = "○ 未执行";

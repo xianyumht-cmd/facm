@@ -423,6 +423,9 @@ body[data-mode="cleanup"] #cleanupPage,body[data-mode="cleanup"] main{display:bl
 #cleanupPage .cleanup-buttons{display:flex;gap:8px;flex-wrap:wrap}
 #cleanupPage .cleanup-buttons button{min-height:38px;padding:9px 12px;background:var(--card2);border:1px solid var(--line);border-radius:9px}
 #cleanupPath{overflow-wrap:anywhere}
+/* Allow room for the final counts without jumping back on a delayed reply. */
+#cleanupReceipt:focus{min-height:150px}
+#cleanupReceipt:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #cleanupSetup[hidden],#cleanupStatus[hidden],#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
 #cleanupReview{display:grid;gap:8px;margin:0;padding:8px 2px}
 #cleanupReview h3{font-size:15px;margin:0}
@@ -1408,7 +1411,10 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览清理范围，游戏进程运行时不可执行。">扫描清理范围</button></div>
     <div class="tool-row" id="cleanupElevation" hidden><button data-action="cleanup-elevate" title="清理系统目录需要 Windows 管理员授权">管理员模式重启</button></div>
     </div>
-    <p id="cleanupStatus" role="status" aria-live="polite">等待检查本地游戏环境</p>
+    <div id="cleanupReceipt" tabindex="-1" role="group" aria-label="清理回执" aria-describedby="cleanupStatus cleanupResultCounts">
+      <p id="cleanupStatus" role="status" aria-live="polite">等待检查本地游戏环境</p>
+      <div class="guide-card" id="cleanupResultDetail" hidden><strong>本次执行结果</strong><small id="cleanupResultCounts"></small></div>
+    </div>
     <section id="cleanupReview" aria-labelledby="cleanupReviewTitle" hidden>
       <h3 id="cleanupReviewTitle">清理确认预览</h3>
       <dl class="cleanup-metrics">
@@ -1419,7 +1425,6 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       </dl>
       <div class="cleanup-buttons"><button data-action="cleanup-confirm" id="cleanupConfirm">确认清理</button><button data-action="cleanup-cancel" id="cleanupCancel">取消</button></div>
     </section>
-    <div class="guide-card" id="cleanupResultDetail" hidden><strong>本次执行结果</strong><small id="cleanupResultCounts"></small></div>
   </section>
   <section id="repairPage">
     <h2>游戏修复</h2>
@@ -3029,7 +3034,7 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="cleanup-driver"){post("cleanup-driver");return;}
   if(target.dataset.action==="cleanup-preview"){
-    clearCleanupReview();get("cleanupResultDetail").hidden=true;
+    clearCleanupReview();resetCleanupResult();
     get("cleanupStatus").textContent="正在检查安全清理范围";post("cleanup-preview");return;
   }
   if(target.dataset.action==="cleanup-cancel"){
@@ -3044,8 +3049,11 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="cleanup-confirm"){
     if(!cleanupToken||target.disabled)return;
     var token=cleanupToken;
+    var rect=target.getBoundingClientRect(),view=get("pages").getBoundingClientRect();
+    var engaged=document.activeElement===target&&rect.top<view.bottom&&rect.bottom>view.top;
     clearCleanupReview();
     get("cleanupStatus").textContent="正在执行清理";
+    if(engaged)get("cleanupReceipt").focus();
     post("cleanup-confirm:"+token);return;
   }
   if(target.dataset.action==="cloud-refresh"){post("cloud-refresh");return;}
@@ -3057,7 +3065,7 @@ document.addEventListener("click",function(event){
   }
   // Park keyboard focus before the active button is disabled. A reply must not steal it back.
   if(mode==="updates"&&event.detail===0&&document.activeElement===target&&
-      (target===get("updateRefresh")||target===get("updateInstall"))){
+      (target===get("updateRefresh")||target===get("updateInstall")||target===get("updateCancelDownload"))){
     get("updateActions").focus();
   }
   if(target.dataset.action==="updates-refresh"){
@@ -3123,9 +3131,7 @@ document.addEventListener("click",function(event){
     get("historyRefresh").disabled=true;get("historyMore").disabled=true;
     get("historyResult").textContent=target.dataset.action==="history-more"?"正在读取更早对局":"正在读取战绩";
     if(target.dataset.action==="history-refresh"){
-      historyReady=false;historyRows=[];get("historyList").replaceChildren();
-      get("historyAnalysis").hidden=true;
-      get("historyAccount").textContent="等待读取";get("historyLevel").textContent="—";
+      clearHistoryForRead();
     }
     post(target.dataset.action==="history-more"?"history-more":"history-refresh");return;
   }
@@ -3358,7 +3364,9 @@ document.addEventListener("keydown",function(event){
   if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("appearance").contains(target)){
     event.preventDefault();return;
   }
-  if(mode==="profile"&&event.key==="Enter"&&event.repeat&&target&&target.dataset&&target.dataset.action==="profile-refresh"){
+  // Cancelling the overwrite prompt returns focus to Save; the same press must not reopen it.
+  if(mode==="profile"&&event.key==="Enter"&&event.repeat&&target&&target.dataset&&
+      ["profile-refresh","local-esc-save"].includes(target.dataset.action)){
     event.preventDefault();return;
   }
   // Do not turn a held Enter into a new scan when cancel restores focus.
@@ -3529,6 +3537,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       (Number(e.data.deletedDirectories)||0)+" 个目录。受保护 "+(Number(e.data.protectedCount)||0)+
       " 项，已不存在 "+(Number(e.data.missing)||0)+" 项，失败 "+(Number(e.data.failures)||0)+" 项。";
     get("cleanupStatus").textContent=e.data.partial?"清理部分完成":"清理已完成";
+    cleanupResultScope={root:cleanupRootKey(get("cleanupPath").textContent),notice:get("cleanupStatus").textContent};
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-result"){
@@ -3537,7 +3546,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "need-admin":"请使用管理员模式授权后再扫描","game-running":"检测到英雄联盟或 Riot 客户端仍在运行；请完全退出后重试",
       scanning:"正在扫描配置允许的清理目标",deleting:"正在安全执行清理，请不要退出程序",
       "preview-expired":"清理预览已过期，必须重新扫描","context-changed":"游戏目录或权限发生变化，未执行删除",
-      "driver-started":"已启动既有驱动修复流程","elevation-failed":"未获得管理员授权",
+      "driver-started":"已启动既有驱动修复流程","driver-failed":"驱动修复启动失败，请检查本地日志",
+      "driver-retry-failed":"驱动修复曾启动，本次启动失败，请检查本地日志","elevation-failed":"未获得管理员授权",
       failed:"操作未完成，请检查本地日志"};
     get("cleanupStatus").textContent=dictionary[e.data.status]||"状态待确认";
     if(e.data.status!=="scanning"&&e.data.status!=="deleting"&&e.data.status!=="driver-started"&&e.data.status!=="directory-saved"){
@@ -3645,6 +3655,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       failed:"应用未成功",busy:"上一项操作尚未结束",invalid:"无效的应用选项", "no-data":"当前没有可应用的推荐",
       "context-changed":"当前选人或账号发生变化，未继续写入","mode-unavailable":"当前模式不支持符文"};
     get("recommendationResult").textContent=statuses[e.data.status]||"操作结束";return;
+  }
+  if(e.data&&typeof e.data==="object"&&e.data.type==="history-loading"){
+    if(mode==="player"){
+      clearHistoryForRead();
+      get("historyRefresh").disabled=false;get("historyMore").disabled=true;
+      get("historyResult").textContent="正在读取当前账号";
+    }
+    return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-details"){renderHistory(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-failed"){
@@ -4431,7 +4449,23 @@ function renderStorageCensus(data){
   var last=data.maintainedUtc?new Date(data.maintainedUtc):null;
   get("storageCensusMaintenance").textContent=last&&!isNaN(last.getTime())?"最近自动维护："+last.toLocaleString():"尚无自动维护结果";
 }
+var cleanupResultScope=null;
+function cleanupRootKey(path){
+  var key=String(path||"").replace(/\//g,"\\");
+  while(key.length>3&&key.endsWith("\\"))key=key.slice(0,-1);
+  return key.toUpperCase();
+}
+function resetCleanupResult(){
+  if(cleanupResultScope&&get("cleanupStatus").textContent===cleanupResultScope.notice)
+    get("cleanupStatus").textContent="请先确认游戏安装目录";
+  cleanupResultScope=null;
+  get("cleanupResultDetail").hidden=true;
+  get("cleanupResultCounts").textContent="";
+}
 function renderCleanupState(data){
+  // An active preview deliberately omits the path; it is not a directory change.
+  if(cleanupResultScope&&(!data.valid||!data.previewActive&&cleanupRootKey(data.path)!==cleanupResultScope.root))
+    resetCleanupResult();
   get("cleanupPath").textContent=data.previewActive?"":data.valid?data.path:"尚未设置有效的游戏安装目录";
   get("cleanupPrivilege").textContent=data.administrator?"已获得管理员权限":"普通用户，清理需管理员权限";
   get("cleanupElevation").hidden=!!data.administrator;
@@ -4890,6 +4924,11 @@ function drawHistoryRows(){
     (decided?" · 胜率 "+Math.round(wins*100/decided)+"%":"")+
     (!rows.length?" · 无匹配对局":""):
     "当前账号暂无可读取的历史对局";
+}
+function clearHistoryForRead(){
+  recentOrigin=null;historyReady=false;historyRows=[];get("historyList").replaceChildren();
+  get("historyAnalysis").hidden=true;get("historyMore").hidden=true;
+  get("historyAccount").textContent="等待读取";get("historyLevel").textContent="—";
 }
 function renderHistory(data){
   var origin=recentOrigin;

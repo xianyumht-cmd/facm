@@ -22,7 +22,7 @@ namespace FACM.Presentation.Glass
                         delegate { return CanPublishOnRoute("cleanup"); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         _settings, _cleanup,
-                        delegate { _ownerBall.RunToolA(); },
+                        delegate { return _ownerBall.TryRunToolA(); },
                         delegate { _ownerBall.ExitApplication(); });
                 return _cleanupAdapter;
             }

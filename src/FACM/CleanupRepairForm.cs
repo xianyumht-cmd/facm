@@ -21,6 +21,7 @@ namespace FACM
         private readonly Label _nextStep;
         private readonly Button _directoryButton;
         private bool _driverStarted;
+        private bool _driverLaunchFailed;
         private enum CleanupOutcome { NotRun, NoTargets, Blocked, PartialProtected, PartialFailure, Completed }
         private CleanupOutcome _cleanupOutcome;
 
@@ -107,8 +108,8 @@ namespace FACM
                 out _driverState,
                 delegate
                 {
-                    _ownerBall.RunToolA();
-                    _driverStarted = true;
+                    _driverLaunchFailed = !_ownerBall.TryRunToolA();
+                    if (!_driverLaunchFailed) _driverStarted = true;
                     RefreshState();
                 });
             driver.Margin = new Padding(0, 0, 8, 0);
@@ -240,8 +241,10 @@ namespace FACM
                 _directoryButton.Text = CleanupRepairUiText.SelectDirectory;
             }
 
-            _driverState.Text = _driverStarted ? CleanupRepairUiText.DriverStarted : CleanupRepairUiText.DriverNotRun;
-            _driverState.ForeColor = _driverStarted ? FacmDesignSystem.Success : FacmDesignSystem.TextMuted;
+            _driverState.Text = _driverLaunchFailed ? CleanupRepairUiText.DriverFailed :
+                _driverStarted ? CleanupRepairUiText.DriverStarted : CleanupRepairUiText.DriverNotRun;
+            _driverState.ForeColor = _driverLaunchFailed ? FacmDesignSystem.Warning :
+                _driverStarted ? FacmDesignSystem.Success : FacmDesignSystem.TextMuted;
             RefreshCleanupState(hasDirectory);
         }
 
@@ -294,7 +297,9 @@ namespace FACM
             _cleanupState.ForeColor = satisfied ? FacmDesignSystem.Success :
                 (_cleanupOutcome == CleanupOutcome.NotRun ? FacmDesignSystem.TextMuted : FacmDesignSystem.Warning);
             _statusLines.Text = (hasDirectory ? CleanupRepairUiText.DirectoryOk : CleanupRepairUiText.DirectoryNeed) + Environment.NewLine +
-                                (_driverStarted ? CleanupRepairUiText.DriverOk : CleanupRepairUiText.DriverNeed) + Environment.NewLine + status;
+                                (_driverLaunchFailed
+                                    ? (_driverStarted ? CleanupRepairUiText.DriverRetryFailed : CleanupRepairUiText.DriverLaunchFailed)
+                                    : (_driverStarted ? CleanupRepairUiText.DriverOk : CleanupRepairUiText.DriverNeed)) + Environment.NewLine + status;
 
             if (!hasDirectory) _nextStep.Text = CleanupRepairUiText.NextDirectory;
             else if (_cleanupOutcome == CleanupOutcome.Blocked || _cleanupOutcome == CleanupOutcome.PartialProtected)
@@ -342,9 +347,27 @@ namespace FACM
             }
         }
 
+        private static string CleanupDirectoryKey(string path)
+        {
+            // Compare the already-resolved roots without another disk lookup. Keep C:\ distinct from C:.
+            var key = (path ?? string.Empty).Replace('/', '\\');
+            var length = key.Length;
+            while (length > 3 && key[length - 1] == '\\') length--;
+            return key.Substring(0, length);
+        }
+
+        private void SetDirectorySelection(string path)
+        {
+            // Cleanup results belong to one installation. The standalone driver action does not.
+            if (!string.Equals(CleanupDirectoryKey(_settings.GamePath), CleanupDirectoryKey(path),
+                    StringComparison.OrdinalIgnoreCase))
+                _cleanupOutcome = CleanupOutcome.NotRun;
+            _settings.GamePath = path ?? string.Empty;
+        }
+
         private void SaveDirectory(string path)
         {
-            _settings.GamePath = path ?? string.Empty;
+            SetDirectorySelection(path);
             _settings.Save();
             RefreshState();
         }

@@ -948,10 +948,12 @@ var escRead=document.querySelector('#localEscCard [data-action="profile-refresh"
 var escBounds=document.querySelector('#pages').getBoundingClientRect();
 scenePass=scenePass&&!!escRead&&escRead.getBoundingClientRect().top>=escBounds.top&&escRead.getBoundingClientRect().bottom<=escBounds.bottom;
 escRead.focus();escRead.click();
-var escHeld=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
-var escFresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
-escRead.dispatchEvent(escHeld);escRead.dispatchEvent(escFresh);
-scenePass=scenePass&&escHeld.defaultPrevented&&!escFresh.defaultPrevented;
+[escRead,document.querySelector('#localEscSave')].forEach(function(button){
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ var fresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+ button.dispatchEvent(held);button.dispatchEvent(fresh);
+ scenePass=scenePass&&held.defaultPrevented&&!fresh.defaultPrevented;
+});
 sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'failed'});
 scenePass=scenePass&&document.activeElement===escRead&&window.__sceneCommands.slice(escCommands).join(',')==='profile-refresh'&&
  !document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
@@ -1025,6 +1027,13 @@ scenePass=scenePass&&!censusRetry.disabled&&censusSample.textContent.includes('4
  window.__sceneCommands.slice(censusBefore).join(',')==='storage-census,storage-census,storage-census';
 // The next scenarios start with a valid synthetic game directory.
 sendFixture({type:'cleanup-state',valid:true,path:'Fixture directory',configured:true,administrator:false,busy:false,previewActive:false});
+var driverReceipt=document.querySelector('#cleanupStatus');
+sendFixture({type:'cleanup-result',status:'driver-failed'});
+scenePass=scenePass&&driverReceipt.textContent.includes('启动失败')&&!driverReceipt.textContent.includes('已启动');
+sendFixture({type:'cleanup-result',status:'driver-started'});
+scenePass=scenePass&&driverReceipt.textContent.includes('已启动')&&!driverReceipt.textContent.includes('失败');
+sendFixture({type:'cleanup-result',status:'driver-retry-failed'});
+scenePass=scenePass&&driverReceipt.textContent.includes('曾启动')&&driverReceipt.textContent.includes('本次启动失败');
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
 var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
  files:23000,directories:500,bytes:4290000};
@@ -1080,6 +1089,25 @@ scenePass=scenePass&&cleanupReview.hidden&&document.activeElement===cleanupScan&
  scenePass=scenePass&&escape.defaultPrevented&&cleanupReview.hidden&&document.activeElement===cleanupScan&&
   window.__sceneCommands.length===start+1&&window.__sceneCommands.at(-1)==='cleanup-cancel';
 });
+{
+ const scope={type:'cleanup-state',valid:true,path:'X:/Mock/Root',configured:true,administrator:true,busy:false,previewActive:false};
+ const counts=document.getElementById('cleanupResultCounts'),receipt=document.getElementById('cleanupResultDetail');
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,start=window.__sceneCommands.length;
+ pages.style.maxHeight='210px';
+ const token='abcdef0123456789abcdef0123456789';
+ sendFixture({...cleanupFixture,token});sendFixture({...scope,path:null,previewActive:true});
+ cleanupConfirm.focus();cleanupConfirm.click();
+ sendFixture({type:'cleanup-result',status:'deleting'});sendFixture({...scope,busy:true,executing:true});
+ sendFixture({type:'cleanup-complete',deletedFiles:1,failures:2,partial:true});sendFixture(scope);
+ scenePass=scenePass&&document.activeElement.id==='cleanupReceipt'&&choiceFeedbackVisible(counts)&&
+  choiceFeedbackVisible(document.getElementById('cleanupStatus'))&&counts.textContent.includes('失败 2');
+ sendFixture({...scope,path:'x:\\mock\\ROOT\\'});sendFixture({...scope,path:null,previewActive:true});sendFixture(scope);
+ scenePass=scenePass&&!receipt.hidden&&!!counts.textContent;
+ sendFixture({type:'cleanup-result',status:'directory-saved'});sendFixture({...scope,path:'X:/Mock/Elsewhere'});
+ scenePass=scenePass&&receipt.hidden&&!counts.textContent&&document.getElementById('cleanupStatus').textContent.includes('已保存')&&
+  window.__sceneCommands.slice(start).join(',')==='cleanup-confirm:'+token;
+ pages.style.maxHeight=limit;
+}
 sendFixture('detail:efficiency');
 var honorToggle=document.querySelector('#quickSettings [data-setting="autoHonor"]');
 var returnToggle=document.querySelector('#quickSettings [data-setting="autoReturn"]');
@@ -1852,6 +1880,13 @@ var analysisQueue=document.querySelector('#historyAnalysisQueue');
 analysisQueue.value='1';analysisQueue.dispatchEvent(new Event('change'));
 analysisFixture([{queue:450,mode:'ARAM',wins:9,losses:0},{queue:420,mode:'CLASSIC',wins:1,losses:4}]);
 scenePass=scenePass&&analysisQueue.selectedIndex===0&&document.querySelector('#historyAnalysisRate').textContent==='100%';
+sendFixture({type:'history-details',name:'MockPrevious',level:20,hasMore:true,rows:[{gameId:'12',champion:'MockPreviousHero',outcome:'win'}]});
+var reentrySearch=document.getElementById('historySearch');
+reentrySearch.value='absent';reentrySearch.dispatchEvent(new Event('input'));
+sendFixture('home');sendFixture('detail:player');sendFixture({type:'history-loading',status:'loading'});
+reentrySearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+scenePass=scenePass&&!reentrySearch.value&&!document.querySelector('#historyList button')&&document.getElementById('historyMore').hidden&&
+ !document.getElementById('historyRefresh').disabled&&document.getElementById('historyAccount').textContent!=='MockPrevious';
 sendFixture({type:'history-failed'});
 var offlineMessage=document.querySelector('#historyResult').textContent;
 var historySearchFixture=document.querySelector('#historySearch'),historySortFixture=document.querySelector('#historySort');
@@ -2284,7 +2319,19 @@ var onlineFocusPass=[false,true].every(function(forced){
  refresh.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
  var pointer=document.activeElement!==group;
  sendFixture({type:'online-status',status:'unavailable'});
- return keyboard&&stillThere&&pointer&&document.activeElement!==group;
+ var noSteal=pointer&&document.activeElement!==group;
+ var stop=document.querySelector('#updateCancelDownload'),n=window.__sceneCommands.length;
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ sendFixture({type:'online-status',status:'downloading'});
+ stop.focus();stop.click();
+ var parked=stop.disabled&&document.activeElement===group&&window.__sceneCommands.length===n+1&&
+  window.__sceneCommands.at(-1)==='updates-stop';
+ sendFixture({type:'online-status',status:'canceled'});
+ var before=refresh.getBoundingClientRect(),view=document.querySelector('#pages').getBoundingClientRect();
+ sendFixture({type:'online-announcement',announcement:{body:Array(24).fill('Fixture notice').join('\n')}});
+ var retry=refresh.getBoundingClientRect();
+ return keyboard&&stillThere&&noSteal&&parked&&stop.hidden&&!refresh.disabled&&document.activeElement===group&&
+  before.top<view.bottom&&retry.top<view.bottom&&retry.bottom>view.top;
 });
 sendFixture({type:'online-state',canInstall:false,forced:false,announcement:null});
 sendFixture('home');

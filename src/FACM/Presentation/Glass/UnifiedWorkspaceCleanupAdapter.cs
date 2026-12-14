@@ -14,7 +14,7 @@ namespace FACM.Presentation.Glass
         private readonly Action<string> _publish;
         private readonly AppSettings _settings;
         private readonly CleanupModule _cleanup;
-        private readonly Action _runDriver;
+        private readonly Func<bool> _runDriver;
         private readonly Action _exit;
         private readonly CleanupReviewSession _review;
         private bool _cleanupReviewVisible;
@@ -31,7 +31,7 @@ namespace FACM.Presentation.Glass
         }
 
         internal UnifiedWorkspaceCleanupAdapter(Func<bool> canPublish, Action<string> publish,
-            AppSettings settings, CleanupModule cleanup, Action runDriver, Action exit)
+            AppSettings settings, CleanupModule cleanup, Func<bool> runDriver, Action exit)
         {
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
@@ -116,18 +116,20 @@ namespace FACM.Presentation.Glass
         internal void OpenDriverRepair()
         {
             if (!_canPublish() || _cleanupBusy || _cleanupExecuting) return;
-            try
-            {
-                _runDriver();
-                _cleanupDriverStarted = true;
-                PostStatus("driver-started");
-            }
+            PublishDriverLaunch();
+            Sync();
+        }
+
+        private void PublishDriverLaunch()
+        {
+            var started = false;
+            try { started = _runDriver(); }
             catch (Exception exception)
             {
                 AppLog.Info("Unified driver repair launch failed: " + exception.GetType().Name);
-                PostStatus("failed");
             }
-            Sync();
+            if (started) _cleanupDriverStarted = true;
+            PostStatus(started ? "driver-started" : _cleanupDriverStarted ? "driver-retry-failed" : "driver-failed");
         }
 
         internal async void Preview()
@@ -275,8 +277,21 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             string published = null;
+            var launched = false;
             var adapter = new UnifiedWorkspaceCleanupAdapter(() => true, value => published = value,
-                new AppSettings(), new CleanupModule(), () => { }, () => { });
+                new AppSettings(), new CleanupModule(), () => launched, () => { });
+            // Exercise the receipt only: no real launcher or environment probe.
+            adapter.PublishDriverLaunch();
+            if (adapter._cleanupDriverStarted || !published.Contains("\"driver-failed\""))
+                throw new InvalidOperationException("A failed launch was reported as started.");
+            launched = true;
+            adapter.PublishDriverLaunch();
+            if (!adapter._cleanupDriverStarted || !published.Contains("\"driver-started\""))
+                throw new InvalidOperationException("A successful launch was not acknowledged.");
+            launched = false;
+            adapter.PublishDriverLaunch();
+            if (!adapter._cleanupDriverStarted || !published.Contains("\"driver-retry-failed\""))
+                throw new InvalidOperationException("A failed retry misreported an earlier launch.");
             foreach (var count in new[] { 0, 4, 350, 351, 432, 1000, 10000 })
             {
                 var targets = Enumerable.Range(0, count).Select(id => new CleanupTarget

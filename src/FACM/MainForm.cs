@@ -625,16 +625,20 @@ namespace FACM
             }
         }
 
-        public void RunToolA()
+        public void RunToolA() { TryRunToolA(); }
+
+        internal bool TryRunToolA()
         {
             try
             {
                 _tools.RunStandaloneToolA();
+                return true;
             }
             catch (Exception exception)
             {
                 AppLog.Error("Built-in tool A failed", exception);
                 MessageBox.Show("启动内置工具失败：" + exception.Message, _ui.AppName, MessageBoxButtons.OK, MessageBoxIcon.Error); // ui-text-contract: allow
+                return false;
             }
         }
 
