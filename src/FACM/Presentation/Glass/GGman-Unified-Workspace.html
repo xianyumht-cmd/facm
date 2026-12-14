@@ -501,6 +501,11 @@ body[data-mode="profile-customization"] #profileCustomizationPage,body[data-mode
 #profileCustomizationPage .profile-control button{min-height:38px;margin-top:6px;padding:8px 11px;border-radius:8px;background:var(--card2);color:var(--text)}
 #profileCustomizationPage .profile-control button:disabled{opacity:.5}
 #profileCustomizationPage .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-mode="profile-customization"] #profileCustomizationPage{overflow:visible}
+body[data-mode="profile-customization"] #pages{scroll-padding-top:60px}
+#profileCustomizationPage #profileCustomizationStatus{position:sticky;top:0;z-index:3;margin:0;padding:6px 10px;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+#profileUnownedPreview,#profileUnownedArt{grid-column:1/-1}
+#profileUnownedArt{justify-self:center}
 #advancedHistoryPage{display:none;padding:4px 2px}
 body[data-mode="player-advanced"] #shell{padding:9px 13px;gap:6px}
 body[data-mode="player-advanced"] #home,body[data-mode="player-advanced"] #other{display:none!important}
@@ -966,7 +971,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   </section>
   <section id="profileCustomizationPage">
     <h2>LOL 个性资料定制</h2>
-    
+    <p id="profileCustomizationStatus" role="status" aria-live="polite">尚未读取英雄目录</p>
     <div class="profile-control">
       <h3>个人背景英雄皮肤</h3>
       <label>背景英雄<select id="profileChampion" aria-label="选择背景英雄"></select></label>
@@ -988,7 +993,6 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <button data-profile-action="banner">恢复上赛季旗帜</button>
       </div>
     </div>
-    <p id="profileCustomizationStatus" role="status" aria-live="polite">尚未读取英雄目录</p>
     <div class="actions">
       
       <button data-route="dashboard-advanced">完整工作台</button>
@@ -1487,7 +1491,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <label>消息间隔（毫秒）<input type="number" id="quickInterval" min="0" max="5000" step="100" value="0"></label>
       
     </div>
-    <div class="save-row"><button id="quickSave" data-action="quick-message-save">保存四组预设和热键</button><button data-action="quick-message-refresh">重新读取</button></div>
+    <div class="save-row"><button id="quickSave" data-action="quick-message-save" disabled>保存四组预设和热键</button><button data-action="quick-message-refresh">重新读取</button></div>
     <p role="status" aria-live="polite" id="quickMessageStatus"></p>
     <div class="actions"><button data-route="efficiency-advanced">高级自动化设置</button><button data-route="efficiency">快捷工具</button></div>
   </section>
@@ -2590,6 +2594,14 @@ function renderDirectReward(data){
   if(target&&data.canRefresh&&!get(target).disabled)get(target).click();
   scrollToControl(get("rewardDetailPanel"));
 }
+function setDashboardBusy(busy){
+  document.querySelectorAll('button[data-action="refresh-dashboard"]').forEach(function(button){button.disabled=busy;});
+  if(busy)get("advancedDbStatus").textContent=get("dashboardResult").textContent="正在读取";
+}
+function clearDashboardCards(){
+  document.querySelectorAll("#dashboardPage .dashboard-card strong,#advancedDashboardPage .dashboard-card strong")
+    .forEach(function(card){card.textContent="—";});
+}
 function setMode(next,title){
   if(next==="more"){setSidebar(true);next="home";title="";}
   var previous=mode;
@@ -2601,10 +2613,20 @@ function setMode(next,title){
   if(updateForced)setSidebar(false);
   document.getElementById("home").style.display=mode==="home"?"block":"none";
   document.getElementById("routeTitle").textContent=mode==="more"?"全部功能":(titles[title]||"LOL 工作台");
+  if((previous==="dashboard"||previous==="dashboard-advanced")&&previous!==mode){
+    setDashboardBusy(false);clearDashboardCards();
+    get("dashboardResult").textContent="";get("advancedDbStatus").textContent="等待读取状态";
+  }
   if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
+    }
+    if(previous==="quick-messages"){
+      quickMessageSaved=quickMessagePending="";quickMessageRetry=false;
+      get("quickMessageRows").replaceChildren();
+      get("quickSave").disabled=true;get("quickMessageStatus").textContent="";
+      get("quickCancelHotkey").value="";get("quickInterval").value="0";
     }
     if(previous==="auto-selection"&&mode!=="auto-selection"){closeSelectionProfiles();profileChampions=[];}
     if(previous==="live"||mode==="live"){get("companionReopenResult").textContent="";updateCompanionReopen();}
@@ -2719,12 +2741,13 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="history-advanced-refresh"){
     get("advancedHistoryRefresh").disabled=true;get("advancedHistoryMore").disabled=true;
     get("advancedHistoryStatus").textContent="正在读取战绩";
-    get("advancedHistoryRows").replaceChildren();
+    advancedHistoryReady=false;advancedHistoryRows=[];advancedHistoryIds.clear();selectedAdvancedMatch="";
+    drawAdvancedHistoryRows();
     get("advancedHistoryDetail").hidden=true;
     get("advancedHistoryExtras").hidden=true;
     get("advancedRegionalResults").replaceChildren();
     remoteHistoryIds.clear();
-    get("advancedRegionalStatus").textContent="当前账号战绩已刷新，跨区记录需重新查询";
+    get("advancedRegionalStatus").textContent="跨区记录已清空，请重新查询";
     post("history-advanced-refresh");return;
   }
   if(target.dataset.recentGameId!==undefined){
@@ -2782,10 +2805,16 @@ document.addEventListener("click",function(event){
     get("benchActionStatus").textContent="处理中…";
     post("bench-swap:"+id);return;
   }
-  if(target.dataset.action==="quick-message-refresh"){post("quick-message-refresh");return;}
+  if(target.dataset.action==="quick-message-refresh"){
+    if((quickMessagePending||quickMessageRetry)&&quickMessageValues()!==quickMessageSaved&&
+       !window.confirm("重新读取会放弃未保存的快捷消息和热键。确定继续？"))return;
+    quickMessagePending="";quickMessageRetry=false;post("quick-message-refresh");return;
+  }
   if(target.dataset.action==="quick-message-save"){
+    if(target.disabled||!quickMessageSaved)return;
     var message=collectQuickMessageSettings();
-    if(!message)return;
+    if(!message){quickMessageRetry=true;return;}
+    quickMessagePending=quickMessageValues();
     get("quickSave").disabled=true;get("quickMessageStatus").textContent="正在保存快捷键";
     post("quick-message-save:"+JSON.stringify(message));return;
   }
@@ -2906,6 +2935,11 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="history-refresh"||target.dataset.action==="history-more"){
     get("historyRefresh").disabled=true;get("historyMore").disabled=true;
     get("historyResult").textContent=target.dataset.action==="history-more"?"正在读取更早对局":"正在读取战绩";
+    if(target.dataset.action==="history-refresh"){
+      historyReady=false;historyRows=[];get("historyList").replaceChildren();
+      get("historyAnalysis").hidden=true;
+      get("historyAccount").textContent="等待读取";get("historyLevel").textContent="—";
+    }
     post(target.dataset.action==="history-more"?"history-more":"history-refresh");return;
   }
   if(mode==="live"&&["highlight-arm","highlight-stop","highlight-folder"].includes(target.dataset.action)){
@@ -3053,7 +3087,7 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="presence-signature"){post("presence-signature:"+JSON.stringify({message:get("presenceSignature").value}));get("presenceResult").textContent="正在保存";return;}
   if(target.dataset.action==="presence-rank"){post("presence-rank:"+JSON.stringify({queue:get("presenceQueue").value,tier:get("presenceTier").value,division:get("presenceDivision").value}));get("presenceResult").textContent="正在保存";return;}
   if(target.dataset.action==="refresh-dashboard"){
-    target.disabled=true;document.getElementById("dashboardResult").textContent="正在读取";
+    setDashboardBusy(true);
     post("dashboard-refresh");return;
   }
   if(target.dataset.save==="matchmaking"){saveMatchmaking();return;}
@@ -3112,6 +3146,9 @@ document.addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+  if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("themeList").contains(target)){
+    event.preventDefault();return;
+  }
   // Do not turn a held Enter into a new scan when cancel restores focus.
   if(mode==="cleanup"&&event.key==="Enter"&&event.repeat&&
       (target===get("cleanupPreviewButton")||target===get("cleanupCancel"))){
@@ -3201,7 +3238,21 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(value.indexOf("section:")===0){var parts=value.substring(8).split("#");if(parts.length===2)enterSection(parts[0],parts[1]);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-settings"){renderQuickMessageSettings(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-result"){
+    if(!quickMessageSaved){
+      get("quickSave").disabled=true;
+      get("quickMessageStatus").textContent="未读取到快捷消息设置，请重新读取";return;
+    }
+    if(quickMessagePending&&["sending","sent","unsaved"].includes(e.data.status))return;
     get("quickSave").disabled=false;
+    if(quickMessagePending){
+      quickMessageRetry=e.data.status!=="saved";
+      if(!quickMessageRetry)quickMessageSaved=quickMessagePending;
+      quickMessagePending="";
+      if(!quickMessageRetry&&quickMessageValues()!==quickMessageSaved){
+        quickMessageRetry=true;
+        get("quickMessageStatus").textContent="已保存上次提交，当前更改尚未保存";return;
+      }
+    }
     var states={saved:"四组预设和快捷键已保存","hotkey-conflict":"快捷键已被占用或设置不合法，未修改预设",
       invalid:"预设或快捷键不符合要求，未修改现有设置",sending:"正在发送已保存的预设",
       sent:"消息已发送",unsaved:"请先保存该预设并连接游戏",unavailable:"LOL 客户端不可用或当前阶段不支持发送",
@@ -3222,7 +3273,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-esc-state"){renderLocalEsc(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile"){renderLocalProfile(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile-unavailable"){
-    get("profileStatus").textContent="本地统计服务尚未就绪";get("profileAccountList").replaceChildren();return;
+    renderLocalProfile(null);return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="storage-census"){renderStorageCensus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-state"){renderCleanupState(e.data);return;}
@@ -3334,7 +3385,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("historyResult").textContent="无法读取当前账号，请检查游戏客户端连接或重新登录";
     get("historyAccount").textContent="未连接";
     get("historyLevel").textContent="—";
-    get("historyList").replaceChildren();historyRows=[];historyFilter="all";renderHistoryAnalysis([]);
+    historyReady=false;get("historyList").replaceChildren();historyRows=[];historyFilter="all";renderHistoryAnalysis([]);
     get("historyMore").hidden=true;
     get("historySearch").value="";get("historySort").value="recent";
     document.querySelectorAll("[data-history-filter]").forEach(function(item){
@@ -3476,7 +3527,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("advancedRespawnStatus").textContent=status[e.data.status]||"未取得当前状态";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="dashboard-details"){
-    document.getElementById("refreshDashboard").disabled=false;
+    setDashboardBusy(false);
     document.getElementById("dbConnection").textContent=e.data.connected?"已连接":e.data.clientProcess?"客户端运行中":"未连接";
     document.getElementById("dbPhase").textContent=phaseLabel(e.data.phase);
     document.getElementById("dbAccount").textContent=e.data.account||"—";
@@ -3501,11 +3552,10 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     document.getElementById("dashboardResult").textContent=e.data.message||"";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="dashboard-failed"){
-    document.getElementById("refreshDashboard").disabled=false;
+    setDashboardBusy(false);
     document.getElementById("dashboardResult").textContent="读取失败，请确认游戏客户端连接";
     get("advancedDbStatus").textContent="当前客户端读取失败，请稍后重试";
-    ["advancedDbAccount","advancedDbIdentity","advancedDbPlatform","advancedDbPlatformId",
-      "advancedDbBudget","advancedDbUpdated"].forEach(function(id){get(id).textContent="—";});return;
+    clearDashboardCards();return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="postgame-settings"){
     document.getElementById("postgameHonor").checked=!!e.data.autoHonor;
@@ -3752,10 +3802,17 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
 function renderLocalProfile(data){
   var numbers=[["profilePlayed","played"],["profileActiveDays","activeDays"],["profileStreak","streak"],
     ["profileRecent7","recent7"],["profileRecent30","recent30"],["profileNewMonth","newThisMonth"]];
+  var list=get("profileAccountList");list.replaceChildren();
+  if(!data){
+    numbers.forEach(function(pair){get(pair[0]).textContent="—";});
+    get("profileMode").textContent="本地统计暂不可用";
+    get("profileDates").textContent="暂不可用";
+    var unavailable=document.createElement("li");unavailable.textContent="近期账号暂不可用";list.appendChild(unavailable);
+    get("profileStatus").textContent="本地统计服务尚未就绪，请稍后刷新";return;
+  }
   numbers.forEach(function(pair){get(pair[0]).textContent=String(Math.max(0,Number(data[pair[1]])||0));});
   get("profileMode").textContent=data.localOnly?"全部为本机统计，不需要云端账号":"本地统计正常；可选云端功能在云同步页管理";
   get("profileDates").textContent="首次记录："+(data.firstSeen||"暂无")+" · 最近记录："+(data.lastSeen||"暂无");
-  var list=get("profileAccountList");list.replaceChildren();
   var rows=Array.isArray(data.accounts)?data.accounts.slice(0,30):[];
   rows.forEach(function(account){
     var li=document.createElement("li"),name=document.createElement("strong"),meta=document.createElement("small");
@@ -3792,7 +3849,13 @@ get("localEscAuto").addEventListener("change",function(){
   if(mode!=="profile")return;
   localEscBusy(true);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
 });
+var quickMessageSaved="",quickMessagePending="",quickMessageRetry=false;
+function quickMessageValues(){
+  return JSON.stringify(Array.from(get("quickMessagePage").querySelectorAll("input,textarea"),function(field){return field.value;}));
+}
 function renderQuickMessageSettings(data){
+  if(quickMessagePending||(quickMessageRetry&&quickMessageValues()!==quickMessageSaved))return;
+  quickMessageRetry=false;
   var rows=get("quickMessageRows");rows.replaceChildren();
   var presets=Array.isArray(data.presets)?data.presets:[];
   var keys=Array.isArray(data.hotkeys)?data.hotkeys:[];
@@ -3812,6 +3875,7 @@ function renderQuickMessageSettings(data){
   }
   get("quickCancelHotkey").value=String(keys[4]||"");
   get("quickInterval").value=Math.max(0,Math.min(5000,Number(data.intervalMs)||0));
+  quickMessageSaved=quickMessageValues();
   get("quickSave").disabled=false;get("quickMessageStatus").textContent="预设已读取，可单独编辑后统一保存";
 }
 function collectQuickMessageSettings(){
@@ -4228,14 +4292,17 @@ get("mayhemChampion").addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229)return;
   if(event.key==="Enter"){event.preventDefault();get("mayhemQuery").click();}
 });
-var historyRows=[];
+var historyRows=[],historyReady=false;
 var historyAnalysisRows=[];
 get("historyAnalysisQueue").addEventListener("change",drawHistoryAnalysis);
 function renderHistoryAnalysis(rows){
-  var select=get("historyAnalysisQueue"),previous=select.value;select.replaceChildren();
+  var select=get("historyAnalysisQueue"),previous=historyAnalysisRows[select.selectedIndex];select.replaceChildren();
   historyAnalysisRows=(Array.isArray(rows)?rows:[]).filter(function(r){return r&&r.wins+r.losses>0;}).slice(0,100);
   historyAnalysisRows.forEach(function(r,i){var option=document.createElement("option");option.value=String(i);option.textContent=(modeName(r.mode)||r.mode)+" · 队列 "+r.queue+" · "+(r.wins+r.losses)+" 场";select.append(option);});
-  if(previous&&Number(previous)<historyAnalysisRows.length)select.value=previous;
+  if(previous){
+    var index=historyAnalysisRows.findIndex(function(row){return row.queue===previous.queue&&row.mode===previous.mode;});
+    if(index>=0)select.selectedIndex=index;
+  }
   drawHistoryAnalysis();
 }
 function drawHistoryAnalysis(){
@@ -4260,6 +4327,7 @@ document.querySelectorAll("[data-history-filter]").forEach(function(button){
   });
 });
 function drawHistoryRows(){
+  if(!historyReady)return;
   var list=get("historyList");list.replaceChildren();
   var query=get("historySearch").value.trim().toLocaleLowerCase();
   var rows=historyRows.filter(function(match){
@@ -4301,6 +4369,7 @@ function drawHistoryRows(){
   var losses=rows.filter(function(match){return match.outcome==="loss";}).length;
   var decided=wins+losses;
   var filtered=historyFilter!=="all"||!!query;
+  if(get("historyRefresh").disabled)return;
   get("historyResult").textContent=historyRows.length?
     (filtered?"筛选 "+rows.length+" / "+historyRows.length+" 场":"已读取 "+historyRows.length+" 场")+
     " · 胜 "+wins+" / 负 "+losses+
@@ -4315,6 +4384,7 @@ function renderHistory(data){
   get("historyAccount").textContent=data.name||"当前召唤师";
   get("historyLevel").textContent=data.level>0?"等级 "+data.level:"等级未读取";
   historyRows=(Array.isArray(data.rows)?data.rows:[]).slice(0,100);
+  historyReady=true;
   renderHistoryAnalysis(data.analysis);
   drawHistoryRows();
 }
@@ -4488,7 +4558,7 @@ function renderAdvancedReplayResult(data){
     (messages[data.status]||"未确认回放执行结果")+
     (data.status==="Downloading"?"（"+Math.max(0,Math.min(100,Number(data.progress)||0))+"%）":"");
 }
-var advancedHistoryRows=[],advancedHistoryIds=new Set(),selectedAdvancedMatch="";
+var advancedHistoryRows=[],advancedHistoryReady=false,advancedHistoryIds=new Set(),selectedAdvancedMatch="";
 var historyMatchSaveRevision="";
 ["advancedHistorySearch","advancedHistoryOutcome","advancedHistoryQueue","advancedHistorySort"].forEach(function(id){
   get(id).addEventListener(id==="advancedHistorySearch"?"input":"change",drawAdvancedHistoryRows);
@@ -4496,7 +4566,8 @@ var historyMatchSaveRevision="";
 function renderAdvancedHistoryList(data){
   get("advancedHistoryRefresh").disabled=false;
   get("advancedHistoryMore").disabled=!data.hasMore;get("advancedHistoryMore").hidden=!data.hasMore;
-  advancedHistoryRows=Array.isArray(data.rows)?data.rows.slice(0,100):[];
+  advancedHistoryReady=!data.error;
+  advancedHistoryRows=advancedHistoryReady&&Array.isArray(data.rows)?data.rows.slice(0,100):[];
   advancedHistoryIds=new Set(advancedHistoryRows.map(function(item){return String(item.id);}));
   remoteHistoryIds.clear();
   get("advancedRegionalResults").replaceChildren();
@@ -4536,6 +4607,7 @@ function drawChampionStats(rows){
 }
 function drawAdvancedHistoryRows(){
   var list=get("advancedHistoryRows");list.replaceChildren();
+  if(!advancedHistoryReady){drawChampionStats([]);return;}
   var search=get("advancedHistorySearch").value.trim().toLocaleLowerCase();
   var outcome=get("advancedHistoryOutcome").value,queue=get("advancedHistoryQueue").value;
   var rows=advancedHistoryRows.filter(function(match){
@@ -4567,7 +4639,7 @@ function drawAdvancedHistoryRows(){
     button.textContent="查看完整对局";button.setAttribute("aria-label","读取对局 "+match.id+" 的真实明细");
     card.append(left,button);list.appendChild(card);
   });
-  if(!rows.length){var empty=document.createElement("p");empty.textContent="已读取记录中没有符合条件的对局";list.append(empty);}
+  if(!rows.length){var empty=document.createElement("p");empty.textContent=advancedHistoryRows.length?"已读取记录中没有符合条件的对局":"当前账号暂无可读取的历史对局";list.append(empty);}
 }
 function selectLocalMatch(gameId){
     get("advancedHistoryDetail").hidden=false;
@@ -4621,7 +4693,7 @@ function renderAdvancedMatchDetail(data){
     WrongAccount:"游戏账号已变化，旧对局明细已丢弃",Unavailable:"对局详细信息暂不可用"};
   get("advancedHistoryDetailStatus").textContent=labels[data.status]||"读取状态待确认";
   if(data.status==="WrongAccount"){
-    advancedHistoryRows=[];advancedHistoryIds.clear();
+    advancedHistoryReady=false;advancedHistoryRows=[];advancedHistoryIds.clear();
     get("advancedHistoryRows").replaceChildren();drawChampionStats([]);
     get("advancedHistoryMore").hidden=true;
     get("advancedHistoryStatus").textContent="游戏账号已切换，旧记录已清空，请重新读取";
@@ -4715,7 +4787,12 @@ function renderProfileCustomizationOptions(data){
       var opt=document.createElement("option");opt.value=String(id);opt.textContent=String(item.name||"#"+id);
       select.appendChild(opt);profileChampionIds.add(id);
     });
-    if(select.options.length)select.selectedIndex=0;
+    if(select.options.length){
+      var placeholder=new Option("请选择英雄","",true,true);
+      placeholder.disabled=true;
+      select.prepend(placeholder);
+      select.selectedIndex=0;
+    }
     get("profileCustomizationStatus").textContent=profileChampionIds.size?
       "请选择英雄，随后读取该英雄可用的皮肤":"没有可用的英雄目录";
     return;
@@ -5204,15 +5281,20 @@ function renderPetChoices(data){
     "当前使用轻量 GG 悬浮球";
 }
 function renderThemes(data){
-  var container=document.getElementById("themeList");container.replaceChildren();
+  var container=document.getElementById("themeList");
+  var focused=container.contains(document.activeElement)?document.activeElement.dataset.theme:null,restore=null;
+  container.replaceChildren();
   (Array.isArray(data.items)?data.items:[]).forEach(function(item){
     var button=document.createElement("button");button.className="theme-card"+(item.id===data.selected?" selected":"");
     button.setAttribute("data-theme",String(item.id||""));
+    button.setAttribute("aria-pressed",item.id===data.selected?"true":"false");
     var swatch=document.createElement("span");swatch.className="theme-swatch";swatch.style.background=String(item.accent||"");
     var text=document.createElement("span");var title=document.createElement("strong");title.textContent=String(item.name||"");
     button.title=String(item.description||item.name||"");
     text.append(title);button.append(swatch,text);container.appendChild(button);
+    if(focused&&button.dataset.theme===focused)restore=button;
   });
+  if(restore)restore.focus({preventScroll:true});
   var current=(Array.isArray(data.items)?data.items:[]).find(function(item){return item.id===data.selected;});
   if(current){
     var css=document.documentElement.style;

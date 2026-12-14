@@ -479,6 +479,22 @@ var pass=document.body.dataset.mode==='home' &&
  document.querySelectorAll('#themeList .theme-card.selected').length===1 &&
  document.getElementById('themeResult').textContent.indexOf('当前皮肤：')===0;
 var sendFixture=function(data){window.__skinReceive({data:data});};
+sendFixture('detail:appearance');
+var skinChoices=[palette,{id:'alternate',name:'Alternate'}];
+var skinAck={type:'themes',selected:palette.id,items:skinChoices};
+sendFixture(skinAck);
+var alternateSkin=document.querySelector('#themeList [data-theme="alternate"]');
+alternateSkin.focus();
+var heldSkin=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+alternateSkin.dispatchEvent(heldSkin);
+sendFixture(skinAck);
+pass=pass&&heldSkin.defaultPrevented&&document.activeElement.dataset.theme==='alternate'&&
+ document.activeElement.getAttribute('aria-pressed')==='false'&&
+ document.querySelector('#themeList .selected').getAttribute('aria-pressed')==='true';
+document.getElementById('routeTitle').focus();
+sendFixture(skinAck);
+pass=pass&&document.activeElement.id==='routeTitle';
+sendFixture('home');
 var tiles=Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',');
 var scenePass=tiles==='live,player,mayhem,cleanup';
 var cases=[['Lobby','matchmaking-settings'],['Matchmaking','matchmaking-settings'],['ReadyCheck','matchmaking-settings'],
@@ -625,7 +641,61 @@ postgameLimit.value='3';
 postgameSave.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
+sendFixture('detail:dashboard-advanced');
+var dashBase=document.querySelector('#refreshDashboard');
+var dashMore=document.querySelector('#advancedDashboardPage [data-action="refresh-dashboard"]');
+dashMore.click();
+scenePass=scenePass&&dashMore.disabled&&window.__sceneCommands.at(-1)==='dashboard-refresh';
+sendFixture({type:'dashboard-details',connected:true,account:'Fixture dashboard',server:'Fixture region',
+ phase:'Lobby',activity:'Queueing',level:12,budget:'Fixture budget',observedAt:'2026-12-14'});
+scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&document.querySelector('#dbAccount').textContent==='Fixture dashboard'&&
+ document.querySelector('#advancedDbAccount').textContent==='Fixture dashboard';
+dashMore.click();
+sendFixture({type:'dashboard-failed'});
+scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&
+ ['dbAccount','dbServer','dbLevel','dbBudget','advancedDbAccount','advancedDbPlatform','advancedDbIdentity',
+  'advancedDbPlatformId','advancedDbBudget','advancedDbUpdated'].every(id=>document.getElementById(id).textContent==='—');
+sendFixture('detail:dashboard');
+dashBase.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled;
+sendFixture({type:'dashboard-details',connected:false});
+scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—';
+sendFixture('detail:quick-messages');
+var quickButton=document.querySelector('#quickSave'),commandCount=window.__sceneCommands.length;
+sendFixture({type:'quick-message-result',status:'unavailable'});
+quickButton.click();
+scenePass=scenePass&&quickButton.disabled&&window.__sceneCommands.length===commandCount;
+var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
+sendFixture(quickFixture);
+var quickDraft=document.querySelector('#quickPreset0');
+quickDraft.value='Fixture draft';
+quickButton.click();
+sendFixture({type:'quick-message-result',status:'hotkey-conflict'});
+sendFixture(quickFixture);
+scenePass=scenePass&&!quickButton.disabled&&document.querySelector('#quickPreset0').value==='Fixture draft';
+sendFixture('detail:presence-advanced');
+sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'}]});
+var customizationChampion=document.querySelector('#profileChampion'),customizationStatus=document.querySelector('#profileCustomizationStatus');
+scenePass=scenePass&&customizationChampion.value===''&&customizationChampion.options[0].disabled&&
+ getComputedStyle(customizationStatus).position==='sticky';
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-customization-champion:22';
 sendFixture('detail:profile');
+var profileStatValues=function(){return Array.from(document.querySelectorAll('#profilePage .dashboard-card strong'),x=>x.textContent).join(',');};
+sendFixture({type:'local-profile-unavailable'});
+scenePass=scenePass&&profileStatValues()==='—,—,—,—,—,—'&&document.querySelector('#profileDates').textContent==='暂不可用';
+sendFixture({type:'local-profile',localOnly:false,played:2,activeDays:13,streak:3,recent7:5,recent30:8,newThisMonth:1,
+ firstSeen:'2025-03-02',lastSeen:'2025-03-15',accounts:[{name:'FixtureProfile',seen:4}]});
+scenePass=scenePass&&profileStatValues()==='2,13,3,5,8,1'&&document.querySelector('#profileAccountList').textContent.includes('FixtureProfile');
+sendFixture({type:'local-profile-unavailable'});
+scenePass=scenePass&&profileStatValues()==='—,—,—,—,—,—'&&document.querySelector('#profileMode').textContent==='本地统计暂不可用'&&
+ document.querySelector('#profileDates').textContent==='暂不可用'&&document.querySelector('#profileAccountList').textContent==='近期账号暂不可用'&&
+ document.querySelector('#profileStatus').textContent.includes('稍后刷新');
+document.querySelector('[data-action="profile-refresh"]').click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-refresh';
+sendFixture({type:'local-profile',localOnly:true,played:0,activeDays:0,streak:0,recent7:0,recent30:0,newThisMonth:0,accounts:[]});
+scenePass=scenePass&&profileStatValues()==='0,0,0,0,0,0'&&document.querySelector('#profileAccountList').textContent==='暂无本地游戏账号记录'&&
+ document.querySelector('#profileStatus').textContent==='本地使用数据已更新';
 sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'idle'});
 scenePass=scenePass&&!document.querySelector('#localEscSave').disabled&&document.querySelector('#localEscApply').disabled;
 document.querySelector('#localEscSave').click();
@@ -1430,6 +1500,20 @@ socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTa
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');
+var analysisFixture=function(groups){
+ sendFixture({type:'history-details',name:'Fixture',level:30,analysis:groups,rows:[]});
+};
+analysisFixture([{queue:420,mode:'CLASSIC',wins:1,losses:4},{queue:450,mode:'ARAM',wins:3,losses:0}]);
+var analysisQueue=document.querySelector('#historyAnalysisQueue');
+analysisQueue.value='1';analysisQueue.dispatchEvent(new Event('change'));
+analysisFixture([{queue:450,mode:'ARAM',wins:9,losses:0},{queue:420,mode:'CLASSIC',wins:1,losses:4}]);
+scenePass=scenePass&&analysisQueue.selectedIndex===0&&document.querySelector('#historyAnalysisRate').textContent==='100%';
+sendFixture({type:'history-failed'});
+var offlineMessage=document.querySelector('#historyResult').textContent;
+var historySearchFixture=document.querySelector('#historySearch');
+historySearchFixture.value='absent';historySearchFixture.dispatchEvent(new Event('input'));
+scenePass=scenePass&&offlineMessage===document.querySelector('#historyResult').textContent;
+historySearchFixture.value='';
 var gameId='9007199254740993';
 sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});
 var analysisPass=!document.querySelector('#historyAnalysis').hidden&&document.querySelector('#historyAnalysisRate').textContent==='60%'&&document.querySelector('#historyAnalysisTrend').textContent.includes('80%')&&document.querySelector('#historyAnalysisHeroes').textContent.includes('Ashe');
@@ -1437,6 +1521,13 @@ var queue=document.querySelector('#historyAnalysisQueue');queue.value='1';queue.
 document.querySelector('[data-recent-game-id]').click();
 var historyPass=analysisPass&&window.__sceneCommands.includes('history-open-detail:'+gameId);
 sendFixture('detail:player-advanced');
+sendFixture({type:'history-advanced-list',name:'Fixture',rows:[{id:gameId,champion:'Ashe',outcome:'win',queue:450}]});
+document.querySelector('#advancedHistoryRefresh').click();
+var pendingList=document.querySelector('#advancedHistoryRows'),pendingStatus=document.querySelector('#advancedHistoryStatus');
+var advancedSearchFixture=document.querySelector('#advancedHistorySearch');
+advancedSearchFixture.value='Ashe';advancedSearchFixture.dispatchEvent(new Event('input'));
+scenePass=scenePass&&pendingList.children.length===0&&pendingStatus.textContent.includes('正在读取')&&document.querySelector('#historyChampionStats').hidden;
+advancedSearchFixture.value='';
 sendFixture({type:'history-advanced-list',name:'Fixture',rows:[{id:gameId,champion:'Ashe',outcome:'win',queue:450}]});
 sendFixture({type:'history-select-local',id:gameId});
 historyPass=historyPass&&!document.querySelector('#advancedHistoryDetail').hidden&&

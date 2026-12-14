@@ -16,6 +16,10 @@ The custom-room list keeps its status and selector on full-width rows and the tw
 
 Keyboard activation of Check or Install keeps focus on the named update actions group while buttons are disabled. Tab reaches Check on completion or Cancel while downloading; hover/click, passive messages and a later user move do not move focus. This does not change the update checks or exercise a real update.
 
+Dashboard and local statistics distinguish a missing or failed observation from an actual empty result. Both workbench refresh entries recover on completion or on leaving the route. Advanced history hides the old list and summary during a full refresh; ordinary history keeps real connection failure visible after filtering, and preserves the selected queue by identity when more records reorder groups.
+
+Local quick-message settings do not submit before reading a valid form. A failed save keeps the draft available for retry; replacing it with an explicit reread requires confirmation. Theme cards ignore repeated Enter, preserve the current card across repaint, and expose the selected state. The profile customization page keeps feedback visible inside the scroller and allows explicitly selecting the first champion. These checks use simulated responses and no game, account or updater.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.
