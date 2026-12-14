@@ -198,6 +198,7 @@ namespace FACM.League
             {
                 ApplySnapshot();
                 _escPanel.Show();
+                LayoutPersonalStatsPage();
                 if (GgmanAccountSession.Current != null) await RefreshRankingAsync();
             };
             FormClosed += delegate
@@ -300,8 +301,10 @@ namespace FACM.League
                 _summaryPanel.Width = cardWidth;
                 _historyPanel.Width = cardWidth;
                 _rankingPanel.Width = cardWidth;
-                _cloudCenter.SetBounds(28, 454, cardWidth, _cloudCenter.Height);
-                _escPanel.SetBounds(28, _cloudCenter.Bottom + 14, cardWidth, 352);
+                // The rank card has already been scaled by WinForms. Never position the
+                // next section against its old 96-DPI coordinates after a resize.
+                _cloudCenter.SetBounds(28, _rankingPanel.Bottom + 26, cardWidth, _cloudCenter.Height);
+                _escPanel.ArrangeEmbedded(28, _cloudCenter.Bottom + 14, cardWidth);
                 _textEditor.SetBounds(28, _escPanel.Bottom + 14, cardWidth, _textEditor.Height);
                 _pageContent.Height = _textEditor.Bottom + 16;
                 for (var index = 0; index < _metricCaptions.Length; index++)

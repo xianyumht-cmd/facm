@@ -734,8 +734,10 @@ scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&
  ['dbAccount','dbServer','dbLevel','dbBudget','advancedDbAccount','advancedDbPlatform','advancedDbIdentity',
   'advancedDbPlatformId','advancedDbBudget','advancedDbUpdated'].every(id=>document.getElementById(id).textContent==='—');
 sendFixture('detail:dashboard');
-dashBase.click();
-scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled;
+var dashRetryGroup=document.querySelector('#dashboardActions');
+dashBase.focus();dashBase.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled&&
+ !!dashRetryGroup&&document.activeElement===dashRetryGroup&&dashRetryGroup.getAttribute('aria-describedby')==='dashboardResult';
 sendFixture({type:'dashboard-details',connected:false,phase:null,activity:'None',clientProcess:true});
 scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—'&&
  document.querySelector('#dbPhase').textContent==='未连接'&&document.querySelector('#advancedDbPhase').textContent==='未连接'&&
@@ -768,6 +770,26 @@ scenePass=scenePass&&quickButton.disabled&&window.__sceneCommands.length===comma
 var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
 sendFixture(quickFixture);
 var quickDraft=document.querySelector('#quickPreset0');
+// A light raised surface paired with this palette's pale text used to hide presets.
+{
+ const grid={id:'brutalist-grid',background:'#0A0A0A',surface:'#0F0F0F',surfaceRaised:'#EFECE0',
+  text:'#F7F4EA',muted:'#C3BFB3',accent:'#2449DC',border:'#F5F2E8',light:false};
+ const ink=getComputedStyle(quickDraft),fg=ink.color,bg=ink.backgroundColor;
+ const sample=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+ const luminance=color=>{
+  sample.fillStyle=color;sample.fillRect(0,0,1,1);
+  return Array.from(sample.getImageData(0,0,1,1).data.slice(0,3),v=>v/255)
+   .map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4))
+   .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+ };
+ try{
+  sendFixture({type:'themes',selected:grid.id,items:[grid]});
+  const a=luminance(ink.color),b=luminance(ink.backgroundColor);
+  scenePass=scenePass&&document.documentElement.dataset.skin===grid.id&&
+   (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
+ }finally{sendFixture(skinAck);}
+ scenePass=scenePass&&document.documentElement.dataset.skin===palette.id&&ink.color===fg&&ink.backgroundColor===bg;
+}
 var quickInvalid=document.querySelector('#quickPreset2'),invalidCommandCount=window.__sceneCommands.length;
 quickInvalid.value='\u4e2d'.repeat(301);
 quickButton.focus();quickButton.click();
@@ -900,6 +922,13 @@ window.confirm=function(message){invalidEscPrompt=message;return false;};
 document.querySelector('#localEscSave').click();
 window.confirm=confirmOriginal;
 scenePass=scenePass&&invalidEscPrompt.includes('可能替换原配置')&&window.__sceneCommands.length===escCommands;
+var escRead=document.querySelector('#localEscCard [data-action="profile-refresh"]');
+var escBounds=document.querySelector('#pages').getBoundingClientRect();
+scenePass=scenePass&&!!escRead&&escRead.getBoundingClientRect().top>=escBounds.top&&escRead.getBoundingClientRect().bottom<=escBounds.bottom;
+escRead.focus();escRead.click();
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'failed'});
+scenePass=scenePass&&document.activeElement===escRead&&window.__sceneCommands.slice(escCommands).join(',')==='profile-refresh'&&
+ !document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
 sendFixture({type:'local-esc-state',exists:true,enabled:true,conflict:true,result:'directory-missing'});
 scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscAuto').disabled&&
  document.querySelector('#localEscResult').textContent.includes('未找到')&&document.querySelector('#localEscConflict').textContent.includes('自动恢复');
@@ -1049,6 +1078,14 @@ homeHonor.click();
 sendFixture({type:'quick-tools',values:{autoHonor:true,autoReturn:true}});
 scenePass=scenePass&&!homeFailure.isConnected&&!homeHonor.hasAttribute('aria-description');
 sendFixture('detail:efficiency');
+var hotkeyGrid=document.querySelector('#quicktools .quick-hotkeys');
+hotkeyGrid.style.maxWidth='300px';
+var hotkeyChord='Ctrl+Alt+Shift+Win+NumPad';
+sendFixture({type:'quick-tools',values:{},exitHotkey:hotkeyChord+'1',lobbyHotkey:hotkeyChord+'0'});
+var hotkeyFits=[document.querySelector('#closeLobbyHotkey'),document.querySelector('#exitGameHotkey')].every(function(field,index){
+ return field.value===hotkeyChord+index&&field.clientWidth>0&&field.scrollWidth<=field.clientWidth+1;
+});
+hotkeyGrid.style.maxWidth='';
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-action:close-lobby'&&
@@ -1060,7 +1097,7 @@ scenePass=scenePass&&document.querySelector('#toolResult').textContent==='检测
 var hotkey=document.querySelector('#exitGameHotkey');
 hotkey.dispatchEvent(new KeyboardEvent('keydown',{key:'F7',code:'F7',ctrlKey:true,bubbles:true,cancelable:true}));
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
-var keysPass=hotkey.value==='Ctrl+F7';
+var keysPass=hotkeyFits&&hotkey.value==='Ctrl+F7';
 sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
@@ -1893,6 +1930,20 @@ var localModePass=[false,true].every(function(advanced){
  localFilter('');return matched;
 });
 historyPass=historyPass&&localModePass;
+sendFixture({type:'history-advanced-list',rows:['remake','abort','unknown','win','loss'].map(function(outcome,i){
+ return {id:String(301+i),champion:'Ashe',championId:22,mode:'ARAM',outcome:outcome,queue:450,kills:4-i,deaths:1,assists:0};
+})});
+var setOutcomeControl=function(id,value){
+ var control=document.getElementById(id);control.value=value;control.dispatchEvent(new Event('change'));
+ return Array.from(document.querySelectorAll('#advancedHistoryRows [data-advanced-game-id]'),b=>b.dataset.advancedGameId).join(',');
+};
+var outcomeRows=document.getElementById('advancedHistoryRows');
+var visibleResults=setOutcomeControl('advancedHistorySort','kda')==='304,305,301,302,303'&&
+ setOutcomeControl('advancedHistoryOutcome','remake')==='301'&&outcomeRows.textContent.includes('\u91cd\u5f00')&&!outcomeRows.textContent.includes('K/D/A')&&
+ setOutcomeControl('advancedHistoryOutcome','abort')==='302'&&outcomeRows.textContent.includes('\u4e2d\u6b62')&&!outcomeRows.textContent.includes('K/D/A')&&
+ setOutcomeControl('advancedHistoryOutcome','unknown')==='303'&&document.getElementById('historyChampionStats').hidden;
+setOutcomeControl('advancedHistoryOutcome','all');setOutcomeControl('advancedHistorySort','recent');
+historyPass=historyPass&&visibleResults;
 sendFixture('detail:mayhem');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 var currentGuide=document.querySelector('#mayhemCurrent');
@@ -2228,6 +2279,7 @@ indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.route==='r
  window.__sceneCommands.length===aliasStart;
 var routeTitlePass=[['高级战绩与对局详情','player-advanced'],['ARAM 替补席','live-advanced'],
  ['排队详细设置','matchmaking-settings'],['高级工具设置','efficiency-advanced'],['LOL 个性资料','presence-advanced'],
+ ['游戏配置同步','profile'],['主要配置','profile'],['换号后自动应用','profile'],['同步','cloud-sync'],
  ['清理与修复','cleanup'],['LOL','dashboard'],['工具','efficiency'],['游戏修复','repair']].every(function(pair){
   search.value=pair[0];search.dispatchEvent(new Event('input',{bubbles:true}));
   var results=document.querySelectorAll('#other .tile:not([hidden])');

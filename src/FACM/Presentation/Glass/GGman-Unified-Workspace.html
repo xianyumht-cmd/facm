@@ -204,6 +204,12 @@ body[data-mode="detail"] .close{font-size:18px}
   --muted:#adc3d8;--accent:#2ccae8;--line:#314a67;
   --focus-ring:var(--accent);
 }
+/* This native palette pairs dark panels with pale raised surfaces. Glass keeps light text on both. */
+:root[data-skin="brutalist-grid"]{--glass-grid-blue:color-mix(in srgb,var(--accent) 60%,var(--text))}
+:root[data-skin="brutalist-grid"] body{
+  --card2:color-mix(in srgb,var(--card) 90%,var(--text));
+  --accent:var(--glass-grid-blue);--focus-ring:var(--accent);
+}
 html,body{width:100%;height:100%;font-family:"Microsoft YaHei UI","Microsoft YaHei","微软雅黑",sans-serif}
 body{background:var(--canvas);overflow:hidden;-webkit-font-smoothing:antialiased}
 #shell{height:100dvh;min-height:0;padding:12px 14px;gap:9px;
@@ -401,7 +407,7 @@ body[data-force-update="true"] #detail .back,body[data-force-update="true"] #det
 body[data-force-update="true"] #updatesPage .actions{display:none!important}
 #updateProgress{width:100%;accent-color:var(--accent);margin:9px 0}
 #startupDiagnosticActions{grid-template-columns:minmax(0,1fr)}
-#startupDiagnosticActions:focus-visible,#updateActions:focus-visible,#liveActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#startupDiagnosticActions:focus-visible,#updateActions:focus-visible,#liveActions:focus-visible,#dashboardActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #updateNotes,#announcementBody{white-space:pre-wrap;overflow-wrap:anywhere}
 #cloudSyncPage .guide-confirm,#updatesPage .guide-confirm{margin-top:10px}
 /* Cleanup: a review-first route, with the only scroll owner in main. */
@@ -434,7 +440,8 @@ body[data-mode="profile"] #home,body[data-mode="profile"] #other{display:none!im
 body[data-mode="profile"] #detail{display:flex}
 body[data-mode="profile"] .brand-icon,body[data-mode="profile"] .brand-text{display:none}
 body[data-mode="profile"] #profilePage,body[data-mode="profile"] main{display:block;overflow-y:auto}
-#profilePage .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#localEscCard .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#localEscCard .profile-refresh{align-items:center;margin-top:0}
 #profilePage .actions button{padding:8px 5px}
 #localEscConflict:empty{display:none}
 #profileAccountList{display:grid;gap:7px;margin:9px 0;padding:0;list-style:none}
@@ -657,7 +664,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #quicktools .quick-actions button:disabled{opacity:.5}
 #quicktools .quick-actions svg{height:19px;width:19px;flex:0 0 19px;fill:none;stroke:var(--accent);stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 #quicktools .quick-actions [data-repair-action="exit"] svg,#quicktools .quick-actions [data-quick-action="close-lobby"] svg{stroke:#eaa7aa}
-#quicktools .quick-hotkeys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px}
+#quicktools .quick-hotkeys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(196px,50% - 4px)),1fr));gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px}
 #quicktools .quick-hotkeys label{font-size:11.5px;color:var(--muted);min-width:0}
 #quicktools .quick-hotkeys input{display:block;background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--text);width:100%;height:34px;padding:5px 9px;margin-top:5px;font-size:12px;min-width:0}
 #quicktools .quick-hotkeys button{grid-column:1/-1;min-height:34px;border:1px solid var(--line);background:var(--card2);border-radius:8px}
@@ -809,7 +816,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <button class="tile subroute" data-route="repair" data-section="settings"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>客户端设置</strong></span></button>
 <button class="tile subroute" data-route="repair" data-section="incidents" data-search="崩溃 未响应 闪退"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 14h8"/></svg></span><span class="tile-copy"><strong>故障记录</strong></span></button>
 <button class="tile" data-route="cleanup"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></span><span class="tile-copy"><strong>清理修复</strong></span></button></div></div>
-<div class="tool-section"><h3>个人设置</h3><div class="tiles"><button class="tile" data-route="profile"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span><span class="tile-copy"><strong>我的 GGman</strong></span></button>
+<div class="tool-section"><h3>个人设置</h3><div class="tiles"><button class="tile" data-route="profile" data-search-exact="本地资料|本地配置备份|游戏配置同步|主要配置|保存为主要配置|一键应用主要配置|换号后自动应用"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/></svg></span><span class="tile-copy"><strong>我的 GGman</strong></span></button>
 <button class="tile" data-route="appearance"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4 2 2 0 0 1 0-4h3a4 4 0 0 0 4-4 6 6 0 0 0-6-6z"/></svg></span><span class="tile-copy"><strong>皮肤与桌宠</strong></span></button>
 <button class="tile" data-route="cloud-sync"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18H6a4 4 0 0 1-.5-8A7 7 0 0 1 19 12a3 3 0 0 1-1 6h-2M12 12v10m-4-4 4 4-4M12 12v10m-4-4 4 4 4-4"/></svg></span><span class="tile-copy"><strong>云同步</strong></span></button>
 <button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button></div></div><p id="searchMessage" role="status" aria-live="polite"></p></div></section><main id="pages">
@@ -1019,7 +1026,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="dashboard-card"><span class="small">召唤师等级</span><strong id="dbLevel">—</strong></div>
       <div class="dashboard-card"><span class="small">资源使用模式</span><strong id="dbBudget">—</strong></div>
     </div>
-    <div class="save-row"><button data-action="refresh-dashboard" id="refreshDashboard">读取最新状态</button><span class="muted" id="dashboardResult" role="status"></span></div>
+    <div id="dashboardActions" class="save-row" role="group" aria-label="工作台刷新" aria-describedby="dashboardResult" tabindex="-1"><button data-action="refresh-dashboard" id="refreshDashboard">读取最新状态</button><span class="muted" id="dashboardResult" role="status"></span></div>
     <div class="actions"><button data-route="player">我的战绩</button><button data-route="live">实时对局</button><button data-route="dashboard-advanced">完整工作台</button></div>
   </section>
   <section id="profileCustomizationPage">
@@ -1077,7 +1084,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     
     <div class="advanced-history-filters">
       <label>搜索英雄或模式<input id="advancedHistorySearch" type="search" autocomplete="off" maxlength="80" placeholder="英雄、模式、队列"></label>
-      <label>比赛结果<select id="advancedHistoryOutcome"><option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option><option value="unknown">结果未确认</option></select></label>
+      <label>比赛结果<select id="advancedHistoryOutcome"><option value="all">全部结果</option><option value="win">胜利</option><option value="loss">失败</option><option value="remake">重开</option><option value="abort">中止</option><option value="unknown">结果未确认</option></select></label>
       <label>队列模式<select id="advancedHistoryQueue"><option value="all">全部已读取队列</option></select></label>
       <label>排序<select id="advancedHistorySort"><option value="recent">最近优先</option><option value="oldest">较早优先</option><option value="kills">击杀优先</option><option value="kda">KDA 优先</option></select></label>
     </div>
@@ -1241,9 +1248,14 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   <section id="profilePage">
     <h2>我的 GGman · 本地资料</h2>
     
-    <div class="status"><b>本地模式</b><span id="profileMode">数据保存在这台电脑上</span></div>
+    <div class="status"><b>本地模式</b><span id="profileMode">数据保存在这台电脑上</span>
+      <span id="profileStatus" role="status" aria-live="polite">正在读取本地资料</span>
+    </div>
     <div class="guide-card" id="localEscCard">
-      <strong>游戏配置同步</strong>
+      <div class="actions profile-refresh">
+        <strong>游戏配置同步</strong>
+        <button data-action="profile-refresh" aria-describedby="localEscPrimary profileStatus">刷新资料与配置</button>
+      </div>
       <small id="localEscPrimary">正在读取主要配置</small>
       <div class="actions">
         <button data-action="local-esc-save" id="localEscSave" disabled>保存为主要配置</button>
@@ -1263,9 +1275,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     </div>
     <div class="guide-card"><strong>本地使用记录</strong><small id="profileDates">正在读取</small></div>
     <div class="guide-card"><strong>近期游戏账号</strong><ul id="profileAccountList"></ul></div>
-    <p id="profileStatus" role="status" aria-live="polite">正在读取本地资料</p>
     <div class="actions">
-      <button data-action="profile-refresh">刷新本地资料</button>
       <button data-route="appearance">皮肤</button>
       <button data-route="cleanup">清理修复</button>
       <button data-route="updates">更新中心</button>
@@ -3268,6 +3278,8 @@ document.addEventListener("click",function(event){
   if(target.dataset.action==="presence-signature"){post("presence-signature:"+JSON.stringify({message:get("presenceSignature").value}));get("presenceResult").textContent="正在保存";return;}
   if(target.dataset.action==="presence-rank"){post("presence-rank:"+JSON.stringify({queue:get("presenceQueue").value,tier:get("presenceTier").value,division:get("presenceDivision").value}));get("presenceResult").textContent="正在保存";return;}
   if(target.dataset.action==="refresh-dashboard"){
+    if(mode==="dashboard"&&event.detail===0&&target===get("refreshDashboard")&&document.activeElement===target)
+      get("dashboardActions").focus({preventScroll:true});
     setDashboardBusy(true);
     post("dashboard-refresh");return;
   }
@@ -5088,7 +5100,7 @@ function drawAdvancedHistoryRows(){
   if(sort==="oldest")rows.reverse();
   if(sort==="kills"||sort==="kda"){
     rows.sort(function(a,b){
-      var metric=function(x){if(x.outcome==="unknown")return -1;return sort==="kills"?Number(x.kills)||0:
+      var metric=function(x){if(x.outcome!=="win"&&x.outcome!=="loss")return -1;return sort==="kills"?Number(x.kills)||0:
         ((Number(x.kills)||0)+(Number(x.assists)||0))/Math.max(1,Number(x.deaths)||0);};
       return metric(b)-metric(a);
     });
@@ -5097,9 +5109,10 @@ function drawAdvancedHistoryRows(){
     var card=document.createElement("div");card.className="history-advanced-row";
     var left=document.createElement("div"),heading=document.createElement("strong"),meta=document.createElement("small");
     heading.textContent=String(match.champion||"英雄 #"+match.championId)+" · "+(
-      {win:"胜利",loss:"失败",unknown:"结果未确认"}[match.outcome]||"未确认");
+      {win:"胜利",loss:"失败",remake:"重开",abort:"中止",unknown:"结果未确认"}[match.outcome]||"未确认");
     meta.textContent=[match.played,modeName(match.mode)||"队列 #"+match.queue,
-      match.outcome==="unknown"?"数据待补全":"K/D/A "+(match.kills||0)+"/"+(match.deaths||0)+"/"+(match.assists||0)].filter(Boolean).join(" · ");
+      match.outcome==="win"||match.outcome==="loss"?"K/D/A "+(match.kills||0)+"/"+(match.deaths||0)+"/"+(match.assists||0):
+      match.outcome==="remake"||match.outcome==="abort"?"不计入有效胜负":"数据待补全"].filter(Boolean).join(" · ");
     left.append(heading,meta);
     var button=document.createElement("button");button.dataset.advancedGameId=String(match.id);
     button.textContent="查看完整对局";button.setAttribute("aria-label","读取对局 "+match.id+" 的真实明细");
@@ -5755,7 +5768,9 @@ function filterToolCards(){
     var evidence=(tile.textContent+" "+(tile.dataset.search||"")).normalize("NFKC").toLowerCase();
     // Match a copied page title exactly without broadening short queries or its child entries.
     var title=!tile.dataset.section&&titles[tile.dataset.route];
+    var exact=tile.dataset.searchExact;
     var visible=(title&&title.normalize("NFKC").toLowerCase()===titleQuery)||
+      (exact&&exact.split("|").includes(titleQuery))||
       terms.every(function(term){return evidence.indexOf(term)>=0;});
     tile.hidden=!visible;if(visible)count++;
   });
