@@ -60,11 +60,7 @@ namespace FACM.Presentation.Glass
                     session, loaded.Profile.PuuId, match, source.Token);
                 if (!Current(module, session, source, generation))
                 {
-                    if (Current(module, session, source, generation, false))
-                    {
-                        _invalidateHistory();
-                        PostStatus(raw, "WrongAccount");
-                    }
+                    if (Current(module, session, source, generation, false)) PostStatus(raw, "WrongAccount");
                     return;
                 }
                 PublishDetail(raw, detail, session);
@@ -108,7 +104,11 @@ namespace FACM.Presentation.Glass
             {
                 var detail = await module.ReadUnifiedRemoteDetailAsync(session, self, target,
                     match, source.Token);
-                if (!Current(module, session, source, generation)) return;
+                if (!Current(module, session, source, generation))
+                {
+                    if (Current(module, session, source, generation, false)) PostStatus(raw, "WrongAccount");
+                    return;
+                }
                 PublishDetail(raw, detail, session);
             }
             catch (OperationCanceledException)
@@ -270,6 +270,8 @@ namespace FACM.Presentation.Glass
 
         private void PostStatus(string raw, string status)
         {
+            // The profile can change while the client session still compares equal.
+            if (status == "WrongAccount" && _canPublish()) _invalidateHistory();
             if (_canPublish())
                 _publish(new JavaScriptSerializer().Serialize(new
                 {

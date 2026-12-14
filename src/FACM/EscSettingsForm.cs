@@ -27,6 +27,9 @@ namespace FACM
         private bool _syncingAuto;
         private readonly string _configuredGameRoot;
         private bool _detecting;
+        private int _directoryChoiceVersion;
+        private int _detectionChoiceVersion;
+        private bool DirectoryPending => _detecting && _detectionChoiceVersion == _directoryChoiceVersion;
         private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
         private bool _busy;
 
@@ -78,8 +81,7 @@ namespace FACM
                         var selected = EscGameDirectoryLocator.ResolveCandidate(picker.SelectedPath);
                         if (selected == null)
                             throw new InvalidOperationException(_ui.Get(UiTextKeys.EscSettingsNotFound));
-                        _directory.Text = selected;
-                        SetStatus(_ui.Get(UiTextKeys.EscSettingsDetected));
+                        AcceptManualDirectory(selected);
                     }
                     catch (Exception exception) { ShowFailure(exception); }
                 }
@@ -162,17 +164,32 @@ namespace FACM
             LayoutEscPanel();
         }
 
-        private async Task DetectDirectoryAsync()
+        private void AcceptManualDirectory(string selected)
+        {
+            // Even re-selecting the same validated path supersedes a pending lookup.
+            _directoryChoiceVersion++;
+            _directory.Text = selected;
+            SetStatus(_ui.Get(UiTextKeys.ShellDirectoryReady));
+            RefreshAccountActions();
+        }
+
+        private Task DetectDirectoryAsync()
+        {
+            return DetectDirectoryCoreAsync(() => Task.Run(() =>
+                EscGameDirectoryLocator.Find(_configuredGameRoot, _cancellation.Token), _cancellation.Token));
+        }
+
+        private async Task DetectDirectoryCoreAsync(Func<Task<string>> locate)
         {
             if (_busy || _detecting || IsDisposed) return;
             _detecting = true;
-            _autoDetect.Enabled = false;
+            _detectionChoiceVersion = _directoryChoiceVersion;
+            RefreshAccountActions();
             SetStatus(_ui.Get(UiTextKeys.EscSettingsDetecting));
             try
             {
-                var found = await Task.Run(() =>
-                    EscGameDirectoryLocator.Find(_configuredGameRoot, _cancellation.Token), _cancellation.Token);
-                if (IsDisposed || _cancellation.IsCancellationRequested) return;
+                var found = await locate();
+                if (IsDisposed || _cancellation.IsCancellationRequested || _busy || !DirectoryPending) return;
                 if (!string.IsNullOrWhiteSpace(found))
                 {
                     _directory.Text = found;
@@ -182,11 +199,15 @@ namespace FACM
                     SetStatus(_ui.Get(UiTextKeys.EscSettingsNotFound));
             }
             catch (OperationCanceledException) { }
-            catch (Exception exception) { if (!IsDisposed) ShowFailure(exception); }
+            catch (Exception exception)
+            {
+                if (!IsDisposed && !_cancellation.IsCancellationRequested && !_busy && DirectoryPending)
+                    ShowFailure(exception);
+            }
             finally
             {
                 _detecting = false;
-                if (!IsDisposed) _autoDetect.Enabled = true;
+                RefreshAccountActions();
             }
         }
 
@@ -443,10 +464,11 @@ namespace FACM
         private void SetBusy(bool busy)
         {
             _busy = busy;
+            var directoryReady = !busy && !DirectoryPending;
             for (var index = 0; index < _actions.Length; index++)
-                _actions[index].Enabled = !busy && (index < 2 || GgmanAccountSession.Current != null);
+                _actions[index].Enabled = directoryReady && (index < 2 || GgmanAccountSession.Current != null);
             _probe.Enabled = !busy && GgmanAccountSession.Current != null;
-            _legacyRestore.Enabled = !busy;
+            _legacyRestore.Enabled = directoryReady;
             RefreshAutoApply();
             _browse.Enabled = !busy;
             _autoDetect.Enabled = !busy && !_detecting;

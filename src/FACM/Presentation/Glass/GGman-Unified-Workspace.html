@@ -1369,14 +1369,16 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div id="cleanupSetup">
     <div class="guide-card">
       <strong>GGman 软件存储</strong>
+      <div class="cleanup-buttons">
+        <button id="storageCensusRefresh" aria-describedby="storageCensusSummary" data-action="storage-census">扫描软件存储</button>
+        <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
+      </div>
       <small id="storageCensusSummary" role="status" aria-live="polite">尚未扫描软件数据</small>
       <small id="storageCensusVolume"></small>
       <small id="storageCensusMaintenance"></small>
       <small>自动维护受管理的旧日志、缓存、诊断包、到期聊天与精彩捕获以及无活动引用的更新包；不清理主要配置或游戏文件。</small>
       <small>容量规则：日志128 MiB · 诊断80 MiB · 公开数据及海斗图片各256 MiB · 聊天128 MiB · 精彩捕获256 MiB · 旧配置备份64 MiB。活跃或不可核实数据优先保护。</small>
       <div id="storageCensusGroups"></div>
-      <button id="storageCensusRefresh" data-action="storage-census">扫描软件存储</button>
-      <button data-action="storage-cleanup-preview" id="storageCleanupPreview">预览可回收数据</button>
     </div>
     <div class="guide-results">
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
@@ -2783,20 +2785,24 @@ var automationChoices=[];
 function previewAutomationPreset(){
   var row=automationChoices.find(choice=>choice.key===get("automationPreset").value);
   get("automationPresetPreview").textContent=row?row.preview:"";
-  get("automationPresetApply").disabled=!row||!row.changed;
+  var apply=get("automationPresetApply");
+  apply.disabled=apply.hasAttribute("aria-busy")||!row||!row.changed;
 }
 get("automationPreset").addEventListener("change",function(){
   get("automationPresetResult").textContent="";
   previewAutomationPreset();
 });
 function renderAutomationPresets(data){
-  if(!Array.isArray(data.rows))return;
+  if(!Array.isArray(data.rows)||(data.previewOnly===true&&mode!=="quicktools"))return;
   automationChoices=data.rows;
-  var selector=get("automationPreset"), selected=selector.value;
-  selector.replaceChildren(new Option("自定义",""), ...data.rows.map(row=>new Option(row.name,row.key)));
-  if(automationChoices.some(row=>row.key===selected))selector.value=selected;
+  if(data.previewOnly!==true){
+    var selector=get("automationPreset"), selected=selector.value;
+    selector.replaceChildren(new Option("自定义",""), ...data.rows.map(row=>new Option(row.name,row.key)));
+    if(automationChoices.some(row=>row.key===selected))selector.value=selected;
+    get("automationPresetApply").removeAttribute("aria-busy");
+    get("automationPresetResult").textContent=data.result||"";
+  }
   get("automationPresetCurrent").textContent=data.current||"自定义";
-  get("automationPresetResult").textContent=data.result||"";
   previewAutomationPreset();
 }
 document.addEventListener("click",function(event){
@@ -2804,7 +2810,7 @@ document.addEventListener("click",function(event){
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
   if(target.dataset.action==="automation-preset-apply"){
-    if(!target.disabled){target.disabled=true;post("automation-preset:"+get("automationPreset").value);}
+    if(!target.disabled){target.disabled=true;target.setAttribute("aria-busy","true");post("automation-preset:"+get("automationPreset").value);}
     return;
   }
   if(target.dataset.action==="field-diagnostics"||target.dataset.action==="draft-evidence-toggle"){
@@ -2995,7 +3001,7 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="storage-cleanup-preview"){post("storage-cleanup-preview");return;}
   if(target.dataset.action==="storage-census"){
-    get("storageCensusSummary").textContent="正在统计软件数据";get("storageCensusGroups").replaceChildren();
+    showCensusNote("正在统计软件数据");
     get("storageCensusRefresh").disabled=true;post("storage-census");return;
   }
   if(target.dataset.action==="cleanup-refresh"){post("cleanup-refresh");return;}
@@ -3475,7 +3481,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="local-profile-unavailable"){
     renderLocalProfile(null);return;
   }
-  if(e.data&&typeof e.data==="object"&&e.data.type==="storage-census"){renderStorageCensus(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="storage-census"){if(mode==="cleanup")renderStorageCensus(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-state"){renderCleanupState(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-preview"){renderCleanupPreview(e.data);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="cleanup-complete"){
@@ -3605,8 +3611,13 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="history-failed"){
     recentOrigin=null;
     get("historyRefresh").disabled=false;get("historyMore").disabled=true;
-    get("historyResult").textContent="无法读取当前账号，请检查游戏客户端连接或重新登录";
-    get("historyAccount").textContent="未连接";
+    var historyChanged=e.data.status==="context-changed";
+    get("historyResult").textContent=historyChanged?"账号或连接已变化，请刷新战绩":"无法读取当前账号，请检查游戏客户端连接或重新登录";
+    get("historyAccount").textContent=historyChanged?"账号待确认":"未连接";
+    if(historyChanged&&mode==="player-advanced"){
+      get("advancedHistoryStatus").textContent="账号或连接已变化，旧记录已清空，请刷新战绩";
+      get("advancedRegionalStatus").textContent="请先刷新战绩，再重新查询玩家";
+    }
     get("historyLevel").textContent="—";
     historyReady=false;get("historyList").replaceChildren();historyRows=[];historyFilter="all";renderHistoryAnalysis([]);
     get("historyMore").hidden=true;
@@ -4096,7 +4107,12 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   else if(value==="detail:quick-messages")setMode("quick-messages","quick-messages");
   else if(value==="detail:efficiency-advanced")setMode("efficiency-advanced","efficiency-advanced");
   else if(value==="detail:profile")setMode("profile","profile");
-  else if(value==="detail:cleanup"){setMode("cleanup","cleanup");get("storageCensusRefresh").disabled=false;}
+  else if(value==="detail:cleanup"){
+    setMode("cleanup","cleanup");
+    // A detached census may never reply. Reopening does not start another scan.
+    if(get("storageCensusRefresh").disabled)showCensusNote("未收到新结果，可重新扫描");
+    get("storageCensusRefresh").disabled=false;
+  }
   else if(value==="detail:cloud-sync")setMode("cloud-sync","cloud-sync");
   else if(value==="detail:updates")setMode("updates","updates");
   else if(value==="detail:mayhem")setMode("mayhem","mayhem");
@@ -4253,6 +4269,7 @@ function renderAdvancedSettings(data){
   fillAdvancedChoices("advancedRankQueue",data.rankedQueues,data.loginRankQueue);
   fillAdvancedChoices("advancedRankTier",data.rankedTiers,data.loginRankTier);
   fillAdvancedChoices("advancedRankDivision",data.rankedDivisions,data.loginRankDivision);
+  syncAdvancedRankDivision();
   var policies=get("advancedInvitationPolicies");policies.replaceChildren();
   (Array.isArray(data.invitationTypes)?data.invitationTypes:[]).forEach(function(entry){
     var label=document.createElement("label"),name=document.createElement("span"),select=document.createElement("select");
@@ -4266,11 +4283,21 @@ function renderAdvancedSettings(data){
   document.querySelectorAll("#advancedToolsPage [data-advanced-feedback]").forEach(function(node){node.textContent="";});
   document.querySelectorAll("#advancedToolsPage button[data-advanced-group]").forEach(function(node){node.disabled=false;});
 }
-get("advancedRankTier").addEventListener("change",function(){
-  var tier=this.value;
-  var rank=get("advancedRankDivision");
-  if(["MASTER","GRANDMASTER","CHALLENGER"].includes(tier))rank.value="";
-});
+function syncAdvancedRankDivision(){
+  var rank=get("advancedRankDivision"),hint=rank.querySelector("option[data-previous-division]");
+  var apex=["MASTER","GRANDMASTER","CHALLENGER"].includes(get("advancedRankTier").value);
+  // Keep the previous choice on this snapshot only. Refilling the list drops it.
+  if(apex&&!hint){
+    hint=new Option("无需分段","");
+    hint.dataset.previousDivision=rank.value;
+    rank.add(hint);hint.selected=true;
+  }else if(!apex&&hint){
+    hint.remove();
+    if(hint.dataset.previousDivision)rank.value=hint.dataset.previousDivision;
+  }
+  rank.disabled=apex;
+}
+get("advancedRankTier").addEventListener("change",syncAdvancedRankDivision);
 var cleanupToken=null;
 function clearCleanupReview(){
   cleanupToken=null;
@@ -4279,13 +4306,17 @@ function clearCleanupReview(){
   get("cleanupStatus").hidden=false;
   get("cleanupConfirm").disabled=true;
 }
+var lastCensusTotal="";
+function showCensusNote(message){
+  get("storageCensusSummary").textContent=message+(lastCensusTotal?"。以下为上次结果："+lastCensusTotal:"");
+}
 function renderStorageCensus(data){
   get("storageCensusRefresh").disabled=false;
   var output=get("storageCensusGroups");output.replaceChildren();
   get("storageCensusVolume").textContent="";
   get("storageCensusMaintenance").textContent="";
   if(data.unavailable||!Array.isArray(data.groups)){
-    get("storageCensusSummary").textContent="暂时无法统计软件数据";return;
+    lastCensusTotal="";showCensusNote("暂时无法统计软件数据，请重新扫描");return;
   }
   var labels={"app-config":"主要配置","app-data":"持久数据","app-logs":"运行日志","app-runtime":"运行资源",
     "legacy-chat":"原位置聊天归档","legacy-highlights":"原位置精彩捕获","legacy-ranking":"原位置排行缓存",
@@ -4304,7 +4335,8 @@ function renderStorageCensus(data){
     amount.textContent=group.State==="not_present"?"未检测到":(!complete&&count===0?"未知":(!complete?"至少 ":"")+fmt(size)+" · "+count+" 项");
     row.appendChild(label);row.appendChild(amount);output.appendChild(row);
   });
-  get("storageCensusSummary").textContent=(partial?"已观测至少 ":"已盘点数据 ")+fmt(bytes)+(partial?"（部分目录尚未完整统计）":"");
+  lastCensusTotal=(partial?"已观测至少 ":"已盘点数据 ")+fmt(bytes)+(partial?"（部分目录尚未完整统计）":"");
+  get("storageCensusSummary").textContent=lastCensusTotal;
   get("storageCensusVolume").textContent=data.availableBytes==null?"程序所在磁盘可用空间未知":"程序所在磁盘可用 "+fmt(Number(data.availableBytes));
   var last=data.maintainedUtc?new Date(data.maintainedUtc):null;
   get("storageCensusMaintenance").textContent=last&&!isNaN(last.getTime())?"最近自动维护："+last.toLocaleString():"尚无自动维护结果";
@@ -5680,10 +5712,13 @@ function saveMatchmaking(){
 function filterToolCards(){
   var query=(document.getElementById("toolSearch").value||"").normalize("NFKC").trim().toLowerCase();
   var terms=query?query.split(/\s+/):[];
-  var count=0;
+  var titleQuery=terms.join(" "),count=0;
   document.querySelectorAll("#other .tool-section .tile").forEach(function(tile){
     var evidence=(tile.textContent+" "+(tile.dataset.search||"")).normalize("NFKC").toLowerCase();
-    var visible=terms.every(function(term){return evidence.indexOf(term)>=0;});
+    // Match a copied page title exactly without broadening short queries or its child entries.
+    var title=!tile.dataset.section&&titles[tile.dataset.route];
+    var visible=(title&&title.normalize("NFKC").toLowerCase()===titleQuery)||
+      terms.every(function(term){return evidence.indexOf(term)>=0;});
     tile.hidden=!visible;if(visible)count++;
   });
   document.querySelectorAll("#other .tool-section").forEach(function(section){

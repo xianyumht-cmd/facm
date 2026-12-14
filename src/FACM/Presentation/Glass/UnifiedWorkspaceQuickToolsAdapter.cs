@@ -44,17 +44,17 @@ namespace FACM.Presentation.Glass
             _postgameSocial = new UnifiedWorkspacePostgameSocialAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
         }
 
-        internal void Apply(string request)
+        internal bool Apply(string request)
         {
-            if (!_canPublish()) return;
+            if (!_canPublish()) return false;
             string key;
             bool enabled;
-            if (!TryParseSetting(request, out key, out enabled)) return;
+            if (!TryParseSetting(request, out key, out enabled)) return false;
             var module = _owner();
             if (module == null)
             {
                 PublishSettingError(key);
-                return;
+                return false;
             }
             try
             {
@@ -78,10 +78,11 @@ namespace FACM.Presentation.Glass
                         // Publish the restored switches before the failure; quick-tools clears prior notices.
                         Sync();
                         if (_canPublish()) PublishSettingError(key);
-                        return;
+                        return false;
                     }
                 }
                 Sync();
+                return true;
             }
             catch (ArgumentException) when (key == "autoPick")
             {
@@ -96,6 +97,7 @@ namespace FACM.Presentation.Glass
                 AppLog.Error("Unified workspace quick setting update failed", exception);
                 if (_canPublish()) PublishSettingError(key);
             }
+            return false;
         }
 
         private void PublishSettingError(string key, string message = null)

@@ -781,6 +781,21 @@ quickButton.click();
 sendFixture({type:'quick-message-result',status:'hotkey-conflict'});
 sendFixture(quickFixture);
 scenePass=scenePass&&!quickButton.disabled&&document.querySelector('#quickPreset0').value==='Fixture draft';
+sendFixture('detail:efficiency-advanced');
+var rankFixture={type:'advanced-settings',loginRankEnabled:false,loginRankQueue:'RANKED_SOLO_5x5',rankedQueues:['RANKED_SOLO_5x5'],
+ loginRankTier:'CHALLENGER',rankedTiers:['GOLD','MASTER','GRANDMASTER','CHALLENGER'],loginRankDivision:'',rankedDivisions:['I','II','III','IV']};
+var restoreTier=document.querySelector('#advancedRankTier'),restoreDivision=document.querySelector('#advancedRankDivision');
+var restoreButton=document.querySelector('#advancedToolsPage button[data-advanced-group="rank"]'),restoreCount=window.__sceneCommands.length;
+sendFixture(rankFixture);document.querySelector('#advancedRankEnabled').click();
+scenePass=scenePass&&restoreDivision.disabled&&restoreDivision.value===''&&window.__sceneCommands.length===restoreCount;
+restoreButton.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='advanced-save:rank:{"enabled":true,"queue":"RANKED_SOLO_5x5","tier":"CHALLENGER","division":""}';
+sendFixture({type:'advanced-result',group:'rank',status:'saved'});
+restoreTier.value='GOLD';restoreTier.dispatchEvent(new Event('change'));restoreDivision.value='III';
+restoreTier.value='MASTER';restoreTier.dispatchEvent(new Event('change'));
+scenePass=scenePass&&restoreDivision.disabled&&restoreDivision.value==='';
+restoreTier.value='GOLD';restoreTier.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!restoreDivision.disabled&&restoreDivision.value==='III'&&window.__sceneCommands.length===restoreCount+1;
 sendFixture('detail:presence-advanced');
 sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'}]});
 var customizationChampion=document.querySelector('#profileChampion'),customizationStatus=document.querySelector('#profileCustomizationStatus');
@@ -897,6 +912,30 @@ sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files
 scenePass=scenePass&&document.querySelector('#storageCensusSummary').textContent.includes('3.00 MiB')&&
  document.querySelector('#storageCensusSummary').textContent.includes('部分')&&
  !document.querySelector('#storageCensusRefresh').disabled;
+// Reopening a detached census does not start a scan or renew old disk readings.
+var censusSample=document.querySelector('#storageCensusSummary'),censusRetry=document.querySelector('#storageCensusRefresh');
+var censusRows=document.querySelector('#storageCensusGroups'),censusVolume=document.querySelector('#storageCensusVolume');
+var censusBefore=window.__sceneCommands.length;
+censusRetry.click();
+scenePass=scenePass&&censusRetry.disabled&&censusSample.textContent.includes('\u4e0a\u6b21')&&
+ censusSample.textContent.includes('3.00 MiB')&&censusRows.childElementCount===2&&censusVolume.textContent.includes('1.00 GiB');
+sendFixture('home');
+sendFixture({type:'storage-census',groups:[],availableBytes:10737418240});
+sendFixture('detail:cleanup');
+sendFixture({type:'cleanup-state',valid:false,configured:true,administrator:false,busy:false,previewActive:false});
+scenePass=scenePass&&!censusRetry.disabled&&censusSample.textContent.includes('\u91cd\u65b0\u626b\u63cf')&&
+ censusSample.textContent.includes('3.00 MiB')&&censusRows.childElementCount===2&&window.__sceneCommands.length===censusBefore+1;
+censusRetry.click();
+sendFixture({type:'storage-census',unavailable:true});
+scenePass=scenePass&&!censusRetry.disabled&&!censusRows.childElementCount&&!censusVolume.textContent&&
+ !document.querySelector('#storageCensusMaintenance').textContent&&!censusSample.textContent.includes('3.00 MiB');
+censusRetry.click();
+sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files:1,Bytes:4194304}],availableBytes:null});
+scenePass=scenePass&&!censusRetry.disabled&&censusSample.textContent.includes('4.00 MiB')&&
+ !censusSample.textContent.includes('\u4e0a\u6b21')&&censusRows.childElementCount===1&&
+ window.__sceneCommands.slice(censusBefore).join(',')==='storage-census,storage-census,storage-census';
+// The next scenarios start with a valid synthetic game directory.
+sendFixture({type:'cleanup-state',valid:true,path:'Fixture directory',configured:true,administrator:false,busy:false,previewActive:false});
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
 var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
  files:23000,directories:500,bytes:4290000};
@@ -2124,10 +2163,18 @@ preset.value='full';preset.dispatchEvent(new Event('change'));
 presetPass=presetPass&&document.querySelector('#automationPresetPreview').textContent.includes('需配置')&&!presetButton.disabled;
 presetButton.click();
 presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:full'&&presetButton.disabled;
+sendFixture({type:'automation-presets',previewOnly:true,current:'自定义',rows:[
+ {key:'full',name:'全自动化',changed:true,preview:'需配置　自动禁用'}]});
+presetPass=presetPass&&presetButton.disabled&&preset.value==='full';
 sendFixture({type:'automation-presets',current:'全自动化',rows:[
  {key:'full',name:'全自动化',changed:false,preview:''},
  {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
 presetPass=presetPass&&document.querySelector('#automationPresetCurrent').textContent==='全自动化'&&presetButton.disabled;
+sendFixture({type:'automation-presets',previewOnly:true,current:'自定义',rows:[
+ {key:'full',name:'全自动化',changed:true,preview:'开启　自动点赞'},
+ {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
+presetPass=presetPass&&document.querySelector('#automationPresetCurrent').textContent==='自定义'&&
+ preset.value==='full'&&!presetButton.disabled&&document.querySelector('#automationPresetPreview').textContent==='开启　自动点赞';
 preset.value='undo';preset.dispatchEvent(new Event('change'));
 presetButton.click();
 presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:undo';
@@ -2147,6 +2194,14 @@ search.value='重连　卡住';search.dispatchEvent(new Event('input',{bubbles:t
 aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
 indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.route==='repair'&&
  window.__sceneCommands.length===aliasStart;
+var routeTitlePass=[['高级战绩与对局详情','player-advanced'],['ARAM 替补席','live-advanced'],
+ ['排队详细设置','matchmaking-settings'],['高级工具设置','efficiency-advanced'],['LOL 个性资料','presence-advanced'],
+ ['清理与修复','cleanup'],['LOL','dashboard'],['工具','efficiency'],['游戏修复','repair']].every(function(pair){
+  search.value=pair[0];search.dispatchEvent(new Event('input',{bubbles:true}));
+  var results=document.querySelectorAll('#other .tile:not([hidden])');
+  return results.length===1&&results[0].dataset.route===pair[1]&&!results[0].dataset.section;
+ });
+indexPass=indexPass&&routeTitlePass&&window.__sceneCommands.length===aliasStart;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');sendFixture('sidebar:close');
 var toolKeysStart=window.__sceneCommands.length;
 document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));

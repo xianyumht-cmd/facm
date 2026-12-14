@@ -16,7 +16,12 @@ namespace FACM.Presentation.Glass
                         delegate { return CanPublishOnRoute("player-advanced"); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         ClearAdvancedMatchDetail,
-                        delegate { ResetAdvancedHistorySnapshot(); SyncAdvancedHistoryList(); },
+                        delegate
+                        {
+                            ResetAdvancedHistorySnapshot();
+                            SyncAdvancedHistoryList();
+                            PostLeaguePageStatus("history-failed", "context-changed");
+                        },
                         RememberAdvancedMatchDetail);
                 return _historyDetailAdapter;
             }
