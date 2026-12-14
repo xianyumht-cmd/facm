@@ -936,6 +936,19 @@ returnToggle.click();
 sendFixture('home');
 sendFixture({type:'tool-error',setting:'autoReturn'});
 scenePass=scenePass&&!document.getElementById('homeActionResult').textContent;
+var homeHonor=document.querySelector('#homeAutomation [data-setting="autoHonor"]');
+var homeReturn=document.querySelector('#homeAutomation [data-setting="autoReturn"]');
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+homeHonor.click();homeReturn.click();
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+sendFixture({type:'tool-error',setting:'autoHonor'});
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:true}});
+var homeFailure=homeHonor.parentElement.querySelector('.setting-error');
+scenePass=scenePass&&!!homeFailure&&!!homeFailure.title&&homeFailure.title===homeHonor.getAttribute('aria-description')&&
+ !homeReturn.parentElement.querySelector('.setting-error')&&!document.getElementById('homeActionResult').textContent;
+homeHonor.click();
+sendFixture({type:'quick-tools',values:{autoHonor:true,autoReturn:true}});
+scenePass=scenePass&&!homeFailure.isConnected&&!homeHonor.hasAttribute('aria-description');
 sendFixture('detail:efficiency');
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();
@@ -1942,6 +1955,31 @@ var announcementPass=true,announcementCopy='<b>Release fixture</b>';
 sendFixture({type:'online-state',announcement:null});
 announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='暂无公告'&&
  document.querySelector('#announcementBody').textContent==='暂无公告内容';
+announcementPass=announcementPass&&[false,true].every(function(forced){
+ var link=document.querySelector('#announcementLink'),feedback=document.querySelector('#announcementLinkResult');
+ var status=document.querySelector('#updateStatus'),install=document.querySelector('#updateInstall');
+ sendFixture({type:'online-state',canInstall:!forced,expired:forced,forced:forced,available:true,latest:'3.5.103',
+  announcementLink:true,announcement:{title:'Fixture',body:announcementCopy}});
+ var current=status.textContent,before=window.__sceneCommands.length;
+ sendFixture({type:'online-status',status:'link-failed'});
+ var unsolicited=feedback&&!feedback.textContent&&status.textContent===current;
+ link.focus();link.click();sendFixture({type:'online-status',status:'link-failed'});
+ var scoped=unsolicited&&window.__sceneCommands.length===before+1&&window.__sceneCommands.at(-1)==='updates-link'&&
+  document.activeElement===link&&status.textContent===current&&install.disabled===forced&&
+  feedback&&feedback.textContent.includes('无法打开公告链接')&&link.getAttribute('aria-describedby')===feedback.id;
+ link.click();
+ var retry=scoped&&!feedback.textContent;
+ sendFixture({type:'online-announcement',announcement:{title:'Replacement',body:announcementCopy},announcementLink:true});
+ sendFixture({type:'online-status',status:'link-failed'});
+ retry=retry&&!feedback.textContent;
+ if(!forced){
+  link.click();sendFixture('home');sendFixture('detail:updates');
+  sendFixture({type:'online-status',status:'link-failed'});
+  retry=retry&&!feedback.textContent;
+ }
+ sendFixture({type:'online-announcement',announcement:null,announcementLink:false});
+ return retry&&link.hidden&&!feedback.textContent&&status.textContent===current&&install.disabled===forced;
+});
 var onlineLifecyclePass=[false,true].every(function(forced){
  var bar=document.querySelector('#updateProgress'),result=document.querySelector('#updateResult');
  var status=document.querySelector('#updateStatus'),stop=document.querySelector('#updateCancelDownload');
@@ -2160,6 +2198,16 @@ document.body.dispatchEvent(passiveCtrlHome);
 indexPass=indexPass&&passiveCtrlHome.defaultPrevented&&window.__sceneCommands.length===editEscapeStart+1&&
  window.__sceneCommands.at(-1)==='home';
 editingSignature.value=savedSignature;
+var navTop=document.querySelector('#homeTopStatus'),navStart=window.__sceneCommands.length;
+var heldNav=function(node,options){
+ var key=new KeyboardEvent('keydown',Object.assign({bubbles:true,cancelable:true,repeat:true},options));
+ node.dispatchEvent(key);return key.defaultPrevented;
+};
+indexPass=indexPass&&heldNav(document.querySelector('#detail .back'),{key:'Enter'})&&
+ heldNav(document.querySelector('#detail .home'),{key:'Enter'});
+sendFixture('home');
+indexPass=indexPass&&heldNav(navTop,{key:'Enter'})&&heldNav(navTop,{key:'ArrowLeft',altKey:true})&&
+ window.__sceneCommands.length===navStart;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';

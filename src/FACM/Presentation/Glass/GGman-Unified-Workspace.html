@@ -130,6 +130,11 @@ body[data-mode="auto-selection"] #autoSelection,body[data-mode="auto-selection"]
 .setting-grid input:focus-visible,.setting-grid select:focus-visible{outline:2px solid var(--accent)}
 #selectionProfiles [hidden],#selectionProfiles[hidden]{display:none!important}
 #selectionProfileFields{border:0;margin:0;padding:0;min-width:0}
+#selectionProfiles,#selectionProfileFeedback{scroll-margin-block:5px}
+#selectionProfileHeading:focus-visible,#selectionProfileFeedback:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#selectionProfileFeedback{display:flex;align-items:center;gap:10px;margin-top:8px;min-height:42px}
+#selectionProfileFeedback button{flex:none;padding:6px 14px;min-height:34px;border-radius:8px;border:1px solid var(--line);background:var(--card2)}
+#selectionProfileFeedback #selectionProfileResult{margin:0;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
 #selectionProfileFields .profile-number-error{display:block;color:var(--text);font-size:12px;line-height:1.5;border-left:3px solid var(--accent);padding-left:6px;margin-top:4px;overflow-wrap:anywhere}
 #selectionProfilePriority{height:112px;padding:5px}
 #selectionProfileFields .setting-grid input[type="checkbox"]{width:17px;height:17px;accent-color:var(--accent)}
@@ -390,6 +395,7 @@ body[data-mode="cloud-sync"] main,body[data-mode="updates"] main{display:block;o
 #cloudSyncPage button:disabled,#updatesPage button:disabled{opacity:.5}
 #updateExit{margin-top:8px;padding:10px 14px;border:1px solid var(--line);border-radius:9px;background:var(--card2);color:var(--text)}
 #cloudConflictRow[hidden],#updateProgress[hidden]{display:none!important}
+#announcementLinkResult:empty{display:none}
 #updateForcedBanner[hidden],#updateExit[hidden],#announcementLink[hidden],#updateCancelDownload[hidden]{display:none!important}
 body[data-force-update="true"] #detail .back,body[data-force-update="true"] #detail .home,
 body[data-force-update="true"] #updatesPage .actions{display:none!important}
@@ -681,7 +687,7 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #recommendationPage .save-row{margin-bottom:8px}
 #quickSettings .phase-note{display:block;font-size:10.5px;color:var(--muted);font-weight:400;margin-top:2px}
 #quickSettings .phase-note:empty{display:none}
-#quickSettings .setting-error{margin-left:7px;border-bottom:2px solid var(--accent);font-size:11px;font-weight:600;white-space:nowrap}
+#quickSettings .setting-error,#homeAutomation .setting-error{margin-left:7px;border-bottom:2px solid var(--accent);font-size:11px;font-weight:600;white-space:nowrap}
 #recommendationFeedback[hidden]{display:none}
 /* Persistent sidebar uses the existing skin variables and page owner. */
 body[data-mode] #shell{padding:10px 12px;gap:8px}
@@ -1281,7 +1287,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="status"><b id="updateStatus" role="status" aria-live="polite">等待读取更新信息</b><span id="updateSource"></span></div>
     <div class="tool-row"><label><input id="updateAuto" type="checkbox"> 启用自动更新提示</label></div>
     <div class="guide-card"><strong>更新说明</strong><small id="updateNotes">暂无可用更新说明</small></div>
-    <div class="guide-card"><strong id="announcementTitle">公告</strong><small id="announcementBody">暂无公告</small><button data-action="updates-link" id="announcementLink" hidden>打开公告链接</button></div>
+    <div class="guide-card"><strong id="announcementTitle">公告</strong><small id="announcementBody">暂无公告</small><button data-action="updates-link" id="announcementLink" aria-describedby="announcementLinkResult" hidden>打开公告链接</button><small id="announcementLinkResult" role="status"></small></div>
     <progress id="updateProgress" value="0" max="100" hidden aria-label="已验证更新包下载进度"></progress>
     <div id="updateActions" role="group" aria-label="更新操作" aria-describedby="updateStatus" tabindex="-1">
       <button id="updateCancelDownload" data-action="updates-stop" hidden>取消当前下载</button>
@@ -1486,8 +1492,8 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     
     <div class="actions"><button data-action="selection-profiles-open" id="openSelectionProfiles">编辑高级优先级</button></div>
     <div id="selectionProfiles" hidden>
-      <h3>高级选禁配置</h3>
-      <fieldset id="selectionProfileFields" disabled>
+      <h3 id="selectionProfileHeading" tabindex="-1">高级选禁配置</h3>
+      <fieldset id="selectionProfileFields" hidden disabled>
         <div class="setting-grid">
           <label>游戏模式<select id="selectionProfileMode"></select></label>
           <label>分路<select id="selectionProfileRole"></select></label>
@@ -1518,8 +1524,10 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
         <div class="actions"><button data-profile-edit="import">导入 Akari 配置</button><button data-profile-edit="export">导出 Akari 配置</button></div>
         <div class="save-row"><button data-profile-edit="save">保存高级配置</button></div>
       </fieldset>
-      <button data-profile-edit="cancel">取消</button>
-      <p id="selectionProfileResult" role="status" aria-live="polite"></p>
+      <div id="selectionProfileFeedback" role="group" aria-label="高级选禁操作" aria-describedby="selectionProfileResult" tabindex="-1">
+        <button data-profile-edit="cancel">取消</button>
+        <p id="selectionProfileResult" role="status" aria-live="polite"></p>
+      </div>
     </div>
   </section>
   <section id="quickMessagePage">
@@ -2546,6 +2554,16 @@ function resetPostgameReview(visible){
   get("postgameReviewPrevious").disabled=get("postgameReviewNext").disabled=true;
 }
 var pendingQuickToggles=new Map();
+function clearSettingError(button){
+  var note=button.parentElement.querySelector(".setting-error");
+  if(!note)return;
+  note.remove();
+  if(get("homeAutomation").contains(button)){
+    button.removeAttribute("aria-description");
+    var detail=get("homeActionResult").firstElementChild;
+    if(detail&&detail.dataset.settingError===button.dataset.setting)detail.remove();
+  }
+}
 function resetQuickInsights(open){
   resetHotkeyFeedback();
   pendingQuickToggles.clear();
@@ -2697,7 +2715,9 @@ function setMode(next,title){
   }
   if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
+    if(previous==="updates")resetAnnouncementLink();
     pendingQuickToggles.clear();
+    if(previous==="home")get("homeAutomation").querySelectorAll("[data-setting]").forEach(clearSettingError);
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
@@ -2998,7 +3018,11 @@ document.addEventListener("click",function(event){
     get("updateResult").textContent="正在下载并校验签名";post("updates-install");return;
   }
   if(target.dataset.action==="updates-exit"){post("updates-exit");return;}
-  if(target.dataset.action==="updates-link"){post("updates-link");return;}
+  if(target.dataset.action==="updates-link"){
+    if(mode!=="updates"||target.hidden||target.disabled)return;
+    get("announcementLinkResult").textContent="";
+    announcementLinkPending=true;post("updates-link");return;
+  }
   if(target.dataset.action==="updates-stop"){get("updateCancelDownload").disabled=true;post("updates-stop");return;}
   if(target.dataset.action==="mayhem-current"){
     if(target.disabled)return;
@@ -3208,12 +3232,12 @@ document.addEventListener("click",function(event){
     post("dashboard-refresh");return;
   }
   if(target.dataset.save==="matchmaking"){saveMatchmaking();return;}
-  if(target.dataset.action==="selection-profiles-open"&&mode==="auto-selection"){openSelectionProfiles();return;}
+  if(target.dataset.action==="selection-profiles-open"&&mode==="auto-selection"){openSelectionProfiles(event);return;}
   if(target.dataset.profileEdit&&mode==="auto-selection"){
     var cancel=target.dataset.profileEdit==="cancel";
     if(cancel&&get("selectionProfiles").hidden)return;
     var returnFocus=cancel&&event.detail===0&&document.activeElement===target;
-    editSelectionProfiles(target.dataset.profileEdit);
+    editSelectionProfiles(target.dataset.profileEdit,event);
     if(returnFocus){
       var opener=get("openSelectionProfiles");
       opener.focus();
@@ -3241,8 +3265,7 @@ document.addEventListener("click",function(event){
   if(target.dataset.setting){
     if(target.disabled)return;
     var enabled=target.getAttribute("aria-pressed")==="true";
-    var notice=target.parentElement.querySelector(".setting-error");
-    if(notice)notice.remove();
+    clearSettingError(target);
     pendingQuickToggles.set(target.dataset.setting,{button:target,wanted:!enabled});
     target.disabled=true;
     post("toggle:"+target.dataset.setting+":"+(!enabled?"true":"false"));
@@ -3316,7 +3339,7 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();navigateBack();return;
   }
   if(!editing&&event.altKey&&!event.ctrlKey&&!event.metaKey&&event.key==="ArrowLeft"){
-    event.preventDefault();navigateBack();return;
+    event.preventDefault();if(!event.repeat||event.shiftKey)navigateBack();return;
   }
   if(!editing&&event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
     event.preventDefault();requestHome();return;
@@ -3333,6 +3356,11 @@ document.addEventListener("keydown",function(event){
   }
   // Focus moved from the search, not an instruction to run diagnostics.
   if(event.key==="Enter"&&event.repeat&&mode==="repair"&&target&&target.dataset&&target.dataset.repairAction==="client-incidents"){
+    event.preventDefault();return;
+  }
+  // Home restores focus to client status. Do not let the same Enter press open it.
+  if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
+      target&&target.dataset&&(target===get("homeTopStatus")||["back","home"].includes(target.dataset.action))){
     event.preventDefault();return;
   }
   // A held Enter can follow restored focus from a search result to the toggle.
@@ -3463,6 +3491,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("updateResult").textContent="正在下载已签名更新包："+get("updateProgress").value+"%";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="online-status"){
+    if(e.data.status==="link-failed"){
+      if(!announcementLinkPending)return;
+      announcementLinkPending=false;
+      var noticeLink=get("announcementLink"),noticeError=get("announcementLinkResult");
+      if(mode==="updates"&&!noticeLink.hidden){
+        var linkRect=noticeLink.getBoundingClientRect(),linkView=get("pages").getBoundingClientRect();
+        noticeError.textContent="无法打开公告链接，请检查默认浏览器后重试。";
+        if(document.activeElement===noticeLink&&linkRect.bottom>linkView.top&&linkRect.top<linkView.bottom)
+          noticeError.scrollIntoView({block:"nearest",inline:"nearest"});
+      }
+      return;
+    }
     var messages={checking:"正在检查在线版本",unavailable:"在线版本信息不可用",saved:"更新设置已保存",
       downloading:"正在下载并验证更新包",installing:"签名检查通过，正在启动更新器",
       canceled:"下载已取消",failed:"更新失败，当前版本不受影响",expired:"版本检查已过期，请重新检查"};
@@ -3739,8 +3779,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
   if(e.data&&typeof e.data==="object"&&e.data.type==="selection-profiles-result"){
     if(mode==="auto-selection"&&!get("selectionProfiles").hidden){
       get("selectionProfileFields").disabled=!profileDraft;
-      get("selectionProfileResult").textContent=String(e.data.message||"");
-      if(e.data.ok&&e.data.saved){get("selectionResult").textContent=String(e.data.message||"");closeSelectionProfiles();}
+      var profileMessage=String(e.data.message||"");
+      if(!e.data.ok&&(!profileMessage||profileMessage==="自动选禁设置保存失败，请查看日志")){
+        var failures={read:"读取高级配置失败，请取消后重试",import:"导入失败，请查看日志",export:"导出失败，请查看日志"};
+        profileMessage=failures[profileOperation]||profileMessage;
+      }
+      profileOperation="";
+      get("selectionProfileResult").textContent=profileMessage;
+      if(e.data.ok&&e.data.saved){
+        var returnToEditor=document.activeElement===get("selectionProfileFeedback");
+        get("selectionResult").textContent=profileMessage;closeSelectionProfiles();
+        if(returnToEditor)get("openSelectionProfiles").focus();
+      }
     }
     return;
   }
@@ -3851,7 +3901,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       var pending=pendingQuickToggles.get(key);
       if(pending&&pending.wanted===e.data.values[key])pendingQuickToggles.delete(key);
       document.querySelectorAll("[data-setting=\""+key+"\"]").forEach(function(button){
-        button.setAttribute("aria-pressed",e.data.values[key]?"true":"false");button.disabled=false;
+        var pressed=e.data.values[key]?"true":"false";
+        if(button.hasAttribute("aria-description")&&button.getAttribute("aria-pressed")!==pressed)clearSettingError(button);
+        button.setAttribute("aria-pressed",pressed);button.disabled=false;
       });
     });
     quickSettingsState=e.data.values||{};renderAutomationPhaseNotes();
@@ -3911,7 +3963,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
         error.textContent="保存失败";
         error.title=e.data.message||"请检查程序日志";
       }else if(mode==="home"&&get("homeAutomation").contains(failed.button)){
-        get("homeActionResult").textContent=e.data.message||"保存失败，请检查配置";
+        // A different toggle can immediately refresh the shared status. Keep this error by its own switch.
+        var marker=document.createElement("span"),detail=document.createElement("span");
+        marker.className="setting-error";marker.textContent="未保存";
+        marker.title=e.data.message||"保存失败，请检查配置";
+        failed.button.parentElement.querySelector("span").appendChild(marker);
+        failed.button.setAttribute("aria-description",marker.title);
+        detail.dataset.settingError=e.data.setting;detail.textContent=marker.title;
+        get("homeActionResult").replaceChildren(detail);
       }
       return;
     }
@@ -4260,7 +4319,13 @@ get("cloudGameRestore").addEventListener("change",function(){
 get("updateAuto").addEventListener("change",function(){
   post("updates-auto:"+(get("updateAuto").checked?"true":"false"));
 });
+var announcementLinkPending=false;
+function resetAnnouncementLink(){
+  announcementLinkPending=false;
+  get("announcementLinkResult").textContent="";
+}
 function renderOnlineAnnouncement(data){
+  resetAnnouncementLink();
   get("announcementLink").hidden=!data.announcementLink;
   get("announcementTitle").textContent=data.announcement?(String(data.announcement.title||"").trim()||"公告"):"暂无公告";
   get("announcementBody").textContent=data.announcement&&data.announcement.body||"暂无公告内容";
@@ -5302,7 +5367,13 @@ function renderChampionChoices(champions,pickId,banId){
     select.value=String(selected);
   });
 }
-var profileDraft=null,profileModes=[],profileChampions=[],profileContext=null;
+var profileDraft=null,profileModes=[],profileChampions=[],profileContext=null,profileOperation="";
+function showProfileFeedback(event,opening){
+  if(document.activeElement!==event.target.closest("button"))return;
+  var region=get(opening?"selectionProfiles":"selectionProfileFeedback");
+  if(event.detail===0)(opening?get("selectionProfileHeading"):region).focus({preventScroll:true});
+  region.scrollIntoView({block:"nearest",inline:"nearest"});
+}
 var profileRoleLabels={"default":"默认",top:"上路",jungle:"打野",middle:"中路",bottom:"下路",support:"辅助"};
 function profileOption(select,value,label){
   var option=document.createElement("option");option.value=String(value);option.textContent=String(label);select.appendChild(option);
@@ -5311,9 +5382,13 @@ function closeSelectionProfiles(){
   get("selectionProfiles").hidden=true;get("openSelectionProfiles").disabled=false;
   get("selectionProfileFields").disabled=true;profileDraft=null;profileContext=null;
 }
-function openSelectionProfiles(){
-  get("openSelectionProfiles").disabled=true;get("selectionProfiles").hidden=false;
-  get("selectionProfileFields").disabled=true;get("selectionProfileResult").textContent="正在读取";
+function openSelectionProfiles(event){
+  profileOperation="read";
+  get("selectionProfiles").hidden=false;
+  get("selectionProfileFields").hidden=true;get("selectionProfileFields").disabled=true;
+  get("selectionProfileResult").textContent="正在读取";
+  showProfileFeedback(event,true);
+  get("openSelectionProfiles").disabled=true;
   get("selectionProfileFields").querySelectorAll(".profile-number-error").forEach(function(note){note.hidden=true;});
   profileDraft=null;profileContext=null;post("selection-profiles-read");
 }
@@ -5326,7 +5401,8 @@ function renderSelectionProfiles(data){
     profileModes.push({id:p.Mode,label:p.Mode,roles:true,bench:false,noBan:false,bravery:false});profileOption(select,p.Mode,p.Mode);
   }});
   if(Array.from(select.options).some(function(o){return o.value===previous;}))select.value=previous;
-  get("selectionProfileFields").disabled=false;
+  profileOperation="";
+  get("selectionProfileFields").hidden=false;get("selectionProfileFields").disabled=false;
   get("selectionProfileResult").textContent=data.imported?"导入待保存":"";
   profileContext=null;renderProfileControls();
 }
@@ -5448,13 +5524,15 @@ function captureProfileControls(id){
   });
 });
 get("selectionProfileFields").addEventListener("change",function(e){captureProfileControls(e.target.id);});
-function editSelectionProfiles(action){
+function editSelectionProfiles(action,event){
   if(action==="cancel"){post("selection-profiles-cancel");closeSelectionProfiles();return;}
   if(!profileDraft||!profileContext||get("selectionProfileFields").disabled)return;
   if(["save","import","export"].includes(action)){
     if(!checkProfileNumbers(true))return;
-    get("selectionProfileFields").disabled=true;
+    profileOperation=action;
     get("selectionProfileResult").textContent="正在处理";
+    showProfileFeedback(event,false);
+    get("selectionProfileFields").disabled=true;
     post("selection-profiles-"+action+":"+JSON.stringify(profileDraft));return;
   }
   var p=currentProfile(false),list=profileContext.pick?p.Picks:p.Bans;
