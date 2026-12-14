@@ -632,6 +632,26 @@ cancelWatch.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:crash-unwatch';
 sendFixture({type:'repair-state',available:true,queueMinimize:true});
 scenePass=scenePass&&cancelWatch.hidden&&cancelWatch.disabled;
+// Native route changes stop the one-shot observer without a terminal reply.
+['home','detail:efficiency'].forEach(function(route){
+  var beforeWatch=window.__sceneCommands.length;
+  sendFixture({type:'repair-result',status:'success',message:'Waiting for fixture'});
+  sendFixture({type:'repair-state',available:true,busy:true,crashWatching:true});
+  sendFixture('detail:repair');
+  scenePass=scenePass&&incidentResult.textContent==='Waiting for fixture'&&!cancelWatch.hidden;
+  sendFixture(route);
+  sendFixture({type:'quick-tools',values:{},message:'Other view'});
+  sendFixture({type:'repair-state',available:true,busy:false});
+  scenePass=scenePass&&document.getElementById(route==='home'?'homeActionResult':'toolResult').textContent==='Other view';
+  sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&!incidentResult.textContent&&!watch.disabled&&cancelWatch.hidden;
+  sendFixture({type:'repair-state',available:true,busy:true,crashWatching:true});
+  sendFixture({type:'repair-result',status:'failed',message:'Terminal fixture'});
+  sendFixture(route);sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&incidentResult.textContent==='Terminal fixture'&&window.__sceneCommands.length===beforeWatch;
+});
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();
@@ -679,8 +699,10 @@ scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&
 sendFixture('detail:dashboard');
 dashBase.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled;
-sendFixture({type:'dashboard-details',connected:false});
-scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—';
+sendFixture({type:'dashboard-details',connected:false,phase:null,activity:'None',clientProcess:true});
+scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—'&&
+ document.querySelector('#dbPhase').textContent==='未连接'&&document.querySelector('#advancedDbPhase').textContent==='未连接'&&
+ document.querySelector('#advancedDbActivity').textContent==='待确认';
 sendFixture('detail:dashboard-advanced');
 sendFixture({type:'dashboard-details',connected:true,phase:'InProgress'});
 var respawnRead=document.querySelector('#advancedRespawnRefresh'),respawnText=document.querySelector('#advancedRespawnStatus');
@@ -697,6 +719,8 @@ respawnRead.click();
 scenePass=scenePass&&respawnRead.disabled&&respawnCount()===respawnBefore+2;
 sendFixture({type:'advanced-respawn',status:'dead',seconds:17});
 scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent.includes('17');
+sendFixture({type:'dashboard-details',connected:false,phase:null,activity:'None'});
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent===respawnInitial;
 sendFixture('home');sendFixture('detail:dashboard-advanced');
 scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent===respawnInitial&&respawnCount()===respawnBefore+2;
 sendFixture('detail:quick-messages');
@@ -708,6 +732,14 @@ var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ct
 sendFixture(quickFixture);
 var quickDraft=document.querySelector('#quickPreset0');
 quickDraft.value='Fixture draft';
+var quickOriginalConfirm=window.confirm,quickPrompts=[],quickCommandTotal=window.__sceneCommands.length;
+window.confirm=function(message){quickPrompts.push(message);return false;};
+var quickReadButton=document.querySelector('[data-action="quick-message-refresh"]');
+quickReadButton.focus();quickReadButton.click();
+scenePass=scenePass&&document.activeElement===quickReadButton&&window.__sceneCommands.length===quickCommandTotal;
+document.querySelector('#detail [data-action="back"]').click();
+window.confirm=quickOriginalConfirm;
+scenePass=scenePass&&quickPrompts.length===2&&window.__sceneCommands.length===quickCommandTotal&&quickDraft.value==='Fixture draft';
 quickButton.click();
 sendFixture({type:'quick-message-result',status:'hotkey-conflict'});
 sendFixture(quickFixture);
@@ -1833,6 +1865,18 @@ sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'S
 startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
  draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
  !fieldResult.querySelector('b');
+sendFixture('home');
+sendFixture({type:'field-diagnostic',summary:'Late fixture'});
+sendFixture('detail:client-status');
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled&&
+ fieldResult.hidden&&!fieldResult.textContent&&!draftConsentButton.hasAttribute('aria-pressed')&&
+ draftConsentButton.textContent!=='Stop fixture';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:true,summary:''});
+startupPass=startupPass&&fieldButton.disabled&&!draftConsentButton.disabled&&
+ !fieldResult.hidden&&fieldResult.textContent==='正在收集实机诊断…';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:false,summary:''});
+startupPass=startupPass&&!fieldButton.disabled&&fieldResult.hidden&&!fieldResult.textContent&&
+ draftConsentButton.getAttribute('aria-pressed')==='false';
 sendFixture('detail:updates');
 var announcementPass=true,announcementCopy='<b>Release fixture</b>';
 [null,'',' \u3000'].forEach(function(title){
@@ -2168,6 +2212,16 @@ sidebarPass=sidebarPass&&heldSidebar.defaultPrevented&&window.__sceneCommands.le
 var freshSidebar=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
 sidebarButton.dispatchEvent(freshSidebar);
 sidebarPass=sidebarPass&&!freshSidebar.defaultPrevented;
+sendFixture('detail:live');
+var viewLiveRefresh=document.querySelector('#liveRefresh'),viewLiveGroup=document.querySelector('#liveActions');
+var liveRequeryCount=window.__sceneCommands.length;
+viewLiveRefresh.focus();viewLiveRefresh.click();
+sendFixture({type:'live-loading'});
+sendFixture({type:'live-failed'});
+scenePass=scenePass&&document.activeElement===viewLiveGroup&&!viewLiveRefresh.disabled&&
+ window.__sceneCommands.length===liveRequeryCount+1&&window.__sceneCommands.at(-1)==='live-refresh'&&
+ getComputedStyle(document.querySelector('#liveBans')).display==='none';
+sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
 checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass,onlineFocusPass);
 pass=checks.every(Boolean);

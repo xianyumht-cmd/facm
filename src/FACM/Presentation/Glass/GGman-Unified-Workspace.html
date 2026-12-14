@@ -83,6 +83,7 @@ body[data-mode="player"] #historyPage,body[data-mode="player"] main{display:bloc
 .live-player strong{overflow-wrap:anywhere}
 .live-player small{display:block;color:var(--muted);margin-top:3px}
 #livePage .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#liveBans[hidden]{display:none}
 @media(max-width:420px){.live-summary{grid-template-columns:1fr}}
 body[data-mode="live"] #shell{padding:9px 13px;gap:6px}
 body[data-mode="live"] #home,body[data-mode="live"] #other{display:none!important}
@@ -392,7 +393,7 @@ body[data-force-update="true"] #detail .back,body[data-force-update="true"] #det
 body[data-force-update="true"] #updatesPage .actions{display:none!important}
 #updateProgress{width:100%;accent-color:var(--accent);margin:9px 0}
 #startupDiagnosticActions{grid-template-columns:minmax(0,1fr)}
-#startupDiagnosticActions:focus-visible,#updateActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#startupDiagnosticActions:focus-visible,#updateActions:focus-visible,#liveActions:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #updateNotes,#announcementBody{white-space:pre-wrap;overflow-wrap:anywhere}
 #cloudSyncPage .guide-confirm,#updatesPage .guide-confirm{margin-top:10px}
 /* Cleanup: a review-first route, with the only scroll owner in main. */
@@ -1182,7 +1183,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <label class="tool-search" for="liveSearch">搜索当前阵容<input id="liveSearch" type="search" maxlength="80" autocomplete="off" placeholder="玩家名称、英雄编号或位置"></label>
     <label class="tool-search" for="liveSort">阵容排序<select id="liveSort"><option value="team">按队伍分组</option><option value="position">按位置排序</option><option value="name">按玩家名称排序</option></select></label>
     <div class="live-roster" id="livePlayers" aria-label="当前对局玩家"></div>
-    <div class="save-row">
+    <div id="liveActions" class="save-row" role="group" aria-label="阵容操作" aria-describedby="liveSummary" tabindex="-1">
       <button id="liveRefresh" data-action="live-refresh">读取当前阵容</button>
       <button id="companionReopen" data-action="companion-reopen" disabled>打开本局选人助手</button>
       <span id="companionReopenResult" role="status" aria-live="polite"></span>
@@ -2557,7 +2558,7 @@ function setSidebar(open){
 }
 function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
 function requestHome(){
-  if(updateForced)return;
+  if(updateForced||!confirmQuickMessageDiscard(false))return;
   if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
   post("home");
 }
@@ -2567,6 +2568,7 @@ function markSidebar(){
     if(selected)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");
   });
 }
+var crashWatchNoticeActive=false;
 function fitRepairResult(){
   var pages=get("pages"),result=get("repairResult");
   var height=Math.ceil(result.getBoundingClientRect().height),pin=height<=pages.clientHeight/2;
@@ -2618,6 +2620,7 @@ function renderDirectReward(data){
   if(target&&data.canRefresh&&!get(target).disabled)get(target).click();
   scrollToControl(get("rewardDetailPanel"));
 }
+var dashboardHasRespawnSample=false;
 function setDashboardBusy(busy){
   document.querySelectorAll('button[data-action="refresh-dashboard"]').forEach(function(button){button.disabled=busy;});
   if(busy)get("advancedDbStatus").textContent=get("dashboardResult").textContent="正在读取";
@@ -2646,7 +2649,11 @@ function setMode(next,title){
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
       recommendationCanApply=false;updateRecommendationControls();
     }
+    if(previous==="repair"&&crashWatchNoticeActive){
+      get("repairResult").textContent="";crashWatchNoticeActive=false;
+    }
     if(previous==="dashboard-advanced"){
+      dashboardHasRespawnSample=false;
       get("advancedRespawnRefresh").disabled=false;
       get("advancedRespawnStatus").textContent="尚未读取";
     }
@@ -2669,8 +2676,13 @@ function setMode(next,title){
     if(previous==="quicktools"||mode==="quicktools")resetQuickInsights(false);
     if(previous==="client-status"||mode==="client-status"){
       renderStartupDiagnostic({busy:true});
-      get("fieldDiagnosticExport").disabled=true;
-      get("draftEvidenceToggle").disabled=true;
+      var exportButton=get("fieldDiagnosticExport"),consentButton=get("draftEvidenceToggle"),notice=get("fieldDiagnosticResult");
+      exportButton.disabled=consentButton.disabled=true;
+      exportButton.textContent="读取诊断状态…";
+      consentButton.textContent="读取采集状态…";
+      consentButton.removeAttribute("aria-pressed");
+      notice.textContent="";
+      notice.hidden=true;
     }
     get("pages").scrollTop=0;
     if(mode==="more")requestAnimationFrame(function(){get("toolSearch").focus();});
@@ -2829,6 +2841,7 @@ document.addEventListener("click",function(event){
       "profile-customization-action:"+action);return;
   }
   if(target.dataset.action==="dashboard-respawn-refresh"){
+    dashboardHasRespawnSample=false;
     get("advancedRespawnRefresh").disabled=true;
     get("advancedRespawnStatus").textContent="正在读取当前游戏复活状态";
     post("dashboard-respawn-refresh");return;
@@ -2848,8 +2861,7 @@ document.addEventListener("click",function(event){
     post("bench-swap:"+id);return;
   }
   if(target.dataset.action==="quick-message-refresh"){
-    if((quickMessagePending||quickMessageRetry)&&quickMessageValues()!==quickMessageSaved&&
-       !window.confirm("重新读取会放弃未保存的快捷消息和热键。确定继续？"))return;
+    if(!confirmQuickMessageDiscard(true))return;
     quickMessagePending="";quickMessageRetry=false;post("quick-message-refresh");return;
   }
   if(target.dataset.action==="quick-message-save"){
@@ -3002,6 +3014,7 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.action==="live-refresh"||target.dataset.action==="live-sgp"){
+    if(event.detail===0&&document.activeElement===target)get("liveActions").focus();
     get("liveRefresh").disabled=true;get("liveSgpRefresh").disabled=true;
     get("liveSummary").textContent="正在读取当前对局";
     post(target.dataset.action==="live-sgp"?"live-sgp":"live-refresh");return;
@@ -3180,7 +3193,7 @@ document.addEventListener("click",function(event){
   }
   var action=target.dataset.action;
   if(action==="close")post("close");
-  else if(action==="back"){if(mode==="more")setMode("home");else post("back");}
+  else if(action==="back"){if(mode==="more")setMode("home");else if(confirmQuickMessageDiscard(false))post("back");}
   else if(action==="home"){requestHome();}
   else if(action==="more")requestSidebar(true);
 });
@@ -3189,7 +3202,7 @@ function navigateBack(){
   if(updateForced)return;
   if(mode==="more")setMode("home");
   else if(mode==="home")post("close");
-  else post("back");
+  else if(confirmQuickMessageDiscard(false))post("back");
 }
 document.addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
@@ -3499,12 +3512,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("queueMinimize").textContent=e.data.queueMinimize?"关闭排队自动最小化":"排队自动最小化";
     get("queueTray").textContent=e.data.queueTray?"关闭排队托盘收纳":"排队收纳到托盘";
     document.querySelectorAll("[data-repair-action]").forEach(function(b){b.disabled=!e.data.available||e.data.busy===true;});
+    crashWatchNoticeActive=mode==="repair"&&e.data.crashWatching===true;
     get("crashWatch").textContent=e.data.watchLabel||"";
     get("crashUnwatch").textContent=e.data.cancelWatchLabel||"";
     get("crashUnwatch").hidden=get("crashUnwatch").disabled=e.data.crashWatching!==true;
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="repair-result"){
+    crashWatchNoticeActive=false;
     var labels={success:"操作完成",failed:"执行失败","no-target":"没有可退出的游戏",unavailable:"修复服务不可用"};
     var statusText=e.data.message||labels[e.data.status]||"操作未完成";
     get("repairResult").textContent=statusText;
@@ -3591,12 +3606,20 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       alive:"当前未阵亡",unavailable:"游戏内数据暂不可用或尚未进入对局",
       "session-changed":"游戏账号或会话已变化，请重新读取",
       failed:"读取失败，请确认游戏内数据服务可访问"};
+    dashboardHasRespawnSample=e.data.status==="dead"||e.data.status==="alive";
     get("advancedRespawnStatus").textContent=status[e.data.status]||"未取得当前状态";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="dashboard-details"){
     setDashboardBusy(false);
     document.getElementById("dbConnection").textContent=e.data.connected?"已连接":e.data.clientProcess?"客户端运行中":"未连接";
-    document.getElementById("dbPhase").textContent=phaseLabel(e.data.phase);
+    // Disconnected snapshots can carry a null phase and the default activity None.
+    var dashboardOffline=e.data.connected===false;
+    var dashboardPhase=dashboardOffline?"未连接":phaseLabel(e.data.phase);
+    document.getElementById("dbPhase").textContent=dashboardPhase;
+    if(dashboardOffline&&dashboardHasRespawnSample){
+      dashboardHasRespawnSample=false;
+      get("advancedRespawnStatus").textContent="尚未读取";
+    }
     document.getElementById("dbAccount").textContent=e.data.account||"—";
     document.getElementById("dbServer").textContent=e.data.server||"—";
     document.getElementById("dbLevel").textContent=e.data.level>0?String(e.data.level):"—";
@@ -3605,8 +3628,9 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       ChampSelect:"英雄选择",InGame:"游戏中"};
     get("advancedDbConnection").textContent=e.data.connected?"已连接":e.data.clientProcess?"游戏客户端已启动":"未连接";
     get("advancedDbGameProcess").textContent=e.data.gameProcess?"检测到游戏进程":"未检测到游戏进程";
-    get("advancedDbPhase").textContent=phaseLabel(e.data.phase);
-    get("advancedDbActivity").textContent=labels[e.data.activity]||"未知";
+    get("advancedDbPhase").textContent=dashboardPhase;
+    get("advancedDbActivity").textContent=dashboardOffline&&e.data.activity==="None"&&(e.data.clientProcess||e.data.gameProcess)?
+      "待确认":labels[e.data.activity]||"未知";
     get("advancedDbAccount").textContent=e.data.connected?(e.data.account||"未取得账号"):"—";
     get("advancedDbIdentity").textContent=e.data.connected?
       ((e.data.level>0?"等级 "+e.data.level:"等级未知")+
@@ -3790,8 +3814,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       collectionButton.textContent=e.data.collectionAction;
       collectionButton.disabled=e.data.collectionBusy===true;
       collectionButton.setAttribute("aria-pressed",e.data.collectionEnabled===true?"true":"false");
-      fieldResult.textContent=e.data.summary||"";
-      fieldResult.hidden=!e.data.summary;
+      fieldResult.textContent=e.data.summary||(e.data.busy===true?"正在收集实机诊断…":"");
+      fieldResult.hidden=!fieldResult.textContent;
     }
     return;
   }
@@ -3925,6 +3949,13 @@ get("localEscAuto").addEventListener("change",function(){
 var quickMessageSaved="",quickMessagePending="",quickMessageRetry=false;
 function quickMessageValues(){
   return JSON.stringify(Array.from(get("quickMessagePage").querySelectorAll("input,textarea"),function(field){return field.value;}));
+}
+// User Back, Home and explicit reread only. Native route changes must never be blocked.
+function confirmQuickMessageDiscard(reread){
+  if(mode!=="quick-messages"||!quickMessageSaved)return true;
+  var current=quickMessageValues();
+  if(current===quickMessageSaved&&(!quickMessagePending||current===quickMessagePending))return true;
+  return window.confirm(reread?"重新读取会放弃未保存的快捷消息和热键。确定继续？":"离开本页会放弃未保存的快捷消息和热键。确定继续？");
 }
 function renderQuickMessageSettings(data){
   if(quickMessagePending||(quickMessageRetry&&quickMessageValues()!==quickMessageSaved))return;

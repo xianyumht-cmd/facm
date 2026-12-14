@@ -28,6 +28,8 @@ At supported high scaling, the docked sidebar leaves enough width for the route 
 
 Cloud sync clears old-account and abandoned pending feedback on a scope change or navigation, while retaining results from the same account and the account-change notice. Manual recommendations clear old result cards before another attempt and keep an explicit rune selection while unsupported modes suppress the option. Late release notices preserve an already visible focused update control without grabbing focus or overriding a deliberate scroll. Offline tests use a simulated host; these are not real account, game, update or whole-application WebView2 checks.
 
+An explicitly disconnected dashboard does not infer a connected phase from a missing phase value. Lineup refresh keeps the keyboard retry path, and unpopulated bans do not occupy a narrow panel. Navigating away drops the abandoned observer and prior diagnostic result, while an empty busy message cannot suppress the existing diagnostic progress. The quick-message editor asks before direct reread, Back or Home would discard unsaved edits; it does not block native route changes. All checks used fixture data, not live reads or exports.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.
