@@ -1304,7 +1304,29 @@ namespace FACM.League
                     !tagStrip.Controls.OfType<Label>().Any() &&
                     focusableChips.All(chip => chip.AutoEllipsis),
                     "Visible MatchCard chips must expose their full metric detail in keyboard tab order.");
+                // A 100 px strip may still fit the first chip, depending on font and DPI.
                 tagStrip.Width = 100;
+                var chips100 = tagStrip.Controls.OfType<Button>().ToArray();
+                var overflow100 = chips100.LastOrDefault();
+                Require(overflow100 != null && overflow100.ContextMenuStrip != null &&
+                    chips100.All(chip => chip.TabStop && chip.Width > 0 &&
+                        chip.Left >= 0 && chip.Right <= tagStrip.ClientSize.Width) &&
+                    chips100.Select(chip => chip.TabIndex).SequenceEqual(Enumerable.Range(0, chips100.Length)),
+                    "A 100 px strip must end in a keyboard-accessible overflow button within bounds.");
+                var prefixCount = chips100.Length - 1;
+                var popup100 = (FlowLayoutPanel)((ToolStripControlHost)
+                    overflow100.ContextMenuStrip.Items.Cast<ToolStripItem>().Single()).Control;
+                var suffix100 = popup100.Controls.OfType<Button>().ToArray();
+                Require(chips100.Take(prefixCount).Select(chip => chip.AccessibleDescription)
+                        .SequenceEqual(tagDetails.Take(prefixCount)) &&
+                    suffix100.All(item => item.TabStop) &&
+                    suffix100.Select(item => item.AccessibleDescription).SequenceEqual(tagDetails.Skip(prefixCount)) &&
+                    overflow100.AccessibleDescription == string.Join(" · ", tagDetails.Skip(prefixCount)),
+                    "Visible and overflow MatchCard tags must preserve all metric details in source order.");
+
+                // Six pixels of padding and the 44 px minimum overflow leave no room for a chip.
+                const int overflowOnlyWidth = 50;
+                tagStrip.Width = overflowOnlyWidth;
                 var compactChips = tagStrip.Controls.OfType<Button>().ToArray();
                 Require(compactChips.Length == 1 && compactChips[0].TabStop &&
                     compactChips[0].AccessibleDescription.Contains(tagDetails[0]) &&
@@ -1386,7 +1408,7 @@ namespace FACM.League
                         "Overflow captions must be measured and rendered using the same updated font.");
                     tagStrip.Font = originalFont;
                 }
-                tagStrip.Width = 100;
+                tagStrip.Width = overflowOnlyWidth;
                 var manyTags = Enumerable.Range(1, 40)
                     .Select(index => "指标" + index + "（详细统计）").ToArray();
                 tagStrip.SetTags(manyTags);

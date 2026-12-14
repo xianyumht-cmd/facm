@@ -1,3 +1,9 @@
+## 2026-12-14 — 3.5.102 local Glass UX candidate
+
+Production is signed 3.5.102, nonforced. Official tag `390367b3` and enabled manifest on `main@226636d1` have identical application source. The local audit branch is not an online update. It closes the narrow overlay on Home without closing the wide sidebar, informs the user when the lobby process is present but the native bridge is detached or game observations are still unknown, and uses a neutral heading for titleless announcements with real content.
+
+The Windows Edge fixture passed with 52 captures, including narrow, wide and DPI layouts. The sidebar, gameflow and announcement regressions exercise the actual HTML with a fixture host, without opening League, using an account or running the updater. The 100-px MatchCard check now verifies a valid visible prefix plus its accessible overflow suffix; a deterministic 50-px boundary covers overflow-only. The Windows executable tests are separate from real League/WebView2 field acceptance. No CI, push or release was triggered.
+
 ## 2026-12-09 — Automation presets and champion portraits
 
 Production remains 3.5.101 until the signed publisher enables the approved nonforced 3.5.102 request. This candidate builds on PRs #386/#387 and the existing `fix/bench-tier-parity` work. Home and Native efficiency expose shared preview, apply, off and one-step undo. The same draft selection surfaces show portrait-corner ratings with bounded coverage for missing Mayhem candidates. Actual Tencent field behavior is separate from Windows CI.

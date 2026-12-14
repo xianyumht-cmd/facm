@@ -540,8 +540,20 @@ sendFixture({type:'status',connected:true,phase:'FailedToLaunch',launchDelayed:f
 scenePass=scenePass&&document.querySelector('#statusHint').textContent===''&&
  document.querySelector('#statusConnection').textContent==='游戏启动失败'&&
  document.querySelector('#sceneShortcut').dataset.route==='repair';
+sendFixture({type:'status',connected:false,observed:false,clientProcess:false,gameProcess:false});
+scenePass=scenePass&&document.querySelector('#homeSessionTitle').textContent==='检测中'&&
+  !document.querySelector('#clientPhase').textContent&&document.querySelector('#homeGameState').textContent==='—';
 sendFixture({type:'status',connected:false,observed:true,clientProcess:true,gameProcess:false});
-scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
+scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair'&&
+  document.querySelector('#homeSessionTitle').textContent==='大厅已启动'&&
+  document.querySelector('#clientPhase').textContent==='大厅接口未连接'&&
+  document.querySelector('#clientConnection').textContent==='LOL · 连接异常';
+sendFixture({type:'status',connected:true,observed:true,phase:'GameStart',gameProcess:false,launchStatus:'Unobservable'});
+scenePass=scenePass&&document.querySelector('#homeGameState').textContent==='游戏进程待确认'&&
+  document.querySelector('#statusHint').textContent.includes('状态待确认');
+sendFixture({type:'status',connected:false,observed:true,clientProcess:false,gameProcess:false});
+scenePass=scenePass&&document.querySelector('#homeSessionTitle').textContent==='等待客户端'&&
+  document.querySelector('#sceneShortcut').dataset.route==='client-status'&&!document.querySelector('#statusHint').textContent;
 sendFixture('detail:repair');
 sendFixture({type:'repair-state',available:true,auto:false});
 ['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-friend-toast-status','ux-friend-toast-on','ux-friend-toast-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','queue-restore','launch-recovery'].forEach(function(action){
@@ -1535,6 +1547,17 @@ sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'S
 startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
  draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
  !fieldResult.querySelector('b');
+sendFixture('detail:updates');
+var announcementPass=true,announcementCopy='<b>Release fixture</b>';
+[null,'',' \u3000'].forEach(function(title){
+ sendFixture({type:'online-state',announcement:{title:title,body:announcementCopy}});
+ var body=document.querySelector('#announcementBody');
+ announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='公告'&&
+  body.textContent===announcementCopy&&body.childElementCount===0;
+});
+sendFixture({type:'online-state',announcement:null});
+announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='暂无公告'&&
+ document.querySelector('#announcementBody').textContent==='暂无公告内容';
 sendFixture('home');
 sendFixture('detail:efficiency');
 sendFixture({type:'automation-presets',current:'自定义',rows:[
@@ -1704,6 +1727,27 @@ sendFixture('home');
 sendFixture('home');sendFixture('sidebar:open');
 var sidebarPass=!document.querySelector('#other').hidden&&document.querySelectorAll('#other .tile').length===37&&
  !document.querySelector('.brand-name')&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='true';
+function checkSidebarHome(shortcut){
+  sendFixture('detail:client-status');sendFixture('sidebar:open');
+  var start=window.__sceneCommands.length;
+  var home=document.querySelector('#other [data-action="home"]');
+  if(shortcut)home.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true}));
+  else home.click();
+  var sent=window.__sceneCommands.slice(start);
+  var narrow=innerWidth<=650;
+  var open=true;
+  sent.forEach(function(command){
+    if(command==='sidebar:close'){open=false;sendFixture(command);}
+    if(command==='home'){sendFixture(command);sendFixture(open?'sidebar:open':'sidebar:close');}
+  });
+  return sent.join(',')===(narrow?'sidebar:close,home':'home')&&document.body.dataset.mode==='home'&&
+    getComputedStyle(document.querySelector('#pages')).visibility==='visible'&&
+    document.querySelector('#sidebarToggle').getAttribute('aria-expanded')===String(!narrow);
+}
+var homeClickPass=checkSidebarHome(false);
+var homeKeyPass=checkSidebarHome(true);
+sidebarPass=sidebarPass&&homeClickPass&&homeKeyPass;
+sendFixture('sidebar:open');
 document.querySelector('#other [data-section="room"]').click();
 sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='open-section:efficiency#room';
 sendFixture('detail:efficiency');sendFixture('section:efficiency#room');
@@ -1724,6 +1768,7 @@ sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
+checks.push(announcementPass);
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1759,6 +1804,7 @@ foreach ($skin in $skins) {
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
       $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
+      $checks+='announcement'
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}

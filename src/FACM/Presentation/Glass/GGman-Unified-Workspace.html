@@ -2520,6 +2520,11 @@ function setSidebar(open){
   else if(restoreToggle)get("sidebarToggle").focus();
 }
 function requestSidebar(open){if(!updateForced)post("sidebar:"+(open?"open":"close"));}
+function requestHome(){
+  if(updateForced)return;
+  if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
+  post("home");
+}
 function markSidebar(){
   document.querySelectorAll("#other .tile").forEach(function(b){
     var selected=b.dataset.route===activeRoute&&(b.dataset.section||"")===activeSection;
@@ -3051,7 +3056,7 @@ document.addEventListener("click",function(event){
   var action=target.dataset.action;
   if(action==="close")post("close");
   else if(action==="back"){if(mode==="more")setMode("home");else post("back");}
-  else if(action==="home"){post("home");}
+  else if(action==="home"){requestHome();}
   else if(action==="more")requestSidebar(true);
 });
 // Keyboard navigation must not steal keys from Chinese IME composition or form editing.
@@ -3092,7 +3097,7 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();navigateBack();return;
   }
   if(!editing&&event.ctrlKey&&!event.altKey&&!event.metaKey&&event.key==="Home"){
-    event.preventDefault();post("home");return;
+    event.preventDefault();requestHome();return;
   }
   if(updateForced)return;
   var toolSearchShortcut=event.ctrlKey&&String(event.key).toLowerCase()==="k";
@@ -3632,7 +3637,6 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       e.data.clientProcess?"连接异常":"待命";
     var secondary=e.data.connected?"":e.data.clientProcess?"大厅已启动，接口未连接":
       e.data.gameProcess?"大厅接口未连接":"";
-    document.getElementById("clientConnection").textContent="LOL · "+headline;
     document.getElementById("statusConnection").textContent=headline;
     document.getElementById("statusPhase").textContent=secondary;
     var launchHint="";
@@ -3643,9 +3647,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       else if(e.data.launchStatus==="Unobservable")launchHint="大厅处于启动阶段，游戏进程状态待确认";
     }
     document.getElementById("statusHint").textContent=launchHint;
-    document.getElementById("clientPhase").textContent=secondary;
     sceneState=e.data;updateSceneShortcut(e.data);renderAutomationPhaseNotes();updateMayhemControls();updateCompanionReopen();
-    renderHomeSession(e.data);
+    renderHomeSession(e.data,headline);
     if(recommendationIsLoadingMatchup&&!loadingMatchupPhase(sceneState))clearLoadingMatchup();
     if(!sceneState.connected||sceneState.phase!=="InProgress")get("liveSgpRefresh").disabled=true;
     updateHighlightControls();
@@ -3933,7 +3936,7 @@ function renderOnlineState(data){
   get("updateInstall").disabled=!onlineCanInstall;
   get("updateSource").textContent=data.source?"来源："+data.source:"";
   get("updateNotes").textContent=data.notes||"暂无可用更新说明";
-  get("announcementTitle").textContent=data.announcement&&data.announcement.title||"暂无公告";
+  get("announcementTitle").textContent=data.announcement?(String(data.announcement.title||"").trim()||"公告"):"暂无公告";
   get("announcementBody").textContent=data.announcement&&data.announcement.body||"暂无公告内容";
   get("updateProgress").hidden=true;
   get("updateStatus").textContent=data.error?"无法校验在线版本":
@@ -5076,16 +5079,24 @@ function updateSceneShortcut(state){
   }else if(state.clientProcess&&!state.gameProcess){route="repair";label="游戏修复";}
   var button=get("sceneShortcut");button.dataset.route=route;button.textContent=label;
 }
-function renderHomeSession(state){
-  var phase=String(state.phase||""),title=state.connected?phaseLabel(phase):state.gameProcess?"对局进行中":state.observed===false?"检测中":"等待客户端";
+function renderHomeSession(state,headline){
+  var phase=String(state.phase||""),checking=!state.connected&&state.observed===false;
+  var lobbyOffline=!state.connected&&state.clientProcess&&!state.gameProcess;
+  var title=state.connected?phaseLabel(phase):checking?"检测中":state.gameProcess?"对局进行中":lobbyOffline?"大厅已启动":"等待客户端";
   if(state.connected&&phase==="None")title="当前空闲";
   if(state.connected&&phase==="ChampSelect")title="英雄选择阶段";
   if(state.connected&&phase==="InProgress")title="对局进行中";
   if(state.connected&&["WaitingForStats","PreEndOfGame","EndOfGame"].includes(phase))title="对局已结束";
   get("homeSessionTitle").textContent=title;
-  get("clientConnection").textContent="LOL · "+(state.connected?"已连接":state.observed===false?"检测中":"未连接");
-  get("clientPhase").textContent=state.connected?"已连接":"未连接";
-  get("homeGameState").textContent=state.gameProcess?"游戏运行中":"游戏未启动";
+  get("clientConnection").textContent="LOL · "+(state.connected?"已连接":checking||lobbyOffline?headline:"未连接");
+  get("clientPhase").textContent=checking?"":state.connected?"已连接":lobbyOffline||state.gameProcess?"大厅接口未连接":"未连接";
+  var gameState=checking?"—":state.gameProcess?"游戏运行中":"未检测到游戏进程";
+  if(state.connected&&phase==="GameStart"&&!state.gameProcess){
+    if(state.launchStatus==="Unobservable")gameState="游戏进程待确认";
+    else if(state.launchStatus==="Observing")gameState="正在检测游戏进程";
+    else if(state.launchStatus==="ProcessPresent")gameState="已检测到游戏进程";
+  }
+  get("homeGameState").textContent=gameState;
   var b=get("sceneShortcut");delete b.dataset.section;
   if(state.connected&&phase==="None"){b.dataset.route="efficiency";b.dataset.section="room";b.textContent="房间管理";}
   else if(state.connected&&["Matchmaking","ReadyCheck"].includes(phase)){b.dataset.route="matchmaking-settings";b.textContent="排队设置";}
