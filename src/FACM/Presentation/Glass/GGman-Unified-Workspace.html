@@ -3083,14 +3083,14 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="updates-refresh"){
     get("updateRefresh").disabled=true;get("updateInstall").disabled=true;
-    setAnnouncementBusy(true);
+    get("updateAuto").disabled=true;setAnnouncementBusy(true);
     get("updateResult").textContent="正在检查版本";
     post("updates-refresh");return;
   }
   if(target.dataset.action==="updates-install"){
     if(target.disabled)return;
     get("updateInstall").disabled=true;get("updateRefresh").disabled=true;
-    setAnnouncementBusy(true);
+    get("updateAuto").disabled=true;setAnnouncementBusy(true);
     get("updateResult").textContent="正在下载并校验签名";post("updates-install");return;
   }
   if(target.dataset.action==="updates-exit"){post("updates-exit");return;}
@@ -3376,6 +3376,10 @@ document.addEventListener("keydown",function(event){
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+  // A held Enter must not repeatedly ask the system browser to open the same announcement.
+  if(mode==="updates"&&event.key==="Enter"&&event.repeat&&target===get("announcementLink")){
+    event.preventDefault();return;
+  }
   if(mode==="appearance"&&event.key==="Enter"&&event.repeat&&get("appearance").contains(target)){
     event.preventDefault();return;
   }
@@ -3842,6 +3846,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       get("profileUnownedPreview").disabled=false;
       get("profileCustomizationStatus").textContent=messages[state];
       return;
+    }
+    if(state==="busy"&&pendingProfileAction&&pendingProfileAction!=="skins"){
+      // The older art reply must not cover this declined change.
+      get("profileArtReview").removeAttribute("aria-busy");
+      messages.busy="前一请求仍在处理，本次修改未执行，请稍后重试";
     }
     if(state==="session-changed"||(!pendingProfileAction&&(state==="loading"||state==="unavailable")))resetProfileCatalog();
     get("profileCustomizationStatus").textContent=state==="unavailable"&&!profileCatalogReady?

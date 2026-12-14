@@ -2257,8 +2257,11 @@ announcementPass=announcementPass&&[false,true].every(function(forced){
  var current=status.textContent,before=window.__sceneCommands.length;
  sendFixture({type:'online-status',status:'link-failed'});
  var unsolicited=feedback&&!feedback.textContent&&status.textContent===current;
- link.focus();link.click();sendFixture({type:'online-status',status:'link-failed'});
- var scoped=unsolicited&&window.__sceneCommands.length===before+1&&window.__sceneCommands.at(-1)==='updates-link'&&
+ link.focus();link.click();
+ var held=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,repeat:true});
+ link.dispatchEvent(held);
+ sendFixture({type:'online-status',status:'link-failed'});
+ var scoped=unsolicited&&held.defaultPrevented&&window.__sceneCommands.length===before+1&&window.__sceneCommands.at(-1)==='updates-link'&&
   document.activeElement===link&&status.textContent===current&&install.disabled===forced&&
   feedback&&feedback.textContent.includes('无法打开公告链接')&&link.getAttribute('aria-describedby')===feedback.id;
  link.click();
@@ -2284,17 +2287,18 @@ announcementPass=announcementPass&&[false,true].every(function(forced){
    document.querySelector('#announcementTitle').textContent===title&&document.querySelector('#announcementBody').textContent===announcementCopy;
  };
  sendFixture(valid);refresh.click();
- var pass=blocked('Last');
+ var auto=document.querySelector('#updateAuto');
+ var pass=auto.disabled&&blocked('Last');
  status('checking');pass=pass&&blocked('Last');
- status('unavailable');pass=pass&&!refresh.disabled&&blocked('Last');
+ status('unavailable');pass=pass&&auto.disabled===forced&&!refresh.disabled&&blocked('Last');
  if(!forced){status('saved');pass=pass&&blocked('Last');}
  sendFixture(valid);pass=pass&&!link.disabled;
- document.querySelector('#updateInstall').click();pass=pass&&blocked('Last');
+ document.querySelector('#updateInstall').click();pass=pass&&auto.disabled&&blocked('Last');
  status('downloading');sendFixture({type:'online-announcement',announcementLink:true,announcement:{title:'Next',body:announcementCopy}});
  pass=pass&&blocked('Next');
  status(forced?'failed':'canceled');
  var n=window.__sceneCommands.length;link.click();
- return pass&&!link.disabled&&window.__sceneCommands.length===n+1&&window.__sceneCommands.at(-1)==='updates-link';
+ return pass&&auto.disabled===forced&&!link.disabled&&window.__sceneCommands.length===n+1&&window.__sceneCommands.at(-1)==='updates-link';
 });
 var onlineLifecyclePass=[false,true].every(function(forced){
  var bar=document.querySelector('#updateProgress'),result=document.querySelector('#updateResult');

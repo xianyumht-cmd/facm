@@ -488,6 +488,7 @@ namespace FACM
         {
             ShowPopupMenu(sender as Control, delegate(ContextMenuStrip menu)
             {
+                menu.ShowCheckMargin = true;
                 var autoCheck = AddPopupItem(menu, _ui.Get(UiTextKeys.AutoCheckAtStartup), null);
                 autoCheck.Checked = _settings.AutoUpdateEnabled;
                 autoCheck.CheckOnClick = true;
