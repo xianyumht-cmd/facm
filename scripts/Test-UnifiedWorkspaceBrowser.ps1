@@ -733,11 +733,13 @@ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='
 sendFixture({type:'postgame-social-state',revision:7,players:[{index:1,label:'Fixture ally',request:true,block:true,report:true},
  {index:2,label:'<img src=x> Fixture opponent',unblock:true,report:true}],categories:[{id:'LEAVING_AFK',label:'挂机或离开'},
  {id:'VERBAL_ABUSE',label:'文字辱骂'},{id:'RANK_MANIPULATION',label:'操纵段位'},{id:'BOTTING',label:'脚本挂机'}]});
-scenePass=scenePass&&postgamePlayer.value===''&&!postgamePlayer.querySelector('img')&&postgameReport.disabled;
+var postgameActions=document.querySelector('#postgameSocialActions');
+scenePass=scenePass&&postgamePlayer.value===''&&!postgamePlayer.querySelector('img')&&postgameReport.disabled&&
+ postgameActions.hidden&&getComputedStyle(postgameActions).display==='none';
 postgamePlayer.value='1';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
 var why=postgameSocialPanel.querySelectorAll('#postgameSocialReasons input');
 why[0].click();why[1].click();why[2].click();
-scenePass=scenePass&&why[3].disabled&&!postgameReport.disabled;
+scenePass=scenePass&&why[3].disabled&&!postgameReport.disabled&&!postgameActions.hidden&&getComputedStyle(postgameActions).display==='grid';
 postgameComment.value='old draft';postgamePlayer.value='2';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
 scenePass=scenePass&&postgameComment.value===''&&postgameReport.disabled&&
  postgameSocialPanel.querySelector('[data-postgame-social="Block"]').disabled&&
@@ -766,7 +768,7 @@ var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,canFilterPerso
  rating:['MVP 参考 · Fixture','KDA 1/1'],economy:['10:03 · 团队经济 己方 10000 / 对方 9000'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewRows.children.length===24&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
- !reviewNav.hidden&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
+ !reviewNav.hidden&&getComputedStyle(reviewNav).display==='grid'&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
  document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1')&&
  document.querySelector('#postgameReviewEconomy').textContent.includes('10:03');
 reviewNext.click();
@@ -783,7 +785,8 @@ scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:7:perso
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewFilter.disabled&&reviewRows.children.length===24;
 sendFixture({type:'postgame-review',revision:8,page:1,pages:1,personalOnly:true,canFilterPersonal:true,events:['只显示本人事件']});
-scenePass=scenePass&&!reviewFilter.disabled&&reviewFilter.textContent==='查看全部事件'&&reviewRows.children.length===1&&reviewNav.hidden;
+scenePass=scenePass&&!reviewFilter.disabled&&reviewFilter.textContent==='查看全部事件'&&reviewRows.children.length===1&&reviewNav.hidden&&
+ getComputedStyle(reviewNav).display==='none';
 reviewFilter.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:8:all';
 sendFixture(Object.assign({},reviewFirst,{revision:9}));
@@ -1190,7 +1193,12 @@ var listedRoom=document.querySelector('#roomListed'),listedRow=document.querySel
 var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!listedRoom.disabled&&
  listedRoom.options.length===2&&listedRoom.options[0].textContent.includes('3/10')&&listedRoom.options[0].textContent.includes('需密码');
 var listedJoin=document.querySelector('[data-room-action="JoinListedRoom"]');
-roomPass=roomPass&&listedJoin.disabled;
+function fitsRoomRow(element){
+ var row=listedRow.getBoundingClientRect(),r=element.getBoundingClientRect();
+ return r.width>0&&r.left>=row.left&&r.right<=row.right;
+}
+roomPass=roomPass&&listedJoin.disabled&&fitsRoomRow(listedRoom)&&fitsRoomRow(listedJoin)&&
+ fitsRoomRow(document.querySelector('[data-room-action="JoinLockedListedRoom"]'));
 listedRoom.value='1';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&listedJoin.disabled;
 var lockedJoin=document.querySelector('[data-room-action="JoinLockedListedRoom"]');
 roomPass=roomPass&&!lockedJoin.disabled;
@@ -1210,7 +1218,8 @@ if(customMessage.startsWith('room:custom:')){
  roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
 }
 sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
-roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&listedRoom.options.length===0;
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&
+ getComputedStyle(listedRow).display==='none'&&listedRoom.options.length===0;
 startCustom.click();
 roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
 sendFixture({type:'room-state',revision:4,available:true,recentInvitees:[{id:'3000000002',label:'Recent player'}]});

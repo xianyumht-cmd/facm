@@ -620,6 +620,10 @@ main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:
 #quicktools .quick-hotkeys button{grid-column:1/-1;min-height:34px;border:1px solid var(--line);background:var(--card2);border-radius:8px}
 #quicktools .actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
 #quicktools .actions button{min-height:40px}
+#roomListedRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#roomListedStatus,#roomListed{grid-column:1/-1;min-width:0;width:100%}
+#roomListed,#roomListedRow button{min-height:40px}
+#roomListedRow[hidden],#postgameSocialActions[hidden],#postgameReviewNavigation[hidden]{display:none}
 #quicktools #toolResult{font-size:11.5px;min-height:0}
 #quicktools #toolResult:empty{display:none}
 #quicktools .quick-hotkeys button:hover{border-color:var(--accent)}
