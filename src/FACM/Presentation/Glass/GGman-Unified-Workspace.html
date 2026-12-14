@@ -130,6 +130,7 @@ body[data-mode="auto-selection"] #autoSelection,body[data-mode="auto-selection"]
 .setting-grid input:focus-visible,.setting-grid select:focus-visible{outline:2px solid var(--accent)}
 #selectionProfiles [hidden],#selectionProfiles[hidden]{display:none!important}
 #selectionProfileFields{border:0;margin:0;padding:0;min-width:0}
+#selectionProfileFields .profile-number-error{display:block;color:var(--text);font-size:12px;line-height:1.5;border-left:3px solid var(--accent);padding-left:6px;margin-top:4px;overflow-wrap:anywhere}
 #selectionProfilePriority{height:112px;padding:5px}
 #selectionProfileFields .setting-grid input[type="checkbox"]{width:17px;height:17px;accent-color:var(--accent)}
 #selectionProfileFields .setting-checks input[type="number"]{width:100%;height:32px;min-width:0;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:0 8px}
@@ -351,6 +352,7 @@ body[data-mode="more"] .header{min-height:42px;height:42px}
 .guide-search input{flex:1 1 180px;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--text);font:inherit}
 .guide-search button,.guide-confirm button{min-height:38px;padding:8px 13px;border-radius:8px;background:var(--card2);color:var(--text)}
 .guide-search button:disabled,.guide-confirm button:disabled{opacity:.5}
+#mayhemAugments>li:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 #mayhemAugmentFilters{margin-top:6px}
 #mayhemAugmentFilters[hidden]{display:none}
 #mayhemAugmentFilters input{flex-basis:114px}
@@ -602,6 +604,10 @@ body[data-mode="cloud-sync"] #pages{scroll-padding-top:62px}
   #cloudSyncPage .tool-row:not(.cloud-action){padding-block:8px}
 }
 #appearance .theme-card{min-height:62px;padding:9px 12px}
+body[data-mode="appearance"] #pages{scroll-padding-top:60px}
+#appearance .choice-section>p:not(:empty){position:sticky;top:0;z-index:2;margin:0 0 8px;padding:6px 9px;line-height:1.5;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere}
+#appearance #petResult:not(:empty){min-height:50px}
+#appearance button{scroll-margin-block:5px}
 #appearance .pet-card{min-height:62px}
 main>section:not(#home)>p[role="status"]:empty,.advanced-feedback:empty{display:none}
 @media(max-width:380px){#home .tile,#other .tile{min-height:56px}#home .tile .glyph,#other .tile .glyph{width:25px;height:25px;flex-basis:25px}}
@@ -1479,7 +1485,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
           <label>分路<select id="selectionProfileRole"></select></label>
           <label>操作<select id="selectionProfileAction"><option value="pick">选择英雄</option><option value="ban">禁用英雄</option></select></label>
           <label>策略<select id="selectionProfileStrategy"><option value="lock-in-immediately">立即锁定</option><option value="show-and-lock-in">预选后锁定</option><option value="just-show">仅预选</option></select></label>
-          <label>延迟（毫秒）<input id="selectionProfileDelay" type="number" min="0" max="15000" step="1"></label>
+          <div><label>延迟（毫秒）<input id="selectionProfileDelay" type="number" min="0" max="15000" step="1"></label><small class="profile-number-error" id="selectionProfileDelayError" role="alert" hidden></small></div>
           <label><input id="selectionProfileEnabled" type="checkbox"> 启用当前配置</label>
         </div>
         <div class="setting-grid">
@@ -1496,8 +1502,10 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
           <label><input id="selectionProfileUpgrade" type="checkbox"> 优先级更高时交换</label>
           <label><input id="selectionProfileTrade" type="checkbox"> 自动处理交换请求</label>
           <label>交换延迟（毫秒）<input id="selectionProfileBenchDelay" type="number" min="0" max="15000" step="1"></label>
+          <small class="profile-number-error" id="selectionProfileBenchDelayError" role="alert" hidden></small>
           <label><input id="selectionProfileMastery" type="checkbox"> 按熟练度选择</label>
           <label>最低熟练度<input id="selectionProfileMinMastery" type="number" min="0" max="2147483647" step="1"></label>
+          <small class="profile-number-error" id="selectionProfileMinMasteryError" role="alert" hidden></small>
         </div>
         <div class="actions"><button data-profile-edit="import">导入 Akari 配置</button><button data-profile-edit="export">导出 Akari 配置</button></div>
         <div class="save-row"><button data-profile-edit="save">保存高级配置</button></div>
@@ -1603,19 +1611,23 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   </section>
   <section id="appearance">
     <h2>皮肤</h2>
-    <div class="themes" id="themeList" aria-label="可选择的皮肤"></div>
-    <p id="themeResult" role="status" aria-live="polite"></p>
+    <div class="choice-section">
+      <p id="themeResult" role="status" aria-live="polite"></p>
+      <div class="themes" id="themeList" aria-label="可选择的皮肤"></div>
+    </div>
     <div class="guide-card">
       <strong>桌宠与悬浮球</strong>
       
     </div>
-    <div id="petList" class="pet-list" aria-label="可选桌宠"></div>
-    <div class="pet-commands">
-      <button data-action="pet-disable">关闭桌宠，恢复悬浮球</button>
-      <button data-action="pet-reset">重置桌面位置</button>
-      <button data-action="pet-refresh">刷新桌宠状态</button>
+    <div class="choice-section">
+      <p id="petResult" role="status" aria-live="polite"></p>
+      <div id="petList" class="pet-list" aria-label="可选桌宠"></div>
+      <div class="pet-commands">
+        <button data-action="pet-disable">关闭桌宠，恢复悬浮球</button>
+        <button data-action="pet-reset">重置桌面位置</button>
+        <button data-action="pet-refresh">刷新桌宠状态</button>
+      </div>
     </div>
-    <p id="petResult" role="status" aria-live="polite"></p>
   </section>
   
 </main>
@@ -2587,7 +2599,11 @@ function scrollToControl(element){
   if(mode==="repair")fitRepairResult();
   if(element)requestAnimationFrame(function(){if(element.isConnected&&element.getClientRects().length)element.scrollIntoView({block:"start",inline:"nearest"});});
 }
+// Only an explicit keyboard result gets focus; pointer and host navigation keep their own focus.
+var incidentKeyOrigin=null;
+document.addEventListener("pointerdown",function(){incidentKeyOrigin=null;},true);
 function enterSection(route,section){
+  var keyOrigin=incidentKeyOrigin;incidentKeyOrigin=null;
   if(activeRoute!==route)return;
   activeSection=section;markSidebar();pendingRewardEntry="";
   if(route==="live"){
@@ -2597,7 +2613,13 @@ function enterSection(route,section){
   }
   if(route==="repair"){
     var action={window:"window",performance:"ux-status",settings:"ux-audio-status",incidents:"client-incidents"}[section];
-    if(action)scrollToControl(document.querySelector('#repairPage [data-repair-action="'+action+'"]'));
+    var control=action&&document.querySelector('#repairPage [data-repair-action="'+action+'"]');
+    if(control)scrollToControl(control);
+    if(keyOrigin&&section==="incidents"&&control&&!control.disabled)requestAnimationFrame(function(){
+      if(mode!=="repair"||activeSection!=="incidents"||updateForced||control.disabled||!control.getClientRects().length)return;
+      var focus=document.activeElement;
+      if(focus===keyOrigin||focus===get("routeTitle")||focus===get("sidebarToggle"))control.focus({preventScroll:true});
+    });
     return;
   }
   if(route!=="efficiency")return;
@@ -2636,6 +2658,7 @@ function setMode(next,title){
   activeRoute=title||"";activeSection="";pendingRewardEntry="";markSidebar();
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
+  if(mode!=="repair")incidentKeyOrigin=null;
   document.body.dataset.mode=mode;
   if(updateForced)setSidebar(false);
   document.getElementById("home").style.display=mode==="home"?"block":"none";
@@ -3188,6 +3211,8 @@ document.addEventListener("click",function(event){
     return;
   }
   if(target.dataset.route&&titles[target.dataset.route]){
+    incidentKeyOrigin=event.detail===0&&sidebarOpen&&target.dataset.route==="repair"&&target.dataset.section==="incidents"&&
+      (document.activeElement===target||document.activeElement===get("toolSearch"))?document.activeElement:null;
     if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
     post(target.dataset.section?"open-section:"+target.dataset.route+"#"+target.dataset.section:"open:"+target.dataset.route);return;
   }
@@ -3205,6 +3230,7 @@ function navigateBack(){
   else if(confirmQuickMessageDiscard(false))post("back");
 }
 document.addEventListener("keydown",function(event){
+  if(!event.repeat)incidentKeyOrigin=null;
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
@@ -3266,6 +3292,10 @@ document.addEventListener("keydown",function(event){
     if(sidebarOpen)focusToolSearchForShortcut();
     else{toolSearchFocusPending=true;requestSidebar(true);}
     return;
+  }
+  // Focus moved from the search, not an instruction to run diagnostics.
+  if(event.key==="Enter"&&event.repeat&&mode==="repair"&&target&&target.dataset&&target.dataset.repairAction==="client-incidents"){
+    event.preventDefault();return;
   }
   // A held Enter can follow restored focus from a search result to the toggle.
   if(event.key==="Enter"&&event.repeat&&target&&target.dataset&&target.dataset.action==="sidebar-toggle"){
@@ -4253,10 +4283,17 @@ get("mayhemAugmentReset").onclick=function(){
   get("mayhemAugmentSearch").value="";get("mayhemAugmentRarity").value="all";
   filterMayhemAugments();get("mayhemAugmentSearch").focus();
 };
-get("mayhemAugmentMore").onclick=function(){mayhemAugmentLimit+=20;if(mayhemAugmentData)renderRankedAugments(mayhemAugmentData);};
+get("mayhemAugmentMore").onclick=function(event){
+  if(!mayhemAugmentData||this.hidden)return;
+  var list=get("mayhemAugments"),start=list.children.length;
+  var keyboard=event.detail===0&&document.activeElement===this;
+  mayhemAugmentLimit+=20;renderRankedAugments(mayhemAugmentData,start);
+  var next=list.children[start];
+  if(keyboard&&next){next.tabIndex=-1;next.focus();}
+};
 function mayhemPointPercent(value){return Number.isFinite(Number(value))?Number(value).toFixed(1)+"%":"—";}
-function renderRankedAugments(data){
-  var list=get("mayhemAugments");list.replaceChildren();
+function renderRankedAugments(data,appendFrom){
+  var list=get("mayhemAugments");if(!appendFrom)list.replaceChildren();
   var rows=Array.isArray(data.augmentDetails)?data.augmentDetails:[];
   var names=Array.isArray(data.augments)?data.augments.slice(0,8):[];
   var rarity=get("mayhemAugmentRarity"),hasData=rows.length>0||names.length>0;
@@ -4276,7 +4313,7 @@ function renderRankedAugments(data){
       var title=document.createElement("strong");title.textContent=String(name);copy.append(title);li.append(icon,copy);list.append(li);
     });
   }else{
-    matched.slice(0,mayhemAugmentLimit).forEach(function(entry){
+    matched.slice(appendFrom||0,mayhemAugmentLimit).forEach(function(entry){
       var row=entry.row,index=entry.index;
       var li=document.createElement("li");li.className="guide-icon-row";li.dataset.iconKind="augment";li.dataset.iconIndex=String(index);
       var icon=iconPlaceholder(row.name);
@@ -5194,6 +5231,7 @@ function closeSelectionProfiles(){
 function openSelectionProfiles(){
   get("openSelectionProfiles").disabled=true;get("selectionProfiles").hidden=false;
   get("selectionProfileFields").disabled=true;get("selectionProfileResult").textContent="正在读取";
+  get("selectionProfileFields").querySelectorAll(".profile-number-error").forEach(function(note){note.hidden=true;});
   profileDraft=null;profileContext=null;post("selection-profiles-read");
 }
 function renderSelectionProfiles(data){
@@ -5245,7 +5283,6 @@ function renderProfileControls(){
   get("selectionProfileShowIntent").checked=p.ShowPickIntent;
   get("selectionProfileIgnoreIntent").checked=p.IgnoreTeammateIntent;
   get("selectionProfileIntent").hidden=!pick;
-  get("selectionProfileIgnoreIntent").disabled=!p.ShowPickIntent;
   get("selectionProfileBench").hidden=!pick||!meta.bench;
   get("selectionProfileSwap").checked=p.BenchAutoSwapEnabled;
   get("selectionProfileUpgrade").checked=p.BenchPreferHigherPriority;
@@ -5253,9 +5290,14 @@ function renderProfileControls(){
   get("selectionProfileBenchDelay").value=p.BenchSwapDelayMs;
   get("selectionProfileMastery").checked=p.BenchUseMastery;
   get("selectionProfileMinMastery").value=p.BenchMinMasteryPoints;
+  updateProfileDependencies(p);
+  renderProfileLists();
+}
+function updateProfileDependencies(p){
+  get("selectionProfileIgnoreIntent").disabled=!p.ShowPickIntent;
   ["selectionProfileUpgrade","selectionProfileBenchDelay","selectionProfileMastery"].forEach(function(id){get(id).disabled=!p.BenchAutoSwapEnabled;});
   get("selectionProfileMinMastery").disabled=!p.BenchAutoSwapEnabled||!p.BenchUseMastery;
-  renderProfileLists();
+  checkProfileNumbers();
 }
 function renderProfileLists(){
   if(!profileDraft||!profileContext)return;
@@ -5271,6 +5313,28 @@ function renderProfileLists(){
   profileChampions.forEach(function(c){profileOption(catalog,c.id,profileName(c.id));});
   if(Array.from(catalog.options).some(function(o){return o.value===oldChampion;}))catalog.value=oldChampion;
 }
+function invalidProfileNumber(input){
+  return !Number.isInteger(input.valueAsNumber)||!input.validity.valid;
+}
+function checkProfileNumbers(focusFirst){
+  var first=null;
+  get("selectionProfileFields").querySelectorAll('input[type="number"]').forEach(function(input){
+    var note=get(input.id+"Error"),invalid=!input.disabled&&!input.closest("[hidden]")&&invalidProfileNumber(input);
+    note.hidden=!invalid;
+    if(invalid){
+      if(!first)first=input;
+      input.setAttribute("aria-invalid","true");input.setAttribute("aria-describedby",note.id);
+      note.textContent="请输入 "+input.min+" 到 "+input.max+" 之间的整数";
+    }else{
+      input.removeAttribute("aria-invalid");input.removeAttribute("aria-describedby");
+    }
+  });
+  if(first&&focusFirst){
+    first.focus({preventScroll:true});
+    first.scrollIntoView({block:"center",inline:"nearest"});
+  }
+  return !first;
+}
 function captureProfileControls(id){
   if(!profileContext||!profileDraft)return;
   var prefix=profileContext.pick?"Pick":"Ban";
@@ -5281,19 +5345,31 @@ function captureProfileControls(id){
     selectionProfileBenchDelay:["BenchSwapDelayMs","valueAsNumber"],selectionProfileMastery:["BenchUseMastery","checked"],
     selectionProfileMinMastery:["BenchMinMasteryPoints","valueAsNumber"]};
   if(!fields[id])return;
-  var input=get(id),field=fields[id],value=input[field[1]],p=currentProfile(false);
-  if(field[1]==="valueAsNumber"&&(!Number.isInteger(value)||!input.validity.valid)){input.value=p[field[0]];get("selectionProfileResult").textContent="数值超出允许范围";return;}
+  var input=get(id),field=fields[id],value=input[field[1]];
+  if(field[1]==="valueAsNumber"){
+    checkProfileNumbers();
+    if(invalidProfileNumber(input))return;
+  }
   currentProfile(true)[field[0]]=value;
-  if(input.type==="checkbox")renderProfileControls();
+  if(input.type==="checkbox")updateProfileDependencies(currentProfile(false));
 }
 ["selectionProfileMode","selectionProfileRole","selectionProfileAction"].forEach(function(id){
-  get(id).addEventListener("change",renderProfileControls);
+  get(id).addEventListener("change",function(){
+    if(profileContext&&!checkProfileNumbers(true)){
+      get("selectionProfileMode").value=profileContext.mode;
+      get("selectionProfileRole").value=profileContext.role;
+      get("selectionProfileAction").value=profileContext.pick?"pick":"ban";
+      return;
+    }
+    renderProfileControls();
+  });
 });
 get("selectionProfileFields").addEventListener("change",function(e){captureProfileControls(e.target.id);});
 function editSelectionProfiles(action){
   if(action==="cancel"){post("selection-profiles-cancel");closeSelectionProfiles();return;}
   if(!profileDraft||!profileContext||get("selectionProfileFields").disabled)return;
   if(["save","import","export"].includes(action)){
+    if(!checkProfileNumbers(true))return;
     get("selectionProfileFields").disabled=true;
     get("selectionProfileResult").textContent="正在处理";
     post("selection-profiles-"+action+":"+JSON.stringify(profileDraft));return;

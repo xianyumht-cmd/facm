@@ -481,10 +481,22 @@ var pass=document.body.dataset.mode==='home' &&
 var sendFixture=function(data){window.__skinReceive({data:data});};
 sendFixture('detail:appearance');
 var skinChoices=[palette,{id:'alternate',name:'Alternate'}];
+// Match the production catalogue length: short fixtures hide off-screen feedback.
+for(let i=2;i<10;i++)skinChoices.push({id:'skin-'+i,name:'Skin '+i});
+function choiceFeedbackVisible(status){
+ const viewport=document.getElementById('pages').getBoundingClientRect();
+ return [document.activeElement,status].every(function(el){
+  const r=el.getBoundingClientRect();
+  return r.height>0&&r.top>=viewport.top-0.5&&r.bottom<=viewport.bottom+0.5&&
+   el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+ });
+}
 var skinAck={type:'themes',selected:palette.id,items:skinChoices};
 sendFixture(skinAck);
 var alternateSkin=document.querySelector('#themeList [data-theme="alternate"]');
 alternateSkin.focus();
+sendFixture({type:'theme-error'});
+pass=pass&&choiceFeedbackVisible(document.getElementById('themeResult'));
 var heldSkin=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
 alternateSkin.dispatchEvent(heldSkin);
 sendFixture(skinAck);
@@ -495,6 +507,7 @@ document.getElementById('routeTitle').focus();
 sendFixture(skinAck);
 pass=pass&&document.activeElement.id==='routeTitle';
 var petAck={type:'pets',enabled:true,selected:'bee',name:'Bee',items:[{id:'bee',name:'Bee'},{id:'moth',name:'Moth'}]};
+for(let i=2;i<7;i++)petAck.items.push({id:'pet-'+i,name:'Pet '+i});
 sendFixture(petAck);
 var petChoice=document.querySelector('#petList [data-pet-id="moth"]');
 petChoice.focus();petChoice.click();
@@ -502,6 +515,7 @@ var heldPet=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,ca
 petChoice.dispatchEvent(heldPet);
 sendFixture({type:'pet-result',status:'failed'});sendFixture(petAck);
 var petFeedback=document.getElementById('petResult');
+pass=pass&&choiceFeedbackVisible(petFeedback);
 pass=pass&&heldPet.defaultPrevented&&document.activeElement.dataset.petId==='moth'&&
  document.activeElement.getAttribute('aria-pressed')==='false'&&
  document.querySelector('#petList .selected').getAttribute('aria-pressed')==='true'&&
@@ -509,6 +523,7 @@ pass=pass&&heldPet.defaultPrevented&&document.activeElement.dataset.petId==='mot
 var petReset=document.querySelector('[data-action="pet-reset"]');
 petReset.focus();petReset.click();
 sendFixture({type:'pet-result',status:'reset'});sendFixture(petAck);
+pass=pass&&choiceFeedbackVisible(petFeedback);
 pass=pass&&document.activeElement===petReset&&petFeedback.textContent.includes('重置');
 sendFixture(petAck);
 pass=pass&&!petFeedback.textContent.includes('重置')&&petFeedback.textContent.includes('Bee');
@@ -1760,6 +1775,13 @@ guidePass=guidePass&&document.querySelector('#mayhemOutput').hidden&&document.ac
 sendFixture({type:'mayhem-failed',status:'canceled'});
 sendFixture({type:'mayhem-icon',generation:71,kind:'champion',index:0,image:visualFixture});
 guidePass=guidePass&&!document.querySelector('#mayhemChampionIcon img');
+sendFixture({type:'mayhem-details',champion:'Paging',augmentDetails:Array.from({length:21},function(_,i){return {name:'Item '+i,description:'Fixture'};})});
+var guidePages=document.querySelector('#mayhemAugments'),guideMore=document.querySelector('#mayhemAugmentMore');
+guidePages.querySelector('details').open=true;
+guideMore.focus();guideMore.click();
+guidePass=guidePass&&guideMore.hidden&&guidePages.children.length===21&&guidePages.querySelector('details').open&&
+ document.activeElement===guidePages.children[20]&&guidePages.children[20].tabIndex===-1;
+sendFixture({type:'mayhem-failed',status:'canceled'});
 sendFixture({type:'status',connected:true,phase:'Lobby'});
 guidePass=guidePass&&currentGuide.disabled;
 sendFixture('detail:recommendation');
@@ -2116,9 +2138,27 @@ document.querySelector('[data-profile-edit="add"]').click();
 document.querySelector('#selectionProfileChampion').value='51';
 document.querySelector('[data-profile-edit="add"]').click();
 document.querySelector('[data-profile-edit="up"]').click();
+var profileNumber=document.querySelector('#selectionProfileDelay'),draftWarning=document.querySelector('#selectionProfileDelayError');
+var profileCmdStart=window.__sceneCommands.length;
+[['15001','save'],['','export'],['1.25','import']].forEach(function(sample){
+  profileNumber.value=sample[0];profileNumber.dispatchEvent(new Event('change',{bubbles:true}));
+  document.querySelector('[data-profile-edit="'+sample[1]+'"]').click();
+  var warningRect=draftWarning.getBoundingClientRect(),inputRect=profileNumber.getBoundingClientRect(),view=document.querySelector('main').getBoundingClientRect();
+  profileEditorPass=profileEditorPass&&window.__sceneCommands.length===profileCmdStart&&
+    profileNumber.value===sample[0]&&document.activeElement===profileNumber&&
+    !draftWarning.hidden&&profileNumber.getAttribute('aria-invalid')==='true'&&profileNumber.getAttribute('aria-describedby')===draftWarning.id&&
+    warningRect.height>0&&warningRect.bottom<=view.bottom&&inputRect.top>=view.top&&!document.querySelector('#selectionProfileFields').disabled;
+});
+var profileAction=document.querySelector('#selectionProfileAction');
+profileAction.value='ban';profileAction.dispatchEvent(new Event('change',{bubbles:true}));
+document.querySelector('#selectionProfileEnabled').click();
+profileEditorPass=profileEditorPass&&profileAction.value==='pick'&&profileNumber.value==='1.25'&&!draftWarning.hidden;
+profileNumber.value='15000';profileNumber.dispatchEvent(new Event('change',{bubbles:true}));
+profileEditorPass=profileEditorPass&&draftWarning.hidden&&!profileNumber.hasAttribute('aria-invalid')&&!profileNumber.hasAttribute('aria-describedby');
 document.querySelector('[data-profile-edit="save"]').click();
 var draftCommand=window.__sceneCommands.at(-1);
 profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles-save:')&&
+ JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].PickDelayMs===15000&&
  JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
 sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
 profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
@@ -2212,6 +2252,24 @@ sidebarPass=sidebarPass&&heldSidebar.defaultPrevented&&window.__sceneCommands.le
 var freshSidebar=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
 sidebarButton.dispatchEvent(freshSidebar);
 sidebarPass=sidebarPass&&!freshSidebar.defaultPrevented;
+sendFixture('sidebar:open');
+search.focus();search.value='闪退';search.dispatchEvent(new Event('input',{bubbles:true}));
+var incidentStart=window.__sceneCommands.length;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+if(innerWidth<=650)sendFixture('sidebar:close');
+sendFixture('detail:repair');sendFixture({type:'repair-state',available:true});
+// Flush the section's scroll and focus callbacks before this synchronous probe writes its marker.
+var incidentFrames=[],savedIncidentFrame=window.requestAnimationFrame;
+try {
+ window.requestAnimationFrame=function(fn){return incidentFrames.push(fn);};
+ sendFixture('section:repair#incidents');
+} finally {window.requestAnimationFrame=savedIncidentFrame;}
+incidentFrames.forEach(function(fn){fn(performance.now());});
+var heldIncident=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldIncident);
+sidebarPass=sidebarPass&&document.activeElement===clientIncidents&&heldIncident.defaultPrevented&&
+ window.__sceneCommands.slice(incidentStart).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#incidents';
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');sendFixture('home');
 sendFixture('detail:live');
 var viewLiveRefresh=document.querySelector('#liveRefresh'),viewLiveGroup=document.querySelector('#liveActions');
 var liveRequeryCount=window.__sceneCommands.length;

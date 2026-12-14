@@ -282,6 +282,13 @@ namespace FACM
             CleanEnvironment(this, EventArgs.Empty);
         }
 
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            if (keyData != Keys.Escape || _dialogOpen) return base.ProcessDialogKey(keyData);
+            Close();
+            return true;
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             if (Controls.Find("FACM.DesktopLauncher", true).Length > 0)

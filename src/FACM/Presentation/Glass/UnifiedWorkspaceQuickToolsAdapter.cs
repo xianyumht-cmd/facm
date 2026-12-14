@@ -73,7 +73,13 @@ namespace FACM.Presentation.Glass
                     var saved = module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
                         key == "autoReturn" ? enabled : module.AutoReturnLobbyEnabled,
                         module.AutoHonorStrategy);
-                    if (!saved) _publish("{\"type\":\"tool-error\"}");
+                    if (!saved)
+                    {
+                        // Publish the restored switches before the failure; quick-tools clears prior notices.
+                        Sync();
+                        if (_canPublish()) _publish("{\"type\":\"tool-error\"}");
+                        return;
+                    }
                 }
                 Sync();
             }
