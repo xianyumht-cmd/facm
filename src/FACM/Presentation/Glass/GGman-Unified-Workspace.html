@@ -425,7 +425,8 @@ body[data-mode="cleanup"] #cleanupPage,body[data-mode="cleanup"] main{display:bl
 #cleanupPath{overflow-wrap:anywhere}
 /* Allow room for the final counts without jumping back on a delayed reply. */
 #cleanupReceipt:focus{min-height:150px}
-#cleanupReceipt:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#cleanupReceipt:focus-visible,#cleanupLocation:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+#cleanupLocation #cleanupStatus{margin:4px 0;color:var(--text)}
 #cleanupSetup[hidden],#cleanupStatus[hidden],#cleanupReview[hidden],#cleanupResultDetail[hidden],#cleanupElevation[hidden]{display:none!important}
 #cleanupReview{display:grid;gap:8px;margin:0;padding:8px 2px}
 #cleanupReview h3{font-size:15px;margin:0}
@@ -577,6 +578,7 @@ body[data-mode="player-advanced"] #advancedHistoryPage,body[data-mode="player-ad
 #advancedHistoryPage .history-extra .history-event{font-size:11px;border-bottom:1px solid var(--line);padding:5px 2px;overflow-wrap:anywhere}
 #advancedHistoryPage .history-extra .history-event:last-child{border-bottom:0}
 #advancedHistoryPage .history-extra .actions{margin-top:7px}
+#historyMatchSave button{scroll-margin-block-end:4.5em}
 #advancedHistoryPage #advancedRegionalResults{display:grid;gap:7px}
 #advancedHistoryPage .history-region-header{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:9px}
 #advancedHistoryPage .history-region-header input,#advancedHistoryPage .history-region-header select{width:100%;min-width:0}
@@ -609,7 +611,8 @@ main>section:not(#home)>h2{display:none}
 body[data-mode="repair"] #pages{scroll-padding-top:var(--repair-clearance,0px)}
 #repairPage .tools{gap:8px}
 #repairPage .repair-group{font-size:12px;color:var(--muted);margin:8px 2px 0;font-weight:600}
-#repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;white-space:pre-line}
+#repairPage #repairResult{position:sticky;top:0;z-index:3;margin:0 0 8px;padding:8px 10px;background:var(--card);border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;white-space:pre-line;overflow-y:auto}
+#repairResult:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
 body[data-mode="repair"] #repairPage{overflow:visible}
 #repairPage .tool-row{padding:0;border:0;background:transparent;display:block}
 #repairPage .tool-row button{display:block;width:100%;text-align:left;min-height:43px;padding:10px 13px;border:1px solid var(--line);border-radius:10px}
@@ -850,7 +853,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     <div class="actions"><button id="fieldDiagnosticExport" data-action="field-diagnostics" aria-controls="fieldDiagnosticResult" disabled></button>
       <button id="draftEvidenceToggle" data-action="draft-evidence-toggle" aria-pressed="false" disabled></button></div>
     <p id="fieldDiagnosticResult" role="status" aria-live="polite" hidden></p>
-    <div class="actions"><button data-route="dashboard">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
+    <div class="actions"><button data-route="dashboard-advanced">打开完整 LOL 工作台</button><button data-route="presence">在线状态工具</button></div>
   </section>
   <section id="quicktools"><p id="directEntryStatus" role="status" aria-live="polite" hidden></p>
     <div class="actions" role="group" aria-label="快捷工具视图"><button data-action="insight-close" aria-pressed="true">快捷操作</button><button data-action="insight-open" aria-pressed="false">数据概览</button></div>
@@ -1402,10 +1405,12 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
       <div class="guide-card"><strong>英雄联盟安装目录</strong><small id="cleanupPath">等待读取</small></div>
       <div class="guide-card"><strong>当前权限</strong><small id="cleanupPrivilege">正在检测</small></div>
     </div>
-    <div class="cleanup-buttons">
-      <button id="cleanupDetect" data-action="cleanup-detect">自动识别</button>
-      <button id="cleanupSelect" data-action="cleanup-select">选择目录</button>
-      <button id="cleanupRefresh" data-action="cleanup-refresh">刷新状态</button>
+    <div id="cleanupLocation" role="group" tabindex="-1" aria-label="安装目录操作">
+      <div class="cleanup-buttons">
+        <button id="cleanupDetect" data-action="cleanup-detect">自动识别</button>
+        <button id="cleanupSelect" data-action="cleanup-select">选择目录</button>
+        <button id="cleanupRefresh" data-action="cleanup-refresh">刷新状态</button>
+      </div>
     </div>
     <div class="tool-row"><button id="cleanupDriver" data-action="cleanup-driver" title="通过已有系统工具执行，不新增安装器">启动驱动修复</button></div>
     <div class="tool-row"><button id="cleanupPreviewButton" data-action="cleanup-preview" title="先扫描并预览清理范围，游戏进程运行时不可执行。">扫描清理范围</button></div>
@@ -2662,9 +2667,11 @@ function markSidebar(){
 var crashWatchNoticeActive=false,repairQueryPending=false;
 function fitRepairResult(){
   var pages=get("pages"),result=get("repairResult");
-  var height=Math.ceil(result.getBoundingClientRect().height),pin=height<=pages.clientHeight/2;
-  result.style.position=pin?"":"static";
-  pages.style.setProperty("--repair-clearance",(pin?height+5:5)+"px");
+  // Queries live at the end of a long page. Keep their replies visible without covering the actions.
+  result.style.maxHeight=Math.floor(pages.clientHeight/2)+"px";
+  if(result.scrollHeight>result.clientHeight)result.tabIndex=0;
+  else result.removeAttribute("tabindex");
+  pages.style.setProperty("--repair-clearance",(Math.ceil(result.getBoundingClientRect().height)+5)+"px");
 }
 var repairSize=new ResizeObserver(function(){
   if(mode!=="repair")return;
@@ -2752,6 +2759,10 @@ function setMode(next,title){
   if(previous===mode&&mode==="quicktools")resetQuickInsights(false);
   if(previous!==mode){
     if(previous==="updates")resetAnnouncementLink();
+    if(previous==="cleanup"){
+      cleanupLocationRequest="";
+      if(get("cleanupStatus").parentElement===get("cleanupLocation"))showCleanupNotice("请先确认游戏安装目录");
+    }
     pendingQuickToggles.clear();
     if(previous==="home")get("homeAutomation").querySelectorAll("[data-setting]").forEach(clearSettingError);
     if(mode==="recommendation"&&sceneState&&(!sceneState.connected||sceneState.phase!=="ChampSelect")){
@@ -3027,22 +3038,24 @@ document.addEventListener("click",function(event){
     showCensusNote("正在统计软件数据");
     get("storageCensusRefresh").disabled=true;post("storage-census");return;
   }
-  if(target.dataset.action==="cleanup-refresh"){post("cleanup-refresh");return;}
-  if(target.dataset.action==="cleanup-select"){post("cleanup-select");return;}
-  if(target.dataset.action==="cleanup-detect"){
-    get("cleanupStatus").textContent="正在查找游戏安装位置";post("cleanup-detect");return;
+  if(target.dataset.action==="cleanup-refresh"){
+    if(get("cleanupStatus").parentElement===get("cleanupLocation"))showCleanupNotice("请核对上方的当前安装目录",true);
+    post("cleanup-refresh");return;
+  }
+  if(target.dataset.action==="cleanup-select"||target.dataset.action==="cleanup-detect"){
+    beginCleanupLocation(target);post(target.dataset.action);return;
   }
   if(target.dataset.action==="cleanup-driver"){post("cleanup-driver");return;}
   if(target.dataset.action==="cleanup-preview"){
     clearCleanupReview();resetCleanupResult();
-    get("cleanupStatus").textContent="正在检查安全清理范围";post("cleanup-preview");return;
+    showCleanupNotice("正在检查安全清理范围");post("cleanup-preview");return;
   }
   if(target.dataset.action==="cleanup-cancel"){
     if(mode!=="cleanup"||get("cleanupReview").hidden)return;
     clearCleanupReview();
     var scan=get("cleanupPreviewButton");
     (scan.disabled?get("routeTitle"):scan).focus();
-    post("cleanup-cancel");get("cleanupStatus").textContent="已取消本次预览（未执行删除）";
+    post("cleanup-cancel");showCleanupNotice("已取消本次预览（未执行删除）");
     return;
   }
   if(target.dataset.action==="cleanup-elevate"){post("cleanup-elevate");return;}
@@ -3052,7 +3065,7 @@ document.addEventListener("click",function(event){
     var rect=target.getBoundingClientRect(),view=get("pages").getBoundingClientRect();
     var engaged=document.activeElement===target&&rect.top<view.bottom&&rect.bottom>view.top;
     clearCleanupReview();
-    get("cleanupStatus").textContent="正在执行清理";
+    showCleanupNotice("正在执行清理");
     if(engaged)get("cleanupReceipt").focus();
     post("cleanup-confirm:"+token);return;
   }
@@ -3070,12 +3083,14 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.action==="updates-refresh"){
     get("updateRefresh").disabled=true;get("updateInstall").disabled=true;
+    setAnnouncementBusy(true);
     get("updateResult").textContent="正在检查版本";
     post("updates-refresh");return;
   }
   if(target.dataset.action==="updates-install"){
     if(target.disabled)return;
     get("updateInstall").disabled=true;get("updateRefresh").disabled=true;
+    setAnnouncementBusy(true);
     get("updateResult").textContent="正在下载并校验签名";post("updates-install");return;
   }
   if(target.dataset.action==="updates-exit"){post("updates-exit");return;}
@@ -3536,7 +3551,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("cleanupResultCounts").textContent="已删除 "+(Number(e.data.deletedFiles)||0)+" 个文件、"+
       (Number(e.data.deletedDirectories)||0)+" 个目录。受保护 "+(Number(e.data.protectedCount)||0)+
       " 项，已不存在 "+(Number(e.data.missing)||0)+" 项，失败 "+(Number(e.data.failures)||0)+" 项。";
-    get("cleanupStatus").textContent=e.data.partial?"清理部分完成":"清理已完成";
+    showCleanupNotice(e.data.partial?"清理部分完成":"清理已完成");
     cleanupResultScope={root:cleanupRootKey(get("cleanupPath").textContent),notice:get("cleanupStatus").textContent};
     return;
   }
@@ -3549,7 +3564,14 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       "driver-started":"已启动既有驱动修复流程","driver-failed":"驱动修复启动失败，请检查本地日志",
       "driver-retry-failed":"驱动修复曾启动，本次启动失败，请检查本地日志","elevation-failed":"未获得管理员授权",
       failed:"操作未完成，请检查本地日志"};
-    get("cleanupStatus").textContent=dictionary[e.data.status]||"状态待确认";
+    var pathResult=e.data.status==="directory-saved"||e.data.status==="detect-failed"||
+      (e.data.status==="invalid-directory"&&cleanupLocationRequest);
+    var notice=dictionary[e.data.status]||"状态待确认";
+    if(pathResult&&e.data.status==="invalid-directory"){
+      notice=cleanupLocationRequest==="select"&&!get("cleanupPreviewButton").disabled?
+        "新目录未确认，仍显示原目录，请刷新核对":"新目录未确认，请刷新状态核对当前目录";
+    }
+    showCleanupNotice(notice,pathResult);
     if(e.data.status!=="scanning"&&e.data.status!=="deleting"&&e.data.status!=="driver-started"&&e.data.status!=="directory-saved"){
       clearCleanupReview();
     }
@@ -3605,6 +3627,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
       messages[e.data.status]||"版本状态待确认";
     get("updateResult").textContent="";
     var busy=["checking","downloading","installing"].includes(e.data.status);
+    if(e.data.status==="checking"||e.data.status==="unavailable")onlineSnapshotMissing=true;
+    setAnnouncementBusy(busy);
     get("updateRefresh").disabled=busy;
     get("updateAuto").disabled=updateForced||busy;
     get("updateInstall").disabled=busy||!onlineCanInstall;
@@ -3738,6 +3762,8 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     var labels={success:"操作完成",failed:"执行失败","no-target":"没有可退出的游戏",unavailable:"修复服务不可用"};
     var statusText=e.data.message||labels[e.data.status]||"操作未完成";
     get("repairResult").textContent=statusText;
+    get("repairResult").scrollTop=0;
+    if(mode==="repair")fitRepairResult();
     if(mode==="quicktools")get("toolResult").textContent=statusText;
     if(mode==="home")get("homeActionResult").textContent=statusText;
     return;
@@ -4449,6 +4475,25 @@ function renderStorageCensus(data){
   var last=data.maintainedUtc?new Date(data.maintainedUtc):null;
   get("storageCensusMaintenance").textContent=last&&!isNaN(last.getTime())?"最近自动维护："+last.toLocaleString():"尚无自动维护结果";
 }
+var cleanupLocationRequest="";
+function showCleanupNotice(message,location){
+  var status=get("cleanupStatus"),box=get(location?"cleanupLocation":"cleanupReceipt");
+  if(status.parentElement!==box)box.insertBefore(status,location?null:get("cleanupResultDetail"));
+  status.textContent=message;
+  cleanupLocationRequest="";
+}
+function beginCleanupLocation(button){
+  var group=get("cleanupLocation"),detect=button===get("cleanupDetect");
+  if(detect)showCleanupNotice("正在查找游戏安装位置",true);
+  // The native picker does not send an event on Cancel. Never leave a previous success looking new.
+  else if(get("cleanupStatus").parentElement===group)showCleanupNotice("请核对上方的当前安装目录",true);
+  cleanupLocationRequest=detect?"detect":"select";
+  if(document.activeElement!==button)return;
+  var rect=button.getBoundingClientRect(),view=get("pages").getBoundingClientRect();
+  if(detect&&button.matches(":focus-visible"))group.focus({preventScroll:true});
+  if(rect.top<view.bottom&&rect.bottom>view.top&&(rect.bottom+48>view.bottom||rect.top<view.top))
+    button.parentElement.scrollIntoView({block:"center",inline:"nearest"});
+}
 var cleanupResultScope=null;
 function cleanupRootKey(path){
   var key=String(path||"").replace(/\//g,"\\");
@@ -4525,7 +4570,12 @@ get("cloudGameRestore").addEventListener("change",function(){
 get("updateAuto").addEventListener("change",function(){
   post("updates-auto:"+(get("updateAuto").checked?"true":"false"));
 });
-var announcementLinkPending=false;
+var announcementLinkPending=false,onlineSnapshotMissing=false;
+// Checking discards the native snapshot. A failed download, unlike a failed check, keeps it.
+function setAnnouncementBusy(busy){
+  if(busy||onlineSnapshotMissing)resetAnnouncementLink();
+  get("announcementLink").disabled=busy||onlineSnapshotMissing;
+}
 function resetAnnouncementLink(){
   announcementLinkPending=false;
   get("announcementLinkResult").textContent="";
@@ -4537,6 +4587,8 @@ function renderOnlineAnnouncement(data){
   get("announcementBody").textContent=data.announcement&&data.announcement.body||"暂无公告内容";
 }
 function renderOnlineState(data){
+  onlineSnapshotMissing=false;
+  setAnnouncementBusy(false);
   renderOnlineAnnouncement(data);
   get("updateResult").textContent="";
   updateForced=!!data.forced;

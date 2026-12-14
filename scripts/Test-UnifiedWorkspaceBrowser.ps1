@@ -630,6 +630,19 @@ var incidentResult=document.querySelector('#repairResult');
 scenePass=scenePass&&incidentResult.textContent.includes('\n界面渲染进程 · 未响应')&&
  incidentResult.textContent.includes('后台 1 · 界面 0')&&
  getComputedStyle(incidentResult).whiteSpace==='pre-line';
+var incidentPane=document.querySelector('#pages'),previousIncidentHeight=incidentPane.style.maxHeight;
+incidentPane.style.maxHeight='300px';
+incidentPane.scrollTop=incidentPane.scrollHeight;
+sendFixture({type:'repair-result',status:'success',message:Array(8).fill('Fixture incident').join('\n')+'\nPartial fixture'});
+var incidentBox=incidentResult.getBoundingClientRect(),incidentView=incidentPane.getBoundingClientRect();
+scenePass=scenePass&&incidentBox.top>=incidentView.top-1&&incidentBox.bottom<=incidentView.bottom&&
+ incidentBox.height<=incidentPane.clientHeight/2+1&&incidentResult.tabIndex===0;
+incidentResult.scrollTop=incidentResult.scrollHeight;
+scenePass=scenePass&&incidentResult.scrollTop>0;
+incidentPane.style.maxHeight=previousIncidentHeight;
+sendFixture({type:'repair-result',status:'failed',message:'Unavailable fixture'});
+scenePass=scenePass&&incidentResult.scrollTop===0&&incidentResult.tabIndex===-1&&incidentResult.textContent==='Unavailable fixture';
+incidentPane.scrollTop=0;
 var inspectDump=document.querySelector('#repairPage [data-repair-action="inspect-local-dump"]');
 inspectDump.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:inspect-local-dump';
@@ -1106,6 +1119,23 @@ scenePass=scenePass&&cleanupReview.hidden&&document.activeElement===cleanupScan&
  sendFixture({type:'cleanup-result',status:'directory-saved'});sendFixture({...scope,path:'X:/Mock/Elsewhere'});
  scenePass=scenePass&&receipt.hidden&&!counts.textContent&&document.getElementById('cleanupStatus').textContent.includes('已保存')&&
   window.__sceneCommands.slice(start).join(',')==='cleanup-confirm:'+token;
+ pages.style.maxHeight=limit;
+}
+{
+ const scope={type:'cleanup-state',valid:true,path:'X:/Mock/Root',configured:true,administrator:false,busy:false,previewActive:false};
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,start=window.__sceneCommands.length;
+ const select=document.getElementById('cleanupSelect'),detect=document.getElementById('cleanupDetect');
+ const feedback=document.getElementById('cleanupStatus');
+ pages.style.maxHeight='210px';sendFixture(scope);
+ select.focus();select.scrollIntoView({block:'end'});select.click();
+ sendFixture({type:'cleanup-result',status:'invalid-directory'});
+ scenePass=scenePass&&document.activeElement===select&&choiceFeedbackVisible(feedback)&&feedback.textContent.includes('仍显示原目录')&&
+  document.getElementById('cleanupPath').textContent===scope.path;
+ detect.focus();detect.click();sendFixture({...scope,busy:true});
+ sendFixture({type:'cleanup-result',status:'directory-saved'});sendFixture(scope);
+ scenePass=scenePass&&document.activeElement.id==='cleanupLocation'&&choiceFeedbackVisible(feedback)&&feedback.textContent.includes('已保存');
+ select.focus();select.click();
+ scenePass=scenePass&&!feedback.textContent.includes('已保存')&&window.__sceneCommands.slice(start).join(',')==='cleanup-select,cleanup-detect,cleanup-select';
  pages.style.maxHeight=limit;
 }
 sendFixture('detail:efficiency');
@@ -2134,6 +2164,10 @@ var startupButton=document.querySelector('#startupDiagnosticCheck');
 var startupSummary=document.querySelector('#startupDiagnosticResult');
 var startupRows=document.querySelector('#startupDiagnosticRows');
 var startupPass=startupButton.disabled&&startupSummary.hidden&&startupRows.hidden;
+var statusDashboard=document.querySelector('#clientStatus [data-route^="dashboard"]'),statusStart=window.__sceneCommands.length;
+statusDashboard.click();
+startupPass=startupPass&&statusDashboard.textContent.includes(document.querySelector('#advancedDashboardPage h2').textContent)&&
+ window.__sceneCommands.slice(statusStart).join(',')===(innerWidth<=650&&!document.querySelector('#other').hidden?'sidebar:close,':'')+'open:dashboard-advanced';
 sendFixture({type:'status',observed:true,connected:false});
 sendFixture({type:'startup-diagnostic',action:'Startup check fixture',busy:false});
 var startupGroup=document.querySelector('#startupDiagnosticActions');
@@ -2239,6 +2273,28 @@ announcementPass=announcementPass&&[false,true].every(function(forced){
  }
  sendFixture({type:'online-announcement',announcement:null,announcementLink:false});
  return retry&&link.hidden&&!feedback.textContent&&status.textContent===current&&install.disabled===forced;
+});
+announcementPass=announcementPass&&[false,true].every(function(forced){
+ var link=document.querySelector('#announcementLink'),refresh=document.querySelector('#updateRefresh');
+ var valid={type:'online-state',canInstall:true,forced:forced,announcementLink:true,announcement:{title:'Last',body:announcementCopy}};
+ var status=function(value){sendFixture({type:'online-status',status:value});};
+ var blocked=function(title){
+  var n=window.__sceneCommands.length;link.click();
+  return link.disabled&&!link.hidden&&window.__sceneCommands.length===n&&
+   document.querySelector('#announcementTitle').textContent===title&&document.querySelector('#announcementBody').textContent===announcementCopy;
+ };
+ sendFixture(valid);refresh.click();
+ var pass=blocked('Last');
+ status('checking');pass=pass&&blocked('Last');
+ status('unavailable');pass=pass&&!refresh.disabled&&blocked('Last');
+ if(!forced){status('saved');pass=pass&&blocked('Last');}
+ sendFixture(valid);pass=pass&&!link.disabled;
+ document.querySelector('#updateInstall').click();pass=pass&&blocked('Last');
+ status('downloading');sendFixture({type:'online-announcement',announcementLink:true,announcement:{title:'Next',body:announcementCopy}});
+ pass=pass&&blocked('Next');
+ status(forced?'failed':'canceled');
+ var n=window.__sceneCommands.length;link.click();
+ return pass&&!link.disabled&&window.__sceneCommands.length===n+1&&window.__sceneCommands.at(-1)==='updates-link';
 });
 var onlineLifecyclePass=[false,true].every(function(forced){
  var bar=document.querySelector('#updateProgress'),result=document.querySelector('#updateResult');

@@ -284,7 +284,7 @@ namespace FACM.League
                     Text = title,
                     Tone = tone,
                     TabStop = true,
-                    AccessibleName = title,
+                    // Let WinForms expose the current Text as the name when toggle captions change.
                     Font = new Font(FacmThemeRuntime.Current.FontName, 9.5F, FontStyle.Bold)
                 },
                 Separator = new Panel { BackColor = FacmDesignSystem.BorderSoft, TabStop = false }
