@@ -2686,10 +2686,11 @@ function scrollToControl(element){
   if(element)requestAnimationFrame(function(){if(element.isConnected&&element.getClientRects().length)element.scrollIntoView({block:"start",inline:"nearest"});});
 }
 // Only an explicit keyboard result gets focus; pointer and host navigation keep their own focus.
-var incidentKeyOrigin=null;
-document.addEventListener("pointerdown",function(){incidentKeyOrigin=null;detailKeyOrigin=null;},true);
+var repairReadSections={performance:"ux-status",settings:"ux-audio-status",incidents:"client-incidents"};
+var repairKeyOrigin=null;
+document.addEventListener("pointerdown",function(){repairKeyOrigin=null;detailKeyOrigin=null;},true);
 function enterSection(route,section){
-  var keyOrigin=incidentKeyOrigin;incidentKeyOrigin=null;
+  var keyOrigin=repairKeyOrigin;repairKeyOrigin=null;
   if(activeRoute!==route)return;
   activeSection=section;markSidebar();pendingRewardEntry="";
   if(route==="live"){
@@ -2698,13 +2699,13 @@ function enterSection(route,section){
     return;
   }
   if(route==="repair"){
-    var action={window:"window",performance:"ux-status",settings:"ux-audio-status",incidents:"client-incidents"}[section];
+    var action=section==="window"?"window":repairReadSections[section];
     var control=action&&document.querySelector('#repairPage [data-repair-action="'+action+'"]');
     if(control)scrollToControl(control);
-    if(keyOrigin&&section==="incidents"&&control&&!control.disabled)requestAnimationFrame(function(){
-      if(mode!=="repair"||activeSection!=="incidents"||updateForced||control.disabled||!control.getClientRects().length)return;
+    if(keyOrigin&&section===keyOrigin.section&&control&&!control.disabled)requestAnimationFrame(function(){
+      if(mode!=="repair"||activeSection!==section||updateForced||control.disabled||!control.getClientRects().length)return;
       var focus=document.activeElement;
-      if(focus===keyOrigin||focus===get("routeTitle")||focus===get("sidebarToggle"))control.focus({preventScroll:true});
+      if(focus===keyOrigin.focus||focus===get("routeTitle")||focus===get("sidebarToggle"))control.focus({preventScroll:true});
     });
     return;
   }
@@ -2744,7 +2745,7 @@ function setMode(next,title){
   activeRoute=title||"";activeSection="";pendingRewardEntry="";markSidebar();
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
-  if(mode!=="repair")incidentKeyOrigin=null;
+  if(mode!=="repair")repairKeyOrigin=null;
   detailKeyOrigin=null;
   var recentBack=recentOrigin&&recentOrigin.back&&previous==="player-advanced"&&mode==="player";
   if(!recentBack&&!(previous==="player"&&mode==="player-advanced"))recentOrigin=null;
@@ -3353,8 +3354,9 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.route&&titles[target.dataset.route]){
     if(!confirmQuickMessageDiscard(target.dataset.route==="quick-messages"))return;
-    incidentKeyOrigin=event.detail===0&&sidebarOpen&&target.dataset.route==="repair"&&target.dataset.section==="incidents"&&
-      (document.activeElement===target||document.activeElement===get("toolSearch"))?document.activeElement:null;
+    repairKeyOrigin=event.detail===0&&sidebarOpen&&target.dataset.route==="repair"&&repairReadSections[target.dataset.section]&&
+      (document.activeElement===target||document.activeElement===get("toolSearch"))?
+      {section:target.dataset.section,focus:document.activeElement}:null;
     if(sidebarOpen&&innerWidth<=650)requestSidebar(false);
     post(target.dataset.section?"open-section:"+target.dataset.route+"#"+target.dataset.section:"open:"+target.dataset.route);return;
   }
@@ -3372,7 +3374,7 @@ function navigateBack(){
   else if(confirmQuickMessageDiscard(false))postBack();
 }
 document.addEventListener("keydown",function(event){
-  if(!event.repeat){incidentKeyOrigin=null;detailKeyOrigin=null;}
+  if(!event.repeat){repairKeyOrigin=null;detailKeyOrigin=null;}
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
@@ -3465,7 +3467,8 @@ document.addEventListener("keydown",function(event){
     event.preventDefault();return;
   }
   // Focus moved from the search, not an instruction to run diagnostics.
-  if(event.key==="Enter"&&event.repeat&&mode==="repair"&&target&&target.dataset&&target.dataset.repairAction==="client-incidents"){
+  if(event.key==="Enter"&&event.repeat&&mode==="repair"&&target&&target.dataset&&
+      Object.values(repairReadSections).includes(target.dataset.repairAction)){
     event.preventDefault();return;
   }
   // Home restores focus to client status. Do not let the same Enter press open it.

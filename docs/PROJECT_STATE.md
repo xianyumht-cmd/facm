@@ -1,5 +1,7 @@
 ## 2026-12-14 — 3.5.102 local Glass UX candidate
 
+An advanced regional lookup that confirms a changed account invalidates any prior local match list and cancels in-flight pagination; an initial pending local load, a cancelled lookup, or an unknown result does not invalidate it. Keyboard selection of the client or performance settings search result focuses the corresponding read-only control without issuing a query on the same Enter press. Existing native reads and account authentication were not exercised.
+
 During update dispatch, the auto-check toggle is disabled before the host handshake. A held Enter opens an announcement link only once. A profile write attempted during an in-progress preview reports that it did not execute and preserves the selected hero and skin; a real session change still invalidates them. The native settings popup displays the startup auto-check tick. The offline fixtures did not use actual profile mutations, settings, downloads or League.
 
 Production is signed 3.5.102, nonforced. Official tag `390367b3` and enabled manifest on `main@226636d1` have identical application source. The local audit branch is not an online update. It closes the narrow overlay on Home without closing the wide sidebar, informs the user when the lobby process is present but the native bridge is detached or game observations are still unknown, and uses a neutral heading for titleless announcements with real content.

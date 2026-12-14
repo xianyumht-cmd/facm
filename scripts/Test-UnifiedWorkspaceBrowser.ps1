@@ -2713,6 +2713,25 @@ var heldIncident=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:tr
 document.activeElement.dispatchEvent(heldIncident);
 sidebarPass=sidebarPass&&document.activeElement===clientIncidents&&heldIncident.defaultPrevented&&
  window.__sceneCommands.slice(incidentStart).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#incidents';
+// Read-only settings results must be keyboard-ready, but the initial Enter must not query.
+[['settings','ux-audio-status'],['performance','ux-status']].forEach(function(pair){
+ sendFixture('sidebar:open');
+ var entry=document.querySelector('#other [data-route="repair"][data-section="'+pair[0]+'"]');
+ var query=document.querySelector('#repairPage [data-repair-action="'+pair[1]+'"]');
+ search.focus();search.value=entry.textContent.trim();search.dispatchEvent(new Event('input',{bubbles:true}));
+ var start=window.__sceneCommands.length,frames=[];
+ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ if(innerWidth<=650)sendFixture('sidebar:close');
+ try {
+  window.requestAnimationFrame=function(fn){return frames.push(fn);};
+  sendFixture('detail:repair');sendFixture({type:'repair-state',available:true});sendFixture('section:repair#'+pair[0]);
+ } finally {window.requestAnimationFrame=savedIncidentFrame;}
+ frames.forEach(function(fn){fn(performance.now());});
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ document.activeElement.dispatchEvent(held);
+ sidebarPass=sidebarPass&&document.activeElement===query&&held.defaultPrevented&&
+  window.__sceneCommands.slice(start).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#'+pair[0];
+});
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');sendFixture('home');
 sendFixture('detail:live');
 var viewLiveRefresh=document.querySelector('#liveRefresh'),viewLiveGroup=document.querySelector('#liveActions');
