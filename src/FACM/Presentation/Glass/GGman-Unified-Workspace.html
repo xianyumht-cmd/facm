@@ -2687,15 +2687,28 @@ function scrollToControl(element){
 }
 // Only an explicit keyboard result gets focus; pointer and host navigation keep their own focus.
 var repairReadSections={performance:"ux-status",settings:"ux-audio-status",incidents:"client-incidents"};
-var repairKeyOrigin=null;
-document.addEventListener("pointerdown",function(){repairKeyOrigin=null;detailKeyOrigin=null;},true);
+var repairKeyOrigin=null,highlightEntry=null;
+document.addEventListener("pointerdown",function(){repairKeyOrigin=null;detailKeyOrigin=null;highlightEntry=null;},true);
 function enterSection(route,section){
   var keyOrigin=repairKeyOrigin;repairKeyOrigin=null;
   if(activeRoute!==route)return;
   activeSection=section;markSidebar();pendingRewardEntry="";
   if(route==="live"){
-    if(section==="highlight"){get("liveHighlightPanel").open=true;scrollToControl(get("liveHighlightPanel"));}
-    else if(section==="companion")scrollToControl(get("companionReopen"));
+    if(section==="highlight"){
+      var panel=get("liveHighlightPanel"),entry=highlightEntry;
+      panel.open=true;
+      requestAnimationFrame(function(){
+        if(entry!==highlightEntry||mode!=="live"||activeSection!=="highlight"||updateForced||!panel.open||!panel.getClientRects().length)return;
+        if(!entry){panel.scrollIntoView({block:"start",inline:"nearest"});return;}
+        var focus=document.activeElement;
+        if(entry.origin&&focus!==entry.origin&&focus!==get("routeTitle")&&focus!==get("sidebarToggle"))return;
+        panel.scrollIntoView({block:"start",inline:"nearest"});
+        if(entry.origin)panel.querySelector("summary").focus({preventScroll:true});
+        entry.at=get("pages").scrollTop;
+        if(!get("liveRefresh").disabled)highlightEntry=null;
+      });
+    }
+    else if(section==="companion"){highlightEntry=null;scrollToControl(get("companionReopen"));}
     return;
   }
   if(route==="repair"){
@@ -2746,6 +2759,7 @@ function setMode(next,title){
   get("directEntryStatus").hidden=true;
   mode=next==="quicktools"?"quicktools":next==="appearance"?"appearance":next==="client-status"?"client-status":next==="matchmaking-settings"?"matchmaking-settings":next==="auto-selection"?"auto-selection":next==="postgame-settings"?"postgame-settings":next==="dashboard"?"dashboard":next==="dashboard-advanced"?"dashboard-advanced":next==="profile-customization"?"profile-customization":next==="player-advanced"?"player-advanced":next==="presence"?"presence":next==="repair"?"repair":next==="live"?"live":next==="bench"?"bench":next==="player"?"player":next==="mayhem"?"mayhem":next==="recommendation"?"recommendation":next==="cloud-sync"?"cloud-sync":next==="updates"?"updates":next==="cleanup"?"cleanup":next==="profile"?"profile":next==="efficiency-advanced"?"advanced-tools":next==="quick-messages"?"quick-messages":next==="detail"?"detail":next==="more"?"more":"home";
   if(mode!=="repair")repairKeyOrigin=null;
+  if(mode!=="live"||(highlightEntry&&highlightEntry.at!=null))highlightEntry=null;
   detailKeyOrigin=null;
   var recentBack=recentOrigin&&recentOrigin.back&&previous==="player-advanced"&&mode==="player";
   if(!recentBack&&!(previous==="player"&&mode==="player-advanced"))recentOrigin=null;
@@ -3354,6 +3368,8 @@ document.addEventListener("click",function(event){
   }
   if(target.dataset.route&&titles[target.dataset.route]){
     if(!confirmQuickMessageDiscard(target.dataset.route==="quick-messages"))return;
+    highlightEntry=sidebarOpen&&target.dataset.route==="live"&&target.dataset.section==="highlight"?
+      {origin:event.detail===0&&(document.activeElement===target||document.activeElement===get("toolSearch"))?document.activeElement:null}:null;
     repairKeyOrigin=event.detail===0&&sidebarOpen&&target.dataset.route==="repair"&&repairReadSections[target.dataset.section]&&
       (document.activeElement===target||document.activeElement===get("toolSearch"))?
       {section:target.dataset.section,focus:document.activeElement}:null;
@@ -3374,7 +3390,10 @@ function navigateBack(){
   else if(confirmQuickMessageDiscard(false))postBack();
 }
 document.addEventListener("keydown",function(event){
-  if(!event.repeat){repairKeyOrigin=null;detailKeyOrigin=null;}
+  if(!event.repeat){
+    repairKeyOrigin=null;detailKeyOrigin=null;
+    if(event.key!=="Tab"||!highlightEntry||highlightEntry.at==null)highlightEntry=null;
+  }
   if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
   var target=event.target;
   var editing=!!(target&&(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
@@ -3474,6 +3493,10 @@ document.addEventListener("keydown",function(event){
   // Home restores focus to client status. Do not let the same Enter press open it.
   if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
       target&&target.dataset&&(target===get("homeTopStatus")||["back","home"].includes(target.dataset.action))){
+    event.preventDefault();return;
+  }
+  // An Enter that opened the result must not immediately close the disclosure.
+  if(event.repeat&&event.key==="Enter"&&activeSection==="highlight"&&target===get("liveHighlightPanel").querySelector("summary")){
     event.preventDefault();return;
   }
   // A held Enter can follow restored focus from a search result to the toggle.
@@ -3735,7 +3758,18 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="highlight-status"){renderHighlightStatus(e.data);return;}
-  if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){renderLive(e.data);return;}
+  if(e.data&&typeof e.data==="object"&&e.data.type==="live-details"){
+    // An arriving roster can push the requested panel entirely out of view. Respect intervening input and scrolling.
+    var entry=highlightEntry;
+    if(!entry||entry.at==null){renderLive(e.data);return;}
+    highlightEntry=null;
+    var panel=get("liveHighlightPanel");
+    var reveal=entry.at===get("pages").scrollTop&&mode==="live"&&activeSection==="highlight"&&!updateForced&&panel.open&&
+      (!entry.origin||panel.contains(document.activeElement));
+    renderLive(e.data);
+    if(reveal)panel.scrollIntoView({block:"start",inline:"nearest"});
+    return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-loading"){
     liveDisplayPhase=null;liveRows=[];
     get("livePlayers").replaceChildren();get("liveBans").replaceChildren();get("liveBans").hidden=true;
@@ -3743,6 +3777,7 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     get("liveSummary").textContent="正在读取当前对局";return;
   }
   if(e.data&&typeof e.data==="object"&&e.data.type==="live-failed"){
+    if(highlightEntry&&highlightEntry.at!=null)highlightEntry=null;
     liveDisplayPhase=null;
     get("liveRefresh").disabled=false;get("liveSgpRefresh").disabled=true;
     get("livePlayers").dataset.sgp="false";

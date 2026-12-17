@@ -1,4 +1,6 @@
-## 2026-12-14 — 3.5.102 local Glass UX candidate
+## 2026-12-17 — 3.5.102 local Glass UX candidate
+
+The local Glass candidate keeps the requested highlight panel visible when a delayed live roster arrives. Keyboard navigation focuses the disclosure without triggering capture; a repeated Enter cannot collapse it immediately. Manual scrolling and navigation take precedence. The isolated package passed both offline CLI smoke checks, the Edge browser fixture (52 captures, two themes), and 238 focused checks across four sizes. No real game, capture, or WebView2 host was exercised.
 
 An advanced regional lookup that confirms a changed account invalidates any prior local match list and cancels in-flight pagination; an initial pending local load, a cancelled lookup, or an unknown result does not invalidate it. Keyboard selection of the client or performance settings search result focuses the corresponding read-only control without issuing a query on the same Enter press. Existing native reads and account authentication were not exercised.
 

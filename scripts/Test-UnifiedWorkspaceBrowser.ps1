@@ -2732,6 +2732,34 @@ sidebarPass=sidebarPass&&document.activeElement===clientIncidents&&heldIncident.
  sidebarPass=sidebarPass&&document.activeElement===query&&held.defaultPrevented&&
   window.__sceneCommands.slice(start).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#'+pair[0];
 });
+// A delayed roster must not bury the chosen highlight panel or override a deliberate scroll.
+function checkHighlightHandoff(scrollAway){
+ sendFixture('home');sendFixture('sidebar:open');
+ var entry=document.querySelector('#other [data-route="live"][data-section="highlight"]');
+ var panel=document.querySelector('#liveHighlightPanel'),summary=panel.querySelector('summary');
+ var pages=document.querySelector('#pages'),start=window.__sceneCommands.length;
+ search.focus();search.value=entry.textContent.trim();search.dispatchEvent(new Event('input',{bubbles:true}));
+ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ if(innerWidth<=650)sendFixture('sidebar:close');
+ var frames=[],saved=window.requestAnimationFrame;
+ try {
+  window.requestAnimationFrame=function(fn){return frames.push(fn);};
+  sendFixture('detail:live');sendFixture({type:'live-loading'});sendFixture('section:live#highlight');
+ } finally {window.requestAnimationFrame=saved;}
+ frames.forEach(function(fn){fn(performance.now());});
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ document.activeElement.dispatchEvent(held);
+ var opened=panel.open&&document.activeElement===summary&&held.defaultPrevented&&pages.scrollTop>0;
+ if(scrollAway)pages.scrollTop=0;
+ var rows=Array.from({length:10},function(_,i){return {name:'Fixture'+i,side:i<5?'ally':'enemy'};});
+ sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'1',players:rows});
+ var rect=summary.getBoundingClientRect(),viewport=pages.getBoundingClientRect();
+ return opened&&panel.open&&document.activeElement===summary&&
+  (scrollAway?pages.scrollTop===0:rect.top>=viewport.top-0.5&&rect.bottom<=viewport.bottom+0.5)&&
+  window.__sceneCommands.slice(start).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:live#highlight';
+}
+var revealHighlight=checkHighlightHandoff(false),leaveHighlight=checkHighlightHandoff(true);
+sidebarPass=sidebarPass&&revealHighlight&&leaveHighlight;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');sendFixture('home');
 sendFixture('detail:live');
 var viewLiveRefresh=document.querySelector('#liveRefresh'),viewLiveGroup=document.querySelector('#liveActions');
