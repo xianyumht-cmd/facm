@@ -140,7 +140,8 @@ namespace FACM.League
             _phase = phase ?? throw new ArgumentNullException(nameof(phase));
         }
 
-        internal async Task<bool> SendAsync(string text, int intervalMilliseconds, CancellationToken cancellationToken = default(CancellationToken))
+        internal async Task<bool> SendAsync(string text, int intervalMilliseconds, CancellationToken cancellationToken = default(CancellationToken),
+            Func<bool> selectionCurrent = null)
         {
             var normalized = LeagueQuickMessagePresets.NormalizeMessage(text);
             if (normalized.Length == 0 || intervalMilliseconds < 0 || intervalMilliseconds > 5000) return false;
@@ -157,7 +158,12 @@ namespace FACM.League
                 var token = current.Token;
                 // Hotkey modifier keys must be up before Enter or Unicode injection.
                 for (var attempt = 0; attempt < 25 && !_input.AreModifiersReleased(); attempt++)
+                {
+                    // A panel choice must not survive a focus change while waiting for Ctrl/Alt/Shift.
+                    if (selectionCurrent != null && (!selectionCurrent() || !_input.IsGameForeground())) return false;
                     await Task.Delay(20, token).ConfigureAwait(false);
+                }
+                if (selectionCurrent != null && !selectionCurrent()) return false;
                 if (!_input.AreModifiersReleased()) return false;
                 var lines = normalized.Split('\n');
                 for (var index = 0; index < lines.Length; index++)

@@ -1,3 +1,15 @@
+## 2026-12-29 — Random quick messages
+
+Open 快捷消息 → 随机喊话. Import a local TXT file with one line per message or a JSON string array. Supported text decoding is UTF-8 with GB18030 fallback. Limits are 1 MiB per file, 120 characters per line, 500 unique entries and 8000 characters for the serialized array. Check the merged draft, choose an unused function key, and save. Clearing the library requires switching the key off before saving. The key remains visible to the game.
+
+During live acceptance check a short press, held key, modifier combination, focus loss, phase change, and return to game with the key still down. Verify fixed and panel presets remain unchanged. Use an isolated folder to avoid modifying user settings.
+
+## 2026-12-29 — Verify the in-game quick-message panel
+
+Build Release and run GGman.exe with --league-history-test, --facm-host-test and --performance-contract-test separately. For the unified candidate, use /p:UseUnifiedReleaseCandidate=true and ensure NuGetPackageRoot ends with a directory separator when the package cache is overridden. Use separate OutputPath directories for the unified and native builds. Confirm the unified EXE contains GGman-Quick-Panel.html and GGman-Unified-Workspace.html and passes --unified-bundle-smoke and --unified-workspace-smoke. Run scripts/Test-UnifiedWorkspaceBrowser.ps1 with an isolated RUNNER_TEMP.
+
+For live acceptance, open 快捷消息 → 喊话面板. Check the default 关闭, set Ctrl and save distinct messages in 1 and 0. In a borderless or windowed practice game, hold Ctrl, select via digit or mouse, then release Ctrl within 500 ms. Verify a single intended line, no focus change, no action for an empty slot, and no replay after Alt+Tab. Check the lobby and champion select remain unchanged, then disable and reopen settings. Polling leaves game shortcuts active. Exclusive fullscreen, elevated input restrictions and existing chat focus can affect the result.
+
 ## 2026-12-09 — Verify automation presets and portrait ratings
 
 Use the host contract for preset persistence round-trip, rollback, custom/undo, missing prerequisites, and the existing automation regressions. The Glass browser contract exercises preset preview/apply/undo and one, three, five, six and ten real tiles, first-pick and swap commands, delayed icon and tier data, stale pointer presses, mode changes and clipping. The companion contracts check slot stability, mode isolation, Mayhem boundaries and partial fallback. Windows/Tencent observation separately checks visible data sources, actual League stage behavior, keyboard/DPI and configured loadout selection.

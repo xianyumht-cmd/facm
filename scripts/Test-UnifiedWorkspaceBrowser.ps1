@@ -780,9 +780,33 @@ var quickButton=document.querySelector('#quickSave'),commandCount=window.__scene
 sendFixture({type:'quick-message-result',status:'unavailable'});
 quickButton.click();
 scenePass=scenePass&&quickButton.disabled&&window.__sceneCommands.length===commandCount;
-var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
+var quickFixture={type:'quick-message-settings',panelLabel:'喊话面板',panelKey:'',panelSlots:Array(10).fill(''),panelOff:'关闭',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
 sendFixture(quickFixture);
 var quickDraft=document.querySelector('#quickPreset0');
+var panelEntry=document.querySelector('#quickPanel');
+scenePass=scenePass&&!panelEntry.hidden&&panelEntry.textContent===quickFixture.panelLabel;
+panelEntry.click();
+var panelFields=document.querySelectorAll('#quickPanelRows input');
+scenePass=scenePass&&panelFields.length===10&&panelFields[9].maxLength===120&&!document.querySelector('#quickPanelPage').hidden;
+document.querySelector('#quickPanelKey').value='Ctrl';panelFields[9].value='集合';
+document.querySelector('#quickPanelSave').click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-panel-save:'+JSON.stringify(['Ctrl',...Array(9).fill(''),'集合']);
+sendFixture({type:'quick-panel-result',saved:true,message:'OK'});
+document.querySelector('#quickRandom').click();
+var randomField=document.querySelector('#randomLines'),randomKey=document.querySelector('#randomKey');
+scenePass=scenePass&&randomKey.value===''&&randomField.value==='';
+parseRandomFile('lines.txt',new TextEncoder().encode(' A01\r\n\nA02\nA01'));
+parseRandomFile('extra.json',new TextEncoder().encode('["A02","A03"]'));
+scenePass=scenePass&&randomField.value==='A01\nA02\nA03';
+var beforeInvalid=randomField.value;
+try{parseRandomFile('bad.json',new TextEncoder().encode('[3]'));scenePass=false;}catch(e){}
+scenePass=scenePass&&randomField.value===beforeInvalid;
+randomKey.value='F8';
+document.querySelector('#randomSave').click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-random-save:F8:["A01","A02","A03"]';
+sendFixture({type:'quick-random-result',status:'saved'});
+document.querySelector('#quickFixed').click();
+scenePass=scenePass&&document.querySelector('#quickPanelPage').hidden&&quickDraft.value==='Fixture';
 // A light raised surface paired with this palette's pale text used to hide presets.
 {
  const grid={id:'brutalist-grid',background:'#0A0A0A',surface:'#0F0F0F',surfaceRaised:'#EFECE0',
@@ -2563,7 +2587,19 @@ indexPass=indexPass&&heldNav(document.querySelector('#detail .back'),{key:'Enter
 sendFixture('home');
 indexPass=indexPass&&heldNav(navTop,{key:'Enter'})&&heldNav(navTop,{key:'ArrowLeft',altKey:true})&&
  window.__sceneCommands.length===navStart;
+var joinGroupButton=document.getElementById('joinGroup');
+sendFixture({type:'group-invite-text',button:'加入测试群',title:'Group 12345678',accessible:'Join',web:'Web',opening:'Opening',desktop:'Desktop',browser:'Browser',failed:'Failed'});
+indexPass=indexPass&&joinGroupButton.textContent==='加入测试群'&&joinGroupButton.title==='Group 12345678';
+indexPass=indexPass&&heldNav(joinGroupButton,{key:'Enter'})&&joinGroupButton.offsetWidth>0;
+joinGroupButton.click();joinGroupButton.click();
+indexPass=indexPass&&window.__sceneCommands.length===navStart+1&&window.__sceneCommands.at(-1)==='join-ggking';
+sendFixture('group-invite:desktop');
+indexPass=indexPass&&document.querySelector('#groupStatus').textContent==='Desktop';
+document.querySelector('[data-action="join-ggking-web"]').click();
+indexPass=indexPass&&window.__sceneCommands.at(-1)==='join-ggking-web';
+sendFixture('group-invite:browser');
 sendFixture('detail:auto-selection');
+indexPass=indexPass&&joinGroupButton.offsetWidth===0&&document.getElementById('groupNote').hidden;
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
 sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'默认',roles:false,bench:true,noBan:true,bravery:false}]});
@@ -2794,7 +2830,8 @@ foreach ($skin in $skins) {
   foreach ($field in @('Background','Surface','Raised','Text','Muted','Accent','Border')) {
     $probe=$probe.Replace($field.ToUpperInvariant(),[string]$skin[$field])
   }
-  $page=$source.Replace('<script>', $skinMock + '<script>').Replace('</body>', $probe + '</body>')
+  $instrumented=$source.Replace('function parseRandomFile(name,bytes){','window.parseRandomFile=parseRandomFile; function parseRandomFile(name,bytes){')
+  $page=$instrumented.Replace('<script>', $skinMock + '<script>').Replace('</body>', $probe + '</body>')
   $htmlPath=Join-Path $target.FullName "skin-$($skin.Id).html"
   $imagePath=Join-Path $target.FullName "skin-$($skin.Id).png"
   Set-Content -LiteralPath $htmlPath -Value $page -Encoding utf8 -NoNewline

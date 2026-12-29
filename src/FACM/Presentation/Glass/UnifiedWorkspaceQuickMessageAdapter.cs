@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Linq;
 using System.Web.Script.Serialization;
 using FACM.AppHost.Modules;
 using FACM.League;
@@ -31,9 +32,77 @@ namespace FACM.Presentation.Glass
             _publish(new JavaScriptSerializer().Serialize(new
             {
                 type = "quick-message-settings",
+                randomKey = module.RandomMessageKey,
+                randomLibrary = module.RandomMessageLibrary,
+                panelKey = module.QuickMessagePanelKey,
+                panelSlots = LeagueQuickMessagePanelPresets.Parse(module.QuickMessagePanelPresetsJson),
+                panelLabel = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelTab),
+                panelHint = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelHint),
+                panelLimit = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelLimit),
+                panelOff = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelOff),
+                panelSave = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelSave),
+                panelKeyLabel = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelKey),
                 presets = LeagueQuickMessagePresets.Parse(module.QuickMessagePresetsJson),
                 hotkeys = LeagueQuickMessageHotkeys.Parse(module.QuickMessageHotkeysJson),
                 intervalMs = module.QuickMessageIntervalMs
+            }));
+        }
+
+        private static bool TryParsePanel(string raw, out string key, out string json)
+        {
+            key = json = null;
+            if (string.IsNullOrWhiteSpace(raw) || raw.Length > 4096) return false;
+            var values = new JavaScriptSerializer { RecursionLimit = 4 }.DeserializeObject(raw) as object[];
+            if (values == null || values.Length != LeagueQuickMessagePanelPresets.SlotCount + 1 ||
+                values.Any(v => !(v is string))) return false;
+            var slots = values.Skip(1).Cast<string>().ToArray();
+            if (slots.Any(s => s.Length > LeagueQuickMessagePanelPresets.MaximumMessageLength ||
+                s.Any(c => char.IsControl(c) || c == '\u2028' || c == '\u2029') || LeagueQuickMessagePanelPresets.NormalizeMessage(s) != s.Trim())) return false;
+            key = (string)values[0];
+            json = LeagueQuickMessagePanelPresets.Save(slots);
+            return true;
+        }
+
+        internal void SaveRandom(string raw)
+        {
+            if (!_canPublish()) return;
+            var status = "invalid";
+            try
+            {
+                var separator = raw.IndexOf(':');
+                var module = _owner();
+                if (module != null && separator >= 0 && separator <= 3 && raw.Length > separator + 1)
+                    status = module.TrySaveRandomMessages(raw.Substring(0, separator), raw.Substring(separator + 1));
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Random library save failed: " + exception.GetType().Name);
+                status = "failed";
+            }
+            if (_canPublish()) _publish(new JavaScriptSerializer().Serialize(new
+            { type = "quick-random-result", status }));
+        }
+
+        internal void SavePanel(string raw)
+        {
+            if (!_canPublish()) return;
+            var saved = false;
+            string key, json, error;
+            try
+            {
+                var module = _owner();
+                saved = module != null && TryParsePanel(raw, out key, out json) &&
+                    module.TrySaveQuickMessagePanelSettings(key, json, out error);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info("Panel save rejected: " + exception.GetType().Name);
+            }
+            if (_canPublish()) _publish(new JavaScriptSerializer().Serialize(new
+            {
+                type = "quick-panel-result", saved,
+                message = LeagueEfficiencyText.Get(null, saved ? LeagueEfficiencyUiTextKeys.QuickMessagePanelSaved :
+                    LeagueEfficiencyUiTextKeys.QuickMessagePanelSaveFailed)
             }));
         }
 
@@ -128,6 +197,17 @@ namespace FACM.Presentation.Glass
                         throw new InvalidOperationException("Quick message status contract changed.");
                     messages++;
                 }, () => null);
+            string key, json;
+            var data = new[] { "Ctrl", "one", "", "", "", "", "", "", "", "", "ten" };
+            var serializer = new JavaScriptSerializer();
+            if (!TryParsePanel(serializer.Serialize(data), out key, out json) || key != "Ctrl" ||
+                LeagueQuickMessagePanelPresets.Parse(json)[9] != "ten" || TryParsePanel("[]", out key, out json))
+                throw new InvalidOperationException("Panel slot contract failed.");
+            data[1] = "a\nb";
+            if (TryParsePanel(serializer.Serialize(data), out key, out json))
+                throw new InvalidOperationException("Multiline panel text accepted.");
+            hidden.SaveRandom("F8:[]");
+            hidden.SavePanel("[]");
             hidden.Sync();
             visible.Sync();
             visible.Send(0);

@@ -10,6 +10,18 @@ namespace FACM.Services
     internal static class UiTextKeys
     {
         // Existing public configuration contract. Keep these string values stable.
+        public const string GroupInviteButton = "GroupInvite.Button";
+        public const string GroupInviteName = "GroupInvite.Name";
+        public const string GroupInviteNumber = "GroupInvite.Number";
+        public const string GroupInviteUrl = "GroupInvite.Url";
+        public const string GroupInviteTooltip = "GroupInvite.Tooltip";
+        public const string GroupInviteAccessible = "GroupInvite.Accessible";
+        public const string GroupInviteWebButton = "GroupInvite.WebButton";
+        public const string GroupInviteOpening = "GroupInvite.Opening";
+        public const string GroupInviteDesktop = "GroupInvite.Desktop";
+        public const string GroupInviteBrowser = "GroupInvite.Browser";
+        public const string GroupInviteFailed = "GroupInvite.Failed";
+        public const string GroupInviteInvalid = "GroupInvite.Invalid";
         public const string AutomationPresetTitle = "League.AutomationPreset.Title";
         public const string AutomationPresetApply = "League.AutomationPreset.Apply";
         public const string AutomationPresetCustom = "League.AutomationPreset.Custom";

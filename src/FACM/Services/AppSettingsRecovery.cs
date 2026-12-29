@@ -70,6 +70,10 @@ namespace FACM.Services
             "LeagueRespawnOverlayEnabled",
             "LeagueDynamicMessageOptions",
             "LeagueQuickMessagePresets",
+            "LeagueQuickMessagePanelKey",
+            "LeagueRandomMessageKey",
+            "LeagueRandomMessageLibrary",
+            "LeagueQuickMessagePanelPresets",
             "LeagueQuickMessageHotkeys",
             "LeagueQuickMessageIntervalMs",
             "LeagueAutoMatchmakingMinPartySize",
@@ -129,7 +133,7 @@ namespace FACM.Services
             }
         }
 
-        private static bool ContainsKnownSetting(IEnumerable<string> lines)
+        internal static bool ContainsKnownSetting(IEnumerable<string> lines)
         {
             if (lines == null) return false;
             foreach (var source in lines)

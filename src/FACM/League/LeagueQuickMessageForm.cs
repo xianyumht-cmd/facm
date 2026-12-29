@@ -145,8 +145,81 @@ namespace FACM.League
             var dynamicPage = new TabPage(T(LeagueEfficiencyUiTextKeys.DynamicOpen));
             dynamicPage.Controls.Add(new LeagueDynamicMessagePanel(module, ui, _lifetime.Token));
             tabs.TabPages.Add(fixedPage); tabs.TabPages.Add(dynamicPage);
+            var panelPage = BuildPanelPage();
+            tabs.TabPages.Add(panelPage);
             Controls.Add(tabs);
             FormClosed += delegate { _lifetime.Cancel(); _lifetime.Dispose(); };
+        }
+
+        private TabPage BuildPanelPage()
+        {
+            var page = new TabPage(T(LeagueEfficiencyUiTextKeys.QuickMessagePanelTab))
+            {
+                BackColor = FacmDesignSystem.Canvas, AutoScroll = true, Padding = new Padding(16, 10, 16, 10)
+            };
+            var grid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 14
+            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            page.Controls.Add(grid);
+            var hint = new Label
+            {
+                Text = T(LeagueEfficiencyUiTextKeys.QuickMessagePanelHint),
+                ForeColor = FacmDesignSystem.TextMuted, AutoSize = true, Margin = new Padding(3, 4, 3, 10)
+            };
+            grid.Controls.Add(hint, 0, 0);
+            grid.SetColumnSpan(hint, 2);
+            var keyLabel = T(LeagueEfficiencyUiTextKeys.QuickMessagePanelKey);
+            var keys = new[] { "", "Ctrl", "Alt", "Shift", "~" };
+            var key = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = keyLabel };
+            foreach (var value in keys)
+                key.Items.Add(value.Length == 0 ? T(LeagueEfficiencyUiTextKeys.QuickMessagePanelOff) : value);
+            key.SelectedIndex = Math.Max(0, Array.IndexOf(keys, _module.QuickMessagePanelKey));
+            grid.Controls.Add(new Label { Text = keyLabel, AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+            grid.Controls.Add(key, 1, 1);
+            var messages = LeagueQuickMessagePanelPresets.Parse(_module.QuickMessagePanelPresetsJson);
+            var boxes = new TextBox[messages.Length];
+            for (var i = 0; i < boxes.Length; i++)
+            {
+                var digit = LeagueQuickMessagePanelState.Digit(i).ToString();
+                grid.Controls.Add(new Label { Text = digit, AutoSize = true, Anchor = AnchorStyles.None }, 0, i + 2);
+                boxes[i] = new TextBox
+                {
+                    BackColor = FacmDesignSystem.SurfaceRaised, ForeColor = FacmDesignSystem.Text,
+                    BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 5, 3, 5),
+                    Dock = DockStyle.Top, Text = messages[i], AccessibleName = page.Text + " " + digit,
+                    MaxLength = LeagueQuickMessagePanelPresets.MaximumMessageLength
+                };
+                grid.Controls.Add(boxes[i], 1, i + 2);
+            }
+            var limit = new Label { Text = T(LeagueEfficiencyUiTextKeys.QuickMessagePanelLimit),
+                ForeColor = FacmDesignSystem.TextMuted, AutoSize = true, Margin = new Padding(3, 8, 3, 8) };
+            grid.Controls.Add(limit, 0, 12);
+            grid.SetColumnSpan(limit, 2);
+            page.Resize += delegate
+            {
+                hint.MaximumSize = limit.MaximumSize = new Size(Math.Max(200, page.ClientSize.Width - page.Padding.Horizontal - 28), 0);
+            };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+            var save = new Button { Text = T(LeagueEfficiencyUiTextKeys.QuickMessagePanelSave),
+                AutoSize = true, Padding = new Padding(12, 4, 12, 4) };
+            var status = new Label { AutoSize = true, Margin = new Padding(10, 11, 0, 0) };
+            actions.Controls.Add(save);
+            actions.Controls.Add(status);
+            grid.Controls.Add(actions, 0, 13);
+            grid.SetColumnSpan(actions, 2);
+            key.SelectedIndexChanged += delegate { status.Text = string.Empty; };
+            foreach (var box in boxes) box.TextChanged += delegate { status.Text = string.Empty; };
+            save.Click += delegate
+            {
+                string error;
+                var json = LeagueQuickMessagePanelPresets.Save(Array.ConvertAll(boxes, box => box.Text));
+                status.Text = _module.TrySaveQuickMessagePanelSettings(keys[key.SelectedIndex], json, out error)
+                    ? T(LeagueEfficiencyUiTextKeys.QuickMessagePanelSaved) : error;
+            };
+            return page;
         }
 
         private void SavePresets()

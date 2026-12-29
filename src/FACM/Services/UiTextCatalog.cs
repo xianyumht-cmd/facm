@@ -16,6 +16,18 @@ namespace FACM.Services
 
         private static readonly KeyValuePair<string, string>[] DefaultText =
         {
+            Pair(UiTextKeys.GroupInviteButton, "一键加群"),
+            Pair(UiTextKeys.GroupInviteName, "GGKing 查询与更新监控"),
+            Pair(UiTextKeys.GroupInviteNumber, "805402626"),
+            Pair(UiTextKeys.GroupInviteUrl, "https://qm.qq.com/q/akfwx1jXBS"),
+            Pair(UiTextKeys.GroupInviteTooltip, "{0} · QQ 群 {1}"),
+            Pair(UiTextKeys.GroupInviteAccessible, "{0}，{1}"),
+            Pair(UiTextKeys.GroupInviteWebButton, "网页邀请"),
+            Pair(UiTextKeys.GroupInviteOpening, "正在打开群邀请…"),
+            Pair(UiTextKeys.GroupInviteDesktop, "请在 QQ 确认加群。未弹出？"),
+            Pair(UiTextKeys.GroupInviteBrowser, "请在邀请页继续申请。"),
+            Pair(UiTextKeys.GroupInviteFailed, "请在 QQ 搜索群号 {0}"),
+            Pair(UiTextKeys.GroupInviteInvalid, "请检查群号和 QQ 群邀请链接是否匹配。"),
             Pair(UiTextKeys.AutomationPresetTitle, "一键配置"),
             Pair(UiTextKeys.AutomationPresetApply, "应用配置"),
             Pair(UiTextKeys.AutomationPresetCustom, "自定义"),

@@ -254,6 +254,7 @@ namespace FACM.Presentation.Glass
         {
             if (_resourcesReleased) return;
             _resourcesReleased = true;
+            UiTextRuntime.CatalogChanged -= SyncGroupInvite;
             _closing = true;
             _idleBrowser.Stop();
             VisibleChanged -= HandleWorkspaceVisibility;
@@ -412,6 +413,7 @@ namespace FACM.Presentation.Glass
             _startupTimer.Stop();
             _startupStopwatch.Stop();
             _ready = true;
+            UiTextRuntime.CatalogChanged += SyncGroupInvite;
             _storageBrowserTimer.Start();
             _loadingSurface.Hide();
             AppLog.Info("Unified workspace WebView2 HTML content ready; startup=" +
@@ -562,6 +564,11 @@ namespace FACM.Presentation.Glass
                     if (UnifiedWorkspaceQuickToolsAdapter.IsHomeSetting(request)) ApplyQuickSetting(request);
                     return;
                 }
+                if (message == "join-ggking" || message == "join-ggking-web")
+                {
+                    OpenGroupInvite(message == "join-ggking-web");
+                    return;
+                }
                 if (message == "quick-action:close-lobby") { CloseQuickLobby(); return; }
                 if (message == "repair-action:window" || message == "repair-action:restart")
                 { ApplyRepairAction(message.Substring("repair-action:".Length)); return; }
@@ -700,7 +707,7 @@ namespace FACM.Presentation.Glass
             _browser.CoreWebView2.PostWebMessageAsString(
                 _navigation.IsHome ? "home" : "detail:" + _navigation.Current);
             SyncSidebarState();
-            if (_navigation.IsHome) { SyncQuickSettings(); SyncRepairState(); }
+            if (_navigation.IsHome) { SyncGroupInvite(); SyncQuickSettings(); SyncRepairState(); }
         }
 
         private void HandleClosing(object sender, FormClosingEventArgs e)
@@ -741,6 +748,7 @@ namespace FACM.Presentation.Glass
         internal static void ValidateForSmokeTest()
         {
             UnifiedWorkspaceNavigation.ValidateForSmokeTest();
+            GgKingGroupInvite.ValidateForSmokeTest();
             UnifiedWorkspaceIdleBrowser.ValidateForSmokeTest();
             CompanionSnapshotDispatch.ValidateForSmokeTest();
             CompanionVisualRequestScope.ValidateForSmokeTest();

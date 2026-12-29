@@ -21,7 +21,7 @@ namespace FACM.League
         private readonly CheckedListBox _players, _groups, _jungle;
         private readonly ContextMenuStrip _tagMenu;
         private readonly ContextMenuStrip _exchangeMenu;
-        private readonly TabControl _selectionTabs;
+        private readonly TabControl _selectionTabs = new TabControl { Dock = DockStyle.Fill };
         private readonly TextBox _preview;
         private readonly Label _status;
         private readonly Button _load, _loadJungle, _loadRosterDetails, _loadRosterHistory, _send;
@@ -667,7 +667,6 @@ namespace FACM.League
                     _ui.Get(UiTextKeys.LeaguePlayerAnalysisTopChampions),
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            _selectionTabs = new TabControl { Dock = DockStyle.Fill };
             var playerTab = new TabPage(T(LeagueEfficiencyUiTextKeys.DynamicPlayer));
             playerTab.Controls.Add(_players);
             var groupTab = new TabPage(T(LeagueEfficiencyUiTextKeys.PremadeSelectGroups));

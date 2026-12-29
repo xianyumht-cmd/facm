@@ -1,3 +1,21 @@
+## 2026-12-29 — Home group invitation
+
+GroupInvite.* keys in the regular [Text] catalog own both display text and the public QQ destination. The WebView receives display strings via JSON on home navigation and catalog reload. Destination settings stay in the native handler. Both delivery paths require the configured QQ short link to resolve to the configured group number, with a second settings check after the network request.
+
+The home page can send only the fixed join-ggking and join-ggking-web commands. The native handler checks the active route and update state, resolves the configured QQ short link on demand and verifies the destination host and group number. Invitation parameters stay in memory. The browser fallback opens the original HTTPS link. QQ owns membership confirmation.
+
+## 2026-12-29 — Local random quick messages
+
+The WebView2 random tab owns a separate draft. TXT and JSON imports are read in the page, merged and deduplicated without uploading paths or file content. The route adapter sends the chosen key and a JSON array to the module for validation. LeagueRandomMessageKey and LeagueRandomMessageLibrary live in the existing local settings and recovery files only. Neither field belongs to the cloud snapshot. A failed write restores both values.
+
+The existing panel timer observes a standalone F1–F12 press, including while the ten-slot panel is disabled. The configured hold key and modifier combinations suppress random selection. Existing registered shortcuts have priority. Only a fresh press during connected InProgress with the game foreground can pick a message. An empty library never sends and there is no built-in dictionary or fallback to fixed messages. The shared sender retains cancellation and foreground checks.
+
+## 2026-12-29 — In-game quick-message panel
+
+The native quick-message dialog has an independent ten-slot tab. The unified WebView2 workspace renders ten editable slots in its own tab with a separate save command and draft. The in-game WebView2 surface uses the shared browser environment and a non-activating host for pointer hit testing. Each settings change requires a matching render acknowledgement before selection. The native release remains available for compatibility. The INI, recovery list, cloud snapshot and portable restore use LeagueQuickMessagePanelKey and LeagueQuickMessagePanelPresets. Missing keys disable the panel. No new settings files or retention rules are needed.
+
+LeagueEfficiencyModule owns LeagueQuickMessagePanelHost. A 30 ms UI timer runs only for a configured key. It samples hold and digit edges, checks connected InProgress and the game foreground, and rejects a held key after loss of eligibility until release. The external tool window uses WS_EX_TOPMOST and WS_EX_NOACTIVATE. Setting the WinForms TopMost property during construction was observed to activate the window on handle creation. Mouse and digit selections share one callback. The existing in-game sender waits up to 25 × 20 ms for modifier release and checks focus and configuration while waiting. Lobby, champion select and the existing four slots keep their own routes.
+
 ## 2026-12-09 — One-click settings and champion rating portraits
 
 `LeagueAutomationPresets` projects fourteen existing toggles into one atomic AppSettings update. The undo value stores only one previous managed bitmask in the existing settings/recovery files, with no new file or cloud field. Both presentations derive the current label from actual toggles. Configured champion loadout presets and recommended loadouts remain exclusive under the existing controller. Missing pick, ban and invitation preferences stay off. New activations wait for a subsequent observed Gameflow phase; disabling flows into existing cancellation and queue-window restore. No additional observer or polling loop.

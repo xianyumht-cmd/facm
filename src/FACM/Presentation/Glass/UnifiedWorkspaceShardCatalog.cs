@@ -116,6 +116,8 @@ namespace FACM.Presentation.Glass
                 !HasRoute("cleanup") || !HasRoute("cloud-sync") || !HasRoute("updates") ||
                 HasRoute("unknown") || HasRoute(null) ||
                 !Routes["quick-messages"].Recognizes("quick-message-refresh") ||
+                !Routes["quick-messages"].Recognizes("quick-panel-save:[]") ||
+                !Routes["quick-messages"].Recognizes("quick-random-save:F8:[]") ||
                 !Routes["quick-messages"].Recognizes("quick-message-save:{}") ||
                 Routes["quick-messages"].Recognizes("advanced-save:{}") ||
                 !Routes[LeagueHubNavigation.Efficiency].Recognizes("quick-action:close-lobby") ||
@@ -210,7 +212,9 @@ namespace FACM.Presentation.Glass
         public bool Recognizes(string message)
         {
             return message == "quick-message-refresh" ||
-                (message != null && (message.StartsWith("quick-message-save:", StringComparison.Ordinal) ||
+                (message != null && (message.StartsWith("quick-random-save:", StringComparison.Ordinal) ||
+                                     message.StartsWith("quick-panel-save:", StringComparison.Ordinal) ||
+                                     message.StartsWith("quick-message-save:", StringComparison.Ordinal) ||
                                      message.StartsWith("quick-message-send:", StringComparison.Ordinal)));
         }
 
@@ -227,6 +231,10 @@ namespace FACM.Presentation.Glass
         public void Handle(UnifiedWorkspaceForm workspace, string message)
         {
             if (message == "quick-message-refresh") workspace.SyncQuickMessageSettings();
+            else if (message.StartsWith("quick-random-save:", StringComparison.Ordinal))
+                workspace.SaveQuickRandom(message.Substring("quick-random-save:".Length));
+            else if (message.StartsWith("quick-panel-save:", StringComparison.Ordinal))
+                workspace.SaveQuickPanel(message.Substring("quick-panel-save:".Length));
             else if (message.StartsWith("quick-message-save:", StringComparison.Ordinal))
                 workspace.SaveQuickMessageSettings(message.Substring("quick-message-save:".Length));
             else if (message.StartsWith("quick-message-send:", StringComparison.Ordinal))

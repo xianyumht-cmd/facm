@@ -119,6 +119,16 @@ namespace FACM.Presentation.Glass
             SyncQuickMessageSettings();
         }
 
+        internal void SaveQuickRandom(string raw)
+        {
+            QuickMessageAdapter.SaveRandom(raw);
+        }
+
+        internal void SaveQuickPanel(string raw)
+        {
+            QuickMessageAdapter.SavePanel(raw);
+        }
+
         internal void SyncQuickMessageSettings()
         {
             QuickMessageAdapter.Sync();

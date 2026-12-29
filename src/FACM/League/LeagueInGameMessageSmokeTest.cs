@@ -60,6 +60,19 @@ namespace FACM.League
                 Require(!await sender.SendAsync("blocked", 0).ConfigureAwait(false) && input.Actions.Count == 0,
                     "Non-game phases must not issue native input.");
                 phase.Phase = "InProgress";
+                input.ModifiersReleased = false;
+                var pending = sender.SendAsync("集合！", 0, selectionCurrent: () => true);
+                input.ModifiersReleased = true;
+                Require(await pending.ConfigureAwait(false) && string.Join("|", input.Actions) == "enter|集合！|enter",
+                    "Panel selection must wait for modifier release.");
+                input.Actions.Clear();
+                input.ModifiersReleased = false;
+                input.Foreground = false;
+                Require(!await sender.SendAsync("blocked", 0, selectionCurrent: () => true).ConfigureAwait(false) &&
+                    input.Actions.Count == 0, "A panel choice cannot survive focus loss.");
+                input.Foreground = input.ModifiersReleased = true;
+                Require(!await sender.SendAsync("stale", 0, selectionCurrent: () => false).ConfigureAwait(false) &&
+                    input.Actions.Count == 0, "Disabled panel settings must invalidate pending choices.");
                 input.AfterEnter = () => sender.Cancel();
                 Require(!await sender.SendAsync("cancelled", 0).ConfigureAwait(false) &&
                     string.Join("|", input.Actions) == "enter",
@@ -92,7 +105,8 @@ namespace FACM.League
             internal Action AfterEnter;
             internal Action AfterText;
             public bool IsGameForeground() { return Foreground; }
-            public bool AreModifiersReleased() { return true; }
+            internal bool ModifiersReleased = true;
+            public bool AreModifiersReleased() { return ModifiersReleased; }
             public bool TryPressEnter()
             {
                 if (!Foreground) return false;
