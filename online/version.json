@@ -1,10 +1,10 @@
 {
-  "enabled": true,
-  "version": "3.5.102",
+  "enabled": false,
+  "version": "3.5.103",
   "minimum_version": "3.0.0",
   "force_update": false,
-  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.102/FACM.exe",
-  "sha256": "2DA6CEB17B195FF1289C2C471F5CE4B4A4C2103B99F64932673A0BEA87AC580D",
-  "release_notes": "GGman 3.5.102 非强制更新：控制中心新增一键配置，可预览并应用基础、半自动和全自动设置，支持关闭全部及恢复上一次配置。选人助手在候选、替补及当前英雄头像右上角显示可核实的模式评级，保留候选位置和选择操作。",
-  "published_at": "2026-12-08T19:32:34.4129100+00:00"
+  "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.103/FACM.exe",
+  "sha256": "F3C073F9B26633C1CDC2CA4D2EEF315C1E8C49F15CBE35546B810F7867E481C3",
+  "release_notes": "GGman 3.5.103 更新：新增游戏内一键喊话面板（按住呼出键显示十个预设槽位，支持数字键与鼠标选择发送）；新增随机喊话，支持导入本地 TXT/JSON 词库并用 F1-F12 随机发送；首页新增 GGKing 交流群入口；快捷消息与群入口文案支持界面文字自定义。",
+  "published_at": "2026-12-29T04:15:37.0733637+00:00"
 }
