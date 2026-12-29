@@ -55,6 +55,10 @@ namespace FACM.Presentation.Glass
 
         internal void StartHistoryRead(int count, bool force)
         {
+            // An explicit open or a visibility rehydrate invalidates the old snapshot.
+            // Cached returns publish immediately and never enter this method.
+            if (!force && _navigation.Current == LeagueHubNavigation.Player)
+                PostLeaguePageStatus("history-loading", "loading");
             HistoryAdapter.Start(LeagueHubUiBridge.UnifiedPlayer, count, force);
         }
 

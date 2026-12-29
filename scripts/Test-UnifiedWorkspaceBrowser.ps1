@@ -479,6 +479,58 @@ var pass=document.body.dataset.mode==='home' &&
  document.querySelectorAll('#themeList .theme-card.selected').length===1 &&
  document.getElementById('themeResult').textContent.indexOf('当前皮肤：')===0;
 var sendFixture=function(data){window.__skinReceive({data:data});};
+sendFixture('detail:appearance');
+var skinChoices=[palette,{id:'alternate',name:'Alternate'}];
+// Match the production catalogue length: short fixtures hide off-screen feedback.
+for(let i=2;i<10;i++)skinChoices.push({id:'skin-'+i,name:'Skin '+i});
+function choiceFeedbackVisible(status){
+ const viewport=document.getElementById('pages').getBoundingClientRect();
+ return [document.activeElement,status].every(function(el){
+  const r=el.getBoundingClientRect();
+  return r.height>0&&r.top>=viewport.top-0.5&&r.bottom<=viewport.bottom+0.5&&
+   el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+ });
+}
+var skinAck={type:'themes',selected:palette.id,items:skinChoices};
+sendFixture(skinAck);
+var alternateSkin=document.querySelector('#themeList [data-theme="alternate"]');
+alternateSkin.focus();
+sendFixture({type:'theme-error'});
+pass=pass&&choiceFeedbackVisible(document.getElementById('themeResult'));
+var heldSkin=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+alternateSkin.dispatchEvent(heldSkin);
+sendFixture(skinAck);
+pass=pass&&heldSkin.defaultPrevented&&document.activeElement.dataset.theme==='alternate'&&
+ document.activeElement.getAttribute('aria-pressed')==='false'&&
+ document.querySelector('#themeList .selected').getAttribute('aria-pressed')==='true';
+document.getElementById('routeTitle').focus();
+sendFixture(skinAck);
+pass=pass&&document.activeElement.id==='routeTitle';
+var petAck={type:'pets',enabled:true,selected:'bee',name:'Bee',items:[{id:'bee',name:'Bee'},{id:'moth',name:'Moth'}]};
+for(let i=2;i<7;i++)petAck.items.push({id:'pet-'+i,name:'Pet '+i});
+sendFixture(petAck);
+var petChoice=document.querySelector('#petList [data-pet-id="moth"]');
+petChoice.focus();petChoice.click();
+var heldPet=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+petChoice.dispatchEvent(heldPet);
+sendFixture({type:'pet-result',status:'failed'});sendFixture(petAck);
+var petFeedback=document.getElementById('petResult');
+pass=pass&&choiceFeedbackVisible(petFeedback);
+pass=pass&&heldPet.defaultPrevented&&document.activeElement.dataset.petId==='moth'&&
+ document.activeElement.getAttribute('aria-pressed')==='false'&&
+ document.querySelector('#petList .selected').getAttribute('aria-pressed')==='true'&&
+ petFeedback.textContent.includes('失败')&&petFeedback.textContent.includes('Bee')&&!petFeedback.textContent.includes('悬浮球');
+var petReset=document.querySelector('[data-action="pet-reset"]');
+petReset.focus();petReset.click();
+sendFixture({type:'pet-result',status:'reset'});sendFixture(petAck);
+pass=pass&&choiceFeedbackVisible(petFeedback);
+pass=pass&&document.activeElement===petReset&&petFeedback.textContent.includes('重置');
+sendFixture(petAck);
+pass=pass&&!petFeedback.textContent.includes('重置')&&petFeedback.textContent.includes('Bee');
+petReset.click();sendFixture('home');sendFixture('detail:appearance');
+sendFixture({type:'pet-result',status:'failed'});sendFixture(petAck);
+pass=pass&&!petFeedback.textContent.includes('失败');
+sendFixture('home');
 var tiles=Array.from(document.querySelectorAll('#home .tile')).map(x=>x.dataset.route).join(',');
 var scenePass=tiles==='live,player,mayhem,cleanup';
 var cases=[['Lobby','matchmaking-settings'],['Matchmaking','matchmaking-settings'],['ReadyCheck','matchmaking-settings'],
@@ -540,8 +592,20 @@ sendFixture({type:'status',connected:true,phase:'FailedToLaunch',launchDelayed:f
 scenePass=scenePass&&document.querySelector('#statusHint').textContent===''&&
  document.querySelector('#statusConnection').textContent==='游戏启动失败'&&
  document.querySelector('#sceneShortcut').dataset.route==='repair';
+sendFixture({type:'status',connected:false,observed:false,clientProcess:false,gameProcess:false});
+scenePass=scenePass&&document.querySelector('#homeSessionTitle').textContent==='检测中'&&
+  !document.querySelector('#clientPhase').textContent&&document.querySelector('#homeGameState').textContent==='—';
 sendFixture({type:'status',connected:false,observed:true,clientProcess:true,gameProcess:false});
-scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair';
+scenePass=scenePass&&document.querySelector('#sceneShortcut').dataset.route==='repair'&&
+  document.querySelector('#homeSessionTitle').textContent==='大厅已启动'&&
+  document.querySelector('#clientPhase').textContent==='大厅接口未连接'&&
+  document.querySelector('#clientConnection').textContent==='LOL · 连接异常';
+sendFixture({type:'status',connected:true,observed:true,phase:'GameStart',gameProcess:false,launchStatus:'Unobservable'});
+scenePass=scenePass&&document.querySelector('#homeGameState').textContent==='游戏进程待确认'&&
+  document.querySelector('#statusHint').textContent.includes('状态待确认');
+sendFixture({type:'status',connected:false,observed:true,clientProcess:false,gameProcess:false});
+scenePass=scenePass&&document.querySelector('#homeSessionTitle').textContent==='等待客户端'&&
+  document.querySelector('#sceneShortcut').dataset.route==='client-status'&&!document.querySelector('#statusHint').textContent;
 sendFixture('detail:repair');
 sendFixture({type:'repair-state',available:true,auto:false});
 ['window-pin','window-unpin','window-center','window-next-monitor','window-reset','window-smaller','window-larger','window-save-placement','window-load-placement','window-borderless','window-opacity-85','window-opacity-70','window-appearance-reset','ux-status','ux-low-on','ux-low-off','ux-motion-on','ux-motion-off','ux-unload-on','ux-unload-off','ux-preview-on','ux-preview-off','ux-audio-status','ux-lobby-music-on','ux-lobby-music-off','ux-login-music-on','ux-login-music-off','ux-selection-music-on','ux-selection-music-off','ux-friend-toast-status','ux-friend-toast-on','ux-friend-toast-off','ux-notifications-status','ux-esports-off','ux-esports-on','ux-collections-off','ux-collections-on','ux-invites-block','ux-invites-allow', 'ux-communication-status', 'ux-chat-premade', 'ux-chat-team', 'ux-chat-all', 'ux-emotes-on', 'ux-emotes-silent', 'ux-emotes-off', 'ux-enemy-emotes-hide', 'ux-enemy-emotes-show','queue-restore','launch-recovery'].forEach(function(action){
@@ -566,6 +630,19 @@ var incidentResult=document.querySelector('#repairResult');
 scenePass=scenePass&&incidentResult.textContent.includes('\n界面渲染进程 · 未响应')&&
  incidentResult.textContent.includes('后台 1 · 界面 0')&&
  getComputedStyle(incidentResult).whiteSpace==='pre-line';
+var incidentPane=document.querySelector('#pages'),previousIncidentHeight=incidentPane.style.maxHeight;
+incidentPane.style.maxHeight='300px';
+incidentPane.scrollTop=incidentPane.scrollHeight;
+sendFixture({type:'repair-result',status:'success',message:Array(8).fill('Fixture incident').join('\n')+'\nPartial fixture'});
+var incidentBox=incidentResult.getBoundingClientRect(),incidentView=incidentPane.getBoundingClientRect();
+scenePass=scenePass&&incidentBox.top>=incidentView.top-1&&incidentBox.bottom<=incidentView.bottom&&
+ incidentBox.height<=incidentPane.clientHeight/2+1&&incidentResult.tabIndex===0;
+incidentResult.scrollTop=incidentResult.scrollHeight;
+scenePass=scenePass&&incidentResult.scrollTop>0;
+incidentPane.style.maxHeight=previousIncidentHeight;
+sendFixture({type:'repair-result',status:'failed',message:'Unavailable fixture'});
+scenePass=scenePass&&incidentResult.scrollTop===0&&incidentResult.tabIndex===-1&&incidentResult.textContent==='Unavailable fixture';
+incidentPane.scrollTop=0;
 var inspectDump=document.querySelector('#repairPage [data-repair-action="inspect-local-dump"]');
 inspectDump.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:inspect-local-dump';
@@ -583,6 +660,48 @@ cancelWatch.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='repair-action:crash-unwatch';
 sendFixture({type:'repair-state',available:true,queueMinimize:true});
 scenePass=scenePass&&cancelWatch.hidden&&cancelWatch.disabled;
+// Native route changes stop the one-shot observer without a terminal reply.
+['home','detail:efficiency'].forEach(function(route){
+  var beforeWatch=window.__sceneCommands.length;
+  sendFixture({type:'repair-result',status:'success',message:'Waiting for fixture'});
+  sendFixture({type:'repair-state',available:true,busy:true,crashWatching:true});
+  sendFixture('detail:repair');
+  scenePass=scenePass&&incidentResult.textContent==='Waiting for fixture'&&!cancelWatch.hidden;
+  sendFixture(route);
+  sendFixture({type:'quick-tools',values:{},message:'Other view'});
+  sendFixture({type:'repair-state',available:true,busy:false});
+  scenePass=scenePass&&document.getElementById(route==='home'?'homeActionResult':'toolResult').textContent==='Other view';
+  sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&!incidentResult.textContent&&!watch.disabled&&cancelWatch.hidden;
+  sendFixture({type:'repair-state',available:true,busy:true,crashWatching:true});
+  sendFixture({type:'repair-result',status:'failed',message:'Terminal fixture'});
+  sendFixture(route);sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&incidentResult.textContent==='Terminal fixture'&&window.__sceneCommands.length===beforeWatch;
+});
+// A query can lose its result when leaving the page. Never claim an operation was undone.
+['client-incidents','ux-status','ux-audio-status','ux-friend-toast-status','ux-notifications-status','ux-communication-status'].forEach(function(action,index){
+  var query=document.querySelector('#repairPage [data-repair-action="'+action+'"]');
+  var beforeQuery=window.__sceneCommands.length,route=index%2?'home':'detail:efficiency';
+  query.click();
+  sendFixture({type:'repair-state',available:true,busy:true});
+  sendFixture('detail:repair');
+  scenePass=scenePass&&query.disabled&&incidentResult.textContent==='\u6b63\u5728\u6267\u884c';
+  sendFixture(route);
+  sendFixture({type:'quick-tools',values:{},message:'Other view'});
+  sendFixture({type:'repair-state',available:true,busy:false});
+  scenePass=scenePass&&document.getElementById(index%2?'homeActionResult':'toolResult').textContent==='Other view';
+  sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&!query.disabled&&incidentResult.textContent.includes('\u91cd\u65b0\u67e5\u8be2')&&
+    window.__sceneCommands.length===beforeQuery+1&&window.__sceneCommands.at(-1)==='repair-action:'+action;
+  query.click();
+  sendFixture({type:'repair-result',status:'success',message:'Query complete'});
+  sendFixture(route);sendFixture('detail:repair');
+  sendFixture({type:'repair-state',available:true,queueMinimize:true});
+  scenePass=scenePass&&incidentResult.textContent==='Query complete'&&window.__sceneCommands.length===beforeQuery+2;
+});
 var queueMinimize=document.querySelector('#queueMinimize');
 scenePass=scenePass&&queueMinimize.textContent==='关闭排队自动最小化'&&!queueMinimize.disabled;
 queueMinimize.click();
@@ -613,12 +732,216 @@ postgameLimit.value='3';
 postgameSave.click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]===
  'save-postgame:{"autoHonor":true,"autoReturn":false,"strategy":"all-member","voteLimit":3}';
+sendFixture('detail:dashboard-advanced');
+var dashBase=document.querySelector('#refreshDashboard');
+var dashMore=document.querySelector('#advancedDashboardPage [data-action="refresh-dashboard"]');
+dashMore.click();
+scenePass=scenePass&&dashMore.disabled&&window.__sceneCommands.at(-1)==='dashboard-refresh';
+sendFixture({type:'dashboard-details',connected:true,account:'Fixture dashboard',server:'Fixture region',
+ phase:'Lobby',activity:'Queueing',level:12,budget:'Fixture budget',observedAt:'2026-12-14'});
+scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&document.querySelector('#dbAccount').textContent==='Fixture dashboard'&&
+ document.querySelector('#advancedDbAccount').textContent==='Fixture dashboard';
+dashMore.click();
+sendFixture({type:'dashboard-failed'});
+scenePass=scenePass&&!dashMore.disabled&&!dashBase.disabled&&
+ ['dbAccount','dbServer','dbLevel','dbBudget','advancedDbAccount','advancedDbPlatform','advancedDbIdentity',
+  'advancedDbPlatformId','advancedDbBudget','advancedDbUpdated'].every(id=>document.getElementById(id).textContent==='—');
+sendFixture('detail:dashboard');
+var dashRetryGroup=document.querySelector('#dashboardActions');
+dashBase.focus();dashBase.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='dashboard-refresh'&&dashBase.disabled&&
+ !!dashRetryGroup&&document.activeElement===dashRetryGroup&&dashRetryGroup.getAttribute('aria-describedby')==='dashboardResult';
+sendFixture({type:'dashboard-details',connected:false,phase:null,activity:'None',clientProcess:true});
+scenePass=scenePass&&!dashBase.disabled&&!dashMore.disabled&&document.querySelector('#dbAccount').textContent==='—'&&
+ document.querySelector('#dbPhase').textContent==='未连接'&&document.querySelector('#advancedDbPhase').textContent==='未连接'&&
+ document.querySelector('#advancedDbActivity').textContent==='待确认';
+sendFixture('detail:dashboard-advanced');
+sendFixture({type:'dashboard-details',connected:true,phase:'InProgress'});
+var respawnRead=document.querySelector('#advancedRespawnRefresh'),respawnText=document.querySelector('#advancedRespawnStatus');
+var respawnInitial=respawnText.textContent,respawnCount=()=>window.__sceneCommands.filter(m=>m==='dashboard-respawn-refresh').length;
+var respawnBefore=respawnCount();
+respawnRead.click();respawnRead.click();
+scenePass=scenePass&&respawnRead.disabled&&respawnCount()===respawnBefore+1&&respawnText.textContent!==respawnInitial;
+sendFixture('detail:dashboard'); // Native cancels the pending read without publishing a terminal message.
+sendFixture('detail:dashboard-advanced');
+sendFixture({type:'dashboard-details',connected:false});
+scenePass=scenePass&&!respawnRead.disabled&&respawnCount()===respawnBefore+1&&respawnText.textContent===respawnInitial;
+sendFixture({type:'dashboard-details',connected:true,phase:'InProgress'});
+respawnRead.click();
+scenePass=scenePass&&respawnRead.disabled&&respawnCount()===respawnBefore+2;
+sendFixture({type:'advanced-respawn',status:'dead',seconds:17});
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent.includes('17');
+sendFixture({type:'dashboard-details',connected:false,phase:null,activity:'None'});
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent===respawnInitial;
+sendFixture('home');sendFixture('detail:dashboard-advanced');
+scenePass=scenePass&&!respawnRead.disabled&&respawnText.textContent===respawnInitial&&respawnCount()===respawnBefore+2;
+sendFixture('detail:quick-messages');
+var quickButton=document.querySelector('#quickSave'),commandCount=window.__sceneCommands.length;
+sendFixture({type:'quick-message-result',status:'unavailable'});
+quickButton.click();
+scenePass=scenePass&&quickButton.disabled&&window.__sceneCommands.length===commandCount;
+var quickFixture={type:'quick-message-settings',presets:['Fixture'],hotkeys:['Ctrl+1','','','',''],intervalMs:0};
+sendFixture(quickFixture);
+var quickDraft=document.querySelector('#quickPreset0');
+// A light raised surface paired with this palette's pale text used to hide presets.
+{
+ const grid={id:'brutalist-grid',background:'#0A0A0A',surface:'#0F0F0F',surfaceRaised:'#EFECE0',
+  text:'#F7F4EA',muted:'#C3BFB3',accent:'#2449DC',border:'#F5F2E8',light:false};
+ const ink=getComputedStyle(quickDraft),fg=ink.color,bg=ink.backgroundColor;
+ const sample=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+ const luminance=color=>{
+  sample.fillStyle=color;sample.fillRect(0,0,1,1);
+  return Array.from(sample.getImageData(0,0,1,1).data.slice(0,3),v=>v/255)
+   .map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4))
+   .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+ };
+ try{
+  sendFixture({type:'themes',selected:grid.id,items:[grid]});
+  const a=luminance(ink.color),b=luminance(ink.backgroundColor);
+  scenePass=scenePass&&document.documentElement.dataset.skin===grid.id&&
+   (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;
+ }finally{sendFixture(skinAck);}
+ scenePass=scenePass&&document.documentElement.dataset.skin===palette.id&&ink.color===fg&&ink.backgroundColor===bg;
+}
+var quickInvalid=document.querySelector('#quickPreset2'),invalidCommandCount=window.__sceneCommands.length;
+quickInvalid.value='\u4e2d'.repeat(301);
+quickButton.focus();quickButton.click();
+scenePass=scenePass&&document.activeElement===quickInvalid&&quickInvalid.getAttribute('aria-invalid')==='true'&&
+ document.getElementById(quickInvalid.getAttribute('aria-describedby')).textContent.includes('301/300')&&
+ quickInvalid.value.length===301&&window.__sceneCommands.length===invalidCommandCount;
+quickInvalid.value='A\nB\nC\nD\nE';quickInvalid.dispatchEvent(new Event('input'));
+scenePass=scenePass&&quickInvalid.getAttribute('aria-invalid')==='true'&&window.__sceneCommands.length===invalidCommandCount;
+quickInvalid.value='';quickInvalid.dispatchEvent(new Event('input'));
+scenePass=scenePass&&!quickInvalid.hasAttribute('aria-invalid')&&!quickInvalid.hasAttribute('aria-describedby');
+quickDraft.value='Fixture draft';
+var quickOriginalConfirm=window.confirm,quickPrompts=[],quickCommandTotal=window.__sceneCommands.length;
+window.confirm=function(message){quickPrompts.push(message);return false;};
+var quickReadButton=document.querySelector('[data-action="quick-message-refresh"]');
+quickReadButton.focus();quickReadButton.click();
+scenePass=scenePass&&document.activeElement===quickReadButton&&window.__sceneCommands.length===quickCommandTotal;
+document.querySelector('#detail [data-action="back"]').click();
+window.confirm=quickOriginalConfirm;
+scenePass=scenePass&&quickPrompts.length===2&&window.__sceneCommands.length===quickCommandTotal&&quickDraft.value==='Fixture draft';
+var quickRouteChoice=document.querySelector('#quickMessagePage [data-route="efficiency"]');
+var quickWasOpen=document.body.dataset.sidebar==='open',quickRouteAsks=[];
+window.confirm=function(text){quickRouteAsks.push(text);return false;};
+quickRouteChoice.click();
+sendFixture('sidebar:open');
+document.querySelector('#other [data-route="appearance"]').click();
+document.querySelector('#other [data-route="quick-messages"]').click();
+scenePass=scenePass&&quickRouteAsks.length===3&&quickRouteAsks[2]===quickPrompts[0]&&
+ window.__sceneCommands.length===quickCommandTotal&&document.body.dataset.sidebar==='open'&&quickDraft.value==='Fixture draft';
+sendFixture('sidebar:close');
+window.confirm=function(){return true;};
+quickRouteChoice.click();
+window.confirm=quickOriginalConfirm;
+scenePass=scenePass&&window.__sceneCommands.length===quickCommandTotal+1&&window.__sceneCommands.at(-1)==='open:efficiency';
+if(quickWasOpen)sendFixture('sidebar:open');
+quickButton.click();
+sendFixture({type:'quick-message-result',status:'hotkey-conflict'});
+sendFixture(quickFixture);
+scenePass=scenePass&&!quickButton.disabled&&document.querySelector('#quickPreset0').value==='Fixture draft';
+sendFixture('detail:efficiency-advanced');
+var rankFixture={type:'advanced-settings',loginRankEnabled:false,loginRankQueue:'RANKED_SOLO_5x5',rankedQueues:['RANKED_SOLO_5x5'],
+ loginRankTier:'CHALLENGER',rankedTiers:['GOLD','MASTER','GRANDMASTER','CHALLENGER'],loginRankDivision:'',rankedDivisions:['I','II','III','IV']};
+var restoreTier=document.querySelector('#advancedRankTier'),restoreDivision=document.querySelector('#advancedRankDivision');
+var restoreButton=document.querySelector('#advancedToolsPage button[data-advanced-group="rank"]'),restoreCount=window.__sceneCommands.length;
+sendFixture(rankFixture);document.querySelector('#advancedRankEnabled').click();
+scenePass=scenePass&&restoreDivision.disabled&&restoreDivision.value===''&&window.__sceneCommands.length===restoreCount;
+restoreButton.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='advanced-save:rank:{"enabled":true,"queue":"RANKED_SOLO_5x5","tier":"CHALLENGER","division":""}';
+sendFixture({type:'advanced-result',group:'rank',status:'saved'});
+restoreTier.value='GOLD';restoreTier.dispatchEvent(new Event('change'));restoreDivision.value='III';
+restoreTier.value='MASTER';restoreTier.dispatchEvent(new Event('change'));
+scenePass=scenePass&&restoreDivision.disabled&&restoreDivision.value==='';
+restoreTier.value='GOLD';restoreTier.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!restoreDivision.disabled&&restoreDivision.value==='III'&&window.__sceneCommands.length===restoreCount+1;
+sendFixture('detail:presence-advanced');
+sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'},{id:23,name:'Other'}]});
+var customizationChampion=document.querySelector('#profileChampion'),customizationStatus=document.querySelector('#profileCustomizationStatus');
+scenePass=scenePass&&customizationChampion.value===''&&customizationChampion.options[0].disabled&&
+ getComputedStyle(customizationStatus).position==='sticky';
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-customization-champion:22';
+var profileSkinFixture={type:'profile-customization-options',kind:'skins',items:[{id:22001,name:'FixtureSkin'}]};
+var profileReadButton=document.querySelector('[data-action="profile-customization-refresh"]');
+var profileCanApply=document.querySelector('#profileSkinApply'),profilePreview=document.querySelector('#profileUnownedPreview');
+var profileCatalogCleared=function(){return !customizationChampion.options.length&&!document.querySelector('#profileSkin').options.length&&
+ profileCanApply.disabled&&profilePreview.disabled&&document.querySelector('#profileUnownedArt').hidden&&!profileReadButton.disabled&&
+ !document.querySelector('#profileCustomizationPage [data-route]').disabled&&
+ Array.from(document.querySelectorAll('#profileCustomizationPage [data-profile-action]')).every(b=>b.disabled);};
+sendFixture({type:'profile-customization-result',status:'loading'});
+var profileReadCount=window.__sceneCommands.length,profileChoice=document.querySelector('#profileSkin');
+customizationChampion.value='23';customizationChampion.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!customizationChampion.disabled&&window.__sceneCommands.length===profileReadCount;
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&customizationChampion.value==='23'&&!profileChoice.options.length&&profileCanApply.disabled&&profilePreview.disabled&&
+ window.__sceneCommands.length===profileReadCount+1&&window.__sceneCommands.at(-1)==='profile-customization-champion:23';
+sendFixture({type:'profile-customization-result',status:'loading'});
+sendFixture({type:'profile-customization-options',kind:'skins',items:[{id:23001,name:'OtherSkin'}]});
+scenePass=scenePass&&profileChoice.value==='23001'&&!profileCanApply.disabled&&!profilePreview.disabled;
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+sendFixture({type:'profile-customization-result',status:'failed'});
+scenePass=scenePass&&customizationChampion.value===''&&!customizationChampion.disabled&&!profileChoice.options.length&&profileCanApply.disabled;
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+sendFixture({type:'profile-customization-result',status:'loading'});
+sendFixture({type:'profile-customization-options',kind:'skins',items:[{id:22001,name:'First'},{id:22002,name:'Next'}]});
+var artGroup=document.querySelector('#profileArtReview'),artChoice=document.querySelector('#profileSkin');
+var artCommands=window.__sceneCommands.length;
+profilePreview.focus();profilePreview.click();
+scenePass=scenePass&&profilePreview.disabled&&document.activeElement===artGroup&&artGroup.getAttribute('aria-busy')==='true'&&
+ window.__sceneCommands.at(-1)==='profile-unowned-preview:22001';
+artChoice.focus();artChoice.value='22002';artChoice.dispatchEvent(new Event('change'));
+scenePass=scenePass&&!profilePreview.disabled&&document.activeElement===artChoice&&!artGroup.hasAttribute('aria-busy')&&
+ window.__sceneCommands.length===artCommands+1&&!customizationStatus.textContent.includes('正在读取');
+profilePreview.focus();profilePreview.click();
+sendFixture({type:'profile-unowned-preview',skin:22001,jpeg:null});
+scenePass=scenePass&&profilePreview.disabled&&artGroup.getAttribute('aria-busy')==='true'&&
+ window.__sceneCommands.length===artCommands+2&&window.__sceneCommands.at(-1)==='profile-unowned-preview:22002';
+sendFixture({type:'profile-customization-result',status:'preview-unavailable'});
+scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled&&customizationChampion.value==='22'&&
+ document.activeElement===artGroup&&!artGroup.hasAttribute('aria-busy')&&customizationStatus.textContent.includes('重试');
+sendFixture('home');sendFixture('detail:presence-advanced');
+sendFixture({type:'profile-customization-result',status:'unavailable'});
+scenePass=scenePass&&profileCatalogCleared()&&customizationStatus.textContent.includes('重新读取');
+profileReadButton.click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-customization-refresh';
+sendFixture({type:'profile-customization-options',kind:'champions',items:[{id:22,name:'Ashe'}]});
+customizationChampion.value='22';customizationChampion.dispatchEvent(new Event('change'));
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&!profileCanApply.disabled&&!profilePreview.disabled;
+sendFixture({type:'profile-customization-result',status:'session-changed'});
+sendFixture(profileSkinFixture);
+scenePass=scenePass&&profileCatalogCleared()&&customizationStatus.textContent.includes('会话');
 sendFixture('detail:profile');
+var profileStatValues=function(){return Array.from(document.querySelectorAll('#profilePage .dashboard-card strong'),x=>x.textContent).join(',');};
+sendFixture({type:'local-profile-unavailable'});
+scenePass=scenePass&&profileStatValues()==='—,—,—,—,—,—'&&document.querySelector('#profileDates').textContent==='暂不可用';
+sendFixture({type:'local-profile',localOnly:false,played:2,activeDays:13,streak:3,recent7:5,recent30:8,newThisMonth:1,
+ firstSeen:'2025-03-02',lastSeen:'2025-03-15',accounts:[{name:'FixtureProfile',seen:4}]});
+scenePass=scenePass&&profileStatValues()==='2,13,3,5,8,1'&&document.querySelector('#profileAccountList').textContent.includes('FixtureProfile');
+sendFixture({type:'local-profile-unavailable'});
+scenePass=scenePass&&profileStatValues()==='—,—,—,—,—,—'&&document.querySelector('#profileMode').textContent==='本地统计暂不可用'&&
+ document.querySelector('#profileDates').textContent==='暂不可用'&&document.querySelector('#profileAccountList').textContent==='近期账号暂不可用'&&
+ document.querySelector('#profileStatus').textContent.includes('稍后刷新');
+document.querySelector('[data-action="profile-refresh"]').click();
+scenePass=scenePass&&window.__sceneCommands.at(-1)==='profile-refresh';
+sendFixture({type:'local-profile',localOnly:true,played:0,activeDays:0,streak:0,recent7:0,recent30:0,newThisMonth:0,accounts:[]});
+scenePass=scenePass&&profileStatValues()==='0,0,0,0,0,0'&&document.querySelector('#profileAccountList').textContent==='暂无本地游戏账号记录'&&
+ document.querySelector('#profileStatus').textContent==='本地使用数据已更新';
 sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'idle'});
 scenePass=scenePass&&!document.querySelector('#localEscSave').disabled&&document.querySelector('#localEscApply').disabled;
-document.querySelector('#localEscSave').click();
-scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-save'&&document.querySelector('#localEscSave').disabled;
-sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+{
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,top=pages.scrollTop;
+ const save=document.getElementById('localEscSave'),count=window.__sceneCommands.length;
+ pages.style.maxHeight='212px';
+ save.focus({preventScroll:true});save.scrollIntoView({block:'end'});
+ save.click();
+ scenePass=scenePass&&save.disabled&&window.__sceneCommands.slice(count).join(',')==='local-esc-save';
+ sendFixture({type:'local-esc-state',exists:true,files:3,savedAt:'2026-12-04T05:00:00Z',enabled:false,result:'saved'});
+ scenePass=scenePass&&document.activeElement.id==='localEscActions'&&choiceFeedbackVisible(document.getElementById('localEscResult'));
+ pages.style.maxHeight=limit;pages.scrollTop=top;
+}
 scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
 document.querySelector('#localEscApply').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='local-esc-apply';
@@ -629,6 +952,60 @@ sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'ena
 scenePass=scenePass&&document.querySelector('#localEscAuto').checked;
 sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:true,result:'failed'});
 scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscSave').disabled;
+var confirmOriginal=window.confirm,invalidEscPrompt='',escCommands=window.__sceneCommands.length;
+window.confirm=function(message){invalidEscPrompt=message;return false;};
+document.querySelector('#localEscSave').click();
+window.confirm=confirmOriginal;
+scenePass=scenePass&&invalidEscPrompt.includes('可能替换原配置')&&window.__sceneCommands.length===escCommands;
+var escRead=document.querySelector('#localEscCard [data-action="profile-refresh"]');
+var escBounds=document.querySelector('#pages').getBoundingClientRect();
+scenePass=scenePass&&!!escRead&&escRead.getBoundingClientRect().top>=escBounds.top&&escRead.getBoundingClientRect().bottom<=escBounds.bottom;
+escRead.focus();escRead.click();
+[escRead,document.querySelector('#localEscSave')].forEach(function(button){
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ var fresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+ button.dispatchEvent(held);button.dispatchEvent(fresh);
+ scenePass=scenePass&&held.defaultPrevented&&!fresh.defaultPrevented;
+});
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:true,result:'failed'});
+scenePass=scenePass&&document.activeElement===escRead&&window.__sceneCommands.slice(escCommands).join(',')==='profile-refresh'&&
+ !document.querySelector('#localEscApply').disabled&&document.querySelector('#localEscPrimary').textContent.includes('3');
+sendFixture({type:'local-esc-state',exists:true,enabled:true,conflict:true,result:'directory-missing'});
+scenePass=scenePass&&document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscAuto').disabled&&
+ document.querySelector('#localEscResult').textContent.includes('未找到')&&document.querySelector('#localEscConflict').textContent.includes('自动恢复');
+sendFixture({type:'local-esc-state',exists:true,enabled:false,conflict:false,result:'conflict'});
+scenePass=scenePass&&!document.querySelector('#localEscApply').disabled&&!document.querySelector('#localEscResult').textContent&&
+ !document.querySelector('#localEscConflict').textContent;
+var escReceipt=document.querySelector('#localEscResult'),escPrimary=document.querySelector('#localEscPrimary');
+sendFixture({type:'local-esc-state',exists:false,enabled:false,result:'saved'});
+scenePass=scenePass&&escPrimary.textContent.includes('未找到')&&escReceipt.textContent.includes('上次保存')&&document.querySelector('#localEscApply').disabled;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:false,result:'saved'});
+scenePass=scenePass&&escPrimary.textContent.includes('无法读取')&&escReceipt.textContent.includes('上次保存')&&document.querySelector('#localEscApply').disabled;
+sendFixture({type:'local-esc-state',exists:false,invalid:true,enabled:false,result:'failed'});
+scenePass=scenePass&&escReceipt.textContent.includes('失败');
+sendFixture({type:'local-esc-state',exists:true,files:3,enabled:false,result:'missing'});
+scenePass=scenePass&&escPrimary.textContent.includes('3')&&!escReceipt.textContent.includes('请先保存')&&!document.querySelector('#localEscApply').disabled;
+sendFixture('detail:cloud-sync');
+sendFixture({type:'cloud-result',status:'failed'});
+var cloudFeedback=document.querySelector('#cloudResult');
+scenePass=scenePass&&cloudFeedback.textContent.length>0&&getComputedStyle(cloudFeedback).position==='sticky'&&
+ cloudFeedback.compareDocumentPosition(document.querySelector('#cloudAutoSync'))===Node.DOCUMENT_POSITION_FOLLOWING;
+var mockCloudState=function(account){sendFixture({type:'cloud-state',available:true,loggedIn:!!account,
+ account:account,localOnly:false,busy:false,status:'Fixture cloud ready'});};
+mockCloudState('one@example.invalid');
+sendFixture({type:'cloud-result',status:'published',version:42});
+mockCloudState('one@example.invalid');
+scenePass=scenePass&&cloudFeedback.textContent.includes('42');
+mockCloudState('two@example.invalid');
+scenePass=scenePass&&!cloudFeedback.textContent;
+document.querySelector('#cloudPublish').click();
+scenePass=scenePass&&!!cloudFeedback.textContent&&window.__sceneCommands.at(-1)==='cloud-publish';
+sendFixture('detail:profile');
+sendFixture({type:'cloud-result',status:'published',version:99});
+sendFixture('detail:cloud-sync');
+scenePass=scenePass&&!cloudFeedback.textContent&&document.querySelector('#cloudPublish').disabled;
+mockCloudState('two@example.invalid');
+scenePass=scenePass&&!document.querySelector('#cloudPublish').disabled&&!cloudFeedback.textContent;
 sendFixture('detail:cleanup');
 document.querySelector('#storageCleanupPreview').click();
 scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='storage-cleanup-preview';
@@ -639,6 +1016,37 @@ sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files
 scenePass=scenePass&&document.querySelector('#storageCensusSummary').textContent.includes('3.00 MiB')&&
  document.querySelector('#storageCensusSummary').textContent.includes('部分')&&
  !document.querySelector('#storageCensusRefresh').disabled;
+// Reopening a detached census does not start a scan or renew old disk readings.
+var censusSample=document.querySelector('#storageCensusSummary'),censusRetry=document.querySelector('#storageCensusRefresh');
+var censusRows=document.querySelector('#storageCensusGroups'),censusVolume=document.querySelector('#storageCensusVolume');
+var censusBefore=window.__sceneCommands.length;
+censusRetry.click();
+scenePass=scenePass&&censusRetry.disabled&&censusSample.textContent.includes('\u4e0a\u6b21')&&
+ censusSample.textContent.includes('3.00 MiB')&&censusRows.childElementCount===2&&censusVolume.textContent.includes('1.00 GiB');
+sendFixture('home');
+sendFixture({type:'storage-census',groups:[],availableBytes:10737418240});
+sendFixture('detail:cleanup');
+sendFixture({type:'cleanup-state',valid:false,configured:true,administrator:false,busy:false,previewActive:false});
+scenePass=scenePass&&!censusRetry.disabled&&censusSample.textContent.includes('\u91cd\u65b0\u626b\u63cf')&&
+ censusSample.textContent.includes('3.00 MiB')&&censusRows.childElementCount===2&&window.__sceneCommands.length===censusBefore+1;
+censusRetry.click();
+sendFixture({type:'storage-census',unavailable:true});
+scenePass=scenePass&&!censusRetry.disabled&&!censusRows.childElementCount&&!censusVolume.textContent&&
+ !document.querySelector('#storageCensusMaintenance').textContent&&!censusSample.textContent.includes('3.00 MiB');
+censusRetry.click();
+sendFixture({type:'storage-census',groups:[{Id:'app-data',State:'complete',Files:1,Bytes:4194304}],availableBytes:null});
+scenePass=scenePass&&!censusRetry.disabled&&censusSample.textContent.includes('4.00 MiB')&&
+ !censusSample.textContent.includes('\u4e0a\u6b21')&&censusRows.childElementCount===1&&
+ window.__sceneCommands.slice(censusBefore).join(',')==='storage-census,storage-census,storage-census';
+// The next scenarios start with a valid synthetic game directory.
+sendFixture({type:'cleanup-state',valid:true,path:'Fixture directory',configured:true,administrator:false,busy:false,previewActive:false});
+var driverReceipt=document.querySelector('#cleanupStatus');
+sendFixture({type:'cleanup-result',status:'driver-failed'});
+scenePass=scenePass&&driverReceipt.textContent.includes('启动失败')&&!driverReceipt.textContent.includes('已启动');
+sendFixture({type:'cleanup-result',status:'driver-started'});
+scenePass=scenePass&&driverReceipt.textContent.includes('已启动')&&!driverReceipt.textContent.includes('失败');
+sendFixture({type:'cleanup-result',status:'driver-retry-failed'});
+scenePass=scenePass&&driverReceipt.textContent.includes('曾启动')&&driverReceipt.textContent.includes('本次启动失败');
 var cleanupTokenFixture='0123456789abcdef0123456789abcdef';
 var cleanupFixture={type:'cleanup-preview',token:cleanupTokenFixture,count:10000,blocked:7500,
  files:23000,directories:500,bytes:4290000};
@@ -669,12 +1077,108 @@ cleanupConfirm.click();
 scenePass=scenePass&&!cleanupReview.hidden&&cleanupConfirm.disabled&&
  document.querySelector('#cleanupEligible').textContent.replace(/[^0-9]/g,'')==='0'&&
  window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-confirm:'+cleanupTokenFixture;
+var cleanupScan=document.querySelector('#cleanupPreviewButton');
+var cleanupStart=window.__sceneCommands.length;
+scenePass=scenePass&&document.activeElement===cleanupCancel;
 cleanupCancel.click();
+scenePass=scenePass&&document.activeElement===cleanupScan;
 sendFixture(cleanupFixture);
 cleanupCancel.click();
 cleanupConfirm.click();
-scenePass=scenePass&&cleanupReview.hidden&&window.__sceneCommands[window.__sceneCommands.length-1]==='cleanup-cancel';
+var heldCleanupEnter=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var freshCleanupEnter=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldCleanupEnter);
+document.activeElement.dispatchEvent(freshCleanupEnter);
+scenePass=scenePass&&cleanupReview.hidden&&document.activeElement===cleanupScan&&
+ heldCleanupEnter.defaultPrevented&&!freshCleanupEnter.defaultPrevented&&
+ window.__sceneCommands.slice(cleanupStart).join(',')==='cleanup-cancel,cleanup-cancel';
+[cleanupCancel,cleanupConfirm].forEach(function(button){
+ sendFixture(cleanupFixture);
+ button.focus();
+ var start=window.__sceneCommands.length;
+ var escape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+ scenePass=scenePass&&document.activeElement===button;
+ document.activeElement.dispatchEvent(escape);
+ scenePass=scenePass&&escape.defaultPrevented&&cleanupReview.hidden&&document.activeElement===cleanupScan&&
+  window.__sceneCommands.length===start+1&&window.__sceneCommands.at(-1)==='cleanup-cancel';
+});
+{
+ const scope={type:'cleanup-state',valid:true,path:'X:/Mock/Root',configured:true,administrator:true,busy:false,previewActive:false};
+ const counts=document.getElementById('cleanupResultCounts'),receipt=document.getElementById('cleanupResultDetail');
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,start=window.__sceneCommands.length;
+ pages.style.maxHeight='210px';
+ const token='abcdef0123456789abcdef0123456789';
+ sendFixture({...cleanupFixture,token});sendFixture({...scope,path:null,previewActive:true});
+ cleanupConfirm.focus();cleanupConfirm.click();
+ sendFixture({type:'cleanup-result',status:'deleting'});sendFixture({...scope,busy:true,executing:true});
+ sendFixture({type:'cleanup-complete',deletedFiles:1,failures:2,partial:true});sendFixture(scope);
+ scenePass=scenePass&&document.activeElement.id==='cleanupReceipt'&&choiceFeedbackVisible(counts)&&
+  choiceFeedbackVisible(document.getElementById('cleanupStatus'))&&counts.textContent.includes('失败 2');
+ sendFixture({...scope,path:'x:\\mock\\ROOT\\'});sendFixture({...scope,path:null,previewActive:true});sendFixture(scope);
+ scenePass=scenePass&&!receipt.hidden&&!!counts.textContent;
+ sendFixture({type:'cleanup-result',status:'directory-saved'});sendFixture({...scope,path:'X:/Mock/Elsewhere'});
+ scenePass=scenePass&&receipt.hidden&&!counts.textContent&&document.getElementById('cleanupStatus').textContent.includes('已保存')&&
+  window.__sceneCommands.slice(start).join(',')==='cleanup-confirm:'+token;
+ pages.style.maxHeight=limit;
+}
+{
+ const scope={type:'cleanup-state',valid:true,path:'X:/Mock/Root',configured:true,administrator:false,busy:false,previewActive:false};
+ const pages=document.getElementById('pages'),limit=pages.style.maxHeight,start=window.__sceneCommands.length;
+ const select=document.getElementById('cleanupSelect'),detect=document.getElementById('cleanupDetect');
+ const feedback=document.getElementById('cleanupStatus');
+ pages.style.maxHeight='210px';sendFixture(scope);
+ select.focus();select.scrollIntoView({block:'end'});select.click();
+ sendFixture({type:'cleanup-result',status:'invalid-directory'});
+ scenePass=scenePass&&document.activeElement===select&&choiceFeedbackVisible(feedback)&&feedback.textContent.includes('仍显示原目录')&&
+  document.getElementById('cleanupPath').textContent===scope.path;
+ detect.focus();detect.click();sendFixture({...scope,busy:true});
+ sendFixture({type:'cleanup-result',status:'directory-saved'});sendFixture(scope);
+ scenePass=scenePass&&document.activeElement.id==='cleanupLocation'&&choiceFeedbackVisible(feedback)&&feedback.textContent.includes('已保存');
+ select.focus();select.click();
+ scenePass=scenePass&&!feedback.textContent.includes('已保存')&&window.__sceneCommands.slice(start).join(',')==='cleanup-select,cleanup-detect,cleanup-select';
+ pages.style.maxHeight=limit;
+}
 sendFixture('detail:efficiency');
+var honorToggle=document.querySelector('#quickSettings [data-setting="autoHonor"]');
+var returnToggle=document.querySelector('#quickSettings [data-setting="autoReturn"]');
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+honorToggle.click();returnToggle.click();
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+sendFixture({type:'tool-error',setting:'autoHonor'});
+scenePass=scenePass&&!!honorToggle.parentElement.querySelector('.setting-error')&&
+ !returnToggle.parentElement.querySelector('.setting-error')&&!honorToggle.disabled;
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:true}});
+sendFixture({type:'tool-error',setting:'autoReturn'});
+scenePass=scenePass&&!returnToggle.parentElement.querySelector('.setting-error');
+honorToggle.click();
+sendFixture({type:'quick-tools',values:{autoHonor:true,autoReturn:true}});
+scenePass=scenePass&&!honorToggle.parentElement.querySelector('.setting-error');
+returnToggle.click();
+sendFixture('home');
+sendFixture({type:'tool-error',setting:'autoReturn'});
+scenePass=scenePass&&!document.getElementById('homeActionResult').textContent;
+var homeHonor=document.querySelector('#homeAutomation [data-setting="autoHonor"]');
+var homeReturn=document.querySelector('#homeAutomation [data-setting="autoReturn"]');
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+homeHonor.click();homeReturn.click();
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:false}});
+sendFixture({type:'tool-error',setting:'autoHonor'});
+sendFixture({type:'quick-tools',values:{autoHonor:false,autoReturn:true}});
+var homeFailure=homeHonor.parentElement.querySelector('.setting-error');
+scenePass=scenePass&&!!homeFailure&&!!homeFailure.title&&homeFailure.title===homeHonor.getAttribute('aria-description')&&
+ !homeReturn.parentElement.querySelector('.setting-error')&&!document.getElementById('homeActionResult').textContent;
+homeHonor.click();
+sendFixture({type:'quick-tools',values:{autoHonor:true,autoReturn:true}});
+scenePass=scenePass&&!homeFailure.isConnected&&!homeHonor.hasAttribute('aria-description');
+sendFixture('detail:efficiency');
+var hotkeyGrid=document.querySelector('#quicktools .quick-hotkeys');
+hotkeyGrid.style.maxWidth='300px';
+var hotkeyChord='Ctrl+Alt+Shift+Win+NumPad';
+sendFixture({type:'quick-tools',values:{},exitHotkey:hotkeyChord+'1',lobbyHotkey:hotkeyChord+'0'});
+var hotkeyFits=[document.querySelector('#closeLobbyHotkey'),document.querySelector('#exitGameHotkey')].every(function(field,index){
+ return field.value===hotkeyChord+index&&field.clientWidth>0&&field.scrollWidth<=field.clientWidth+1;
+});
+hotkeyGrid.style.maxWidth='';
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true,autoReconnect:false,autoHonor:false,autoReturn:false},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
 document.querySelector('[data-quick-action="close-lobby"]').click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='quick-action:close-lobby'&&
@@ -686,7 +1190,7 @@ scenePass=scenePass&&document.querySelector('#toolResult').textContent==='检测
 var hotkey=document.querySelector('#exitGameHotkey');
 hotkey.dispatchEvent(new KeyboardEvent('keydown',{key:'F7',code:'F7',ctrlKey:true,bubbles:true,cancelable:true}));
 sendFixture({type:'quick-tools',values:{autoSearch:true,autoAccept:true},exitHotkey:'Ctrl+F8',lobbyHotkey:'Ctrl+F9'});
-var keysPass=hotkey.value==='Ctrl+F7';
+var keysPass=hotkeyFits&&hotkey.value==='Ctrl+F7';
 sendFixture({type:'status',connected:true,phase:'ReadyCheck'});
 var automationPass=document.querySelector('[data-phase-note="autoSearch"]').textContent==='等待组队大厅'&&
  document.querySelector('[data-phase-note="autoAccept"]').textContent==='当前阶段 · 等待条件';
@@ -701,11 +1205,13 @@ scenePass=scenePass&&window.__sceneCommands[window.__sceneCommands.length-1]==='
 sendFixture({type:'postgame-social-state',revision:7,players:[{index:1,label:'Fixture ally',request:true,block:true,report:true},
  {index:2,label:'<img src=x> Fixture opponent',unblock:true,report:true}],categories:[{id:'LEAVING_AFK',label:'挂机或离开'},
  {id:'VERBAL_ABUSE',label:'文字辱骂'},{id:'RANK_MANIPULATION',label:'操纵段位'},{id:'BOTTING',label:'脚本挂机'}]});
-scenePass=scenePass&&postgamePlayer.value===''&&!postgamePlayer.querySelector('img')&&postgameReport.disabled;
+var postgameActions=document.querySelector('#postgameSocialActions');
+scenePass=scenePass&&postgamePlayer.value===''&&!postgamePlayer.querySelector('img')&&postgameReport.disabled&&
+ postgameActions.hidden&&getComputedStyle(postgameActions).display==='none';
 postgamePlayer.value='1';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
 var why=postgameSocialPanel.querySelectorAll('#postgameSocialReasons input');
 why[0].click();why[1].click();why[2].click();
-scenePass=scenePass&&why[3].disabled&&!postgameReport.disabled;
+scenePass=scenePass&&why[3].disabled&&!postgameReport.disabled&&!postgameActions.hidden&&getComputedStyle(postgameActions).display==='grid';
 postgameComment.value='old draft';postgamePlayer.value='2';postgamePlayer.dispatchEvent(new Event('change',{bubbles:true}));
 scenePass=scenePass&&postgameComment.value===''&&postgameReport.disabled&&
  postgameSocialPanel.querySelector('[data-postgame-social="Block"]').disabled&&
@@ -734,7 +1240,7 @@ var reviewFirst={type:'postgame-review',revision:7,page:1,pages:2,canFilterPerso
  rating:['MVP 参考 · Fixture','KDA 1/1'],economy:['10:03 · 团队经济 己方 10000 / 对方 9000'],events:['10:00 · 己方纳什男爵','<img src=x>'].concat(Array(22).fill('defense tower'))};
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewRows.children.length===24&&!reviewButton.disabled&&!reviewRows.querySelector('img')&&
- !reviewNav.hidden&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
+ !reviewNav.hidden&&getComputedStyle(reviewNav).display==='grid'&&reviewPrev.disabled&&!reviewNext.disabled&&reviewRows.start===1&&
  document.querySelector('#postgameReviewRating').textContent.includes('\nKDA 1/1')&&
  document.querySelector('#postgameReviewEconomy').textContent.includes('10:03');
 reviewNext.click();
@@ -751,7 +1257,8 @@ scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:7:perso
 sendFixture(reviewFirst);
 scenePass=scenePass&&reviewFilter.disabled&&reviewRows.children.length===24;
 sendFixture({type:'postgame-review',revision:8,page:1,pages:1,personalOnly:true,canFilterPersonal:true,events:['只显示本人事件']});
-scenePass=scenePass&&!reviewFilter.disabled&&reviewFilter.textContent==='查看全部事件'&&reviewRows.children.length===1&&reviewNav.hidden;
+scenePass=scenePass&&!reviewFilter.disabled&&reviewFilter.textContent==='查看全部事件'&&reviewRows.children.length===1&&reviewNav.hidden&&
+ getComputedStyle(reviewNav).display==='none';
 reviewFilter.click();
 scenePass=scenePass&&window.__sceneCommands.at(-1)==='room:review:filter:8:all';
 sendFixture(Object.assign({},reviewFirst,{revision:9}));
@@ -1158,7 +1665,12 @@ var listedRoom=document.querySelector('#roomListed'),listedRow=document.querySel
 var roomPass=!createCustom.disabled&&startCustom.disabled&&!listedRow.hidden&&!listedRoom.disabled&&
  listedRoom.options.length===2&&listedRoom.options[0].textContent.includes('3/10')&&listedRoom.options[0].textContent.includes('需密码');
 var listedJoin=document.querySelector('[data-room-action="JoinListedRoom"]');
-roomPass=roomPass&&listedJoin.disabled;
+function fitsRoomRow(element){
+ var row=listedRow.getBoundingClientRect(),r=element.getBoundingClientRect();
+ return r.width>0&&r.left>=row.left&&r.right<=row.right;
+}
+roomPass=roomPass&&listedJoin.disabled&&fitsRoomRow(listedRoom)&&fitsRoomRow(listedJoin)&&
+ fitsRoomRow(document.querySelector('[data-room-action="JoinLockedListedRoom"]'));
 listedRoom.value='1';listedRoom.dispatchEvent(new Event('change'));roomPass=roomPass&&listedJoin.disabled;
 var lockedJoin=document.querySelector('[data-room-action="JoinLockedListedRoom"]');
 roomPass=roomPass&&!lockedJoin.disabled;
@@ -1178,7 +1690,8 @@ if(customMessage.startsWith('room:custom:')){
  roomPass=roomPass&&customCommand.Revision===2&&customCommand.Action==='CustomCreate'&&customCommand.Value===5&&customCommand.Password==='';
 }
 sendFixture({type:'room-state',revision:3,available:true,canCreateCustom:false,canStartCustom:true});
-roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&listedRoom.options.length===0;
+roomPass=roomPass&&createCustom.disabled&&!startCustom.disabled&&listedRow.hidden&&
+ getComputedStyle(listedRow).display==='none'&&listedRoom.options.length===0;
 startCustom.click();
 roomPass=roomPass&&window.__sceneCommands[window.__sceneCommands.length-1]==='room:apply:3:CustomStart:0'&&startCustom.disabled;
 sendFixture({type:'room-state',revision:4,available:true,recentInvitees:[{id:'3000000002',label:'Recent player'}]});
@@ -1389,20 +1902,71 @@ socialPass=socialPass&&socialSort.value==='0'&&socialSearch.value===''&&socialTa
 sendFixture({type:'social-reset'});
 socialPass=socialPass&&document.querySelector('#socialPanel').hidden&&socialTarget.options.length===0&&socialFilter.options.length===0;
 sendFixture('detail:player');
+var analysisFixture=function(groups){
+ sendFixture({type:'history-details',name:'Fixture',level:30,analysis:groups,rows:[]});
+};
+analysisFixture([{queue:420,mode:'CLASSIC',wins:1,losses:4},{queue:450,mode:'ARAM',wins:3,losses:0}]);
+var analysisQueue=document.querySelector('#historyAnalysisQueue');
+analysisQueue.value='1';analysisQueue.dispatchEvent(new Event('change'));
+analysisFixture([{queue:450,mode:'ARAM',wins:9,losses:0},{queue:420,mode:'CLASSIC',wins:1,losses:4}]);
+scenePass=scenePass&&analysisQueue.selectedIndex===0&&document.querySelector('#historyAnalysisRate').textContent==='100%';
+sendFixture({type:'history-details',name:'MockPrevious',level:20,hasMore:true,rows:[{gameId:'12',champion:'MockPreviousHero',outcome:'win'}]});
+var reentrySearch=document.getElementById('historySearch');
+reentrySearch.value='absent';reentrySearch.dispatchEvent(new Event('input'));
+sendFixture('home');sendFixture('detail:player');sendFixture({type:'history-loading',status:'loading'});
+reentrySearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+scenePass=scenePass&&!reentrySearch.value&&!document.querySelector('#historyList button')&&document.getElementById('historyMore').hidden&&
+ !document.getElementById('historyRefresh').disabled&&document.getElementById('historyAccount').textContent!=='MockPrevious';
+sendFixture({type:'history-failed'});
+var offlineMessage=document.querySelector('#historyResult').textContent;
+var historySearchFixture=document.querySelector('#historySearch'),historySortFixture=document.querySelector('#historySort');
+var searchLayout=historySearchFixture.getBoundingClientRect(),sortLayout=historySortFixture.getBoundingClientRect();
+scenePass=scenePass&&searchLayout.height>=36&&sortLayout.height>=36&&sortLayout.top>searchLayout.top&&
+ Math.abs(searchLayout.left-sortLayout.left)<1&&Math.abs(searchLayout.right-sortLayout.right)<1;
+historySearchFixture.value='absent';historySearchFixture.dispatchEvent(new Event('input'));
+scenePass=scenePass&&offlineMessage===document.querySelector('#historyResult').textContent;
+historySearchFixture.value='';
 var gameId='9007199254740993';
-sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[{gameId:gameId,champion:'Ashe',outcome:'win',kills:3,deaths:2,assists:8}]});
+sendFixture({type:'history-details',name:'Fixture',level:30,analysis:[{queue:420,mode:'CLASSIC',wins:6,losses:4,recentFive:80,previousFive:40,champions:[{id:22,name:'Ashe',games:6,wins:4,kda:3.2}]},{queue:450,mode:'ARAM',wins:1,losses:0,champions:[]}],rows:[
+ {gameId:gameId,champion:'Ashe',outcome:'win',played:'2026-12-12 19:45',kills:3,deaths:2,assists:8},
+ {gameId:'9007199254740992',champion:'Ashe',outcome:'win',played:'2026-12-12 18:45',kills:3,deaths:2,assists:8}]});
+var recentCards=document.querySelectorAll('#historyList [data-recent-game-id]');
+scenePass=scenePass&&recentCards.length===2&&['19:45','18:45'].every(function(time,i){
+ var label=recentCards[i].getAttribute('aria-label')||'';
+ return label.includes(time)&&label.includes('3 / 2 / 8')&&!label.includes(recentCards[i].dataset.recentGameId);
+});
 var analysisPass=!document.querySelector('#historyAnalysis').hidden&&document.querySelector('#historyAnalysisRate').textContent==='60%'&&document.querySelector('#historyAnalysisTrend').textContent.includes('80%')&&document.querySelector('#historyAnalysisHeroes').textContent.includes('Ashe');
 var queue=document.querySelector('#historyAnalysisQueue');queue.value='1';queue.dispatchEvent(new Event('change'));analysisPass=analysisPass&&document.querySelector('#historyAnalysisRate').textContent==='100%'&&document.querySelector('#historyAnalysisTrend').textContent.includes('不足10场');
 document.querySelector('[data-recent-game-id]').click();
 var historyPass=analysisPass&&window.__sceneCommands.includes('history-open-detail:'+gameId);
 sendFixture('detail:player-advanced');
 sendFixture({type:'history-advanced-list',name:'Fixture',rows:[{id:gameId,champion:'Ashe',outcome:'win',queue:450}]});
+document.querySelector('#advancedHistoryRefresh').click();
+var pendingList=document.querySelector('#advancedHistoryRows'),pendingStatus=document.querySelector('#advancedHistoryStatus');
+var advancedSearchFixture=document.querySelector('#advancedHistorySearch');
+advancedSearchFixture.value='Ashe';advancedSearchFixture.dispatchEvent(new Event('input'));
+scenePass=scenePass&&pendingList.children.length===0&&pendingStatus.textContent.includes('正在读取')&&document.querySelector('#historyChampionStats').hidden;
+advancedSearchFixture.value='';
+sendFixture({type:'history-advanced-list',name:'Fixture',rows:[{id:gameId,champion:'Ashe',outcome:'win',queue:450}]});
 sendFixture({type:'history-select-local',id:gameId});
 historyPass=historyPass&&!document.querySelector('#advancedHistoryDetail').hidden&&
  document.querySelector('#advancedHistoryDetailTitle').textContent.includes(gameId)&&
  !document.querySelector('#advancedHistoryPage details.history-extra').open;
 var saveRevision='1234567890abcdef1234567890abcdef';
-sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',mode:'CLASSIC',queue:420,duration:1200,canExport:true,canShare:true,saveRevision:saveRevision,review:{champion:'Ashe',outcome:'win',kills:4,deaths:2,assists:8,kda:6,damage:15000,damageShare:0.3,participation:0.6,csPerMinute:7,vision:null,dragons:2},players:[],teams:[]});
+var radarChoice=document.querySelector('#advancedHistoryRadarPlayer'),radarNotice=document.querySelector('#advancedRadarStatus');
+var radarRequests=function(){return window.__sceneCommands.filter(function(c){return String(c).startsWith('history-advanced-radar:');}).length;};
+var radarStart=radarRequests();
+historyPass=historyPass&&document.querySelector('#advancedHistoryExtras').hidden&&
+ document.querySelector('#advancedHistoryDetailStatus').textContent.includes('正在读取');
+sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',players:[],teams:[]});
+historyPass=historyPass&&radarChoice.disabled&&!radarChoice.options.length&&radarRequests()===radarStart&&
+ radarNotice.textContent.includes('没有可核实')&&document.querySelector('#advancedHistoryRadar').getBoundingClientRect().height===0&&
+ document.querySelector('#historyMatchSave').hidden;
+sendFixture({type:'history-advanced-detail',id:gameId,status:'Ready',mode:'CLASSIC',queue:420,duration:1200,canExport:true,canShare:true,saveRevision:saveRevision,review:{champion:'Ashe',outcome:'win',kills:4,deaths:2,assists:8,kda:6,damage:15000,damageShare:0.3,participation:0.6,csPerMinute:7,vision:null,dragons:2},players:[{participantId:1,local:true,champion:'Ashe',team:100,kills:4,deaths:2,assists:8}],teams:[]});
+historyPass=historyPass&&!radarChoice.disabled&&radarChoice.value==='1'&&radarRequests()===radarStart+1&&
+ radarNotice.textContent.includes('正在读取');
+sendFixture({type:'history-advanced-radar',id:gameId,status:'ready',player:[1,1,1,1,1,1,1]});
+historyPass=historyPass&&document.querySelector('#advancedHistoryRadar').getBoundingClientRect().height>0;
 var historyExport=document.querySelector('#historyMatchExport'),historyShare=document.querySelector('#historyMatchShare');
 historyExport.click();historyShare.click();
 sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saving'});
@@ -1411,6 +1975,13 @@ sendFixture({type:'history-match-save',id:gameId,revision:'stale',status:'saved'
 historyPass=historyPass&&historyExport.disabled&&historyShare.disabled&&
  window.__sceneCommands.includes('history-match-export:'+gameId+':'+saveRevision)&&
  window.__sceneCommands.includes('history-match-share:'+gameId+':'+saveRevision);
+var saveNotice=document.querySelector('#historyMatchSaveStatus');
+sendFixture({type:'history-match-save',id:gameId,revision:'stale',status:'canceled'});
+historyPass=historyPass&&historyExport.disabled&&historyShare.disabled&&saveNotice.textContent==='正在保存';
+sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'canceled'});
+historyPass=historyPass&&!historyExport.disabled&&!historyShare.disabled&&!saveNotice.hidden&&saveNotice.textContent==='已取消保存';
+historyShare.click();
+sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saving'});
 sendFixture({type:'history-match-save',id:gameId,revision:saveRevision,status:'saved'});
 historyPass=historyPass&&!historyExport.disabled&&!historyShare.disabled&&
  document.querySelector('#historyMatchSaveStatus').textContent.includes('已保存');
@@ -1444,6 +2015,53 @@ historyPass=historyPass&&document.querySelectorAll('#advancedHistoryRows [data-a
  !document.querySelector('#advancedHistoryMore').hidden;
 document.querySelector('#advancedHistoryMore').click();
 historyPass=historyPass&&window.__sceneCommands.includes('history-advanced-more');
+var localModePass=[false,true].every(function(advanced){
+ sendFixture(advanced?'detail:player-advanced':'detail:player');
+ sendFixture({type:advanced?'history-advanced-list':'history-details',rows:[
+  {id:'101',gameId:'101',champion:'Ashe',mode:'ARAM',outcome:'win',queue:450,queueId:450},
+  {id:'102',gameId:'102',champion:'Lux',mode:'CLASSIC',outcome:'loss',queue:420,queueId:420}]});
+ var input=advanced?advancedSearchFixture:historySearchFixture;
+ var results=advanced?'#advancedHistoryRows [data-advanced-game-id]':'#historyList [data-recent-game-id]';
+ var localFilter=function(query){
+  input.value=query;input.dispatchEvent(new Event('input'));
+  return Array.from(document.querySelectorAll(results),b=>b.dataset.advancedGameId||b.dataset.recentGameId).join(',');
+ };
+ var matched=localFilter('absent')===''&&localFilter('大乱斗')==='101'&&localFilter('aRaM')==='101'&&localFilter('召唤师峡谷')==='102';
+ localFilter('');return matched;
+});
+historyPass=historyPass&&localModePass;
+sendFixture({type:'history-advanced-list',rows:['remake','abort','unknown','win','loss'].map(function(outcome,i){
+ return {id:String(301+i),champion:'Ashe',championId:22,mode:'ARAM',outcome:outcome,queue:450,kills:4-i,deaths:1,assists:0};
+})});
+var setOutcomeControl=function(id,value){
+ var control=document.getElementById(id);control.value=value;control.dispatchEvent(new Event('change'));
+ return Array.from(document.querySelectorAll('#advancedHistoryRows [data-advanced-game-id]'),b=>b.dataset.advancedGameId).join(',');
+};
+var outcomeRows=document.getElementById('advancedHistoryRows');
+var visibleResults=setOutcomeControl('advancedHistorySort','kda')==='304,305,301,302,303'&&
+ setOutcomeControl('advancedHistoryOutcome','remake')==='301'&&outcomeRows.textContent.includes('\u91cd\u5f00')&&!outcomeRows.textContent.includes('K/D/A')&&
+ setOutcomeControl('advancedHistoryOutcome','abort')==='302'&&outcomeRows.textContent.includes('\u4e2d\u6b62')&&!outcomeRows.textContent.includes('K/D/A')&&
+ setOutcomeControl('advancedHistoryOutcome','unknown')==='303'&&document.getElementById('historyChampionStats').hidden;
+setOutcomeControl('advancedHistoryOutcome','all');setOutcomeControl('advancedHistorySort','recent');
+historyPass=historyPass&&visibleResults;
+var sampleTitle=document.querySelector('#historyChampionStats>summary');
+var unfilteredSample=sampleTitle.textContent;
+var sampleScope=unfilteredSample.includes('2 \u573a')&&!unfilteredSample.includes('\u7b5b\u9009')&&
+ setOutcomeControl('advancedHistoryOutcome','win')==='304'&&sampleTitle.textContent.includes('\u4ec5\u80dc\u5229')&&
+ sampleTitle.textContent.includes('1 \u573a')&&sampleTitle.textContent.includes('\u7b5b\u9009')&&
+ setOutcomeControl('advancedHistoryOutcome','loss')==='305'&&sampleTitle.textContent.includes('\u4ec5\u5931\u8d25');
+setOutcomeControl('advancedHistoryOutcome','all');
+historyPass=historyPass&&sampleScope&&sampleTitle.textContent===unfilteredSample;
+var keyboardMatch=document.querySelector('#advancedHistoryRows [data-advanced-game-id="304"]');
+keyboardMatch.focus();keyboardMatch.click();
+var heldMatch=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,repeat:true,cancelable:true});
+var freshMatch=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+keyboardMatch.dispatchEvent(heldMatch);keyboardMatch.dispatchEvent(freshMatch);
+historyPass=historyPass&&heldMatch.defaultPrevented&&!freshMatch.defaultPrevented&&window.__sceneCommands.includes('history-advanced-detail:304');
+sendFixture({type:'history-advanced-detail',id:'304',status:'Unavailable'});
+historyPass=historyPass&&document.activeElement===keyboardMatch;
+keyboardMatch.click();sendFixture({type:'history-advanced-detail',id:'304',status:'Ready',players:[],teams:[]});
+historyPass=historyPass&&document.activeElement===document.getElementById('advancedHistoryDetailTitle');
 sendFixture('detail:mayhem');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 var currentGuide=document.querySelector('#mayhemCurrent');
@@ -1462,9 +2080,30 @@ sendFixture({type:'mayhem-icon',generation:70,kind:'item',index:0,image:visualFi
 guidePass=guidePass&&!document.querySelector('#mayhemItems img');
 sendFixture({type:'mayhem-icon',generation:71,kind:'item',index:0,image:visualFixture});
 guidePass=guidePass&&!!document.querySelector('#mayhemItems img');
+var augmentSearch=document.querySelector('#mayhemAugmentSearch'),augmentReset=document.querySelector('#mayhemAugmentReset');
+var guideQuery=document.querySelector('#mayhemChampion');
+guidePass=guidePass&&document.querySelector('#mayhemAugmentRarity').hidden;
+augmentSearch.value='no matching fixture';
+augmentSearch.dispatchEvent(new Event('input'));
+guidePass=guidePass&&document.querySelector('#mayhemAugments').textContent.includes('无匹配')&&!augmentReset.hidden;
+augmentReset.click();
+guidePass=guidePass&&document.activeElement===augmentSearch&&augmentReset.hidden&&
+ document.querySelector('#mayhemAugments').textContent.includes('Augment');
+var blankGuideCommands=window.__sceneCommands.length;
+guideQuery.value='   ';
+document.querySelector('#mayhemQuery').click();
+guidePass=guidePass&&document.querySelector('#mayhemOutput').hidden&&document.activeElement===guideQuery&&
+ window.__sceneCommands.length===blankGuideCommands;
 sendFixture({type:'mayhem-failed',status:'canceled'});
 sendFixture({type:'mayhem-icon',generation:71,kind:'champion',index:0,image:visualFixture});
 guidePass=guidePass&&!document.querySelector('#mayhemChampionIcon img');
+sendFixture({type:'mayhem-details',champion:'Paging',augmentDetails:Array.from({length:21},function(_,i){return {name:'Item '+i,description:'Fixture'};})});
+var guidePages=document.querySelector('#mayhemAugments'),guideMore=document.querySelector('#mayhemAugmentMore');
+guidePages.querySelector('details').open=true;
+guideMore.focus();guideMore.click();
+guidePass=guidePass&&guideMore.hidden&&guidePages.children.length===21&&guidePages.querySelector('details').open&&
+ document.activeElement===guidePages.children[20]&&guidePages.children[20].tabIndex===-1;
+sendFixture({type:'mayhem-failed',status:'canceled'});
 sendFixture({type:'status',connected:true,phase:'Lobby'});
 guidePass=guidePass&&currentGuide.disabled;
 sendFixture('detail:recommendation');
@@ -1474,8 +2113,13 @@ var apply=document.querySelector('#recommendationApply');
 var recommendationPass=!apply.disabled&&apply.getBoundingClientRect().top<document.querySelector('#recommendationRows').getBoundingClientRect().top;
 apply.click();document.querySelector('#applyItems').dispatchEvent(new Event('change'));
 recommendationPass=recommendationPass&&apply.disabled;
+var applyFeedback=document.querySelector('#recommendationFeedback'),recommendationNotice=document.querySelector('#recommendationResult');
+sendFixture({type:'recommendation-apply-result',status:'success',runes:'success',spells:'success',items:'not-selected'});
+recommendationPass=recommendationPass&&!applyFeedback.hidden&&applyFeedback.querySelectorAll('[data-result="success"]').length===2;
+apply.click();
+recommendationPass=recommendationPass&&apply.disabled&&applyFeedback.hidden&&!applyFeedback.textContent;
 sendFixture({type:'recommendation-result',status:'failed'});
-recommendationPass=recommendationPass&&!apply.disabled;
+recommendationPass=recommendationPass&&!apply.disabled&&applyFeedback.hidden&&recommendationNotice.textContent.includes('未成功');
 sendFixture('home');
 sendFixture({type:'status',connected:true,phase:'InProgress'});
 sendFixture('detail:recommendation');
@@ -1491,8 +2135,27 @@ recommendationPass=recommendationPass&&apply.disabled&&
 sendFixture({type:'status',connected:true,phase:'ChampSelect'});
 recommendationPass=recommendationPass&&document.querySelector('#recommendationOutput').hidden&&
  !document.querySelector('#recommendationRows').textContent.includes('Fixture opponent');
+var manualRead=document.querySelector('#recommendationRefresh');
+sendFixture({type:'status',connected:true,phase:'GameStart'});
+sendFixture({type:'recommendation-details',status:'loading-matchup',canApply:false,rows:[{category:'matchup',title:'Fixture opponent'}]});
+manualRead.click();
+sendFixture({type:'status',connected:true,phase:'Lobby'});
+recommendationPass=recommendationPass&&manualRead.disabled&&apply.disabled&&recommendationNotice.textContent.includes('正在读取');
+sendFixture({type:'status',connected:true,phase:'GameStart'});
+sendFixture({type:'recommendation-details',status:'loading-matchup',canApply:false,rows:[{category:'matchup',title:'Fixture opponent'}]});
+sendFixture({type:'recommendation-failed',status:'unavailable'});
+sendFixture({type:'status',connected:true,phase:'ChampSelect'});
+recommendationPass=recommendationPass&&!manualRead.disabled&&apply.disabled&&recommendationNotice.textContent.includes('读取失败');
 sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[{category:'runes',title:'Fixture'}]});
 recommendationPass=recommendationPass&&!apply.disabled;
+var applyRunesChoice=document.querySelector('#applyRunes');
+applyRunesChoice.checked=false;
+applyRunesChoice.dispatchEvent(new Event('change'));
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:false,rows:[]});
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:false,rows:[]});
+recommendationPass=recommendationPass&&applyRunesChoice.disabled&&!applyRunesChoice.checked;
+sendFixture({type:'recommendation-details',status:'ready',canApply:true,allowsRunes:true,rows:[]});
+recommendationPass=recommendationPass&&!applyRunesChoice.disabled&&!applyRunesChoice.checked;
 sendFixture({type:'status',connected:false,observed:true});
 recommendationPass=recommendationPass&&apply.disabled;
 sendFixture('home');
@@ -1501,16 +2164,33 @@ var startupButton=document.querySelector('#startupDiagnosticCheck');
 var startupSummary=document.querySelector('#startupDiagnosticResult');
 var startupRows=document.querySelector('#startupDiagnosticRows');
 var startupPass=startupButton.disabled&&startupSummary.hidden&&startupRows.hidden;
+var statusDashboard=document.querySelector('#clientStatus [data-route^="dashboard"]'),statusStart=window.__sceneCommands.length;
+statusDashboard.click();
+startupPass=startupPass&&statusDashboard.textContent.includes(document.querySelector('#advancedDashboardPage h2').textContent)&&
+ window.__sceneCommands.slice(statusStart).join(',')===(innerWidth<=650&&!document.querySelector('#other').hidden?'sidebar:close,':'')+'open:dashboard-advanced';
+sendFixture({type:'status',observed:true,connected:false});
 sendFixture({type:'startup-diagnostic',action:'Startup check fixture',busy:false});
+var startupGroup=document.querySelector('#startupDiagnosticActions');
+startupButton.focus();
 var startupCommands=window.__sceneCommands.length;
 startupButton.click();startupButton.click();
-startupPass=startupPass&&startupButton.disabled&&startupButton.textContent==='Startup check fixture'&&
+startupPass=startupPass&&document.activeElement===startupGroup&&startupGroup.tabIndex===-1&&
+ startupGroup.getAttribute('aria-describedby')===startupSummary.id&&
+ startupButton.disabled&&startupButton.textContent==='Startup check fixture'&&
  window.__sceneCommands.slice(startupCommands).join(',')==='startup-diagnostics';
 sendFixture({type:'startup-diagnostic',busy:true,summary:'Reading fixture'});
 startupPass=startupPass&&startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent==='Reading fixture'&&startupRows.hidden;
+sendFixture({type:'status',observed:true,connected:true,phase:'Lobby'});
+startupPass=startupPass&&startupButton.disabled&&startupSummary.textContent==='Reading fixture';
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Readiness fixture',rows:['Login ready','<b>Config pending</b>','Settings ready','Summoner ready']});
-startupPass=startupPass&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
+startupPass=startupPass&&document.activeElement===startupGroup&&!startupButton.disabled&&!startupRows.hidden&&startupRows.children.length===4&&
  startupRows.children[1].textContent==='<b>Config pending</b>'&&!startupRows.querySelector('b');
+sendFixture({type:'status',observed:true,connected:true,phase:'ReadyCheck'});
+sendFixture({type:'status',observed:false,connected:false});
+startupPass=startupPass&&startupSummary.textContent==='Readiness fixture'&&startupRows.children.length===4;
+sendFixture({type:'status',observed:true,connected:false});
+startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupSummary.textContent.includes('连接状态已变化')&&
+ startupRows.hidden&&!startupRows.childElementCount&&document.activeElement===startupGroup&&window.__sceneCommands.length===startupCommands+1;
 sendFixture({type:'startup-diagnostic',busy:false,summary:'客户端报告正在排队登录，请等待。',rows:[
  '登录会话 · 尚未就绪 · 预计位置超过 1000 · 预计等待约 73 秒','Fixture config','Fixture settings','Fixture summoner']});
 startupPass=startupPass&&startupSummary.textContent.includes('正在排队登录')&&
@@ -1519,8 +2199,19 @@ sendFixture('home');
 sendFixture({type:'startup-diagnostic',busy:false,summary:'Stale fixture',rows:['stale']});
 sendFixture('detail:client-status');
 startupPass=startupPass&&startupButton.disabled&&startupSummary.hidden&&startupRows.hidden&&!startupRows.textContent;
+sendFixture({type:'startup-diagnostic',busy:false,summary:'Ready fixture'});
+startupButton.focus();
+startupButton.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+startupPass=startupPass&&startupButton.disabled&&document.activeElement!==startupGroup;
+var diagnosticTitle=document.getElementById('routeTitle');
+diagnosticTitle.focus();
+sendFixture({type:'status',observed:true,connected:false});
 sendFixture({type:'startup-diagnostic',busy:false,summary:'No local session fixture'});
+startupPass=startupPass&&document.activeElement===diagnosticTitle;
 startupPass=startupPass&&!startupButton.disabled&&!startupSummary.hidden&&startupRows.hidden;
+sendFixture({type:'status',observed:true,connected:true,phase:'Lobby'});
+startupPass=startupPass&&document.activeElement===diagnosticTitle&&!startupButton.disabled&&
+ startupSummary.textContent.includes('连接状态已变化')&&startupRows.hidden;
 var fieldButton=document.querySelector('#fieldDiagnosticExport');
 var draftConsentButton=document.querySelector('#draftEvidenceToggle');
 var fieldResult=document.querySelector('#fieldDiagnosticResult');
@@ -1536,6 +2227,174 @@ startupPass=startupPass&&!fieldButton.disabled&&!draftConsentButton.disabled&&
  draftConsentButton.getAttribute('aria-pressed')==='true'&&fieldResult.textContent==='<b>Saved fixture</b>'&&
  !fieldResult.querySelector('b');
 sendFixture('home');
+sendFixture({type:'field-diagnostic',summary:'Late fixture'});
+sendFixture('detail:client-status');
+startupPass=startupPass&&fieldButton.disabled&&draftConsentButton.disabled&&
+ fieldResult.hidden&&!fieldResult.textContent&&!draftConsentButton.hasAttribute('aria-pressed')&&
+ draftConsentButton.textContent!=='Stop fixture';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:true,summary:''});
+startupPass=startupPass&&fieldButton.disabled&&!draftConsentButton.disabled&&
+ !fieldResult.hidden&&fieldResult.textContent==='正在收集实机诊断…';
+sendFixture({type:'field-diagnostic',action:'Export fixture',collectionAction:'Enable fixture',busy:false,summary:''});
+startupPass=startupPass&&!fieldButton.disabled&&fieldResult.hidden&&!fieldResult.textContent&&
+ draftConsentButton.getAttribute('aria-pressed')==='false';
+sendFixture('detail:updates');
+var announcementPass=true,announcementCopy='<b>Release fixture</b>';
+[null,'',' \u3000'].forEach(function(title){
+ sendFixture({type:'online-state',announcement:{title:title,body:announcementCopy}});
+ var body=document.querySelector('#announcementBody');
+ announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='公告'&&
+  body.textContent===announcementCopy&&body.childElementCount===0;
+});
+sendFixture({type:'online-state',announcement:null});
+announcementPass=announcementPass&&document.querySelector('#announcementTitle').textContent==='暂无公告'&&
+ document.querySelector('#announcementBody').textContent==='暂无公告内容';
+announcementPass=announcementPass&&[false,true].every(function(forced){
+ var link=document.querySelector('#announcementLink'),feedback=document.querySelector('#announcementLinkResult');
+ var status=document.querySelector('#updateStatus'),install=document.querySelector('#updateInstall');
+ sendFixture({type:'online-state',canInstall:!forced,expired:forced,forced:forced,available:true,latest:'3.5.103',
+  announcementLink:true,announcement:{title:'Fixture',body:announcementCopy}});
+ var current=status.textContent,before=window.__sceneCommands.length;
+ sendFixture({type:'online-status',status:'link-failed'});
+ var unsolicited=feedback&&!feedback.textContent&&status.textContent===current;
+ link.focus();link.click();
+ var held=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,repeat:true});
+ link.dispatchEvent(held);
+ sendFixture({type:'online-status',status:'link-failed'});
+ var scoped=unsolicited&&held.defaultPrevented&&window.__sceneCommands.length===before+1&&window.__sceneCommands.at(-1)==='updates-link'&&
+  document.activeElement===link&&status.textContent===current&&install.disabled===forced&&
+  feedback&&feedback.textContent.includes('无法打开公告链接')&&link.getAttribute('aria-describedby')===feedback.id;
+ link.click();
+ var retry=scoped&&!feedback.textContent;
+ sendFixture({type:'online-announcement',announcement:{title:'Replacement',body:announcementCopy},announcementLink:true});
+ sendFixture({type:'online-status',status:'link-failed'});
+ retry=retry&&!feedback.textContent;
+ if(!forced){
+  link.click();sendFixture('home');sendFixture('detail:updates');
+  sendFixture({type:'online-status',status:'link-failed'});
+  retry=retry&&!feedback.textContent;
+ }
+ sendFixture({type:'online-announcement',announcement:null,announcementLink:false});
+ return retry&&link.hidden&&!feedback.textContent&&status.textContent===current&&install.disabled===forced;
+});
+announcementPass=announcementPass&&[false,true].every(function(forced){
+ var link=document.querySelector('#announcementLink'),refresh=document.querySelector('#updateRefresh');
+ var valid={type:'online-state',canInstall:true,forced:forced,announcementLink:true,announcement:{title:'Last',body:announcementCopy}};
+ var status=function(value){sendFixture({type:'online-status',status:value});};
+ var blocked=function(title){
+  var n=window.__sceneCommands.length;link.click();
+  return link.disabled&&!link.hidden&&window.__sceneCommands.length===n&&
+   document.querySelector('#announcementTitle').textContent===title&&document.querySelector('#announcementBody').textContent===announcementCopy;
+ };
+ sendFixture(valid);refresh.click();
+ var auto=document.querySelector('#updateAuto');
+ var pass=auto.disabled&&blocked('Last');
+ status('checking');pass=pass&&blocked('Last');
+ status('unavailable');pass=pass&&auto.disabled===forced&&!refresh.disabled&&blocked('Last');
+ if(!forced){status('saved');pass=pass&&blocked('Last');}
+ sendFixture(valid);pass=pass&&!link.disabled;
+ document.querySelector('#updateInstall').click();pass=pass&&auto.disabled&&blocked('Last');
+ status('downloading');sendFixture({type:'online-announcement',announcementLink:true,announcement:{title:'Next',body:announcementCopy}});
+ pass=pass&&blocked('Next');
+ status(forced?'failed':'canceled');
+ var n=window.__sceneCommands.length;link.click();
+ return pass&&auto.disabled===forced&&!link.disabled&&window.__sceneCommands.length===n+1&&window.__sceneCommands.at(-1)==='updates-link';
+});
+var onlineLifecyclePass=[false,true].every(function(forced){
+ var bar=document.querySelector('#updateProgress'),result=document.querySelector('#updateResult');
+ var status=document.querySelector('#updateStatus'),stop=document.querySelector('#updateCancelDownload');
+ var install=document.querySelector('#updateInstall'),refresh=document.querySelector('#updateRefresh');
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ sendFixture({type:'online-status',status:'downloading'});
+ sendFixture({type:'online-progress',percent:37});
+ var phase=status.textContent,copy=result.textContent;
+ sendFixture({type:'online-announcement',announcement:{title:null,body:announcementCopy}});
+ var during=!bar.hidden&&bar.value===37&&copy.includes('37%')&&result.textContent===copy&&status.textContent===phase&&
+  refresh.disabled&&install.disabled&&!stop.hidden&&!stop.disabled&&
+  document.querySelector('#updateForcedBanner').hidden===!forced&&document.querySelector('#announcementBody').textContent===announcementCopy;
+ stop.focus();
+ var cancelBefore=stop.getBoundingClientRect(),updateView=document.querySelector('#pages').getBoundingClientRect();
+ sendFixture({type:'online-announcement',announcement:{title:'Fixture',body:Array(9).fill('Fixture update note').join('\n')}});
+ var cancelAfter=stop.getBoundingClientRect();
+ during=during&&document.activeElement===stop&&cancelBefore.top<updateView.bottom&&
+  cancelAfter.top<updateView.bottom&&Math.abs(cancelAfter.top-cancelBefore.top)<2;
+ sendFixture({type:'online-status',status:'canceled'});
+ var canceled=status.textContent;
+ sendFixture({type:'online-announcement',announcement:null});
+ return during&&canceled!==phase&&status.textContent===canceled&&!result.textContent&&bar.hidden&&stop.hidden&&
+  !refresh.disabled&&!install.disabled&&document.querySelector('#announcementTitle').textContent==='暂无公告';
+});
+var onlineExpiryPass=[false,true].every(function(forced){
+ var install=document.querySelector('#updateInstall'),refresh=document.querySelector('#updateRefresh');
+ var banner=document.querySelector('#updateForcedBanner'),exit=document.querySelector('#updateExit');
+ var progress=document.querySelector('#updateProgress'),stop=document.querySelector('#updateCancelDownload');
+ var state=function(canInstall,extra){sendFixture(Object.assign({type:'online-state',canInstall:canInstall,
+  forced:forced,available:true,latest:'3.5.103',announcement:null},extra));};
+ var status=function(value){sendFixture({type:'online-status',status:value});};
+ var stuck=function(){return install.disabled&&!refresh.disabled&&banner.hidden===!forced&&
+  exit.hidden===!forced&&progress.hidden&&stop.hidden;};
+ state(true);
+ install.click();
+ var clicked=window.__sceneCommands.at(-1)==='updates-install'&&install.disabled&&refresh.disabled;
+ status('expired');
+ var expired=stuck()&&document.querySelector('#updateStatus').textContent.includes('\u8fc7\u671f');
+ var n=window.__sceneCommands.length;
+ install.click();
+ sendFixture({type:'online-announcement',announcement:{body:announcementCopy}});
+ var notice=stuck()&&window.__sceneCommands.length===n;
+ state(false,{expired:true});
+ var cached=stuck()&&document.querySelector('#updateStatus').textContent.includes('\u8fc7\u671f');
+ state(true);
+ refresh.click();
+ status('checking');
+ var checking=window.__sceneCommands.at(-1)==='updates-refresh'&&install.disabled&&refresh.disabled;
+ status('unavailable');
+ n=window.__sceneCommands.length;
+ install.click();
+ var unavailable=stuck()&&n===window.__sceneCommands.length;
+ refresh.click();
+ status('checking');
+ state(true);
+ var fresh=!install.disabled&&!refresh.disabled;
+ install.click();
+ status('downloading');
+ status('canceled');
+ var retry=!install.disabled;
+ refresh.click();
+ status('checking');
+ state(false,{error:true});
+ return clicked&&expired&&notice&&cached&&checking&&unavailable&&fresh&&retry&&stuck();
+});
+var onlineFocusPass=[false,true].every(function(forced){
+ var refresh=document.querySelector('#updateRefresh'),group=document.querySelector('#updateActions');
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ refresh.focus();
+ refresh.click();
+ var keyboard=document.activeElement===group&&group.tabIndex===-1&&
+  group.getAttribute('aria-describedby')==='updateStatus';
+ sendFixture({type:'online-status',status:'checking'});
+ sendFixture({type:'online-status',status:'unavailable'});
+ var stillThere=document.activeElement===group&&!refresh.disabled;
+ refresh.focus();
+ refresh.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+ var pointer=document.activeElement!==group;
+ sendFixture({type:'online-status',status:'unavailable'});
+ var noSteal=pointer&&document.activeElement!==group;
+ var stop=document.querySelector('#updateCancelDownload'),n=window.__sceneCommands.length;
+ sendFixture({type:'online-state',canInstall:true,forced:forced,announcement:null});
+ sendFixture({type:'online-status',status:'downloading'});
+ stop.focus();stop.click();
+ var parked=stop.disabled&&document.activeElement===group&&window.__sceneCommands.length===n+1&&
+  window.__sceneCommands.at(-1)==='updates-stop';
+ sendFixture({type:'online-status',status:'canceled'});
+ var before=refresh.getBoundingClientRect(),view=document.querySelector('#pages').getBoundingClientRect();
+ sendFixture({type:'online-announcement',announcement:{body:Array(24).fill('Fixture notice').join('\n')}});
+ var retry=refresh.getBoundingClientRect();
+ return keyboard&&stillThere&&noSteal&&parked&&stop.hidden&&!refresh.disabled&&document.activeElement===group&&
+  before.top<view.bottom&&retry.top<view.bottom&&retry.bottom>view.top;
+});
+sendFixture({type:'online-state',canInstall:false,forced:false,announcement:null});
+sendFixture('home');
 sendFixture('detail:efficiency');
 sendFixture({type:'automation-presets',current:'自定义',rows:[
  {key:'basic',name:'基础自动化',changed:true,preview:'开启　自动接受'},
@@ -1547,10 +2406,18 @@ preset.value='full';preset.dispatchEvent(new Event('change'));
 presetPass=presetPass&&document.querySelector('#automationPresetPreview').textContent.includes('需配置')&&!presetButton.disabled;
 presetButton.click();
 presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:full'&&presetButton.disabled;
+sendFixture({type:'automation-presets',previewOnly:true,current:'自定义',rows:[
+ {key:'full',name:'全自动化',changed:true,preview:'需配置　自动禁用'}]});
+presetPass=presetPass&&presetButton.disabled&&preset.value==='full';
 sendFixture({type:'automation-presets',current:'全自动化',rows:[
  {key:'full',name:'全自动化',changed:false,preview:''},
  {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
 presetPass=presetPass&&document.querySelector('#automationPresetCurrent').textContent==='全自动化'&&presetButton.disabled;
+sendFixture({type:'automation-presets',previewOnly:true,current:'自定义',rows:[
+ {key:'full',name:'全自动化',changed:true,preview:'开启　自动点赞'},
+ {key:'undo',name:'恢复上一次配置',changed:true,preview:'关闭　自动开始匹配'}]});
+presetPass=presetPass&&document.querySelector('#automationPresetCurrent').textContent==='自定义'&&
+ preset.value==='full'&&!presetButton.disabled&&document.querySelector('#automationPresetPreview').textContent==='开启　自动点赞';
 preset.value='undo';preset.dispatchEvent(new Event('change'));
 presetButton.click();
 presetPass=presetPass&&window.__sceneCommands.at(-1)==='automation-preset:undo';
@@ -1570,12 +2437,27 @@ search.value='重连　卡住';search.dispatchEvent(new Event('input',{bubbles:t
 aliasMatches=Array.from(document.querySelectorAll('#other .tile:not([hidden])'));
 indexPass=indexPass&&aliasMatches.length===1&&aliasMatches[0].dataset.route==='repair'&&
  window.__sceneCommands.length===aliasStart;
+var routeTitlePass=[['高级战绩与对局详情','player-advanced'],['ARAM 替补席','live-advanced'],
+ ['排队详细设置','matchmaking-settings'],['高级工具设置','efficiency-advanced'],['LOL 个性资料','presence-advanced'],
+ ['游戏配置同步','profile'],['主要配置','profile'],['换号后自动应用','profile'],['同步','cloud-sync'],
+ ['清理与修复','cleanup'],['LOL','dashboard'],['工具','efficiency'],['游戏修复','repair']].every(function(pair){
+  search.value=pair[0];search.dispatchEvent(new Event('input',{bubbles:true}));
+  var results=document.querySelectorAll('#other .tile:not([hidden])');
+  return results.length===1&&results[0].dataset.route===pair[1]&&!results[0].dataset.section;
+ });
+indexPass=indexPass&&routeTitlePass&&window.__sceneCommands.length===aliasStart;
 search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('home');sendFixture('sidebar:close');
 var toolKeysStart=window.__sceneCommands.length;
 document.querySelector('#sidebarToggle').dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));
 indexPass=indexPass&&window.__sceneCommands.at(-1)==='sidebar:open'&&window.__sceneCommands.length===toolKeysStart+1;
 sendFixture('sidebar:open');
 indexPass=indexPass&&document.activeElement===search;
+function toolSlashKey(target,repeat){
+ var e=new KeyboardEvent('keydown',{key:'/',repeat:repeat,bubbles:true,cancelable:true});
+ target.dispatchEvent(e);return e.defaultPrevented;
+}
+indexPass=indexPass&&toolSlashKey(document.querySelector('#sidebarToggle'),false)&&
+ toolSlashKey(search,true)&&!toolSlashKey(search,false)&&!toolSlashKey(search,true);
 search.value='客户端状态';search.dispatchEvent(new Event('input',{bubbles:true}));
 search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
 indexPass=indexPass&&document.activeElement.dataset.route==='client-status'&&window.__sceneCommands.length===toolKeysStart+1;
@@ -1671,6 +2553,16 @@ document.body.dispatchEvent(passiveCtrlHome);
 indexPass=indexPass&&passiveCtrlHome.defaultPrevented&&window.__sceneCommands.length===editEscapeStart+1&&
  window.__sceneCommands.at(-1)==='home';
 editingSignature.value=savedSignature;
+var navTop=document.querySelector('#homeTopStatus'),navStart=window.__sceneCommands.length;
+var heldNav=function(node,options){
+ var key=new KeyboardEvent('keydown',Object.assign({bubbles:true,cancelable:true,repeat:true},options));
+ node.dispatchEvent(key);return key.defaultPrevented;
+};
+indexPass=indexPass&&heldNav(document.querySelector('#detail .back'),{key:'Enter'})&&
+ heldNav(document.querySelector('#detail .home'),{key:'Enter'});
+sendFixture('home');
+indexPass=indexPass&&heldNav(navTop,{key:'Enter'})&&heldNav(navTop,{key:'ArrowLeft',altKey:true})&&
+ window.__sceneCommands.length===navStart;
 sendFixture('detail:auto-selection');
 document.querySelector('#openSelectionProfiles').click();
 var profileEditorPass=window.__sceneCommands.at(-1)==='selection-profiles-read';
@@ -1681,12 +2573,55 @@ document.querySelector('[data-profile-edit="add"]').click();
 document.querySelector('#selectionProfileChampion').value='51';
 document.querySelector('[data-profile-edit="add"]').click();
 document.querySelector('[data-profile-edit="up"]').click();
+var profileNumber=document.querySelector('#selectionProfileDelay'),draftWarning=document.querySelector('#selectionProfileDelayError');
+var profileCmdStart=window.__sceneCommands.length;
+[['15001','save'],['','export'],['1.25','import']].forEach(function(sample){
+  profileNumber.value=sample[0];profileNumber.dispatchEvent(new Event('change',{bubbles:true}));
+  document.querySelector('[data-profile-edit="'+sample[1]+'"]').click();
+  var warningRect=draftWarning.getBoundingClientRect(),inputRect=profileNumber.getBoundingClientRect(),view=document.querySelector('main').getBoundingClientRect();
+  profileEditorPass=profileEditorPass&&window.__sceneCommands.length===profileCmdStart&&
+    profileNumber.value===sample[0]&&document.activeElement===profileNumber&&
+    !draftWarning.hidden&&profileNumber.getAttribute('aria-invalid')==='true'&&profileNumber.getAttribute('aria-describedby')===draftWarning.id&&
+    warningRect.height>0&&warningRect.bottom<=view.bottom&&inputRect.top>=view.top&&!document.querySelector('#selectionProfileFields').disabled;
+});
+var profileAction=document.querySelector('#selectionProfileAction');
+profileAction.value='ban';profileAction.dispatchEvent(new Event('change',{bubbles:true}));
+document.querySelector('#selectionProfileEnabled').click();
+profileEditorPass=profileEditorPass&&profileAction.value==='pick'&&profileNumber.value==='1.25'&&!draftWarning.hidden;
+profileNumber.value='15000';profileNumber.dispatchEvent(new Event('change',{bubbles:true}));
+profileEditorPass=profileEditorPass&&draftWarning.hidden&&!profileNumber.hasAttribute('aria-invalid')&&!profileNumber.hasAttribute('aria-describedby');
 document.querySelector('[data-profile-edit="save"]').click();
 var draftCommand=window.__sceneCommands.at(-1);
 profileEditorPass=profileEditorPass&&draftCommand.startsWith('selection-profiles-save:')&&
+ JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].PickDelayMs===15000&&
  JSON.parse(draftCommand.substring('selection-profiles-save:'.length))[0].Picks.join(',')==='51,22';
 sendFixture({type:'selection-profiles-result',ok:true,saved:true,message:'saved'});
 profileEditorPass=profileEditorPass&&document.querySelector('#selectionProfiles').hidden;
+var priorityOpen=document.querySelector('#openSelectionProfiles');
+var priorityCancel=document.querySelector('[data-profile-edit="cancel"]');
+var priorityStart=window.__sceneCommands.length;
+priorityOpen.click();priorityCancel.focus();
+var heldOnCancel=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+priorityCancel.dispatchEvent(heldOnCancel);
+profileEditorPass=profileEditorPass&&heldOnCancel.defaultPrevented&&document.activeElement===priorityCancel;
+priorityCancel.click();
+var priorityHeld=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+var priorityFresh=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(priorityHeld);document.activeElement.dispatchEvent(priorityFresh);
+profileEditorPass=profileEditorPass&&priorityHeld.defaultPrevented&&!priorityFresh.defaultPrevented&&
+ document.activeElement===priorityOpen&&document.querySelector('#selectionProfiles').hidden;
+priorityOpen.click();
+sendFixture({type:'selection-profiles',profiles:[],modes:[{id:'default',label:'test',roles:false}]});
+var priorityDelay=document.querySelector('#selectionProfileDelay');priorityDelay.focus();
+var delayEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+priorityDelay.dispatchEvent(delayEscape);
+profileEditorPass=profileEditorPass&&!delayEscape.defaultPrevented&&document.activeElement===priorityDelay;
+priorityCancel.focus();
+var priorityEscape=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(priorityEscape);
+profileEditorPass=profileEditorPass&&priorityEscape.defaultPrevented&&document.activeElement===priorityOpen&&
+ document.querySelector('#selectionProfiles').hidden&&window.__sceneCommands.slice(priorityStart).join(',')===
+ 'selection-profiles-read,selection-profiles-cancel,selection-profiles-read,selection-profiles-cancel';
 sendFixture('home');
 sendFixture('detail:live');
 var reopen=document.querySelector('#companionReopen');
@@ -1704,6 +2639,36 @@ sendFixture('home');
 sendFixture('home');sendFixture('sidebar:open');
 var sidebarPass=!document.querySelector('#other').hidden&&document.querySelectorAll('#other .tile').length===37&&
  !document.querySelector('.brand-name')&&document.querySelector('#sidebarToggle').getAttribute('aria-expanded')==='true';
+if(innerWidth<=650){
+  var overlayStart=window.__sceneCommands.length;
+  document.querySelector('#dragHandle [data-action="close"]').focus();
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  sidebarPass=sidebarPass&&window.__sceneCommands.slice(overlayStart).join(',')==='sidebar:close';
+  sendFixture('sidebar:close');
+  sidebarPass=sidebarPass&&document.activeElement===document.querySelector('#sidebarToggle')&&
+    getComputedStyle(document.querySelector('#pages')).visibility==='visible';
+}
+function checkSidebarHome(shortcut){
+  sendFixture('detail:client-status');sendFixture('sidebar:open');
+  var start=window.__sceneCommands.length;
+  var home=document.querySelector('#other [data-action="home"]');
+  if(shortcut)home.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',ctrlKey:true,bubbles:true,cancelable:true}));
+  else home.click();
+  var sent=window.__sceneCommands.slice(start);
+  var narrow=innerWidth<=650;
+  var open=true;
+  sent.forEach(function(command){
+    if(command==='sidebar:close'){open=false;sendFixture(command);}
+    if(command==='home'){sendFixture(command);sendFixture(open?'sidebar:open':'sidebar:close');}
+  });
+  return sent.join(',')===(narrow?'sidebar:close,home':'home')&&document.body.dataset.mode==='home'&&
+    getComputedStyle(document.querySelector('#pages')).visibility==='visible'&&
+    document.querySelector('#sidebarToggle').getAttribute('aria-expanded')===String(!narrow);
+}
+var homeClickPass=checkSidebarHome(false);
+var homeKeyPass=checkSidebarHome(true);
+sidebarPass=sidebarPass&&homeClickPass&&homeKeyPass;
+sendFixture('sidebar:open');
 document.querySelector('#other [data-section="room"]').click();
 sidebarPass=sidebarPass&&window.__sceneCommands.at(-1)==='open-section:efficiency#room';
 sendFixture('detail:efficiency');sendFixture('section:efficiency#room');
@@ -1723,7 +2688,91 @@ sidebarPass=sidebarPass&&!document.querySelector('#directEntryStatus').hidden&&d
 sendFixture('detail:efficiency');
 sidebarPass=sidebarPass&&document.querySelector('#quickInsights').style.display==='none';
 sendFixture('sidebar:close');sendFixture('home');
+var sidebarButton=document.querySelector('#sidebarToggle'),sidebarBefore=window.__sceneCommands.length;
+sidebarButton.focus();
+var heldSidebar=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+sidebarButton.dispatchEvent(heldSidebar);
+sidebarPass=sidebarPass&&heldSidebar.defaultPrevented&&window.__sceneCommands.length===sidebarBefore;
+var freshSidebar=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true});
+sidebarButton.dispatchEvent(freshSidebar);
+sidebarPass=sidebarPass&&!freshSidebar.defaultPrevented;
+sendFixture('sidebar:open');
+search.focus();search.value='闪退';search.dispatchEvent(new Event('input',{bubbles:true}));
+var incidentStart=window.__sceneCommands.length;
+search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+if(innerWidth<=650)sendFixture('sidebar:close');
+sendFixture('detail:repair');sendFixture({type:'repair-state',available:true});
+// Flush the section's scroll and focus callbacks before this synchronous probe writes its marker.
+var incidentFrames=[],savedIncidentFrame=window.requestAnimationFrame;
+try {
+ window.requestAnimationFrame=function(fn){return incidentFrames.push(fn);};
+ sendFixture('section:repair#incidents');
+} finally {window.requestAnimationFrame=savedIncidentFrame;}
+incidentFrames.forEach(function(fn){fn(performance.now());});
+var heldIncident=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+document.activeElement.dispatchEvent(heldIncident);
+sidebarPass=sidebarPass&&document.activeElement===clientIncidents&&heldIncident.defaultPrevented&&
+ window.__sceneCommands.slice(incidentStart).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#incidents';
+// Read-only settings results must be keyboard-ready, but the initial Enter must not query.
+[['settings','ux-audio-status'],['performance','ux-status']].forEach(function(pair){
+ sendFixture('sidebar:open');
+ var entry=document.querySelector('#other [data-route="repair"][data-section="'+pair[0]+'"]');
+ var query=document.querySelector('#repairPage [data-repair-action="'+pair[1]+'"]');
+ search.focus();search.value=entry.textContent.trim();search.dispatchEvent(new Event('input',{bubbles:true}));
+ var start=window.__sceneCommands.length,frames=[];
+ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ if(innerWidth<=650)sendFixture('sidebar:close');
+ try {
+  window.requestAnimationFrame=function(fn){return frames.push(fn);};
+  sendFixture('detail:repair');sendFixture({type:'repair-state',available:true});sendFixture('section:repair#'+pair[0]);
+ } finally {window.requestAnimationFrame=savedIncidentFrame;}
+ frames.forEach(function(fn){fn(performance.now());});
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ document.activeElement.dispatchEvent(held);
+ sidebarPass=sidebarPass&&document.activeElement===query&&held.defaultPrevented&&
+  window.__sceneCommands.slice(start).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:repair#'+pair[0];
+});
+// A delayed roster must not bury the chosen highlight panel or override a deliberate scroll.
+function checkHighlightHandoff(scrollAway){
+ sendFixture('home');sendFixture('sidebar:open');
+ var entry=document.querySelector('#other [data-route="live"][data-section="highlight"]');
+ var panel=document.querySelector('#liveHighlightPanel'),summary=panel.querySelector('summary');
+ var pages=document.querySelector('#pages'),start=window.__sceneCommands.length;
+ search.focus();search.value=entry.textContent.trim();search.dispatchEvent(new Event('input',{bubbles:true}));
+ search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ if(innerWidth<=650)sendFixture('sidebar:close');
+ var frames=[],saved=window.requestAnimationFrame;
+ try {
+  window.requestAnimationFrame=function(fn){return frames.push(fn);};
+  sendFixture('detail:live');sendFixture({type:'live-loading'});sendFixture('section:live#highlight');
+ } finally {window.requestAnimationFrame=saved;}
+ frames.forEach(function(fn){fn(performance.now());});
+ var held=new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true});
+ document.activeElement.dispatchEvent(held);
+ var opened=panel.open&&document.activeElement===summary&&held.defaultPrevented&&pages.scrollTop>0;
+ if(scrollAway)pages.scrollTop=0;
+ var rows=Array.from({length:10},function(_,i){return {name:'Fixture'+i,side:i<5?'ally':'enemy'};});
+ sendFixture({type:'live-details',connected:true,phase:'InProgress',gameId:'1',players:rows});
+ var rect=summary.getBoundingClientRect(),viewport=pages.getBoundingClientRect();
+ return opened&&panel.open&&document.activeElement===summary&&
+  (scrollAway?pages.scrollTop===0:rect.top>=viewport.top-0.5&&rect.bottom<=viewport.bottom+0.5)&&
+  window.__sceneCommands.slice(start).join(',')===(innerWidth<=650?'sidebar:close,':'')+'open-section:live#highlight';
+}
+var revealHighlight=checkHighlightHandoff(false),leaveHighlight=checkHighlightHandoff(true);
+sidebarPass=sidebarPass&&revealHighlight&&leaveHighlight;
+search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));sendFixture('sidebar:close');sendFixture('home');
+sendFixture('detail:live');
+var viewLiveRefresh=document.querySelector('#liveRefresh'),viewLiveGroup=document.querySelector('#liveActions');
+var liveRequeryCount=window.__sceneCommands.length;
+viewLiveRefresh.focus();viewLiveRefresh.click();
+sendFixture({type:'live-loading'});
+sendFixture({type:'live-failed'});
+scenePass=scenePass&&document.activeElement===viewLiveGroup&&!viewLiveRefresh.disabled&&
+ window.__sceneCommands.length===liveRequeryCount+1&&window.__sceneCommands.at(-1)==='live-refresh'&&
+ getComputedStyle(document.querySelector('#liveBans')).display==='none';
+sendFixture('home');
 var checks=[pass,scenePass,keysPass,automationPass,historyPass,recommendationPass,guidePass,chatPass,socialPass,roomPass,rewardPass,startupPass,indexPass,profileEditorPass,reopenPass,sidebarPass];
+checks.push(announcementPass,onlineLifecyclePass,onlineExpiryPass,onlineFocusPass);
 pass=checks.every(Boolean);
 checks.forEach(function(ok,i){
  var mark=document.createElement('span');
@@ -1759,6 +2808,10 @@ foreach ($skin in $skins) {
     $marker=$bitmap.GetPixel(4,4)
     if($marker.G -lt 180 -or $marker.R -gt 140){
       $checks=@('skin','scene','hotkeys','automation','history','recommendation','guide','chat','social','room','rewards','startup','index','advanced-selection','companion-reopen','sidebar')
+      $checks+='announcement'
+      $checks+='online-lifecycle'
+      $checks+='online-expiry'
+      $checks+='online-focus'
       $failed=@(for($i=0;$i -lt $checks.Length;$i++){
         $pixel=$bitmap.GetPixel((($i+1)*16)+4,4)
         if($pixel.G -lt 180 -or $pixel.R -gt 140){$checks[$i]}
@@ -1766,7 +2819,7 @@ foreach ($skin in $skins) {
       throw "Unified browser fixture failed: $($skin.Id); checks: $($failed -join ', ')"
     }
   }finally{$bitmap.Dispose()}
-  Write-Host "GGman skin rendered from native bridge: $($skin.Id)"
+  Write-Host "GGman skin rendered with simulated bridge: $($skin.Id)"
 }
 
 exit 0

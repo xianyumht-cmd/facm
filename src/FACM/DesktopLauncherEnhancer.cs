@@ -430,6 +430,13 @@ namespace FACM
                 _directoryHint = settings == null || string.IsNullOrWhiteSpace(settings.GamePath)
                     ? DesktopLauncherContextUiText.DirectoryMissing
                     : string.Empty;
+                // The painted status summary is readable information, not a launcher action.
+                TabStop = false;
+                SetStyle(ControlStyles.Selectable, false);
+                AccessibleRole = AccessibleRole.StaticText;
+                AccessibleName = string.Join(Environment.NewLine,
+                    new[] { _leagueStatus, _automationStatus, _contextHint, _directoryHint }
+                        .Where(line => !string.IsNullOrWhiteSpace(line)));
                 SetStyle(
                     ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
@@ -489,6 +496,8 @@ namespace FACM
                 Text = title ?? string.Empty;
                 Cursor = Cursors.Hand;
                 TabStop = true;
+                AccessibleRole = AccessibleRole.PushButton;
+                AccessibleDefaultActionDescription = UiTextRuntime.Text(UiTextKeys.Open);
                 SetStyle(DesktopTileStyles, true);
                 BackColor = Color.Transparent;
 
@@ -501,6 +510,24 @@ namespace FACM
                     Invalidate();
                 };
                 MouseUp += delegate { _pressed = false; Invalidate(); };
+            }
+
+            protected override AccessibleObject CreateAccessibilityInstance()
+            {
+                return new DesktopTileAccessibleObject(this);
+            }
+
+            private sealed class DesktopTileAccessibleObject : Control.ControlAccessibleObject
+            {
+                public DesktopTileAccessibleObject(DesktopTile tile) : base(tile) { }
+
+                public override void DoDefaultAction()
+                {
+                    var tile = (DesktopTile)Owner;
+                    if (tile.IsDisposed || tile.Disposing || !tile.IsHandleCreated ||
+                        tile.InvokeRequired || !tile.CanSelect) return;
+                    tile.OnClick(EventArgs.Empty);
+                }
             }
 
             protected override void OnGotFocus(EventArgs e)

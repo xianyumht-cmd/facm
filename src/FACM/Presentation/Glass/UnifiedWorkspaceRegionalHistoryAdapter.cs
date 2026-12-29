@@ -14,6 +14,7 @@ namespace FACM.Presentation.Glass
         private readonly Func<bool> _canPublish;
         private readonly Action<string> _publish;
         private readonly Action _cancelSelected;
+        private readonly Action _invalidateHistory;
         private CancellationTokenSource _cancellation;
         private int _generation;
         private LeagueRemotePlayerHistoryResult _history;
@@ -22,11 +23,12 @@ namespace FACM.Presentation.Glass
         private string _targetPuuid;
 
         internal UnifiedWorkspaceRegionalHistoryAdapter(Func<bool> canPublish,
-            Action<string> publish, Action cancelSelected)
+            Action<string> publish, Action cancelSelected, Action invalidateHistory)
         {
             _canPublish = canPublish ?? throw new ArgumentNullException(nameof(canPublish));
             _publish = publish ?? throw new ArgumentNullException(nameof(publish));
             _cancelSelected = cancelSelected ?? throw new ArgumentNullException(nameof(cancelSelected));
+            _invalidateHistory = invalidateHistory ?? throw new ArgumentNullException(nameof(invalidateHistory));
         }
 
         internal void SendOptions(LeaguePlayerModule module)
@@ -161,6 +163,7 @@ namespace FACM.Presentation.Glass
                         kills = m.Kills, deaths = m.Deaths, assists = m.Assists
                     }).ToArray()
             }));
+            if (status == "AccountChanged") _invalidateHistory();
         }
 
         private bool Current(LeaguePlayerModule module, LeagueClientSession session,
@@ -223,7 +226,7 @@ namespace FACM.Presentation.Glass
                     out riotId, out server))
                 throw new InvalidOperationException("Regional history request contract widened.");
             var adapter = new UnifiedWorkspaceRegionalHistoryAdapter(() => false,
-                delegate { throw new InvalidOperationException("Hidden regional request published."); }, () => { });
+                delegate { throw new InvalidOperationException("Hidden regional request published."); }, () => { }, () => { });
             adapter.Cancel();
         }
     }

@@ -586,7 +586,7 @@ namespace FACM.Presentation.Glass
         {
             if (IsDisposed || _closing || !IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route) ||
                 !UnifiedWorkspaceNavigation.IsAllowed(route)) return;
-            OpenRoute(route);
+            OpenNativeRoute(route, true, revealTarget: true);
         }
 
         private void OpenRoute(string route)
@@ -594,11 +594,15 @@ namespace FACM.Presentation.Glass
             OpenNativeRoute(route, true);
         }
 
-        private void OpenNativeRoute(string route, bool pushHistory)
+        private void OpenNativeRoute(string route, bool pushHistory, bool revealTarget = false)
         {
             if (!UnifiedWorkspaceNavigation.IsAllowed(route)) return;
             if (!IsRouteAllowedDuringForcedUpdate(RequiresForcedOnlineUpdate, route) || OnlineInstalling) return;
             if (HasActiveCleanup) { PostUnifiedCleanupStatus("deleting"); return; }
+            // A native menu entry has no sidebar tile click to dismiss a narrow overlay.
+            if (revealTarget && _sidebarOpen && !RequiresForcedOnlineUpdate &&
+                UnifiedWorkspaceNavigation.SidebarCoversPage(Screen.FromControl(this).WorkingArea, route, DeviceDpi / 96F))
+                _sidebarOpen = false;
             if (_navigation.Current == LeagueHubNavigation.Efficiency && route == LeagueHubNavigation.Efficiency)
                 CancelQuickInsights();
             UnifiedWorkspaceShardCatalog.CancelOutside(this, route);

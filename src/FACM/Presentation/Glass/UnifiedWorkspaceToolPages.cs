@@ -60,16 +60,21 @@ namespace FACM.Presentation.Glass
         internal void RefreshQuickInsights() { QuickToolsAdapter.RefreshInsights(); }
         internal void CancelQuickInsights() { if (_quickToolsAdapter != null) _quickToolsAdapter.CancelInsights(); }
 
-        internal void ApplyQuickSetting(string request) { QuickToolsAdapter.Apply(request); }
+        internal void ApplyQuickSetting(string request)
+        {
+            var refreshPreview = CanPublishOnRoute(LeagueHubNavigation.Efficiency);
+            if (QuickToolsAdapter.Apply(request) && refreshPreview)
+                SyncAutomationPresets(previewOnly: true);
+        }
         internal void SyncQuickSettings()
         {
             QuickToolsAdapter.Sync();
             SyncAutomationPresets();
         }
 
-        private void SyncAutomationPresets(string result = "")
+        private void SyncAutomationPresets(string result = "", bool previewOnly = false)
         {
-            if (!CanPublishOnRoute(LeagueHubNavigation.Efficiency, string.Empty)) return;
+            if (!CanPublishOnRoute(LeagueHubNavigation.Efficiency, previewOnly ? null : string.Empty)) return;
             var module = LeagueHubUiBridge.UnifiedEfficiency;
             if (module == null) return;
             var rows = LeagueAutomationPresets.Keys.Select(module.PreviewAutomationPreset)
@@ -78,8 +83,11 @@ namespace FACM.Presentation.Glass
                     key = choice.Key, name = choice.Name, changed = choice.Changed,
                     preview = LeagueAutomationPresets.Describe(choice)
                 }).ToArray();
-            _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(new
-                { type = "automation-presets", current = module.AutomationPresetName, rows, result }));
+            var current = module.AutomationPresetName;
+            object payload = previewOnly
+                ? (object)new { type = "automation-presets", current, rows, previewOnly }
+                : new { type = "automation-presets", current, rows, result };
+            _browser.CoreWebView2.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(payload));
         }
 
         internal void ApplyAutomationPreset(string key)

@@ -16,7 +16,7 @@ namespace FACM.Presentation.Glass
                         delegate { return CanPublishOnRoute("player-advanced"); },
                         delegate(string json) { _browser.CoreWebView2.PostWebMessageAsJson(json); },
                         ClearAdvancedMatchDetail,
-                        delegate { ResetAdvancedHistorySnapshot(); SyncAdvancedHistoryList(); },
+                        InvalidateHistoryOwner,
                         RememberAdvancedMatchDetail);
                 return _historyDetailAdapter;
             }
@@ -54,6 +54,13 @@ namespace FACM.Presentation.Glass
         {
             HistoryDetailAdapter.StartLocal(LeagueHubUiBridge.UnifiedPlayer,
                 HistoryAdapter.Snapshot, HistoryAdapter.Session, raw);
+        }
+
+        private void InvalidateHistoryOwner()
+        {
+            ResetAdvancedHistorySnapshot();
+            SyncAdvancedHistoryList();
+            PostLeaguePageStatus("history-failed", "context-changed");
         }
 
         private void ResetAdvancedHistorySnapshot()

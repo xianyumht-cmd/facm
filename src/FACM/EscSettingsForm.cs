@@ -14,6 +14,7 @@ namespace FACM
     internal sealed class EscSettingsForm : Form
     {
         private readonly UiTextCatalog _ui;
+        private const int DirectoryTop = 130;
         private readonly TextBox _directory;
         private readonly Label _status;
         private readonly Button[] _actions;
@@ -27,6 +28,9 @@ namespace FACM
         private bool _syncingAuto;
         private readonly string _configuredGameRoot;
         private bool _detecting;
+        private int _directoryChoiceVersion;
+        private int _detectionChoiceVersion;
+        private bool DirectoryPending => _detecting && _detectionChoiceVersion == _directoryChoiceVersion;
         private readonly CancellationTokenSource _cancellation = new CancellationTokenSource();
         private bool _busy;
 
@@ -53,7 +57,7 @@ namespace FACM
             var folderLabel = NewLabel(_ui.Get(UiTextKeys.EscSettingsFolder), 16, 102, 580, 22);
             _directory = new TextBox
             {
-                Location = new Point(16, 130),
+                Location = new Point(16, DirectoryTop),
                 Size = new Size(357, 26),
                 ReadOnly = true,
                 TabStop = true
@@ -78,8 +82,7 @@ namespace FACM
                         var selected = EscGameDirectoryLocator.ResolveCandidate(picker.SelectedPath);
                         if (selected == null)
                             throw new InvalidOperationException(_ui.Get(UiTextKeys.EscSettingsNotFound));
-                        _directory.Text = selected;
-                        SetStatus(_ui.Get(UiTextKeys.EscSettingsDetected));
+                        AcceptManualDirectory(selected);
                     }
                     catch (Exception exception) { ShowFailure(exception); }
                 }
@@ -162,17 +165,32 @@ namespace FACM
             LayoutEscPanel();
         }
 
-        private async Task DetectDirectoryAsync()
+        private void AcceptManualDirectory(string selected)
+        {
+            // Even re-selecting the same validated path supersedes a pending lookup.
+            _directoryChoiceVersion++;
+            _directory.Text = selected;
+            SetStatus(_ui.Get(UiTextKeys.ShellDirectoryReady));
+            RefreshAccountActions();
+        }
+
+        private Task DetectDirectoryAsync()
+        {
+            return DetectDirectoryCoreAsync(() => Task.Run(() =>
+                EscGameDirectoryLocator.Find(_configuredGameRoot, _cancellation.Token), _cancellation.Token));
+        }
+
+        private async Task DetectDirectoryCoreAsync(Func<Task<string>> locate)
         {
             if (_busy || _detecting || IsDisposed) return;
             _detecting = true;
-            _autoDetect.Enabled = false;
+            _detectionChoiceVersion = _directoryChoiceVersion;
+            RefreshAccountActions();
             SetStatus(_ui.Get(UiTextKeys.EscSettingsDetecting));
             try
             {
-                var found = await Task.Run(() =>
-                    EscGameDirectoryLocator.Find(_configuredGameRoot, _cancellation.Token), _cancellation.Token);
-                if (IsDisposed || _cancellation.IsCancellationRequested) return;
+                var found = await locate();
+                if (IsDisposed || _cancellation.IsCancellationRequested || _busy || !DirectoryPending) return;
                 if (!string.IsNullOrWhiteSpace(found))
                 {
                     _directory.Text = found;
@@ -182,30 +200,68 @@ namespace FACM
                     SetStatus(_ui.Get(UiTextKeys.EscSettingsNotFound));
             }
             catch (OperationCanceledException) { }
-            catch (Exception exception) { if (!IsDisposed) ShowFailure(exception); }
+            catch (Exception exception)
+            {
+                if (!IsDisposed && !_cancellation.IsCancellationRequested && !_busy && DirectoryPending)
+                    ShowFailure(exception);
+            }
             finally
             {
                 _detecting = false;
-                if (!IsDisposed) _autoDetect.Enabled = true;
+                RefreshAccountActions();
             }
+        }
+
+        // The directory row's Y is scaled only by WinForms. Use this existing
+        // anchor so a later reflow never compounds scaling or resets rows to 96 DPI.
+        private int ScaledRow(int value)
+        {
+            return (int)Math.Round(value * Math.Max(1d, _directory.Top / (double)DirectoryTop));
+        }
+
+        private int ExtraActionRow(int width)
+        {
+            // Reserve room for the longer of the two local configuration actions.
+            return (width - 76) / 2 < ScaledRow(112) ? ScaledRow(41) : 0;
+        }
+
+        private int ExtraRecoveryRow(int width)
+        {
+            // Below the combined minimum for the checkbox and restore button, stack them.
+            return width - 46 < ScaledRow(124) + ScaledRow(84) ? ScaledRow(40) : 0;
+        }
+
+        internal void ArrangeEmbedded(int left, int top, int width)
+        {
+            SetBounds(left, top, width, ScaledRow(352) + ExtraActionRow(width) + ExtraRecoveryRow(width));
+            LayoutEscPanel();
         }
 
         private void LayoutEscPanel()
         {
             if (_directory == null || _actions == null || _probe == null) return;
             var width = Math.Max(390, ClientSize.Width);
-            _directory.Width = Math.Max(120, width - 264);
-            _autoDetect.Left = width - 249;
-            _browse.Left = width - 123;
-            _actionsSurface.SetBounds(16, 174, width - 32, 66);
+            // Keep a usable path field and both actions fully inside the narrow card.
+            var maxAction = (width - _directory.Left - 100 - 8 - 14 - 16) / 2;
+            var browseWidth = Math.Min(maxAction, ScaledRow(107));
+            var detectWidth = Math.Min(maxAction, ScaledRow(112));
+            _browse.SetBounds(width - 16 - browseWidth, ScaledRow(127), browseWidth, ScaledRow(35));
+            _autoDetect.SetBounds(_browse.Left - 14 - detectWidth, _browse.Top, detectWidth, _browse.Height);
+            _directory.Width = _autoDetect.Left - _directory.Left - 8;
+            var extra = ExtraActionRow(width);
+            _actionsSurface.SetBounds(16, ScaledRow(174), width - 32, ScaledRow(66) + extra);
             var inner = _actionsSurface.Width - 32;
-            var buttonWidth = Math.Max(120, (inner - 12) / 2);
-            _actions[0].SetBounds(16, 16, buttonWidth, 35);
-            _actions[1].SetBounds(28 + buttonWidth, 16, buttonWidth, 35);
-            _autoApply.SetBounds(16, 246, Math.Max(120, width - 210), 30);
-            _legacyRestore.SetBounds(width - 180, 243, 164, 32);
-            _note.SetBounds(16, 280, width - 32, 30);
-            _status.SetBounds(16, 312, width - 32, Math.Max(34, ClientSize.Height - 316));
+            var buttonWidth = extra == 0 ? (inner - 12) / 2 : inner;
+            _actions[0].SetBounds(16, ScaledRow(16), buttonWidth, ScaledRow(35));
+            _actions[1].SetBounds(extra == 0 ? 28 + buttonWidth : 16, ScaledRow(16) + extra, buttonWidth, ScaledRow(35));
+            var recovery = ExtraRecoveryRow(width);
+            var restoreWidth = recovery > 0 ? width - 32 : Math.Min(ScaledRow(164), width - 46 - ScaledRow(124));
+            _autoApply.SetBounds(16, ScaledRow(246) + extra,
+                recovery > 0 ? width - 32 : width - 46 - restoreWidth, ScaledRow(30));
+            extra += recovery;
+            _legacyRestore.SetBounds(width - 16 - restoreWidth, ScaledRow(243) + extra, restoreWidth, ScaledRow(32));
+            _note.SetBounds(16, ScaledRow(280) + extra, width - 32, ScaledRow(30));
+            _status.SetBounds(16, ScaledRow(312) + extra, width - 32, Math.Max(ScaledRow(34), ClientSize.Height - ScaledRow(316) - extra));
         }
 
         private Label NewLabel(string text, int x, int y, int width, int height, bool heading = false)
@@ -443,10 +499,11 @@ namespace FACM
         private void SetBusy(bool busy)
         {
             _busy = busy;
+            var directoryReady = !busy && !DirectoryPending;
             for (var index = 0; index < _actions.Length; index++)
-                _actions[index].Enabled = !busy && (index < 2 || GgmanAccountSession.Current != null);
+                _actions[index].Enabled = directoryReady && (index < 2 || GgmanAccountSession.Current != null);
             _probe.Enabled = !busy && GgmanAccountSession.Current != null;
-            _legacyRestore.Enabled = !busy;
+            _legacyRestore.Enabled = directoryReady;
             RefreshAutoApply();
             _browse.Enabled = !busy;
             _autoDetect.Enabled = !busy && !_detecting;

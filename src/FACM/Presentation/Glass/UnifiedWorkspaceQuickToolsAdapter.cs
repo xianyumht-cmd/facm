@@ -44,17 +44,17 @@ namespace FACM.Presentation.Glass
             _postgameSocial = new UnifiedWorkspacePostgameSocialAdapter(() => _insightsOpen && _canPublish(), _publish, _owner);
         }
 
-        internal void Apply(string request)
+        internal bool Apply(string request)
         {
-            if (!_canPublish()) return;
+            if (!_canPublish()) return false;
             string key;
             bool enabled;
-            if (!TryParseSetting(request, out key, out enabled)) return;
+            if (!TryParseSetting(request, out key, out enabled)) return false;
             var module = _owner();
             if (module == null)
             {
-                _publish("{\"type\":\"tool-error\"}");
-                return;
+                PublishSettingError(key);
+                return false;
             }
             try
             {
@@ -73,23 +73,36 @@ namespace FACM.Presentation.Glass
                     var saved = module.UpdatePostGameSettings(key == "autoHonor" ? enabled : module.AutoHonorEnabled,
                         key == "autoReturn" ? enabled : module.AutoReturnLobbyEnabled,
                         module.AutoHonorStrategy);
-                    if (!saved) _publish("{\"type\":\"tool-error\"}");
+                    if (!saved)
+                    {
+                        // Publish the restored switches before the failure; quick-tools clears prior notices.
+                        Sync();
+                        if (_canPublish()) PublishSettingError(key);
+                        return false;
+                    }
                 }
                 Sync();
+                return true;
             }
             catch (ArgumentException) when (key == "autoPick")
             {
                 if (_canPublish())
                 {
                     Sync();
-                    _publish(new JavaScriptSerializer().Serialize(new { type = "tool-error", message = UiTextRuntime.Text(UiTextKeys.UnifiedSelectionMissingChampion) }));
+                    PublishSettingError(key, UiTextRuntime.Text(UiTextKeys.UnifiedSelectionMissingChampion));
                 }
             }
             catch (Exception exception)
             {
                 AppLog.Error("Unified workspace quick setting update failed", exception);
-                if (_canPublish()) _publish("{\"type\":\"tool-error\"}");
+                if (_canPublish()) PublishSettingError(key);
             }
+            return false;
+        }
+
+        private void PublishSettingError(string key, string message = null)
+        {
+            _publish(new JavaScriptSerializer().Serialize(new { type = "tool-error", setting = key, message }));
         }
 
         internal async void CloseLobby()

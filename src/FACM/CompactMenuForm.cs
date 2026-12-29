@@ -282,6 +282,13 @@ namespace FACM
             CleanEnvironment(this, EventArgs.Empty);
         }
 
+        protected override bool ProcessDialogKey(Keys keyData)
+        {
+            if (keyData != Keys.Escape || _dialogOpen) return base.ProcessDialogKey(keyData);
+            Close();
+            return true;
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             if (Controls.Find("FACM.DesktopLauncher", true).Length > 0)
@@ -481,6 +488,7 @@ namespace FACM
         {
             ShowPopupMenu(sender as Control, delegate(ContextMenuStrip menu)
             {
+                menu.ShowCheckMargin = true;
                 var autoCheck = AddPopupItem(menu, _ui.Get(UiTextKeys.AutoCheckAtStartup), null);
                 autoCheck.Checked = _settings.AutoUpdateEnabled;
                 autoCheck.CheckOnClick = true;

@@ -143,8 +143,9 @@ namespace FACM.Presentation.Glass
 
         private async void ApplyChange(LeagueDashboardModule owner, string action, int skinId)
         {
-            if (!_canPublish() || owner == null || !SessionCurrent(owner) || _cancellation != null)
+            if (!_canPublish() || owner == null || !SessionCurrent(owner))
             { PostResult("session-changed"); return; }
+            if (_cancellation != null) { PostResult("busy"); return; }
             var source = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             _cancellation = source;
             var generation = _generation;

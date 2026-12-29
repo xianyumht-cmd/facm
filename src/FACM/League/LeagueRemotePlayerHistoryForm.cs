@@ -80,6 +80,7 @@ namespace FACM.League
         private readonly NumericUpDown _pageNumber;
         private readonly Label _currentPage;
         private int _startIndex;
+        private string _pageQueueTag;
         private int _count = LeaguePlayerDataService.InitialMatchCount;
         private bool _hasMore;
         private bool _loading;
@@ -1339,13 +1340,16 @@ namespace FACM.League
         {
             if (_loading || _replayRunning || IsDisposed || _lifetime.IsCancellationRequested) return;
             var expectedSession = _currentSession == null ? null : _currentSession();
-            if (_currentSession != null && expectedSession == null) return;
             var requestedSource = (LeaguePlayerHistorySource)_historySource.SelectedIndex;
             var requestedServer = SelectedServerId();
             var requestedTag = SelectedQueueTag();
-            if (!LeagueSgpMatchHistoryApiClient.SameOwner(_nameCacheSession, expectedSession) ||
+            var scopeChanged = !LeagueSgpMatchHistoryApiClient.SameOwner(_nameCacheSession, expectedSession) ||
                 !SameHistorySelection(_nameCacheSource, _nameCacheServer, null,
-                    requestedSource, requestedServer, null))
+                    requestedSource, requestedServer, null);
+            // A failed page can only be retried in the same session and selection.
+            if (!_loaded && (scopeChanged || _pageQueueTag != requestedTag)) startIndex = 0;
+            _pageQueueTag = requestedTag;
+            if (scopeChanged)
             {
                 _selectedSummonerNames.Clear();
                 _nameCacheSession = expectedSession;
@@ -1357,12 +1361,24 @@ namespace FACM.League
             _collectionResult = null;
             _targetProfile = null;
             _matches.Items.Clear();
+            // The page label and Retry follow this request. Keep failed size drafts reversible.
+            if (count == _count) _startIndex = startIndex;
             _loaded = false;
             _loading = true;
             _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerRemoteLoading);
             UpdatePageButtons();
             try
             {
+                // A supplied session getter can lose its owner before the first load or on retry.
+                // Discard the previous rows through the usual page reset before reporting that loss.
+                if (_currentSession != null && expectedSession == null)
+                {
+                    _hasMore = false;
+                    _startIndex = 0;
+                    _playerLabel.Text = string.Empty;
+                    _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerRemoteHistoryUnavailable);
+                    return;
+                }
                 var result = await _service.LoadRemotePlayerHistoryAsync(_expected, _puuid,
                     _lifetime.Token, startIndex, count,
                     requestedSource, requestedServer, requestedTag);
@@ -1372,6 +1388,7 @@ namespace FACM.League
                         (LeaguePlayerHistorySource)_historySource.SelectedIndex,
                         SelectedServerId(), SelectedQueueTag()))
                 {
+                    _startIndex = 0;
                     _selectedSummonerNames.Clear();
                     _playerLabel.Text = string.Empty;
                     _statusLabel.Text = _ui.Get(UiTextKeys.LeaguePlayerRemoteAccountChanged);
@@ -1381,6 +1398,7 @@ namespace FACM.League
                 {
                     if (result.Status == LeagueRiotPlayerSearchStatus.AccountChanged)
                     {
+                        _startIndex = 0;
                         _loaded = false;
                         _hasMore = false;
                         _targetProfile = null;

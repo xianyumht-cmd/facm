@@ -21,8 +21,9 @@ namespace FACM
         private readonly Label _nextStep;
         private readonly Button _directoryButton;
         private bool _driverStarted;
-        private bool _cleanupCompleted;
-        private bool _cleanupPartial;
+        private bool _driverLaunchFailed;
+        private enum CleanupOutcome { NotRun, NoTargets, Blocked, PartialProtected, PartialFailure, Completed }
+        private CleanupOutcome _cleanupOutcome;
 
         public CleanupRepairForm(MainForm ownerBall, AppSettings settings, CleanupModule cleanup)
         {
@@ -107,8 +108,8 @@ namespace FACM
                 out _driverState,
                 delegate
                 {
-                    _ownerBall.RunToolA();
-                    _driverStarted = true;
+                    _driverLaunchFailed = !_ownerBall.TryRunToolA();
+                    if (!_driverLaunchFailed) _driverStarted = true;
                     RefreshState();
                 });
             driver.Margin = new Padding(0, 0, 8, 0);
@@ -240,21 +241,72 @@ namespace FACM
                 _directoryButton.Text = CleanupRepairUiText.SelectDirectory;
             }
 
-            _driverState.Text = _driverStarted ? CleanupRepairUiText.DriverStarted : CleanupRepairUiText.DriverNotRun;
-            _driverState.ForeColor = _driverStarted ? FacmDesignSystem.Success : FacmDesignSystem.TextMuted;
-            _cleanupState.Text = _cleanupCompleted
-                ? CleanupRepairUiText.CleanupDone
-                : (_cleanupPartial ? CleanupRepairUiText.CleanupPartial : CleanupRepairUiText.CleanupNotRun);
-            _cleanupState.ForeColor = _cleanupCompleted ? FacmDesignSystem.Success : (_cleanupPartial ? FacmDesignSystem.Warning : FacmDesignSystem.TextMuted);
+            _driverState.Text = _driverLaunchFailed ? CleanupRepairUiText.DriverFailed :
+                _driverStarted ? CleanupRepairUiText.DriverStarted : CleanupRepairUiText.DriverNotRun;
+            _driverState.ForeColor = _driverLaunchFailed ? FacmDesignSystem.Warning :
+                _driverStarted ? FacmDesignSystem.Success : FacmDesignSystem.TextMuted;
+            RefreshCleanupState(hasDirectory);
+        }
 
+        private bool RecordUnconfirmedReview(CleanupSummary summary)
+        {
+            // Cancelling a review with actionable targets does not supersede the previous result.
+            if (summary.EligibleCount != 0) return false;
+            _cleanupOutcome = summary.BlockedTargetCount > 0 ? CleanupOutcome.Blocked : CleanupOutcome.NoTargets;
+            return true;
+        }
+
+        private void RecordCleanupResult(CleanupResult result)
+        {
+            if (result.IsPartial)
+                _cleanupOutcome = result.FailedTargets > 0 ? CleanupOutcome.PartialFailure : CleanupOutcome.PartialProtected;
+            else
+                _cleanupOutcome = result.DeletedTargets == 0 && result.MissingTargets > 0
+                    ? CleanupOutcome.NoTargets : CleanupOutcome.Completed;
+        }
+
+        private void RefreshCleanupState(bool hasDirectory)
+        {
+            var satisfied = _cleanupOutcome == CleanupOutcome.Completed || _cleanupOutcome == CleanupOutcome.NoTargets;
+            var status = CleanupRepairUiText.CleanupNeed;
+            switch (_cleanupOutcome)
+            {
+                case CleanupOutcome.Completed:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupDone;
+                    status = CleanupRepairUiText.CleanupOk;
+                    break;
+                case CleanupOutcome.NoTargets:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupUnneeded;
+                    status = CleanupRepairUiText.CleanupUnneededStatus;
+                    break;
+                case CleanupOutcome.Blocked:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupBlocked;
+                    status = CleanupRepairUiText.CleanupBlockedStatus;
+                    break;
+                case CleanupOutcome.PartialProtected:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupProtected;
+                    status = CleanupRepairUiText.CleanupProtectedStatus;
+                    break;
+                case CleanupOutcome.PartialFailure:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupPartial;
+                    break;
+                default:
+                    _cleanupState.Text = CleanupRepairUiText.CleanupNotRun;
+                    break;
+            }
+            _cleanupState.ForeColor = satisfied ? FacmDesignSystem.Success :
+                (_cleanupOutcome == CleanupOutcome.NotRun ? FacmDesignSystem.TextMuted : FacmDesignSystem.Warning);
             _statusLines.Text = (hasDirectory ? CleanupRepairUiText.DirectoryOk : CleanupRepairUiText.DirectoryNeed) + Environment.NewLine +
-                                (_driverStarted ? CleanupRepairUiText.DriverOk : CleanupRepairUiText.DriverNeed) + Environment.NewLine +
-                                (_cleanupCompleted ? CleanupRepairUiText.CleanupOk : CleanupRepairUiText.CleanupNeed);
+                                (_driverLaunchFailed
+                                    ? (_driverStarted ? CleanupRepairUiText.DriverRetryFailed : CleanupRepairUiText.DriverLaunchFailed)
+                                    : (_driverStarted ? CleanupRepairUiText.DriverOk : CleanupRepairUiText.DriverNeed)) + Environment.NewLine + status;
 
             if (!hasDirectory) _nextStep.Text = CleanupRepairUiText.NextDirectory;
-            else if (!_driverStarted && !_cleanupCompleted) _nextStep.Text = CleanupRepairUiText.NextBoth;
+            else if (_cleanupOutcome == CleanupOutcome.Blocked || _cleanupOutcome == CleanupOutcome.PartialProtected)
+                _nextStep.Text = CleanupRepairUiText.NextReview;
+            else if (!_driverStarted && !satisfied) _nextStep.Text = CleanupRepairUiText.NextBoth;
             else if (!_driverStarted) _nextStep.Text = CleanupRepairUiText.NextDriver;
-            else if (!_cleanupCompleted) _nextStep.Text = CleanupRepairUiText.NextCleanup;
+            else if (!satisfied) _nextStep.Text = CleanupRepairUiText.NextCleanup;
             else _nextStep.Text = CleanupRepairUiText.NextFinal;
         }
 
@@ -295,9 +347,27 @@ namespace FACM
             }
         }
 
+        private static string CleanupDirectoryKey(string path)
+        {
+            // Compare the already-resolved roots without another disk lookup. Keep C:\ distinct from C:.
+            var key = (path ?? string.Empty).Replace('/', '\\');
+            var length = key.Length;
+            while (length > 3 && key[length - 1] == '\\') length--;
+            return key.Substring(0, length);
+        }
+
+        private void SetDirectorySelection(string path)
+        {
+            // Cleanup results belong to one installation. The standalone driver action does not.
+            if (!string.Equals(CleanupDirectoryKey(_settings.GamePath), CleanupDirectoryKey(path),
+                    StringComparison.OrdinalIgnoreCase))
+                _cleanupOutcome = CleanupOutcome.NotRun;
+            _settings.GamePath = path ?? string.Empty;
+        }
+
         private void SaveDirectory(string path)
         {
-            _settings.GamePath = path ?? string.Empty;
+            SetDirectorySelection(path);
             _settings.Save();
             RefreshState();
         }
@@ -353,12 +423,7 @@ namespace FACM
                     if (!review.Confirmed)
                     {
                         session.Reset();
-                        if (receipt.Summary.EligibleCount == 0)
-                        {
-                            _cleanupCompleted = true;
-                            _cleanupPartial = false;
-                            RefreshState();
-                        }
+                        if (RecordUnconfirmedReview(receipt.Summary)) RefreshState();
                         return;
                     }
                 }
@@ -373,18 +438,18 @@ namespace FACM
                 }
 
                 var result = confirmation.Result;
-                _cleanupPartial = result.IsPartial;
-                _cleanupCompleted = !_cleanupPartial;
+                RecordCleanupResult(result);
                 RefreshState();
                 var details = string.Format(CleanupRepairUiText.ResultSummary, result.DeletedFiles, result.DeletedDirectories,
                     result.ProtectedTargets, result.MissingTargets, result.FailedTargets);
-                if (_cleanupPartial)
+                if (result.IsPartial)
                 {
                     MessageBox.Show(details, CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                MessageBox.Show(details + "\r\n\r\n" + CleanupRepairUiText.CleanupComplete,
+                var outcome = _cleanupOutcome == CleanupOutcome.NoTargets ? CleanupRepairUiText.NoTargets : CleanupRepairUiText.CleanupComplete;
+                MessageBox.Show(details + "\r\n\r\n" + outcome,
                     CleanupRepairUiText.Facm, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception exception)
