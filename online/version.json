@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "version": "3.5.103",
   "minimum_version": "3.0.0",
   "force_update": false,
   "download_url": "https://github.com/xianyumht-cmd/facm/releases/download/v3.5.103/FACM.exe",
   "sha256": "F3C073F9B26633C1CDC2CA4D2EEF315C1E8C49F15CBE35546B810F7867E481C3",
   "release_notes": "GGman 3.5.103 更新：新增游戏内一键喊话面板（按住呼出键显示十个预设槽位，支持数字键与鼠标选择发送）；新增随机喊话，支持导入本地 TXT/JSON 词库并用 F1-F12 随机发送；首页新增 GGKing 交流群入口；快捷消息与群入口文案支持界面文字自定义。",
-  "published_at": "2026-12-29T04:15:37.0733637+00:00"
+  "published_at": "2026-12-29T04:15:55.8939013+00:00"
 }
