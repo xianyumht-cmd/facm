@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;user-select:none}
+body{font:14px "Microsoft YaHei UI",sans-serif;background:var(--surface,#141e32);color:var(--ink,#fff);
+display:grid;grid-template-rows:repeat(10,minmax(0,1fr));box-shadow:inset 0 0 0 1px var(--line)}
+div{display:flex;align-items:center;gap:12px;padding:0 14px;min-width:0}
+div+div{border-top:1px solid var(--line)}
+kbd{flex:0 0 25px;text-align:center;border-radius:6px;line-height:23px;font:bold 13px/23px Consolas,monospace;
+background:color-mix(in srgb,var(--accent) 20%,var(--surface));color:var(--ink);border:1px solid color-mix(in srgb,var(--accent) 42%,var(--surface))}
+span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empty{opacity:.46}
+.empty kbd{background:none;border-color:var(--line)}
+.over{background:color-mix(in srgb,var(--accent) 17%,transparent)}
+</style>
+<body><script>
+const bridge=window.chrome.webview;
+bridge.addEventListener("message",({data})=>{
+  if(typeof data==="number"){
+    Array.from(document.body.children).forEach((row,i)=>row.classList.toggle("over",i===data));return;
+  }
+  for(const [name,color] of Object.entries(data.colors))document.body.style.setProperty("--"+name,color);
+  document.body.replaceChildren();
+  data.items.forEach((item,i)=>{
+    const row=document.createElement("div"),key=document.createElement("kbd"),text=document.createElement("span");
+    key.textContent=(i+1)%10;text.textContent=item||"—";row.className=item?"":"empty";
+    row.append(key,text);document.body.append(row);
+  });
+  bridge.postMessage(String(data.version));
+});
+bridge.postMessage("ready");
+</script></body></html>

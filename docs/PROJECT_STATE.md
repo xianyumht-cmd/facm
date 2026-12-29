@@ -1,3 +1,21 @@
+## 2026-12-29 — GGKing group invitation
+
+Twelve GroupInvite.* entries now support runtime changes in ui-text.ini. Upgrading a copy of the previous candidate's file added the entries without dropping old lines. An isolated WebView2 test verified changed labels and feedback, template preservation, configuration reload, an alternate synthetic group and rejection of a mismatched group. The default short link resolved live. The actual QQ application was not submitted. The WebView2 bundle, workspace, host, performance and browser fixtures passed.
+
+The WebView2 home header now requests the QQ group application screen for GGKing 查询与更新监控 (805402626). The local candidate resolved the supplied invitation and detected a registered desktop protocol. The embedded WebView2 page was checked at widths 342, 400 and 525 with an intercepted click, duplicate suppression and fallback feedback. The browser fixture and bundle/workspace checks passed. QQ login, actual application UI and membership were not tested. The running installation was left untouched.
+
+## 2026-12-29 — Random quick-message mode
+
+The local unified candidate has a separate random-message tab with no supplied library. An isolated WebView2 fixture checked the empty default, TXT and JSON file input, duplicate removal, invalid input preservation, the save command and INI reload alongside unchanged panel presets. The fixture used temporary identifiers only for random entries. Gameplay hotkey and chat delivery still require a live game. No installation or publication was performed.
+
+## 2026-12-29 — Quick-message panel, local development
+
+The unified build renders both the settings tab and in-game rows in WebView2. An isolated WebView2 fixture loaded the embedded pages, submitted the ten-slot form through the real quick-message adapter, verified the saved INI, and checked three non-activating shows plus simulated empty and populated row clicks. The window host retains hit testing to avoid handing keyboard focus to the browser. The normal Release build retains its original native UI. Use the separate unified output for testing.
+
+Implemented on feat/quick-message-panel from main 91412893. The feature starts disabled. Release and unified candidate builds succeeded. Local history, host and performance smoke suites passed, as did the Edge fixture with 52 captures. An isolated Windows fixture exercised the settings tab, INI save, disable and portable restore, repeated show/hide with foreground HWND unchanged, empty-slot rejection and simulated row clicks. It used sample strings and no live game.
+
+Real game foreground, physical keys and clicks, chat delivery, game shortcut conflicts and Alt+Tab still need a windowed or borderless match. No installed client replacement, online publish or live cloud restore was performed.
+
 ## 2026-12-17 — 3.5.102 local Glass UX candidate
 
 The local Glass candidate keeps the requested highlight panel visible when a delayed live roster arrives. Keyboard navigation focuses the disclosure without triggering capture; a repeated Enter cannot collapse it immediately. Manual scrolling and navigation take precedence. The isolated package passed both offline CLI smoke checks, the Edge browser fixture (52 captures, two themes), and 238 focused checks across four sizes. No real game, capture, or WebView2 host was exercised.

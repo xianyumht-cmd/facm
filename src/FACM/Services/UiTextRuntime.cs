@@ -27,6 +27,7 @@ namespace FACM.Services
         private static DateTime _lastWriteUtc;
         private static int _revision;
         private static bool _installed;
+        internal static event Action CatalogChanged;
 
         public static void Install()
         {
@@ -106,6 +107,7 @@ namespace FACM.Services
                 var writeTime = System.IO.File.GetLastWriteTimeUtc(path);
                 if (writeTime <= _lastWriteUtc) return;
                 ReloadCatalog();
+                CatalogChanged?.Invoke();
             }
             catch
             {

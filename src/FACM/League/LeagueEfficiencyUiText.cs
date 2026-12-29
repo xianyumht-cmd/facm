@@ -266,6 +266,15 @@ namespace FACM.League
         public const string ProfileModeBot = "LeagueEfficiencyProfileModeBot";
         public const string ProfileModeCustom = "LeagueEfficiencyProfileModeCustom";
         public const string AdvancedGroupEnabled = "LeagueEfficiencyAdvancedGroupEnabled";
+        public const string QuickMessagePanelTab = "LeagueEfficiencyQuickMessagePanelTab";
+        public const string QuickMessagePanelHint = "LeagueQuickMessagePanelHint";
+        public const string QuickMessagePanelKey = "LeagueQuickMessagePanelKey";
+        public const string QuickMessagePanelOff = "LeagueQuickMessagePanelOff";
+        public const string QuickMessagePanelSave = "LeagueQuickMessagePanelSave";
+        public const string QuickMessagePanelSaved = "LeagueQuickMessagePanelSaved";
+        public const string QuickMessagePanelInvalid = "LeagueQuickMessagePanelInvalid";
+        public const string QuickMessagePanelSaveFailed = "LeagueQuickMessagePanelSaveFailed";
+        public const string QuickMessagePanelLimit = "LeagueQuickMessagePanelLimit";
         public const string QuickMessageFixedTab = "LeagueEfficiencyQuickMessageFixedTab";
         public const string DynamicKda = "LeagueEfficiencyDynamicKda";
         public const string DynamicPartial = "LeagueEfficiencyDynamicPartial";
@@ -866,6 +875,15 @@ namespace FACM.League
             { LeagueEfficiencyUiTextKeys.ProfileModeBot, "人机模式" },
             { LeagueEfficiencyUiTextKeys.ProfileModeCustom, "自定义对局" },
             { LeagueEfficiencyUiTextKeys.AdvancedGroupEnabled, "启用本组当前操作" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelTab, "喊话面板" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelHint, "仅对局中游戏在前台时生效。按住呼出键，按 1–9、0 或点击发送，选中后请立即松键。默认关闭。" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelKey, "呼出键" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelOff, "关闭" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelSave, "保存面板设置" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelSaved, "面板设置已保存。" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelInvalid, "呼出键不受支持，未保存。" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelSaveFailed, "面板设置保存失败，已保留原设置。" },
+            { LeagueEfficiencyUiTextKeys.QuickMessagePanelLimit, "每条限 120 字，留空可停用该行。建议使用无边框或窗口化模式，游戏仍会收到按键。" },
             { LeagueEfficiencyUiTextKeys.QuickMessageFixedTab, "固定消息" },
             { LeagueEfficiencyUiTextKeys.DynamicKda, "KDA" },
             { LeagueEfficiencyUiTextKeys.DynamicPartial, "部分玩家身份或战绩暂不可用，请查看预览中的提示。" },

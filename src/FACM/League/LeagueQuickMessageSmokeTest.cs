@@ -15,6 +15,7 @@ namespace FACM.League
         {
             LeagueDynamicMessageSmokeTest.Validate();
             ValidatePresets();
+            LeagueQuickMessagePanelSmokeTest.Validate();
             ValidateSending().GetAwaiter().GetResult();
             LeagueInGameMessageSmokeTest.Validate();
         }

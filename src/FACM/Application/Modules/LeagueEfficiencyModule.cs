@@ -82,6 +82,8 @@ namespace FACM.AppHost.Modules
         private LeagueAutoReplyController _autoReply;
         private LeagueRespawnOverlayHost _respawnOverlay;
         private LeagueInGameMessageSender _inGameMessages;
+        private LeagueQuickMessagePanelHost _quickMessagePanel;
+        private string[] _occupiedKeys = new string[0];
         private string _appliedQuickMessageHotkeys;
         private string _appliedDynamicOptions;
         private LeagueDynamicMessageService _dynamicMessages;
@@ -144,6 +146,9 @@ namespace FACM.AppHost.Modules
                 () => _dashboard.CurrentGameflowState);
             _hotkeys = new LeagueNativeHotkeyService(ActionIds);
             _hotkeys.HotkeyPressed += HandleHotkey;
+            _quickMessagePanel = new LeagueQuickMessagePanelHost(
+                () => _dashboard.CurrentGameflowState, SendPanelQuickMessage,
+                text => SendPanelTextAsync(text).Forget("League random quick message"));
 
             string error;
             if (!TryApplyBindings(
@@ -152,6 +157,7 @@ namespace FACM.AppHost.Modules
                     false,
                     out error))
                 AppLog.Warning("League efficiency saved hotkeys were not registered: " + error);
+            ConfigureQuickMessagePanel();
 
             _postGame = new LeaguePostGameAutomationController(_leagueClient,
                 (ILeaguePostGameWriteApi)_leagueClient, () => _leagueClient.CurrentSession);
@@ -221,6 +227,7 @@ namespace FACM.AppHost.Modules
                 _loginSignature.Observe(current);
                 _autoReply.Observe(current);
                 _respawnOverlay.Observe(current);
+                _quickMessagePanel.Observe(current);
                 _encounterRecorder.Observe(current);
                 _tagReminders.Observe(current);
                 ConfigureJunglePrefetch(current);
@@ -257,6 +264,105 @@ namespace FACM.AppHost.Modules
         public string QuickMessagePresetsJson { get { return _settingsModule.Settings.LeagueQuickMessagePresets; } }
         public string QuickMessageHotkeysJson { get { return _settingsModule.Settings.LeagueQuickMessageHotkeys; } }
         public int QuickMessageIntervalMs { get { return _settingsModule.Settings.LeagueQuickMessageIntervalMs; } }
+
+        public string QuickMessagePanelKey
+        {
+            get { return LeagueQuickMessagePanelKey.Normalize(_settingsModule.Settings.LeagueQuickMessagePanelKey); }
+        }
+
+        public string QuickMessagePanelPresetsJson
+        {
+            get { return LeagueQuickMessagePanelPresets.NormalizeJson(_settingsModule.Settings.LeagueQuickMessagePanelPresets); }
+        }
+
+        public bool TrySaveQuickMessagePanelSettings(string keyText, string presetsJson, out string error)
+        {
+            ThrowIfDisposed();
+            LeagueQuickMessagePanelKey key;
+            if (!LeagueQuickMessagePanelKey.TryParse(keyText, out key, out error)) return false;
+            var settings = _settingsModule.Settings;
+            var oldKey = settings.LeagueQuickMessagePanelKey;
+            var oldMessages = settings.LeagueQuickMessagePanelPresets;
+            settings.LeagueQuickMessagePanelKey = key.ToString();
+            settings.LeagueQuickMessagePanelPresets = LeagueQuickMessagePanelPresets.NormalizeJson(presetsJson);
+            if (!settings.TrySave())
+            {
+                settings.LeagueQuickMessagePanelKey = oldKey;
+                settings.LeagueQuickMessagePanelPresets = oldMessages;
+                error = LeagueEfficiencyText.Get(null, LeagueEfficiencyUiTextKeys.QuickMessagePanelSaveFailed);
+                return false;
+            }
+            ConfigureQuickMessagePanel();
+            return true;
+        }
+
+        private void ConfigureQuickMessagePanel()
+        {
+            var key = QuickMessagePanelKey;
+            if (key.Length == 0 && !string.IsNullOrWhiteSpace(_settingsModule.Settings.LeagueQuickMessagePanelKey))
+                AppLog.Warning("Unsupported quick-message panel key. Panel disabled.");
+            _quickMessagePanel?.Configure(key, QuickMessagePanelPresetsJson, RandomMessageKey, RandomMessageLibrary);
+        }
+
+        internal string RandomMessageKey
+        {
+            get
+            {
+                var key = LeagueRandomMessages.NormalizeKey(_settingsModule.Settings.LeagueRandomMessageKey);
+                return _occupiedKeys.Contains(key) ? "" : key;
+            }
+        }
+
+        internal string RandomMessageLibrary
+        {
+            get { return _settingsModule.Settings.LeagueRandomMessageLibrary; }
+        }
+
+        internal string TrySaveRandomMessages(string key, string library)
+        {
+            ThrowIfDisposed();
+            string[] entries;
+            if (key == null || key != LeagueRandomMessages.NormalizeKey(key) ||
+                !LeagueRandomMessages.TryRead(library, out entries)) return "invalid";
+            if (_occupiedKeys.Contains(key)) return "conflict";
+            if (key.Length > 0 && entries.Length == 0) return "empty";
+            var settings = _settingsModule.Settings;
+            var oldKey = settings.LeagueRandomMessageKey;
+            var oldLibrary = settings.LeagueRandomMessageLibrary;
+            settings.LeagueRandomMessageKey = key;
+            settings.LeagueRandomMessageLibrary = LeagueRandomMessages.NormalizeJson(library);
+            if (!settings.TrySave())
+            {
+                settings.LeagueRandomMessageKey = oldKey;
+                settings.LeagueRandomMessageLibrary = oldLibrary;
+                return "failed";
+            }
+            ConfigureQuickMessagePanel();
+            return "saved";
+        }
+
+        private void SendPanelQuickMessage(int index)
+        {
+            SendPanelQuickMessageAsync(index).Forget("League quick-message panel");
+        }
+
+        private async Task SendPanelQuickMessageAsync(int index)
+        {
+            if (_disposed || QuickMessagePanelKey.Length == 0 ||
+                !LeagueQuickMessagePanelHost.InGame(_dashboard.CurrentGameflowState)) return;
+            var messages = LeagueQuickMessagePanelPresets.Parse(QuickMessagePanelPresetsJson);
+            if (index < 0 || index >= messages.Length || messages[index].Length == 0) return;
+            await SendPanelTextAsync(messages[index]).ConfigureAwait(false);
+        }
+
+        private async Task SendPanelTextAsync(string text)
+        {
+            var panel = _quickMessagePanel;
+            if (_disposed || panel == null || !LeagueQuickMessagePanelHost.InGame(_dashboard.CurrentGameflowState)) return;
+            var version = panel.Version;
+            await _inGameMessages.SendAsync(text, QuickMessageIntervalMs,
+                selectionCurrent: () => panel.Version == version).ConfigureAwait(false);
+        }
 
         public bool TrySaveQuickMessageSettings(string presets, string hotkeys, int interval, out string error)
         {
@@ -1148,6 +1254,7 @@ namespace FACM.AppHost.Modules
             _offlineLock?.Configure(LockOfflineStatusEnabled);
             ConfigureAutoReply();
             _respawnOverlay?.Configure(RespawnOverlayEnabled, _dashboard.CurrentGameflowState);
+            ConfigureQuickMessagePanel();
             ConfigureJunglePrefetch(_dashboard.CurrentGameflowState);
         }
 
@@ -1299,6 +1406,8 @@ namespace FACM.AppHost.Modules
                 requested[PremadeMessagePrefix + targets[index]] = binding;
             }
             if (!_hotkeys.TryApply(requested, out error)) return false;
+            _occupiedKeys = requested.Values.Where(binding => binding.Enabled &&
+                binding.Modifiers == LeagueHotkeyModifiers.None).Select(binding => binding.ToString()).ToArray();
 
             _appliedDynamicOptions = LeagueDynamicMessageOptions.Save(dynamicOptions);
             _appliedQuickMessageHotkeys = LeagueQuickMessageHotkeys.NormalizeJson(quickJson);
@@ -1364,6 +1473,7 @@ namespace FACM.AppHost.Modules
             if (_loginSignature != null) _loginSignature.Observe(state);
             _autoReply?.Observe(state);
             _respawnOverlay?.Observe(state);
+            _quickMessagePanel?.Observe(state);
         }
 
         private void ConfigureJunglePrefetch(LeagueDashboardPhaseState state)
@@ -1542,6 +1652,8 @@ namespace FACM.AppHost.Modules
             _autoReply?.Dispose();
             _tagReminders?.Dispose();
             _respawnOverlay?.Dispose();
+            _quickMessagePanel?.Dispose();
+            _quickMessagePanel = null;
             _inGameMessages?.Dispose();
             AppSettings.Saved -= HandleAppSettingsSaved;
             _dashboard.GameflowStateChanged -= HandleGameflowState;

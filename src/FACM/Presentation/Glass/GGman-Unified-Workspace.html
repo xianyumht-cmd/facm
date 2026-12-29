@@ -494,6 +494,29 @@ body[data-mode="quick-messages"] #quickMessagePage,body[data-mode="quick-message
 #quickMessagePage .quick-card .quick-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
 #quickMessagePage button{min-height:38px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card2);font-family:inherit;color:var(--text)}
 #quickMessagePage button:disabled{opacity:.5}
+#quickMessagePage [hidden]{display:none!important}
+#quickTabs{display:flex;gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0}
+#quickTabs button{flex:1;min-height:32px;border:0;background:transparent;color:var(--muted);font-weight:600}
+#quickTabs button[aria-pressed=true]{background:var(--card2);color:var(--text);box-shadow:inset 0 -2px var(--accent)}
+#quickMessagePage #quickPanelPage .hold-key{display:flex;align-items:center;justify-content:space-between;font-size:14px;color:var(--text);font-weight:600;margin:0}
+#quickPanelKey{padding:6px 12px;min-width:112px;border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--text)}
+#quickPanelPage p{line-height:1.5;margin:5px 0 0}
+#quickMessagePage #quickPanelRows{padding:8px 11px}
+#quickMessagePage #quickPanelRows label{display:flex;align-items:center;gap:9px;margin:0}
+#quickMessagePage #quickPanelRows label+label{margin-top:5px}
+#quickPanelRows kbd{font:600 13px monospace;flex:none;width:26px;text-align:center;border-radius:6px;padding:4px 0;background:var(--card);border:1px solid var(--line);color:var(--text)}
+#quickMessagePage #quickPanelRows input{flex:1;font-size:13px;padding:5px 8px;line-height:17px}
+#quickPanelRows label:focus-within kbd{border-color:var(--accent)}
+#quickPanelPage footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}
+#quickPanelPage footer p{flex:1;min-width:120px}
+#quickMessagePage #quickPanelSave{font-weight:600;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card))}
+#quickMessagePage #quickRandomPage .random-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0;color:var(--text);font-size:14px}
+#randomKey{padding:7px 12px;min-width:108px;border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--text)}
+#quickRandomPage p{margin:7px 0 0;line-height:1.55}
+#quickMessagePage #randomLines{margin-top:10px;resize:vertical;min-height:138px;height:clamp(138px,28vh,270px);max-height:48vh;line-height:1.8;font-size:13px}
+#quickMessagePage #randomImport,#quickMessagePage #randomSave{border-color:var(--accent);font-weight:600;background:color-mix(in srgb,var(--accent) 14%,var(--card))}
+#quickMessagePage #randomStatus{color:var(--text);font-size:12px;flex:1;min-width:120px;margin:0}
+#randomCount{font-size:12px;color:var(--muted)}
 /* Native-owned bench picker inside the one-window WebView2 shell. */
 #benchPage{display:none;padding:4px 2px}
 body[data-mode="bench"] #shell{padding:9px 13px;gap:6px}
@@ -746,6 +769,15 @@ body[data-force-update="true"] #other,body[data-force-update="true"] #sidebarTog
 @media(max-width:650px){body[data-mode][data-sidebar="open"] #other:not([hidden]){position:absolute;inset:0;z-index:5;width:100%;padding:9px}body[data-sidebar="open"] #pages{visibility:hidden}#other .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#other .tile{min-height:32px}}
 #homeTopStatus{display:none;flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;text-align:left;align-items:center;gap:7px}
 body[data-mode="home"] #homeTopStatus{display:flex}
+#joinGroup,#groupNote,body[data-mode="home"] #joinGroup[hidden]{display:none}
+#joinGroup span{max-width:clamp(52px,20vw,150px);overflow:hidden;text-overflow:ellipsis}
+#groupStatus{overflow-wrap:anywhere}
+body[data-mode="home"] #joinGroup{display:inline-flex;flex:none;align-items:center;gap:5px;height:31px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;background:color-mix(in srgb,var(--accent) 17%,var(--card));border:1px solid color-mix(in srgb,var(--accent) 48%,var(--line));color:var(--text)}
+#joinGroup svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
+body[data-mode="home"] #joinGroup:hover{background:color-mix(in srgb,var(--accent) 30%,var(--card))}
+body[data-mode="home"] #groupNote:not([hidden]){position:fixed;top:49px;right:12px;z-index:20;display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:10px 12px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;box-shadow:0 5px 16px #0003;font-size:12px}
+#groupNote button{background:var(--card2);color:var(--text);white-space:nowrap;padding:6px;border-radius:6px}
+@media(max-width:325px){#joinGroup svg{display:none}body[data-mode="home"] #joinGroup{padding:0 5px}}
 #homeTopStatus b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body[data-mode="home"] #detail{display:none}
 #home .home-session{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(135deg,var(--card2),var(--card));margin-bottom:10px}
@@ -786,6 +818,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <header class="header" id="dragHandle">
   <button id="sidebarToggle" class="shell-icon" data-action="sidebar-toggle" aria-label="展开侧栏" aria-expanded="false" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
   <button id="homeTopStatus" class="status-heading" data-route="client-status"><span class="status-indicator" aria-hidden="true"></span><b id="clientConnection">LOL · 检测中</b></button>
+  <button id="joinGroup" data-action="join-ggking" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M19 7v6m-3-3h6"/></svg><span id="joinGroupLabel"></span></button>
   <button id="homeTop" class="shell-icon" data-action="home" aria-label="首页" title="首页">⌂</button>
   <div id="detail"><button class="back" aria-label="返回上一页" title="返回上一页" data-action="back">‹</button><span class="title" id="routeTitle" tabindex="-1">LOL 工作台</span><button class="home" aria-label="返回控制中心" title="返回控制中心" data-action="home">⌂</button></div>
   <button class="close" aria-label="关闭控制中心" title="关闭控制中心" data-action="close">×</button>
@@ -831,6 +864,7 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
 <button class="tile" data-route="cloud-sync"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18H6a4 4 0 0 1-.5-8A7 7 0 0 1 19 12a3 3 0 0 1-1 6h-2M12 12v10m-4-4 4 4-4M12 12v10m-4-4 4 4 4-4"/></svg></span><span class="tile-copy"><strong>云同步</strong></span></button>
 <button class="tile" data-route="updates"><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-5l2 2M20 3v5h-5M20 13a8 8 0 0 1-14 5l-2-2M4 21v-5h5"/></svg></span><span class="tile-copy"><strong>更新中心</strong></span></button></div></div><p id="searchMessage" role="status" aria-live="polite"></p></div></section><main id="pages">
   <section id="home">
+<div id="groupNote" hidden><span id="groupStatus" role="status"></span><button data-action="join-ggking-web" hidden></button></div>
 <div class="home-session"><div class="session-kicker">当前状态</div><strong id="homeSessionTitle">检测中</strong><div class="session-meta"><span id="clientPhase"></span><span id="homeGameState">—</span></div><button id="sceneShortcut" data-route="client-status">客户端状态</button></div>
 <div class="home-block"><div class="home-block-title"><strong>自动化</strong><button data-route="efficiency">一键配置 ›</button></div><div id="homeAutomation"><div class="home-toggle-row"><span>自动接受对局</span><button class="toggle" data-setting="autoAccept" aria-label="自动接受对局" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动选择英雄</span><button class="toggle" data-setting="autoPick" aria-label="自动选择英雄" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动点赞</span><button class="toggle" data-setting="autoHonor" aria-label="自动点赞" aria-pressed="false" disabled></button></div><div class="home-toggle-row"><span>自动返回大厅</span><button class="toggle" data-setting="autoReturn" aria-label="自动返回大厅" aria-pressed="false" disabled></button></div></div></div>
 <div id="homeActionHeader" class="home-block-title"><strong>常用操作</strong><p id="homeActionResult" role="status" aria-live="polite"></p></div>
@@ -1569,6 +1603,12 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
   </section>
   <section id="quickMessagePage">
     <h2>快捷消息与热键</h2>
+    <div id="quickTabs" hidden>
+      <button id="quickFixed" data-action="quick-fixed" aria-pressed="true">固定消息</button>
+      <button id="quickPanel" data-action="quick-panel" aria-pressed="false"></button>
+      <button id="quickRandom" data-action="quick-random" aria-pressed="false">随机喊话</button>
+    </div>
+    <div id="quickFixedPage">
     
     <div id="quickMessageRows"></div>
     <div class="quick-card">
@@ -1579,6 +1619,31 @@ body:not([data-sidebar="open"]) #home .tiles{gap:5px;margin-top:3px}
     </div>
     <div class="save-row"><button id="quickSave" data-action="quick-message-save" disabled>保存四组预设和热键</button><button data-action="quick-message-refresh">重新读取</button></div>
     <p role="status" aria-live="polite" id="quickMessageStatus"></p>
+    </div>
+    <div id="quickRandomPage" hidden>
+      <div class="quick-card">
+        <label class="random-bar"><strong>一键随机喊话</strong><select id="randomKey" aria-label="随机喊话快捷键"></select></label>
+        <p>仅游戏对局在前台时生效。单按一次发一句，按住不连发。有多条时不会连续重复。请选择与游戏操作不冲突的按键。</p>
+      </div>
+      <div class="quick-card">
+        <div class="random-bar"><strong>本地词库　<span id="randomCount"></span></strong>
+          <button id="randomImport" data-action="random-import">一键导入词库</button></div>
+        <input id="randomFile" type="file" accept=".txt,.json" hidden>
+        <textarea id="randomLines" aria-label="随机喊话词库，每行一句" spellcheck="false" placeholder="每行一句，也可以直接粘贴。&#10;请导入自己的词库，空词库不会发送。"></textarea>
+        <p>支持 TXT 每行一句或 JSON 字符串数组。导入会追加并去重，每句最多 120 字，保存后仅本机生效。</p>
+      </div>
+      <div class="random-bar"><button id="randomSave" data-action="random-save">保存随机喊话</button>
+        <p role="status" aria-live="polite" id="randomStatus"></p></div>
+    </div>
+    <div id="quickPanelPage" hidden>
+      <div class="quick-card">
+        <label class="hold-key"><span id="quickKeyLabel"></span><select id="quickPanelKey"></select></label>
+        <p id="quickPanelHint"></p>
+      </div>
+      <div class="quick-card" id="quickPanelRows"></div>
+      <p id="quickPanelLimit"></p>
+      <footer><button id="quickPanelSave" data-action="quick-panel-save"></button><p role="status" id="quickPanelStatus"></p></footer>
+    </div>
     <div class="actions"><button data-route="efficiency-advanced">高级自动化设置</button><button data-route="efficiency">快捷工具</button></div>
   </section>
   <section id="advancedToolsPage">
@@ -2751,7 +2816,25 @@ function clearDashboardCards(){
   document.querySelectorAll("#dashboardPage .dashboard-card strong,#advancedDashboardPage .dashboard-card strong")
     .forEach(function(card){card.textContent="—";});
 }
+var groupTimer,groupBusy=false,groupCopy=null;
+function renderGroupCopy(data){
+  groupCopy=data;
+  const join=get("joinGroup");
+  join.title=data.title;join.setAttribute("aria-label",data.accessible);
+  get("joinGroupLabel").textContent=data.button;
+  get("groupNote").querySelector("button").textContent=data.web;
+  join.hidden=!data.button;
+  if(!groupBusy)groupFeedback("",false);
+}
+function groupFeedback(text,alternate){
+  clearTimeout(groupTimer);
+  get("groupStatus").textContent=text;
+  get("groupNote").hidden=!text;
+  get("groupNote").querySelector("button").hidden=!alternate;
+  if(text)groupTimer=setTimeout(function(){groupBusy=false;get("groupNote").hidden=true;},8000);
+}
 function setMode(next,title){
+  if(next!=="home"){groupBusy=false;groupFeedback("",false);}
   if(next==="more"){setSidebar(true);next="home";title="";}
   var previous=mode;
   toolSearchFocusPending=false;
@@ -2802,6 +2885,9 @@ function setMode(next,title){
     if(previous==="cloud-sync"||mode==="cloud-sync")renderCloudState(null);
     if(previous==="quick-messages"){
       quickMessageSaved=quickMessagePending="";quickMessageRetry=false;
+      panelSaved=panelPending="";showQuickPanel(false);get("quickTabs").hidden=true;
+      randomSaved=randomPending="";randomImportId++;get("randomLines").value="";get("randomFile").value="";
+      get("quickPanelRows").replaceChildren();get("quickPanelStatus").textContent="";
       get("quickMessageRows").replaceChildren();
       get("quickSave").disabled=true;get("quickMessageStatus").textContent="";
       get("quickCancelHotkey").value="";get("quickInterval").value="0";
@@ -2857,6 +2943,10 @@ document.addEventListener("click",function(event){
   var target=event.target.closest("button");
   if(!target)return;
   if(updateForced&&!["close","updates-refresh","updates-install","updates-stop","updates-exit","updates-link"].includes(target.dataset.action))return;
+  if(target.dataset.action==="join-ggking"||target.dataset.action==="join-ggking-web"){
+    if(mode!=="home"||groupBusy||!groupCopy)return;
+    groupBusy=true;groupFeedback(groupCopy.opening,false);post(target.dataset.action);return;
+  }
   if(target.dataset.action==="automation-preset-apply"){
     if(!target.disabled){target.disabled=true;target.setAttribute("aria-busy","true");post("automation-preset:"+get("automationPreset").value);}
     return;
@@ -3016,9 +3106,21 @@ document.addEventListener("click",function(event){
     get("benchActionStatus").textContent="处理中…";
     post("bench-swap:"+id);return;
   }
+  if(target.dataset.action==="quick-random"){showQuickPanel(false,true);return;}
+  if(target.dataset.action==="random-import"){get("randomFile").click();return;}
+  if(target.dataset.action==="random-save"){saveRandomMessages();return;}
+  if(target.dataset.action==="quick-panel"||target.dataset.action==="quick-fixed"){
+    showQuickPanel(target.dataset.action==="quick-panel");return;
+  }
+  if(target.dataset.action==="quick-panel-save"){
+    if(!panelSaved||panelPending)return;
+    panelPending=panelValues();
+    get("quickPanelSave").disabled=true;get("quickPanelStatus").textContent="正在保存";
+    post("quick-panel-save:"+panelPending);return;
+  }
   if(target.dataset.action==="quick-message-refresh"){
     if(!confirmQuickMessageDiscard(true))return;
-    quickMessagePending="";quickMessageRetry=false;post("quick-message-refresh");return;
+    randomSaved=panelSaved="";randomImportId++;quickMessagePending="";quickMessageRetry=false;post("quick-message-refresh");return;
   }
   if(target.dataset.action==="quick-message-save"){
     if(target.disabled||!quickMessageSaved)return;
@@ -3492,7 +3594,7 @@ document.addEventListener("keydown",function(event){
   }
   // Home restores focus to client status. Do not let the same Enter press open it.
   if(event.key==="Enter"&&event.repeat&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
-      target&&target.dataset&&(target===get("homeTopStatus")||["back","home"].includes(target.dataset.action))){
+      target&&target.dataset&&(target===get("homeTopStatus")||["back","home","join-ggking","join-ggking-web"].includes(target.dataset.action))){
     event.preventDefault();return;
   }
   // An Enter that opened the result must not immediately close the disclosure.
@@ -3532,9 +3634,21 @@ document.addEventListener("keydown",function(event){
 });
 if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("message",function(e){
   var value=String(e.data||"");
+  if(e.data&&e.data.type==="group-invite-text"){renderGroupCopy(e.data);return;}
   if(value==="sidebar:open"||value==="sidebar:close"){setSidebar(value==="sidebar:open"&&!updateForced);return;}
   if(value.indexOf("section:")===0){var parts=value.substring(8).split("#");if(parts.length===2)enterSection(parts[0],parts[1]);return;}
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-settings"){renderQuickMessageSettings(e.data);return;}
+  if(e.data&&e.data.type==="quick-random-result"&&randomPending){
+    var responses={saved:"随机喊话已保存。",conflict:"该按键已被其他快捷功能使用，请换一个。",empty:"请先导入或填写词库，再启用随机喊话。",invalid:"请检查词条和按键。"};
+    if(e.data.status==="saved")randomSaved=randomPending;
+    randomPending="";setRandomBusy(false);
+    get("randomStatus").textContent=responses[e.data.status]||"保存失败，原词库未变。";return;
+  }
+  if(e.data&&e.data.type==="quick-panel-result"&&panelPending){
+    if(e.data.saved)panelSaved=panelPending;
+    get("quickPanelStatus").textContent=panelPending===panelValues()?e.data.message:"当前修改尚未保存";
+    panelPending="";get("quickPanelSave").disabled=false;return;
+  }
   if(e.data&&typeof e.data==="object"&&e.data.type==="quick-message-result"){
     if(!quickMessageSaved){
       get("quickSave").disabled=true;
@@ -4219,6 +4333,11 @@ if(window.chrome&&window.chrome.webview)window.chrome.webview.addEventListener("
     }
     return;
   }
+  if(typeof value==="string"&&value.startsWith("group-invite:")){
+    groupBusy=false;
+    if(mode==="home"&&groupCopy)groupFeedback(groupCopy[value.slice(13)]||groupCopy.failed,value==="group-invite:desktop");
+    return;
+  }
   if(value==="home"||value==="more")setMode(value);
   else if(value==="detail:client-status")setMode("client-status","client-status");
   else if(value==="detail:appearance")setMode("appearance","appearance");
@@ -4318,17 +4437,122 @@ get("localEscAuto").addEventListener("change",function(){
   beginLocalEsc(this);post("local-esc-auto:"+(get("localEscAuto").checked?"true":"false"));
 });
 var quickMessageSaved="",quickMessagePending="",quickMessageRetry=false;
+var panelSaved="",panelPending="";
+var randomSaved="",randomPending="",randomImportId=0;
+function randomValues(){return JSON.stringify([get("randomKey").value,get("randomLines").value]);}
+function randomList(lines){
+  var items=[],seen=new Set(),skipped=0;
+  for(const line of lines){
+    if(typeof line!=="string")throw new Error("JSON 必须是字符串数组。");
+    const text=line.trim();
+    if(!text)continue;
+    if(text.length>120||/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(line))
+      throw new Error("存在超长或含控制字符的词条，请检查第 "+(items.length+skipped+1)+" 条。");
+    if(seen.has(text)){skipped++;continue;}
+    seen.add(text);items.push(text);
+    if(items.length>500)throw new Error("词库最多 500 条，请分批整理。");
+  }
+  if(JSON.stringify(items).length>8000)throw new Error("词库超过 8000 个存储字符，请精简后再试。");
+  return {items,skipped};
+}
+function readRandomLines(){return randomList(get("randomLines").value.split(/\r\n?|\n/));}
+function randomCount(){
+  try{
+    const items=readRandomLines().items;
+    get("randomCount").textContent=items.length?items.length+" / 500 条":"0 / 500 条";
+  }catch(e){get("randomCount").textContent="待检查";}
+}
+function setRandomBusy(value){
+  ["randomSave","randomImport","randomKey","randomLines"].forEach(id=>get(id).disabled=value);
+}
+function renderRandom(data){
+  if(randomPending||(randomSaved&&randomValues()!==randomSaved))return;
+  const key=get("randomKey");
+  key.replaceChildren(new Option("关闭",""));
+  for(let i=1;i<=12;i++)key.add(new Option("F"+i,"F"+i));
+  key.value=data.randomKey||"";
+  get("randomLines").value=JSON.parse(data.randomLibrary||"[]").join("\n");
+  randomSaved=randomValues();randomCount();setRandomBusy(false);
+  get("randomStatus").textContent=key.value?"对局中单按 "+key.value+" 发送。":"选择快捷键并保存即可启用。";
+}
+function parseRandomFile(name,bytes){
+  if(bytes.byteLength>1048576)throw new Error("请选择 1 MB 以内的文件。");
+  if(!/\.(txt|json)$/i.test(name))throw new Error("仅支持 TXT 或 JSON 文件。");
+  let text;
+  try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}
+  catch(e){text=new TextDecoder("gb18030",{fatal:true}).decode(bytes);}
+  let lines;
+  if(/\.json$/i.test(name)){
+    try{lines=JSON.parse(text);}catch(e){throw new Error("JSON 格式错误，请使用字符串数组。");}
+    if(!Array.isArray(lines))throw new Error("JSON 必须是字符串数组。");
+  }else lines=text.split(/\r\n?|\n/);
+  const incoming=randomList(lines);
+  if(!incoming.items.length)throw new Error("文件没有可导入的词条。");
+  const before=readRandomLines().items,merged=randomList(before.concat(incoming.items));
+  get("randomLines").value=merged.items.join("\n");randomCount();
+  return "新增 "+(merged.items.length-before.length)+" 条，去重 "+(incoming.skipped+merged.skipped)+" 条。请检查后保存。";
+}
+get("randomFile").onchange=async function(){
+  const file=this.files[0];this.value="";if(!file||randomPending)return;
+  const id=++randomImportId;setRandomBusy(true);
+  try{
+    if(file.size>1048576)throw new Error("请选择 1 MB 以内的文件。");
+    const bytes=await file.arrayBuffer();
+    if(id===randomImportId)get("randomStatus").textContent=parseRandomFile(file.name,bytes);
+  }catch(e){if(id===randomImportId)get("randomStatus").textContent=e.message;}
+  finally{if(id===randomImportId)setRandomBusy(false);}
+};
+get("randomLines").oninput=get("randomKey").onchange=function(){
+  randomCount();get("randomStatus").textContent=randomValues()===randomSaved?"":"尚未保存";
+};
+function saveRandomMessages(){
+  if(randomPending||!randomSaved)return;
+  try{
+    const items=readRandomLines().items;
+    get("randomLines").value=items.join("\n");randomCount();
+    randomPending=randomValues();setRandomBusy(true);get("randomStatus").textContent="正在保存";
+    post("quick-random-save:"+get("randomKey").value+":"+JSON.stringify(items));
+  }catch(e){randomPending="";setRandomBusy(false);get("randomStatus").textContent=e.message;}
+}
+function showQuickPanel(panel,random){
+  get("quickRandomPage").hidden=!random;get("quickRandom").setAttribute("aria-pressed",String(!!random));
+  get("quickPanelPage").hidden=!panel;get("quickFixedPage").hidden=panel||!!random;
+  get("quickPanel").setAttribute("aria-pressed",String(panel));
+  get("quickFixed").setAttribute("aria-pressed",String(!panel&&!random));
+}
+function panelValues(){
+  return JSON.stringify([get("quickPanelKey").value].concat(Array.from(get("quickPanelRows").querySelectorAll("input"),el=>el.value)));
+}
+function renderPanel(data){
+  if(!Array.isArray(data.panelSlots)||data.panelSlots.length!==10||panelPending||(panelSaved&&panelValues()!==panelSaved))return;
+  get("quickTabs").hidden=false;get("quickPanel").textContent=data.panelLabel;
+  get("quickPanelHint").textContent=data.panelHint;get("quickPanelLimit").textContent=data.panelLimit;
+  get("quickKeyLabel").textContent=data.panelKeyLabel;get("quickPanelSave").textContent=data.panelSave;
+  var key=get("quickPanelKey"),rows=get("quickPanelRows");
+  key.replaceChildren();rows.replaceChildren();
+  ["","Ctrl","Alt","Shift","~"].forEach(k=>key.add(new Option(k||data.panelOff,k)));
+  key.value=data.panelKey||"";
+  data.panelSlots.forEach(function(value,i){
+    var row=document.createElement("label"),num=document.createElement("kbd"),input=document.createElement("input");
+    num.textContent=String((i+1)%10);input.type="text";input.maxLength=120;input.value=value||"";
+    input.autocomplete="off";input.setAttribute("aria-label",data.panelLabel+" "+num.textContent);
+    row.append(num,input);rows.append(row);
+  });
+  panelSaved=panelValues();get("quickPanelStatus").textContent="";
+  get("quickPanelPage").oninput=function(){get("quickPanelStatus").textContent=panelValues()===panelSaved?"":"尚未保存";};
+}
 function quickMessageValues(){
-  return JSON.stringify(Array.from(get("quickMessagePage").querySelectorAll("input,textarea"),function(field){return field.value;}));
+  return JSON.stringify(Array.from(get("quickFixedPage").querySelectorAll("input,textarea"),function(field){return field.value;}));
 }
 // Only user-triggered navigation or reread. Never block native route changes.
 function confirmQuickMessageDiscard(reread){
   if(mode!=="quick-messages"||!quickMessageSaved)return true;
   var current=quickMessageValues();
-  if(current===quickMessageSaved&&(!quickMessagePending||current===quickMessagePending))return true;
+  if((!randomSaved||randomSaved===randomValues())&&(!panelSaved||panelValues()===panelSaved)&&current===quickMessageSaved&&(!quickMessagePending||current===quickMessagePending))return true;
   return window.confirm(reread?"重新读取会放弃未保存的快捷消息和热键。确定继续？":"离开本页会放弃未保存的快捷消息和热键。确定继续？");
 }
 function renderQuickMessageSettings(data){
+  renderPanel(data);renderRandom(data);
   if(quickMessagePending||(quickMessageRetry&&quickMessageValues()!==quickMessageSaved))return;
   quickMessageRetry=false;
   var rows=get("quickMessageRows");rows.replaceChildren();

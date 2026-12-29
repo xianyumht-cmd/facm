@@ -78,6 +78,10 @@ namespace FACM.Services
         public bool LeagueRespawnOverlayEnabled { get; set; } = false;
         public string LeagueDynamicMessageOptions { get; set; } = string.Empty;
         public string LeagueQuickMessagePresets { get; set; } = string.Empty;
+        public string LeagueQuickMessagePanelKey { get; set; } = string.Empty;
+        public string LeagueRandomMessageKey { get; set; } = string.Empty;
+        public string LeagueRandomMessageLibrary { get; set; } = string.Empty;
+        public string LeagueQuickMessagePanelPresets { get; set; } = string.Empty;
         public string LeagueQuickMessageHotkeys { get; set; } = string.Empty;
         public int LeagueQuickMessageIntervalMs { get; set; } = 500;
         public bool LeagueAutoPickEnabled { get; set; } = false;
@@ -229,6 +233,10 @@ namespace FACM.Services
                 "LeagueRespawnOverlayEnabled=" + LeagueRespawnOverlayEnabled,
                 "LeagueDynamicMessageOptions=" + FACM.League.LeagueDynamicMessageOptions.Save(FACM.League.LeagueDynamicMessageOptions.Parse(LeagueDynamicMessageOptions)),
                 "LeagueQuickMessagePresets=" + FACM.League.LeagueQuickMessagePresets.NormalizeJson(LeagueQuickMessagePresets),
+                "LeagueQuickMessagePanelKey=" + FACM.League.LeagueQuickMessagePanelKey.Normalize(LeagueQuickMessagePanelKey),
+                "LeagueRandomMessageKey=" + FACM.League.LeagueRandomMessages.NormalizeKey(LeagueRandomMessageKey),
+                "LeagueRandomMessageLibrary=" + FACM.League.LeagueRandomMessages.NormalizeJson(LeagueRandomMessageLibrary),
+                "LeagueQuickMessagePanelPresets=" + FACM.League.LeagueQuickMessagePanelPresets.NormalizeJson(LeagueQuickMessagePanelPresets),
                 "LeagueQuickMessageHotkeys=" + FACM.League.LeagueQuickMessageHotkeys.NormalizeJson(LeagueQuickMessageHotkeys),
                 "LeagueQuickMessageIntervalMs=" + Math.Max(0, Math.Min(5000, LeagueQuickMessageIntervalMs)).ToString(CultureInfo.InvariantCulture),
                 "LeagueAutoPickEnabled=" + LeagueAutoPickEnabled,
@@ -508,6 +516,10 @@ namespace FACM.Services
             else if (key.Equals("LeagueRespawnOverlayEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueRespawnOverlayEnabled = flag;
             else if (key.Equals("LeagueDynamicMessageOptions", StringComparison.OrdinalIgnoreCase)) result.LeagueDynamicMessageOptions = FACM.League.LeagueDynamicMessageOptions.Save(FACM.League.LeagueDynamicMessageOptions.Parse(value));
             else if (key.Equals("LeagueQuickMessagePresets", StringComparison.OrdinalIgnoreCase)) result.LeagueQuickMessagePresets = FACM.League.LeagueQuickMessagePresets.NormalizeJson(value);
+            else if (key.Equals("LeagueQuickMessagePanelKey", StringComparison.OrdinalIgnoreCase)) result.LeagueQuickMessagePanelKey = FACM.League.LeagueQuickMessagePanelKey.Normalize(value);
+            else if (key.Equals("LeagueRandomMessageKey", StringComparison.OrdinalIgnoreCase)) result.LeagueRandomMessageKey = FACM.League.LeagueRandomMessages.NormalizeKey(value);
+            else if (key.Equals("LeagueRandomMessageLibrary", StringComparison.OrdinalIgnoreCase)) result.LeagueRandomMessageLibrary = FACM.League.LeagueRandomMessages.NormalizeJson(value);
+            else if (key.Equals("LeagueQuickMessagePanelPresets", StringComparison.OrdinalIgnoreCase)) result.LeagueQuickMessagePanelPresets = FACM.League.LeagueQuickMessagePanelPresets.NormalizeJson(value);
             else if (key.Equals("LeagueQuickMessageHotkeys", StringComparison.OrdinalIgnoreCase)) result.LeagueQuickMessageHotkeys = FACM.League.LeagueQuickMessageHotkeys.NormalizeJson(value);
             else if (key.Equals("LeagueQuickMessageIntervalMs", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out number)) result.LeagueQuickMessageIntervalMs = Math.Max(0, Math.Min(5000, number));
             else if (key.Equals("LeagueAutoPickEnabled", StringComparison.OrdinalIgnoreCase) && bool.TryParse(value, out flag)) result.LeagueAutoPickEnabled = flag;

@@ -53,6 +53,8 @@ namespace FACM.Services
         public bool LeagueRespawnOverlayEnabled { get; set; }
         public string LeagueDynamicMessageOptions { get; set; }
         public string LeagueQuickMessagePresets { get; set; }
+        public string LeagueQuickMessagePanelKey { get; set; }
+        public string LeagueQuickMessagePanelPresets { get; set; }
         public string LeagueQuickMessageHotkeys { get; set; }
         public int? LeagueQuickMessageIntervalMs { get; set; }
         public int LeagueAutoMatchmakingMinPartySize { get; set; }
@@ -111,6 +113,8 @@ namespace FACM.Services
                 LeagueRespawnOverlayEnabled = settings.LeagueRespawnOverlayEnabled,
                 LeagueDynamicMessageOptions = FACM.League.LeagueDynamicMessageOptions.Save(FACM.League.LeagueDynamicMessageOptions.Parse(settings.LeagueDynamicMessageOptions)),
                 LeagueQuickMessagePresets = FACM.League.LeagueQuickMessagePresets.NormalizeJson(settings.LeagueQuickMessagePresets),
+                LeagueQuickMessagePanelKey = FACM.League.LeagueQuickMessagePanelKey.Normalize(settings.LeagueQuickMessagePanelKey),
+                LeagueQuickMessagePanelPresets = FACM.League.LeagueQuickMessagePanelPresets.NormalizeJson(settings.LeagueQuickMessagePanelPresets),
                 LeagueQuickMessageHotkeys = FACM.League.LeagueQuickMessageHotkeys.NormalizeJson(settings.LeagueQuickMessageHotkeys),
                 LeagueQuickMessageIntervalMs = Math.Max(0, Math.Min(5000, settings.LeagueQuickMessageIntervalMs)),
                 LeagueAutoReplyAwayOnly = settings.LeagueAutoReplyAwayOnly,
@@ -184,6 +188,9 @@ namespace FACM.Services
             settings.LeagueRespawnOverlayEnabled = LeagueRespawnOverlayEnabled;
             settings.LeagueDynamicMessageOptions = FACM.League.LeagueDynamicMessageOptions.Save(FACM.League.LeagueDynamicMessageOptions.Parse(LeagueDynamicMessageOptions));
             settings.LeagueQuickMessagePresets = FACM.League.LeagueQuickMessagePresets.NormalizeJson(LeagueQuickMessagePresets);
+            settings.LeagueQuickMessagePanelKey = FACM.League.LeagueQuickMessagePanelKey.Normalize(LeagueQuickMessagePanelKey);
+            settings.LeagueQuickMessagePanelPresets = LeagueQuickMessagePanelPresets == null ? string.Empty :
+                FACM.League.LeagueQuickMessagePanelPresets.NormalizeJson(LeagueQuickMessagePanelPresets);
             settings.LeagueQuickMessageHotkeys = FACM.League.LeagueQuickMessageHotkeys.NormalizeJson(LeagueQuickMessageHotkeys);
             settings.LeagueQuickMessageIntervalMs = Math.Max(0, Math.Min(5000, LeagueQuickMessageIntervalMs ?? 500));
             settings.LeagueAutoReplyAwayOnly = LeagueAutoReplyAwayOnly;
